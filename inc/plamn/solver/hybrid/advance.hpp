@@ -100,7 +100,7 @@ namespace detail
         core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
             core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
                 auto& em = patch.*electromag;
-                return std::tie(patch.electrons().density(), patch.electrons().velocity(),
+                return std::tie(patch.electrons().density(), patch.ions.chargeFlux(),
                                 patch.electrons().pressure(), em.B, patch.J, em.E);
             });
     }
