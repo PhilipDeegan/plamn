@@ -36,6 +36,8 @@ struct OhmTile
 // E from Ohm's law, Ohm per point on the domain box of each E component; n the ion charge
 //  density, F the total ion charge flux (Ohm forms the electron flux F - J itself); where and how
 //  it runs: field_transform.hpp. E ghosts between tiles are not synced (sync_inner_ghosts)
+//  flux_on_E: F is on the E nodes (the ions' chargeFluxE, Ohm::operator())
+template<bool flux_on_E = false>
 class OhmTransformer
 {
 public:
@@ -77,7 +79,8 @@ public:
             [&]<bool isResistive, bool isHyperResistive, HyperMode hyper>() {
                 run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
                     auto const apply = [&]<auto comp>(auto const& gradPe_c) {
-                        it.ohm.template operator()<comp, isResistive, isHyperResistive, hyper>(
+                        it.ohm.template
+                        operator()<comp, isResistive, isHyperResistive, hyper, flux_on_E>(
                             ijk, it.n, it.F, gradPe_c, it.B, it.J, it.E);
                     };
                     if (c == 0)

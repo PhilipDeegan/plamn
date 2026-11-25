@@ -17,6 +17,8 @@ namespace core
         {
             maybe_tile_at(pop.particleDensity(), tile_idx...).zero();
             maybe_tile_at(pop.flux(), tile_idx...).zero();
+            if constexpr (deposits_fluxE(Ions::particles_type::layout_mode))
+                maybe_tile_at(pop.fluxE(), tile_idx...).zero();
         }
         host_waits_for_device<Ions::particles_type::alloc_mode>();
     }
@@ -43,7 +45,10 @@ namespace core
                 interpolate.template particleToMesh_tile<type>(tile_idx..., particles,
                                                                particleDensity, flux);
             else
+            {
                 interpolate.template particleToMesh<type>(particles, layout, particleDensity, flux);
+                interpolate.template fluxE_to_mesh<type>(particles, layout, pop.fluxE());
+            }
         }
     }
 

@@ -180,12 +180,14 @@ typename Simulator<opts>::RebalanceState Simulator<opts>::rebalance_state_()
     {
         names.push_back("ions_charge_density");
         for (auto const* c : {"x", "y", "z"})
-            names.push_back(std::string{"ions_charge_flux_"} + c);
+            for (auto const* flux : {"ions_charge_flux_", "ions_charge_fluxE_"})
+                names.push_back(std::string{flux} + c);
         for (auto const& pop : models_.hybrid.population_names)
         {
             names.push_back(pop + "_density");
             for (auto const* c : {"x", "y", "z"})
-                names.push_back(pop + "_flux_" + c);
+                for (auto const* flux : {"_flux_", "_fluxE_"})
+                    names.push_back(pop + flux + c);
         }
     }
     for (auto const ln : mkn::kul::range(levels_.size()))

@@ -125,6 +125,8 @@ void coarsen_moments(auto&& level)
 {
     static auto const moments = [] { // the same every step: built once (read only after)
         auto out = amr::vector_pairs("ions_charge_flux", "ions_charge_flux");
+        for (auto const& pair : amr::vector_pairs("ions_charge_fluxE", "ions_charge_fluxE"))
+            out.push_back(pair); // on the E nodes: as E
         out.push_back({"ions_charge_density", "ions_charge_density", ""});
         return out;
     }();

@@ -61,14 +61,16 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
                       .scalar("ions_charge_density", Scalar::rho)
                       .scalar("ions_mass_density", Scalar::rho)
                       .vector("ions_bulk_velocity", HybridQ::V())
-                      .vector("ions_charge_flux", HybridQ::V()));
+                      .vector("ions_charge_flux", HybridQ::V())
+                      .vector("ions_charge_fluxE", HybridQ::E()));
 
     // each population's moments: deposited again from its particles (refined_moments)
     for (auto const& pop : populations)
         out.push_back(Set{"pop_" + pop, OnRegrid::remap}
                           .scalar(pop + "_density", Scalar::rho)
                           .scalar(pop + "_charge_density", Scalar::rho)
-                          .vector(pop + "_flux", HybridQ::V()));
+                          .vector(pop + "_flux", HybridQ::V())
+                          .vector(pop + "_fluxE", HybridQ::E()));
 
     // the electrons: Ve from the ions and J each step; Pe the closure's state when its next step
     //  reads it first (electron_restart_names), else set each step

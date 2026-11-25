@@ -1,17 +1,18 @@
 // Ohm's ideal term does no work on the electrons (energy conservation of the field solve)
 
-#include "plamn/core/def.hpp"
-#include "plamn/plamn_core.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
+#include "plamn/plamn_core.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
+
+#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
-
-#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include <array>
 #include <cmath>

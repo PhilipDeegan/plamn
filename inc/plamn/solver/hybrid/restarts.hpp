@@ -34,8 +34,9 @@ MKN_KUL_FN_SIG_RET std::vector<std::string> restart_names(HybridModel<opts> cons
             names.push_back(std::string{em} + c);
     // the totals a synchronization coarsened: not the populations' sum on a coarser level
     names.push_back("ions_charge_density");
-    for (auto const* c : {"_x", "_y", "_z"})
-        names.push_back(std::string{"ions_charge_flux"} + c);
+    for (auto const* flux : {"ions_charge_flux", "ions_charge_fluxE"})
+        for (auto const* c : {"_x", "_y", "_z"})
+            names.push_back(std::string{flux} + c);
     using Particles_t = HybridModel<opts>::Patch_t::Particles_t;
     for (auto const& pop : model.population_names)
     {
@@ -94,7 +95,7 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
         });
     }
     // the mass density and bulk velocity from the populations' (stored); the charge density and
-    //  flux as stored (coarsened where a finer level was synchronized)
+    //  fluxes (moment and E nodes) as stored (coarsened where a finer level was synchronized)
     compute_bulk_velocity<opts>(level);
     level.per_patch(
         [&](auto& patch) { core::AmpereTransformer{}(patch.layout, patch.em.B, patch.J); });

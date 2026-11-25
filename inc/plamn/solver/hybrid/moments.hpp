@@ -4,13 +4,18 @@
 // the ions' moments, from the populations' complete (border summed) particle density and flux
 
 #include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include "mkn/kul/for.hpp"
 #include "phlop/timing/scope.hpp"
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <tuple>
@@ -78,30 +83,68 @@ void ion_moments(auto const& pops, auto const& visit)
     }
 }
 
+// the ion current on the E nodes, Ohm's (deposits_fluxE): sum_s q_s fluxE_s. A component on
+//  the moment nodes is not deposited on the E nodes (the moment flux has the gather's weights
+//  there): its sum is the populations' flux's
+template<auto alloc_mode, std::size_t dim>
+void ion_charge_fluxE(auto const& pops, auto const& visit)
+{
+    using T          = double;
+    using Fields_t   = core::LevelFields<alloc_mode>;
+    using Scalar     = core::HybridQuantity::Scalar;
+    auto const comps = [&](auto const get) { return core::components_of<alloc_mode>(visit, get); };
+
+    auto j = comps([](auto& ions) -> auto& { return ions.chargeFluxE(); });
+    for (std::size_t k = 0; k < pops.size(); ++k)
+    {
+        auto const q     = pops.population(k).charge();
+        bool const first = k == 0;
+        auto const fE    = comps([k](auto& ions) -> auto& { return ions.population(k).fluxE(); });
+        auto const f     = comps([k](auto& ions) -> auto& { return ions.population(k).flux(); });
+        auto const add   = [=] DAMN_ALL(T & sum, T const x) { sum = first ? q * x : sum + q * x; };
+        mkn::kul::for_N<3>([&](auto c) {
+            auto constexpr qty = std::array{Scalar::Ex, Scalar::Ey, Scalar::Ez}[c];
+            if constexpr (core::on_moment_nodes<dim, qty>())
+                Fields_t::for_each_value(std::tie(j[c], f[c]), add);
+            else
+                Fields_t::for_each_value(std::tie(j[c], fE[c]), add);
+        });
+    }
+}
+
 namespace detail
 {
-    // on the device the level's buffers as one, on the host each patch's on damn's pools
-    template<auto opts, bool charge>
-    void ion_moments_level(auto& level)
+    // fn(pops, visit) with the level's Ions: on the device the level's buffers as one, on the
+    //  host each patch's on damn's pools
+    template<auto opts>
+    void per_ions(auto& level, auto&& fn)
     {
-        auto constexpr am = opts.alloc_mode;
-        if constexpr (am == damn::AllocatorMode::GPU_UNIFIED)
+        if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
         {
             auto const& patches = level.data().data;
             if (patches.empty())
                 return;
-            ion_moments<am, charge>(patches.front()->ions, [&](auto&& fn) {
-                level.per_patch([&](auto& patch) { fn(patch.ions); });
-            });
+            fn(patches.front()->ions,
+               [&](auto&& f) { level.per_patch([&](auto& patch) { f(patch.ions); }); });
         }
         else
-            level.per_patch_threaded([](auto& patch) {
-                ion_moments<am, charge>(patch.ions, [&](auto&& fn) { fn(patch.ions); });
-            });
+            level.per_patch_threaded(
+                [&](auto& patch) { fn(patch.ions, [&](auto&& f) { f(patch.ions); }); });
+    }
+
+    template<auto opts, bool charge>
+    void ion_moments_level(auto& level)
+    {
+        per_ions<opts>(level, [](auto const& pops, auto const& visit) {
+            ion_moments<opts.alloc_mode, charge>(pops, visit);
+            if constexpr (charge and core::deposits_fluxE(opts.layout_mode))
+                ion_charge_fluxE<opts.alloc_mode, opts.dimension>(pops, visit);
+        });
     }
 } // namespace detail
 
-// charge and mass density, bulk velocity, charge flux: what the step reads
+// charge and mass density, bulk velocity, charge flux (and on the E nodes, deposits_fluxE): what
+//  the step reads
 template<auto opts>
 void compute_moments(auto&& level)
 {

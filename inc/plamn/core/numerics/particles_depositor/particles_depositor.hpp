@@ -55,6 +55,10 @@ public:
                                                           1. - alpha);
                 interpolate.template particleToMesh<type>(pop.levelGhostParticlesNew(), layout,
                                                           pop.particleDensity(), pop.flux(), alpha);
+                interpolate.template fluxE_to_mesh<type>(pop.levelGhostParticlesOld(), layout,
+                                                         pop.fluxE(), 1. - alpha);
+                interpolate.template fluxE_to_mesh<type>(pop.levelGhostParticlesNew(), layout,
+                                                         pop.fluxE(), alpha);
             }
         });
         return *this;

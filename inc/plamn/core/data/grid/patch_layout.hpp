@@ -9,6 +9,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -23,11 +24,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-
-namespace plamn::core
-{
-enum class QtyCentering : std::uint8_t;
-} // namespace plamn::core
 
 namespace plamn::core
 {
@@ -109,6 +105,18 @@ template<auto o>
 MKN_KUL_FN_SIG_RET constexpr auto centering(PatchLayout<o> const&, auto const& qty) DAMN_ALL
 {
     return centering<PatchLayout<o>::dimension>(qty);
+}
+
+// qty on the moment nodes: primal along every direction (an E component there, E_z in 2D or E_y
+//  and E_z in 1D, is gathered with the moment weights)
+template<std::size_t dim, auto qty>
+MKN_KUL_FN_SIG_RET constexpr bool on_moment_nodes()
+{
+    constexpr auto c = centering<dim>(qty);
+    for (std::size_t d = 0; d < dim; ++d)
+        if (c[d] != QtyCentering::primal)
+            return false;
+    return true;
 }
 
 

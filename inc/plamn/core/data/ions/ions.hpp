@@ -56,6 +56,7 @@ namespace core
                   dict["nbrPopulations"].template to<std::size_t>())}
             , momentumTensor_{"momentumTensor", HybridQuantity::Tensor::M}
             , chargeFlux_{"chargeFlux", HybridQuantity::Vector::V}
+            , chargeFluxE_{"chargeFluxE", HybridQuantity::Vector::E}
         {
         }
 
@@ -74,6 +75,10 @@ namespace core
 
         MKN_KUL_FN_SIG_RET vecfield_type const& chargeFlux() const { return chargeFlux_; }
         MKN_KUL_FN_SIG_RET vecfield_type& chargeFlux() { return chargeFlux_; }
+
+        // sum_s q_s fluxE_s: the ion current on the E nodes, Ohm's (layouts depositing fluxE)
+        MKN_KUL_FN_SIG_RET vecfield_type const& chargeFluxE() const { return chargeFluxE_; }
+        MKN_KUL_FN_SIG_RET vecfield_type& chargeFluxE() { return chargeFluxE_; }
 
         MKN_KUL_FN_SIG_RET std::string static chargeDensityName() { return "chargeDensity"; }
         MKN_KUL_FN_SIG_RET std::string static massDensityName() { return "massDensity"; }
@@ -119,8 +124,8 @@ namespace core
         MKN_KUL_FN_SIG_RET bool isUsable() const
         {
             // not the momentum tensor: bound only when computed (plamn's computed quantities)
-            auto usable
-                = damn::core::isUsable(chargeDensity_, bulkVelocity_, massDensity_, chargeFlux_);
+            auto usable = damn::core::isUsable(chargeDensity_, bulkVelocity_, massDensity_,
+                                               chargeFlux_, chargeFluxE_);
             for (auto const& pop : populations_)
                 usable &= usable and pop.isUsable();
             return usable;
@@ -131,7 +136,7 @@ namespace core
         MKN_KUL_FN_SIG_RET bool isSettable() const
         {
             auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
-                                                   massDensity_, chargeFlux_);
+                                                   massDensity_, chargeFlux_, chargeFluxE_);
             for (auto const& pop : populations_)
                 settable = settable and pop.isSettable();
             return settable;
@@ -153,7 +158,7 @@ namespace core
         MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
         {
             return std::forward_as_tuple(bulkVelocity_, momentumTensor_, chargeDensity_,
-                                         massDensity_, chargeFlux_);
+                                         massDensity_, chargeFlux_, chargeFluxE_);
         }
 
 
@@ -185,6 +190,7 @@ namespace core
         std::vector<IonPopulation> populations_;
         tensorfield_type momentumTensor_;
         vecfield_type chargeFlux_;
+        vecfield_type chargeFluxE_;
     };
 
 } // namespace core
