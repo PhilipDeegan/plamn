@@ -5,23 +5,26 @@
 //  bookkeeping), as AoSMapped is AoS + CellMap. The columns' part: slots moved and written column
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
-#include "damn/core/memory/operators.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "mkn/kul/for.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_chunked.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #include "plamn/core/data/particles/particle.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 
-#include <tuple>
-#include <array>
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
+
+#include "mkn/gpu.hpp"
+#include "mkn/kul/for.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -265,8 +268,17 @@ private:
         // the scratch columns with at least the live ones' capacity: swapped in, the sort keeps
         //  the headroom (the initializer's reserve, growth) instead of an exact fit
         auto const capacity = std::max(slots_total, this->weight_.capacity());
+        auto const had      = this->scratch_.weight_.capacity();
         std::apply([&](auto&... c) { (c.reserve(capacity, false), ...); },
                    this->scratch_.as_tuple());
+        if constexpr (gpu)
+            if (this->scratch_.weight_.capacity() > had)
+            { // whole on the device: the headroom's pages are first touched there (a later resize
+              //  into them, e.g. the device sync's appends), not faulted in one by one
+                DAMN_WITH_MKN_GPU(std::apply(
+                    [](auto&... c) { (mkn::gpu::prefetch(c.data(), c.capacity()), ...); },
+                    this->scratch_.as_tuple()));
+            }
         this->scratch_.weight_.resize(slots_total, false);
         mkn::kul::for_N<dimension>([&](auto d) {
             this->scratch_.iCell_[d].resize(slots_total, false);

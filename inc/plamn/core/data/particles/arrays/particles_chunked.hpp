@@ -5,31 +5,33 @@
 // stale (sorted() false) after any change but resettle / insert / remove, until sort();
 //  GPU_UNIFIED sorts: the order within a cell is not deterministic
 
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/def.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/operators.hpp"
-#include "plamn/core/def.hpp"
-#include "plamn/core/data/particles/particle.hpp"
-#include "phlop/timing/scope.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "mkn/gpu/scan.hpp"
+#include "damn/core/operators.hpp"
+
 #include "mkn/gpu.hpp"
+#include "mkn/gpu/scan.hpp"
+#include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace plamn::core
 {
