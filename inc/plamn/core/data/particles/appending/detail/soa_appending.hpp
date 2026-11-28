@@ -3,10 +3,9 @@
 #define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_APPENDING
 
 #include "mkn/kul/for.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa.hpp"

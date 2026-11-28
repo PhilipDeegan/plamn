@@ -5,6 +5,7 @@
 #include "mkn/kul/for.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 

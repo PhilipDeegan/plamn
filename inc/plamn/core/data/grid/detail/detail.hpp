@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_GRID_DETAIL_DETAIL_HPP
 #define PLAMN_CORE_GRID_DETAIL_DETAIL_HPP
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/logger.hpp"
 

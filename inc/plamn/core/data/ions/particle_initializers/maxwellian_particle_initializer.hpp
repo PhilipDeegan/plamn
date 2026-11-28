@@ -4,7 +4,7 @@
 #include "damn/core/math/random.hpp"
 #include "mkn/kul/for.hpp"
 #include "damn/core/def.hpp"
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "damn/core/memory/span.hpp"
 #include "plamn/core/data/grid/coordinates.hpp"

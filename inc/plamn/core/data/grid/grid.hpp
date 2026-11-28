@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_DATA_GRID_GRID_BASE_HPP
 #define PLAMN_CORE_DATA_GRID_GRID_BASE_HPP
 
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "mkn/kul/for.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/field/field.hpp"

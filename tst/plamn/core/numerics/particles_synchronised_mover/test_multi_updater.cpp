@@ -8,6 +8,7 @@
 
 #include <stdexcept>
 #include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include "damn/core/sys/monitoring.hpp"
 #include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!

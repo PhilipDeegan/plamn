@@ -2,6 +2,7 @@
 #define PLAMN_CORE_NUMERICS_CONSTRAINED_TRANSPORT_UPWIND_CT_TRANSFORMER_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "mkn/kul/for.hpp"
 #include "plamn/core/data/grid/detail/detail.hpp"
@@ -33,7 +34,7 @@ struct UpwindCTTile
 
 
 // E on the edges by upwind constrained transport (UpwindCT), each component with an equation on
-//  its domain box, as PHARE's UpwindConstrainedTransport::operator() (ideal)
+//  its domain box (ideal)
 //  x, y, z: each face direction's vt, aL, aR, dL, dR (GodunovTransformer's outputs)
 //  untiled: the patch's fields, or one tile's views (on_tile)
 //  tiled:   every tile of the patch, CPU tile by tile, GPU one launch with a block per tile

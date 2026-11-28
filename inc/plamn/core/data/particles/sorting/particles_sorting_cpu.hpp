@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_SORTING_PARTICLES_SORTING_CPU_HPP
 
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/tuple.hpp"
 #include "mkn/kul/zip.hpp"
 

@@ -2,6 +2,7 @@
 #define PLAMN_CORE_NUMERICS_FINITE_VOLUME_FINITE_VOLUME_EULER_TRANSFORMER_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 
 #include "plamn/core/data/field/field_tiles.hpp"
@@ -26,8 +27,8 @@ struct FiniteVolumeEulerTile
 };
 
 
-// Unew = U - dt div(F) for one conserved field on its domain box (FiniteVolumeEuler per cell), as
-//  PHARE's FiniteVolumeEulerPerField; called per conserved quantity (rho, rhoV components, Etot)
+// Unew = U - dt div(F) for one conserved field on its domain box (FiniteVolumeEuler per cell);
+//  called per conserved quantity (rho, rhoV components, Etot)
 //  Fx, Fy, Fz: its face fluxes per direction (those of directions >= dim are not read)
 //  U and Unew may be the same field: a cell only reads its own U
 //  untiled: the patch's fields, or one tile's views (on_tile)

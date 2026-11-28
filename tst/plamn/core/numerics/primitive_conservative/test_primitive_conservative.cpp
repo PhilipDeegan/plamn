@@ -1,6 +1,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/env.hpp"
 

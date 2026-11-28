@@ -10,6 +10,7 @@
 #include "mkn/kul/for.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "plamn/core/def.hpp"
