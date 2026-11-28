@@ -11,6 +11,7 @@
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"

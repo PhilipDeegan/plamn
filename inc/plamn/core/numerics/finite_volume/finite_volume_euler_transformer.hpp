@@ -2,6 +2,7 @@
 #define PLAMN_CORE_NUMERICS_FINITE_VOLUME_FINITE_VOLUME_EULER_TRANSFORMER_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 
 #include "plamn/core/data/field/field_tiles.hpp"

@@ -4,9 +4,9 @@
 #include "damn/core/vector.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/core/def/damn_config.hpp"
-
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <vector>
 #include <cassert>
@@ -98,32 +98,31 @@ struct IndexerStorage<StorageMode::VECTOR, opts>
     : Indexer<IndexerOptions{opts.alloc_mode, StorageMode::SPAN}>
 {
     using View       = Indexer<IndexerOptions{opts.alloc_mode, StorageMode::SPAN}>;
-    using vec_helper = damn::Vector<std::size_t, opts.alloc_mode>;
-    using vec_t      = typename vec_helper::vector_t;
+    using vec_t      = damn::Vector<std::size_t, opts.alloc_mode>;
 
     IndexerStorage() = default;
 
     IndexerStorage(IndexerStorage const& other)
         : View{}
-        , vec_{vec_helper::from(other.vec_)}
+        , vec_{other.vec_}
     {
     }
 
     IndexerStorage(IndexerStorage&& other) noexcept
         : View{}
-        , vec_{vec_helper::from(std::move(other.vec_))}
+        , vec_{std::move(other.vec_)}
     {
     }
 
     IndexerStorage& operator=(IndexerStorage const& other)
     {
-        vec_helper::copy(vec_, other.vec_);
+        vec_ = other.vec_;
         return *this;
     }
 
     IndexerStorage& operator=(IndexerStorage&& other) noexcept
     {
-        vec_ = vec_helper::from(std::move(other.vec_));
+        vec_ = std::move(other.vec_);
         return *this;
     }
 

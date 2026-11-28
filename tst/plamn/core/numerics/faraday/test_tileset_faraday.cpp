@@ -8,6 +8,7 @@
 // #define DAMN_UNDEF_ASSERT
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/math.hpp"

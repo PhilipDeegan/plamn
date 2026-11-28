@@ -6,13 +6,10 @@
 #include "mkn/kul/for.hpp"
 #include "damn/core/sys/monitoring.hpp"
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
-
-#include "mkn/gpu.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
 #include "mkn/avx/def.hpp"
@@ -209,7 +206,7 @@ struct SoAVXVector
     using This                         = SoAVXVector<dim, alloc_mode>;
 
     template<typename Type>
-    using container_t = typename damn::Vector<Type, alloc_mode, 1>::vector_t;
+    using container_t = damn::Vector<Type, particle_allocation(alloc_mode)>;
 
     SoAVXVector() {}
 
@@ -232,10 +229,9 @@ struct SoAVXVector
         std::apply([](auto&... container) { ((container.clear()), ...); }, as_tuple());
     }
 
-    // damn::resize: past the capacity half as much again (appends grow a little each step)
     void resize(std::size_t const& size)
     {
-        std::apply([&](auto&... container) { ((damn::resize(container, size)), ...); }, as_tuple());
+        std::apply([&](auto&... container) { ((container.resize(size)), ...); }, as_tuple());
     }
 
     template<auto type>
@@ -249,19 +245,6 @@ struct SoAVXVector
                                               //  with thrust >= 2 (variadic cuda::std::tuple)
     std::array<container_t<double>, dim> delta_;
     std::array<container_t<double>, 3> v_;
-
-    template<typename V>
-    static auto& get_vec(V& v)
-    {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-        {
-            DAMN_WITH_MKN_GPU(return mkn::gpu::as_super(v));
-        }
-        else
-        {
-            return v;
-        }
-    }
 };
 
 
@@ -382,16 +365,14 @@ public:
              typename = std::enable_if_t<S == StorageMode::VECTOR>>
     void push_back(iterator_impl<Impl> const& iter)
     {
-        Super::get_vec(this->weight_).push_back(iter.weight());
+        this->weight_.push_back(iter.weight());
         auto const cell = iter.iCell();
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { Super::get_vec(this->iCell_[i]).push_back(cell[i]); });
-        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>([&](auto i) {
-            Super::get_vec(this->delta_[i]).push_back(iter.template delta<dimension, i>());
-        });
-        mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>([&](auto i) {
-            Super::get_vec(this->v_[i]).push_back(iter.template v<dimension, i>());
-        });
+            [&](auto i) { this->iCell_[i].push_back(cell[i]); });
+        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
+            [&](auto i) { this->delta_[i].push_back(iter.template delta<dimension, i>()); });
+        mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
+            [&](auto i) { this->v_[i].push_back(iter.template v<dimension, i>()); });
     }
 
 
@@ -399,14 +380,14 @@ public:
              typename = std::enable_if_t<S == StorageMode::VECTOR>>
     void push_back(Particle_t const& particle)
     {
-        Super::get_vec(this->weight_).push_back(particle.weight());
+        this->weight_.push_back(particle.weight());
         auto const cell = particle.iCell();
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { Super::get_vec(this->iCell_[i]).push_back(cell[i]); });
+            [&](auto i) { this->iCell_[i].push_back(cell[i]); });
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { Super::get_vec(this->delta_[i]).push_back(particle.delta()[i]); });
+            [&](auto i) { this->delta_[i].push_back(particle.delta()[i]); });
         mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { Super::get_vec(this->v_[i]).push_back(particle.v()[i]); });
+            [&](auto i) { this->v_[i].push_back(particle.v()[i]); });
     }
 
 
@@ -529,8 +510,7 @@ public:
         if (size > capacity())
             damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
 
-        std::apply([&](auto&... container) { ((damn::reserve(container, size)), ...); },
-                   as_tuple());
+        std::apply([&](auto&... container) { ((container.reserve(size)), ...); }, as_tuple());
     }
 
     template<typename Src>

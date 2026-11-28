@@ -5,6 +5,7 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/range.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"

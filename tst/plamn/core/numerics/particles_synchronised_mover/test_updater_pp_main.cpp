@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
 #include "damn/core/def/detail/mkn_avx.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include <memory>
 
 #define DAMN_UNDEF_ASSERT

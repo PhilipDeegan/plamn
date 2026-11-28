@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_DATA_FIELD_FIELD_TILES_HPP
 #define PLAMN_CORE_DATA_FIELD_FIELD_TILES_HPP
 
-#include "damn/core/vector.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/data/tiles/tile_set.hpp"
 #include "damn/core/data/tiles/tile_set_traversal.hpp"
@@ -10,7 +9,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/span.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "plamn/core/def.hpp"
 
 #include <tuple>
@@ -256,9 +255,8 @@ public:
         if (!Super::data())
             throw std::runtime_error("invalid state");
 
-        using vec_helper = damn::Vector<type, alloc_mode>;
         for (auto& tile : *this)
-            vec_helper::fill(tile().data(), tile().size(), 0);
+            std::fill(tile().data(), tile().data() + tile().size(), 0);
     }
 
     void fill(auto const v)
@@ -266,9 +264,8 @@ public:
         if (!Super::data())
             throw std::runtime_error("invalid state");
 
-        using vec_helper = damn::Vector<type, alloc_mode>;
         for (auto& tile : *this)
-            vec_helper::fill(tile().data(), tile().size(), v);
+            std::fill(tile().data(), tile().data() + tile().size(), v);
     }
 
     auto& operator()() DAMN_ALL

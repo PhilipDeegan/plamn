@@ -6,13 +6,13 @@
 #include "damn/core/memory/span.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/sys/monitoring.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/logger.hpp"
 #include "mkn/kul/assert.hpp"
 #include "mkn/kul/meta.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/cellmap.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <vector>
 #include <cstddef>
@@ -23,10 +23,6 @@
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>
-// #include "damn/core/geometry/point.hpp"
-// #include "damn/core/geometry/range.hpp"
-// #include "plamn/core/data/particles/particle.hpp"
-#include "mkn/gpu.hpp"
 
 namespace plamn::core
 {
@@ -137,13 +133,6 @@ class AoSVector
         return static_cast<std::size_t>(dist);
     }
 
-    std::uint8_t constexpr static alloc_impl()
-    {
-        if (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-            return 1;
-        return 0;
-    }
-
 public:
     auto static constexpr storage_mode = StorageMode::VECTOR;
     auto static constexpr alloc_mode   = opts.alloc_mode;
@@ -151,8 +140,10 @@ public:
 
     using Particle_t     = ParticleDefaults<opts.dim>::Particle_t;
     using value_type     = Particle_t;
-    using vec_helper     = damn::Vector<Particle_t, alloc_mode, alloc_impl()>;
-    using container_type = typename vec_helper::vector_t;
+    // device particles not constructed (kernels write them)
+    using container_type
+        = damn::Vector<Particle_t,
+                       damn::AllocationSpec{alloc_mode, alloc_mode == damn::AllocatorMode::CPU}>;
 
 
     AoSVector(AoSVector&& that)
@@ -165,13 +156,13 @@ public:
     AoSVector& operator=(AoSVector const& from) = default;
 
     AoSVector(std::size_t size = 0)
-        : particles_(vec_helper::make(size))
+        : particles_(size)
     {
     }
 
     template<typename Particle_t>
     AoSVector(std::size_t size, Particle_t const& particle)
-        : particles_(vec_helper::make(size, particle))
+        : particles_(size, particle)
     {
     }
 
@@ -192,9 +183,9 @@ public:
     {
         if (newSize > particles_.capacity())
             damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
-        damn::reserve(particles_, newSize);
+        particles_.reserve(newSize);
     }
-    void resize(std::size_t newSize) { damn::resize(particles_, newSize); }
+    void resize(std::size_t newSize) { particles_.resize(newSize); }
     // void shrink_to_fit() { particles_.shrink_to_fit(); }
 
 
@@ -228,14 +219,14 @@ public:
                                 particles_.begin() + last.curr_pos);
     }
 
-    Particle_t& emplace_back() { return get_vec(particles_).emplace_back(); }
+    Particle_t& emplace_back() { return particles_.constructing().emplace_back(); }
 
     Particle_t& emplace_back(Particle_t&& p)
     {
-        return get_vec(particles_).emplace_back(std::forward<Particle_t>(p));
+        return particles_.emplace_back(std::forward<Particle_t>(p));
     }
 
-    Particle_t& emplace_back(Particle_t const& p) { return get_vec(particles_).emplace_back(p); }
+    Particle_t& emplace_back(Particle_t const& p) { return particles_.emplace_back(p); }
 
     template<typename Src>
     auto& emplace_back(Src const& src, std::size_t const& idx)
@@ -252,17 +243,17 @@ public:
     template<typename... Args>
     Particle_t& emplace_back(double const& weight, Args const&... args)
     {
-        return get_vec(particles_).emplace_back(weight, args...);
+        return particles_.emplace_back(weight, args...);
     }
     template<typename... Args>
     Particle_t& emplace_back(double const& weight, Args&&... args)
     {
-        return get_vec(particles_).emplace_back(weight, args...);
+        return particles_.emplace_back(weight, args...);
     }
     template<typename... Args>
     Particle_t& emplace_back(Args&&... args)
     {
-        return get_vec(particles_).emplace_back(args...);
+        return particles_.emplace_back(args...);
     }
 
 
@@ -275,27 +266,14 @@ public:
             emplace_back(src[i + start]);
     }
 
-    void push_back(Particle_t const& p) { get_vec(particles_).push_back(p); }
-    void push_back(Particle_t&& p) { get_vec(particles_).push_back(std::forward<Particle_t>(p)); }
+    void push_back(Particle_t const& p) { particles_.push_back(p); }
+    void push_back(Particle_t&& p) { particles_.push_back(std::forward<Particle_t>(p)); }
 
     auto data() const DAMN_ALL { return particles_.data(); }
     auto data() DAMN_ALL { return particles_.data(); }
 
 protected:
     container_type particles_;
-
-    template<typename V>
-    static auto& get_vec(V& v)
-    {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-        {
-            DAMN_WITH_MKN_GPU(return mkn::gpu::as_super(v));
-        }
-        else
-        {
-            return v;
-        }
-    }
 };
 
 
