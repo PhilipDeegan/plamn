@@ -13,6 +13,7 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "mkn/kul/std/array.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cassert>
@@ -151,8 +152,7 @@ private:
         }
     }
 
-    typename damn::Vector<BoxCopy<dim, T>, alloc_mode>::vector_t items_
-        = damn::Vector<BoxCopy<dim, T>, alloc_mode>::make(0);
+    damn::Vector<BoxCopy<dim, T>, alloc_mode> items_;
     std::size_t total_ = 0;
     LevelFields<alloc_mode, T> zeros_;
 };

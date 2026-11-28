@@ -5,8 +5,7 @@
 //  bookkeeping), as AoSMapped is AoS + CellMap. The columns' part: slots moved and written column
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
-#include "damn/core/vector.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -15,6 +14,7 @@
 #include "plamn/core/data/particles/arrays/particles_chunked.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #include "plamn/core/data/particles/particle.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/gpu.hpp"
 
 #include <tuple>
@@ -198,7 +198,7 @@ public:
         auto const that_columns = that.as_tuple();
         mkn::kul::for_N<std::tuple_size_v<decltype(columns)>>([&](auto c) {
             auto& column = std::get<c>(columns);
-            damn::resize(column, offset + n);
+            column.resize(offset + n);
             damn::core::mem::copy<alloc_mode>(column.data() + offset,
                                               std::get<c>(that_columns).data(), n);
         });
@@ -268,7 +268,7 @@ private:
         //  the headroom (the initializer's reserve, growth) instead of an exact fit
         auto const capacity = std::max(slots_total, this->weight_.capacity());
         auto const had      = this->scratch_.weight_.capacity();
-        std::apply([&](auto&... c) { (damn::reserve(c, capacity, false), ...); },
+        std::apply([&](auto&... c) { (c.reserve(capacity, false), ...); },
                    this->scratch_.as_tuple());
         if constexpr (gpu)
             if (this->scratch_.weight_.capacity() > had)
@@ -278,12 +278,12 @@ private:
                     [](auto&... c) { (mkn::gpu::prefetch(c.data(), c.capacity()), ...); },
                     this->scratch_.as_tuple()));
             }
-        damn::resize(this->scratch_.weight_, slots_total, false);
+        this->scratch_.weight_.resize(slots_total, false);
         mkn::kul::for_N<dimension>([&](auto d) {
-            damn::resize(this->scratch_.iCell_[d], slots_total, false);
-            damn::resize(this->scratch_.delta_[d], slots_total, false);
+            this->scratch_.iCell_[d].resize(slots_total, false);
+            this->scratch_.delta_[d].resize(slots_total, false);
         });
-        mkn::kul::for_N<3>([&](auto d) { damn::resize(this->scratch_.v_[d], slots_total, false); });
+        mkn::kul::for_N<3>([&](auto d) { this->scratch_.v_[d].resize(slots_total, false); });
         auto const columns = [](auto& v) {
             return std::apply([](auto&... c) { return std::make_tuple(c.data()...); },
                               v.as_tuple());

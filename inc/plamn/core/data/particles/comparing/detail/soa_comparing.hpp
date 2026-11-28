@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_SOA_COMPARING
 #define PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_SOA_COMPARING
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/float.hpp"
 #include "mkn/kul/equality.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"

@@ -1,5 +1,6 @@
 
 #include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/meta.hpp"
 #include "mkn/kul/env.hpp"
 
@@ -276,8 +277,7 @@ struct MoveLevelGhostParticles<LayoutMode::AoS>
             p.iCell() = add_icell(p.iCell(), offsets[counter % offsets.size()]);
             ++counter;
         }
-        std::erase_if(particles.vector(),
-                      [&](auto const& p) { return not isIn(p.iCell(), ghost_box); });
+        erase_if(particles.vector(), [&](auto const& p) { return not isIn(p.iCell(), ghost_box); });
     }
 };
 
@@ -377,8 +377,8 @@ template<typename Particles, typename Box_t>
 auto split_into_domain(Particles& ghosts, Box_t const& domain_box)
 {
     auto domain = ghosts;
-    std::erase_if(domain.vector(), [&](auto const& p) { return not isIn(p.iCell(), domain_box); });
-    std::erase_if(ghosts.vector(), [&](auto const& p) { return isIn(p.iCell(), domain_box); });
+    erase_if(domain.vector(), [&](auto const& p) { return not isIn(p.iCell(), domain_box); });
+    erase_if(ghosts.vector(), [&](auto const& p) { return isIn(p.iCell(), domain_box); });
     return domain;
 }
 

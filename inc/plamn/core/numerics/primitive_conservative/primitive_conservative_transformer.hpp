@@ -2,6 +2,7 @@
 #define PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_TRANSFORMER_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 
 #include "plamn/core/data/grid/detail/detail.hpp"
@@ -30,7 +31,7 @@ struct ConvertTile
 
 
 // to_conservative: rho, V, B, P -> rhoV, Etot; to_primitive: rho, rhoV, B, Etot -> V, P
-//  per cell (ToConservative / ToPrimitive) on the ghost box of rho, as PHARE's converters
+//  per cell (ToConservative / ToPrimitive) on the ghost box of rho
 //  untiled: the patch's fields, or one tile's views (on_tile)
 //  tiled:   every tile of the patch, CPU tile by tile, GPU one launch with a block per tile
 class PrimitiveConservativeTransformer

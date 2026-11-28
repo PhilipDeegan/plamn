@@ -1,26 +1,20 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
 
-#include "damn/core/def/detail/mkn_avx.hpp"
 #include "damn/core/vector.hpp"
 #include "mkn/kul/for.hpp"
 #include "damn/core/sys/monitoring.hpp"
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/span.hpp"
-
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp"
-
-// #include "damn/core/memory/span.hpp"
-#include "mkn/gpu.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -191,16 +185,8 @@ struct SoAVector
     auto static constexpr alloc_mode   = alloc_mode_;
     auto static constexpr dimension    = dim;
 
-    std::uint8_t constexpr static alloc_impl()
-    {
-        if (alloc_mode_ == damn::AllocatorMode::GPU_UNIFIED)
-            return 1;
-        return DAMN_HAVE_MKN_AVX;
-    }
-
-
     template<typename Type>
-    using container_t = typename damn::Vector<Type, alloc_mode, alloc_impl()>::vector_t;
+    using container_t = damn::Vector<Type, particle_allocation(alloc_mode)>;
 
     SoAVector() {}
 
@@ -240,7 +226,7 @@ struct SoAVector
 
     void resize(std::size_t const& size) // each column as its allocator best grows
     {
-        std::apply([&](auto&... container) { ((damn::resize(container, size)), ...); }, as_tuple());
+        std::apply([&](auto&... container) { ((container.resize(size)), ...); }, as_tuple());
     }
 
     template<auto type>
@@ -258,19 +244,6 @@ struct SoAVector
     container_t<std::array<int, dim>> iCell_;
     container_t<std::array<double, dim>> delta_;
     container_t<std::array<double, 3>> v_;
-
-    template<typename V>
-    static auto& get_vec(V& v)
-    {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-        {
-            DAMN_WITH_MKN_GPU(return mkn::gpu::as_super(v));
-        }
-        else
-        {
-            return v;
-        }
-    }
 };
 
 
@@ -370,10 +343,10 @@ public:
     void push_back(Particle_t const& particle)
     {
         auto const& [w, i, d, v] = particle;
-        Super::get_vec(this->weight_).push_back(w);
-        Super::get_vec(this->iCell_).push_back(i);
-        Super::get_vec(this->delta_).push_back(d);
-        Super::get_vec(this->v_).push_back(v);
+        this->weight_.push_back(w);
+        this->iCell_.push_back(i);
+        this->delta_.push_back(d);
+        this->v_.push_back(v);
     }
 
 
@@ -382,10 +355,10 @@ public:
     template<typename Particle_t>
     auto emplace_back_zip(Particle_t const& particle)
     {
-        Super::get_vec(this->weight_).emplace_back(particle.weight());
-        Super::get_vec(this->iCell_).emplace_back(particle.iCell());
-        Super::get_vec(this->delta_).emplace_back(particle.delta());
-        Super::get_vec(this->v_).emplace_back(particle.v());
+        this->weight_.emplace_back(particle.weight());
+        this->iCell_.emplace_back(particle.iCell());
+        this->delta_.emplace_back(particle.delta());
+        this->v_.emplace_back(particle.v());
         return size() - 1; // an index: no Particle_t& to hand back
     }
 
@@ -407,10 +380,10 @@ public:
              typename = std::enable_if_t<S == StorageMode::VECTOR>>
     auto emplace_back(Particle_t const& particle)
     {
-        Super::get_vec(this->weight_).emplace_back(particle.weight());
-        Super::get_vec(this->iCell_).emplace_back(particle.iCell());
-        Super::get_vec(this->delta_).emplace_back(particle.delta());
-        Super::get_vec(this->v_).emplace_back(particle.v());
+        this->weight_.emplace_back(particle.weight());
+        this->iCell_.emplace_back(particle.iCell());
+        this->delta_.emplace_back(particle.delta());
+        this->v_.emplace_back(particle.v());
         return size() - 1; // an index: no Particle_t& to hand back
     }
 
@@ -422,7 +395,7 @@ public:
         auto this_tuple = as_tuple();
         auto that_tuple = src.as_tuple();
         mkn::kul::for_N<std::tuple_size_v<decltype(this_tuple)>>([&](auto vi) {
-            auto& vec            = Super::get_vec(std::get<vi>(this_tuple));
+            auto& vec            = std::get<vi>(this_tuple);
             auto const& that_vec = std::get<vi>(that_tuple);
             for (std::size_t i = 0; i < src.size(); ++i)
                 vec.emplace_back(that_vec[i]);
@@ -437,9 +410,8 @@ public:
     {
         auto this_tuple = as_tuple();
         auto that_tuple = src.as_tuple();
-        mkn::kul::for_N<std::tuple_size_v<decltype(this_tuple)>>([&](auto vi) {
-            Super::get_vec(std::get<vi>(this_tuple)).emplace_back(std::get<vi>(that_tuple)[idx]);
-        });
+        mkn::kul::for_N<std::tuple_size_v<decltype(this_tuple)>>(
+            [&](auto vi) { std::get<vi>(this_tuple).emplace_back(std::get<vi>(that_tuple)[idx]); });
     }
 
     template<typename... Args>
@@ -452,7 +424,7 @@ public:
             auto this_tuple = as_tuple();
             mkn::kul::for_N<std::tuple_size_v<decltype(arg_tuple)>>([&](auto ic) {
                 auto constexpr i = ic();
-                Super::get_vec(std::get<i>(this_tuple)).emplace_back(std::get<i>(arg_tuple));
+                std::get<i>(this_tuple).emplace_back(std::get<i>(arg_tuple));
             });
         }
 
@@ -470,8 +442,7 @@ public:
         if (size > capacity())
             damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
 
-        std::apply([&](auto&... container) { ((damn::reserve(container, size)), ...); },
-                   as_tuple());
+        std::apply([&](auto&... container) { ((container.reserve(size)), ...); }, as_tuple());
     }
 
     // template<typename Src>
