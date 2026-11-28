@@ -1,12 +1,10 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_DEF_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_DEF_HPP
 
-#include "damn/core/def/damn_config.hpp"
-
+#include "damn/core/memory/allocators.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/initializer/data_provider.hpp"
-
 #include "dict.hpp"
 
 #include <array>

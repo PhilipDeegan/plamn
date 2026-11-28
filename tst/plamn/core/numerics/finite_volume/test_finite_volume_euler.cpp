@@ -2,6 +2,7 @@
 // B's update is the hybrid's FaradayTransformer, on the MHD layout
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/env.hpp"
 
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"

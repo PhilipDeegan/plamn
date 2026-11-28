@@ -7,8 +7,9 @@
 //  copy push: mkn_xyz::MultiBoris borrows them instead of building its own each push). Rebuilt
 //  when the level's generation (a new decomposition) differs from the one they were made for
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "mkn/gpu.hpp"
 
 #if DAMN_HAVE_MKN_GPU
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -22,6 +23,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <utility>
 
 namespace plamn::solver
 {

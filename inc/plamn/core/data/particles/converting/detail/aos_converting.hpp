@@ -2,10 +2,9 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_AOS_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_AOS_CONVERTING
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
@@ -90,7 +89,8 @@ Dst ParticlesConverter<AoSTS, GPU_UNIFIED, AoS, CPU>::operator()( //
         auto& particles = tile();
         if (particles.size() == 0)
             continue;
-        damn::core::gpu::copy(out.data() + offset, particles.data(), particles.size());
+        damn::core::mem::copy<damn::Allocators::device>(out.data() + offset, particles.data(),
+                                                        particles.size());
         offset += particles.size();
     }
     return out;

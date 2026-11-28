@@ -12,6 +12,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_aos.hpp"
 #include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cstddef>
@@ -26,7 +27,7 @@ template<auto alloc_mode>
 struct ChunkContainers
 {
     template<typename T>
-    using type = typename damn::Vector<T, alloc_mode, 1>::vector_t;
+    using type = damn::Vector<T, particle_allocation(alloc_mode)>;
 };
 
 

@@ -9,7 +9,6 @@
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/math.hpp"
 #include "mkn/kul/for.hpp"
-#include "damn/core/vector.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/core/math/sort.hpp"
 #include "damn/core/memory/span.hpp"
@@ -20,8 +19,8 @@
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particle_translation_tracking.hpp"
-#include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <algorithm>
 #include <array>
@@ -190,12 +189,8 @@ public:
     using per_cell_particles           = Particles;
     using per_tile_particles           = Particles; // MultiBoris compatibility
 
-    template<typename T>
-    using vec_helper = typename Base::template vec_helper<T>;
-
-    using size_t_vector       = typename Base::size_t_vector;
-    using particle_vec_helper = vec_helper<Particle_t>;
-    using particle_vector     = typename particle_vec_helper::vector_t;
+    using size_t_vector   = Base::size_t_vector;
+    using particle_vector = Base::template vector_t<Particle_t>;
 
     using Base::box;
     using Base::ghost_box;
@@ -247,18 +242,6 @@ public:
         this->emplace_back(Particle_t{weight, args...});
     }
 
-    template<typename V>
-    static auto& get_vec(V& v)
-    {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-        {
-            DAMN_WITH_MKN_GPU(return mkn::gpu::as_super(v));
-        }
-        else
-        {
-            return v;
-        }
-    }
 
     void push_back(Particle_t&& p) { emplace_back(p); }
     void push_back(Particle_t const& p) { emplace_back(p); }
@@ -318,11 +301,7 @@ public:
     template<typename V>
     void static resize(V& v, std::size_t const& s, bool const& copy = true)
     {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-            DAMN_WITH_MKN_GPU(mkn::gpu::resize(v, s, copy));
-
-        else
-            v.resize(s);
+        v.resize(s, copy);
     }
 
     void static reserve(Particles& ps, std::size_t const& s, bool const& copy = true)
@@ -339,11 +318,7 @@ public:
         if (s > v.capacity())
             damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
 
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-            DAMN_WITH_MKN_GPU(mkn::gpu::reserve(v, s, copy));
-
-        else
-            v.reserve(s);
+        v.reserve(s, copy);
     }
 
 protected:

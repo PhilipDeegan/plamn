@@ -3,6 +3,7 @@
 // env: PLAMN_CELLS (level cells per direction), PLAMN_PPC, PLAMN_PUSHES, PLAMN_TIMESTEP, PLAMN_SEED
 
 #include "damn/amr/hierarchy.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
@@ -215,7 +216,7 @@ struct LevelRun
     static AoS_t in_box(AoS_t const& from, Box_t const& box)
     {
         auto out = from;
-        std::erase_if(out.vector(), [&](auto const& p) { return !isIn(Point_t{p.iCell()}, box); });
+        erase_if(out.vector(), [&](auto const& p) { return !isIn(Point_t{p.iCell()}, box); });
         return out;
     }
 
@@ -237,8 +238,7 @@ struct LevelRun
     {
         auto mine            = in_box(level_ghosts, grow(box, pgw));
         auto const elsewhere = damn::amr::owned_elsewhere(h, ln, box, static_cast<int>(pgw));
-        std::erase_if(mine.vector(),
-                      [&](auto const& p) { return isIn(Point_t{p.iCell()}, elsewhere); });
+        erase_if(mine.vector(), [&](auto const& p) { return isIn(Point_t{p.iCell()}, elsewhere); });
         return mine;
     }
 

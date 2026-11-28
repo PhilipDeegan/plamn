@@ -2,7 +2,7 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SELECTING_DETAIL_CHUNKED_SELECTING
 #define PLAMN_CORE_DATA_PARTICLES_SELECTING_DETAIL_CHUNKED_SELECTING
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/selecting/detail/def_selecting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/selecting/particles_selecting.hpp"

@@ -9,7 +9,7 @@
 #include "damn/core/vector.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include "plamn/core/data/particles/particles_def.hpp"
 
@@ -121,13 +121,13 @@ private:
     static auto box_list_(Boxes const& boxes)
     {
         using Box_t    = std::decay_t<typename Boxes::value_type>;
-        using Vector_t = typename damn::Vector<Box_t, alloc_mode>::vector_t;
+        using Vector_t = damn::Vector<Box_t, alloc_mode>;
         struct List
         {
             Vector_t boxes;
             auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
         };
-        List list{damn::Vector<Box_t, alloc_mode>::make(0)};
+        List list{};
         list.boxes.reserve(boxes.size());
         for (auto const& box : boxes)
             list.boxes.push_back(box);
@@ -168,7 +168,7 @@ private:
             mkn::kul::for_N<std::tuple_size_v<decltype(dst_columns)>>([&](auto c) {
                 auto& d       = std::get<c>(dst_columns);
                 auto const& s = std::get<c>(src_columns);
-                damn::resize(d, offset + n);
+                d.resize(offset + n);
                 damn::core::mem::copy<alloc_mode>(d.data() + offset, s.data() + from, n);
             });
         }
