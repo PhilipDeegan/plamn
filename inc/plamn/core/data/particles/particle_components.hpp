@@ -5,9 +5,8 @@
 //  layout, no copies: doc/core/data/particles/particle_components.md
 
 #include "damn/core/def.hpp"
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/strided_span.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include <array>

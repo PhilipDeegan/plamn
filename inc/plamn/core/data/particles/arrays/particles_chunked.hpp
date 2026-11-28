@@ -11,11 +11,11 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/operators.hpp"
-#include "damn/core/vector.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "phlop/timing/scope.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "mkn/gpu/scan.hpp"
 #include "mkn/gpu.hpp"
@@ -475,10 +475,10 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     std::size_t const n     = s.size();
     std::size_t const cells = shell.size();
 
-    damn::resize(s.starts_, cells, /*copy=*/false);
-    damn::resize(s.sizes_, cells, /*copy=*/false);
-    damn::resize(s.gaps_, cells, /*copy=*/false);
-    damn::resize(s.slots_, n, /*copy=*/false);
+    s.starts_.resize(cells, /*copy=*/false);
+    s.sizes_.resize(cells, /*copy=*/false);
+    s.gaps_.resize(cells, /*copy=*/false);
+    s.slots_.resize(n, /*copy=*/false);
 
     auto* const sizes   = s.sizes_.data();
     auto* const slots   = s.slots_.data();

@@ -28,8 +28,8 @@
 #include "phlop/timing/scope.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/operators.hpp"
-#include "damn/core/vector.hpp"
 #include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <string>
 #include <optional>
@@ -290,8 +290,8 @@ namespace detail
         std::size_t const n = src.size();
         if (n == 0)
             return;
-        damn::resize(src.slots_, n, /*copy=*/false);
-        damn::resize(src.counts_, 6, /*copy=*/false);
+        src.slots_.resize(n, /*copy=*/false);
+        src.counts_.resize(6, /*copy=*/false);
         auto* const fates  = src.slots_.data();
         auto* const counts = src.counts_.data(); // [1], [2]: movers; [4], [5]: cursors
         auto const columns = [](auto& ps) { return ColumnPointers<dim>::of(ps); };
@@ -464,8 +464,7 @@ void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
 
 // the moments of a patch's domain particles, reset first, to be completed by the border sums: as
 //  at level initialization, after mode all's push and the particle exchange, every particle on
-//  the patch owning its cell (PHARE's depositDomain after the exchange: leavers deposited once, by
-//  their new patch)
+//  the patch owning its cell (after the exchange: leavers deposited once, by their new patch)
 template<std::size_t dim, std::size_t interp_order>
 void deposit_domain(auto& ions, auto const& layout)
 {

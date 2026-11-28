@@ -3,6 +3,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS_EXPORTER
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/math.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
