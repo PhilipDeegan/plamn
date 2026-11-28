@@ -2,10 +2,9 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/for.hpp"
-#include "damn/core/memory/memory.hpp"
-
+#include "damn/core/memory/operators.hpp"
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa.hpp"

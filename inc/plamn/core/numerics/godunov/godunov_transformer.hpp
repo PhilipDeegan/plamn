@@ -2,6 +2,7 @@
 #define PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/geometry/box.hpp"
 #include "plamn/core/data/grid/detail/detail.hpp"

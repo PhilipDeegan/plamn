@@ -7,6 +7,7 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"

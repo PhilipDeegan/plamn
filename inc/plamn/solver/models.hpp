@@ -16,7 +16,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <format>
 #include <ranges>
 
 namespace plamn::solver

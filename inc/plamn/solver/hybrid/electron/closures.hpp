@@ -15,6 +15,7 @@
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
 #include "damn/core/operators.hpp"

@@ -38,10 +38,9 @@ public:
     using nd_array_t = damn::core::NdArrayVector<dim, T, /*c_order=*/true, alloc_mode>;
 
     template<typename T>
-    using vec_helper = damn::Vector<T, alloc_mode, 1>;
+    using vector_t = damn::Vector<T, particle_allocation(alloc_mode)>;
 
-    using size_t_vec_helper = vec_helper<std::size_t>;
-    using size_t_vector     = typename size_t_vec_helper::vector_t;
+    using size_t_vector = vector_t<std::size_t>;
 
     auto& box() const DAMN_ALL { return box_; }
     auto& ghost_box() const DAMN_ALL { return ghost_box_; }

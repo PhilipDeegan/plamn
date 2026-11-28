@@ -14,6 +14,7 @@
 #include <Python.h> // first, as python asks
 
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
 

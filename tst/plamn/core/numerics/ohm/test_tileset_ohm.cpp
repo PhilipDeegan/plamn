@@ -5,6 +5,7 @@
 #include "damn/core/def/phlop.hpp" // scope timing
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/math.hpp"

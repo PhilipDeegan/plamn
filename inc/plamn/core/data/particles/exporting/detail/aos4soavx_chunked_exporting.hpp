@@ -6,7 +6,7 @@
 //  with the rest of src's tail. Every operation ends in a resize, which unsorts: the offsets are
 //  rebuilt by the following on_moved / on_appended
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (isIn on its boxes)
 #include "damn/core/geometry/point.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
