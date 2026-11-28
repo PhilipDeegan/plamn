@@ -5,6 +5,7 @@
 #include "mkn/kul/for.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
@@ -27,6 +28,18 @@ class Point;
 
 namespace plamn::core
 {
+
+// particle columns' memory: on the device not constructed (kernels write every value), on the host
+//  aligned in AVX builds (the vectorised pushes' loads)
+auto constexpr particle_allocation(damn::AllocatorMode const mode)
+{
+    if (mode == damn::AllocatorMode::GPU_UNIFIED)
+        return damn::AllocationSpec{damn::Allocators::device, false};
+    if (damn::CompileOptions::WithMknAVX)
+        return damn::AllocationSpec{damn::Allocators::aligned};
+    return damn::AllocationSpec{damn::Allocators::cpu};
+}
+
 
 // a particle is in a box if its cell is
 template<typename Particle>

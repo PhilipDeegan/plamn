@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_CELLMAP_HPP
 
 #include "damn/core/data/ndarray/ndarray_view.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/damn_config.hpp" // IWYU pragma: keep
 #include "damn/core/logger.hpp"
 #include "damn/core/geometry/box.hpp"

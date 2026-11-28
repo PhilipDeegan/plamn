@@ -4,6 +4,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/data/field/field_box.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"

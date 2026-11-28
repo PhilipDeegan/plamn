@@ -2,13 +2,12 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_AOS_APPENDING
 #define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_AOS_APPENDING
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
@@ -124,7 +123,8 @@ void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::AoSPC, AM::GPU_UNIFIED>::oper
         auto& dst_arr        = dst(lix);
         auto const curr_size = dst_arr.size();
         Dst::resize(dst_arr, curr_size + size);
-        damn::core::gpu::copy(dst_arr.data() + curr_size, src.data() + src_start, size);
+        damn::core::mem::copy<damn::Allocators::device>(dst_arr.data() + curr_size,
+                                                        src.data() + src_start, size);
         src_start += size;
     };
 
