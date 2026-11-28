@@ -4,6 +4,7 @@
 #if DAMN_HAVE_THRUST
 
 #include "damn/core/exec/kernels.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 

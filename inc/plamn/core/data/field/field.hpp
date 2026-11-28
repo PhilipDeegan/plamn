@@ -3,6 +3,7 @@
 
 #include "damn/core/logger.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/meta.hpp"

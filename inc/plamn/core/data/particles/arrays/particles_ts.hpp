@@ -24,6 +24,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "mkn/gpu.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
 #include <tuple>
@@ -255,13 +256,6 @@ private:
 
     friend struct TileSetParticlesService;
 
-    std::uint8_t constexpr static alloc_impl()
-    {
-        if (Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-            return 1;
-        return 1;
-    }
-
 public:
     auto static constexpr dim          = Particles::dimension;
     auto static constexpr alloc_mode   = Particles::alloc_mode;
@@ -277,12 +271,12 @@ public:
     using per_tile_particles           = Particles;
 
     template<typename T>
-    using vec_helper = damn::Vector<T, alloc_mode, alloc_impl()>;
+    using vector_t = damn::Vector<T, particle_allocation(alloc_mode)>;
 
     template<typename T>
     using nd_array_t = damn::core::NdArrayVector<dim, T, c_order, alloc_mode>;
 
-    using size_t_vector = typename vec_helper<std::size_t>::vector_t;
+    using size_t_vector = vector_t<std::size_t>;
 
     using VecTile = ParticlesTile<Particles>;
     using SpnTile = ParticlesTile<PSpan_t>;
@@ -376,14 +370,6 @@ public:
         this->emplace_back(Particle_t{weight, args...});
     }
 
-    template<typename V>
-    static auto& get_vec(V& v)
-    {
-        if constexpr (damn::is_mkn_gpu_vector_v<std::decay_t<V>>)
-            DAMN_WITH_MKN_GPU(return mkn::gpu::as_super(v));
-        else
-            return v;
-    }
 
     void push_back(Particle_t&& p) { emplace_back(p); }
     void push_back(Particle_t const& p) { emplace_back(p); }
@@ -489,7 +475,7 @@ public:
     template<typename V>
     void static resize(V& v, std::size_t const& s, bool const& copy = true)
     {
-        damn::resize(v, s, copy);
+        v.resize(s, copy);
     }
 
     template<typename V>
@@ -498,7 +484,7 @@ public:
         if (s > v.capacity())
             damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
 
-        damn::reserve(v, s, copy);
+        v.reserve(s, copy);
     }
 
 

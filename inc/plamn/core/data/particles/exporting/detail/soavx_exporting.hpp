@@ -8,13 +8,14 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/vector.hpp"
 #include "mkn/kul/for.hpp"
-#include "damn/core/memory/memory.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "mkn/gpu/scan.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "mkn/gpu.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cstddef>
@@ -120,13 +121,13 @@ private:
     static auto box_list_(Boxes const& boxes)
     {
         using Box_t    = std::decay_t<typename Boxes::value_type>;
-        using Vector_t = typename damn::Vector<Box_t, alloc_mode>::vector_t;
+        using Vector_t = damn::Vector<Box_t, alloc_mode>;
         struct List
         {
             Vector_t boxes;
             auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
         };
-        List list{damn::Vector<Box_t, alloc_mode>::make(0)};
+        List list{};
         list.boxes.reserve(boxes.size());
         for (auto const& box : boxes)
             list.boxes.push_back(box);
@@ -145,8 +146,7 @@ private:
         auto constexpr static dim = Src::dimension;
         auto constexpr static gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
         using Columns_t           = SoAVXVector<dim, alloc_mode>;
-        using Slots_t =
-            typename damn::Vector<std::uint32_t, alloc_mode, /*no construct*/ 1>::vector_t;
+        using Slots_t = damn::Vector<std::uint32_t, damn::AllocationSpec{alloc_mode, false}>;
 
         std::size_t const n = src.size();
         if (n == 0)
@@ -154,9 +154,8 @@ private:
         // this thread's, never freed (GPU: the context may be gone at exit)
         thread_local auto* const scratch = new Columns_t{};
         thread_local auto* const slots_v = new Slots_t{};
-        damn::resize(*slots_v, n, /*copy=*/false);
-        std::apply([&](auto&... c) { (damn::resize(c, n, /*copy=*/false), ...); },
-                   scratch->as_tuple());
+        slots_v->resize(n, /*copy=*/false);
+        std::apply([&](auto&... c) { (c.resize(n, /*copy=*/false), ...); }, scratch->as_tuple());
 
         // the columns as plain pointer arrays (a kernel captures trivially copyable data only):
         //  the doubles (weight, delta, v), the ints (iCell)
@@ -251,7 +250,7 @@ private:
             mkn::kul::for_N<std::tuple_size_v<decltype(dst_columns)>>([&](auto c) {
                 auto& d       = std::get<c>(dst_columns);
                 auto const& s = std::get<c>(src_columns);
-                damn::resize(d, offset + n);
+                d.resize(offset + n);
                 damn::core::mem::copy<alloc_mode>(d.data() + offset, s.data() + from, n);
             });
         }

@@ -15,6 +15,7 @@
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
 #include "damn/core/operators.hpp"
@@ -359,7 +360,7 @@ void seed(core::hybrid::PolytropicClosure const& closure, auto& level, auto cons
 }
 
 // a level made or regridded at t from its coarser level, op: where (FieldRefiner, or Masked: the
-//  new cells): the entropy refined, not the pressure (PHARE's regrid)
+//  new cells): the entropy refined, not the pressure
 template<auto opts>
 void refine_state(core::hybrid::IsothermalClosure const&, auto&, auto const&, double)
 { // no state
@@ -400,7 +401,7 @@ void synchronize(core::hybrid::IsothermalClosure const&, auto&)
 }
 template<auto opts>
 void synchronize(core::hybrid::PolytropicClosure const&, auto& level)
-{ // Pe, primal as the moments: the fine nodes' values (PHARE's electronPressureSynchronizers_)
+{ // Pe, primal as the moments: the fine nodes' values
     static std::vector<damn::amr::LevelPair> const Pe{{"Pe", "Pe", ""}}; // built once
     level.coarsen(amr::MomentsCoarsener{}, Pe);
 }
