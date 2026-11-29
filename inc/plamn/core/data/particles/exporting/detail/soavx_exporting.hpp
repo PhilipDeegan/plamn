@@ -5,17 +5,19 @@
 //  flags, their scan for the slots, every column scattered), then moved to dst / dropped from the
 //  tail. GPU_UNIFIED partitions and moves on the device (kernels, device copies)
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/vector.hpp"
-#include "mkn/kul/for.hpp"
-#include "damn/core/memory/operators.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "mkn/gpu/scan.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "mkn/gpu.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
+#include "damn/core/vector.hpp"
+
+#include "mkn/gpu.hpp"
+#include "mkn/gpu/scan.hpp"
+#include "mkn/kul/for.hpp"
 
 #include <array>
 #include <cstddef>
