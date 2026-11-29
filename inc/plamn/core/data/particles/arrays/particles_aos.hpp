@@ -376,18 +376,8 @@ struct AoSParticles : public Super_<opts>
     auto end() const DAMN_ALL { return it(this, size()); }
     auto end() DAMN_ALL { return it(this, size()); }
 
+    auto copy(std::size_t const i) const DAMN_ALL { return particles_[i]; }
 
-    auto& weight(std::size_t i) const { return particles_[i].weight(); }
-    auto& weight(std::size_t i) { return particles_[i].weight(); }
-
-    auto& iCell(std::size_t const i) const DAMN_ALL { return particles_[i].iCell(); }
-    auto& iCell(std::size_t const i) DAMN_ALL { return particles_[i].iCell(); }
-
-    auto& delta(std::size_t i) const DAMN_ALL { return particles_[i].delta(); }
-    auto& delta(std::size_t i) DAMN_ALL { return particles_[i].delta(); }
-
-    auto& v(std::size_t i) const { return particles_[i].v(); }
-    auto& v(std::size_t i) DAMN_ALL { return particles_[i].v(); }
 
 
     auto data() const DAMN_ALL { return particles_.data(); }

@@ -693,7 +693,7 @@ void PCCrossTileCopyDAO<Particles>::copy_in() DAMN_ALL
         for (std::size_t i = 0; i < n_gaps; ++i)
         {
             auto const& gidx    = gaps[n_gaps - (1 + i)];
-            auto const& newcell = src.iCell(gidx);
+            auto const& newcell = src[gidx].iCell();
 
             if constexpr (type == ParticleType::LevelGhost)
                 if (not isIn(newcell, ps.ghost_box()))

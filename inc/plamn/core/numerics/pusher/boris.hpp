@@ -97,7 +97,7 @@ public:
         {
             auto& particles = rangeOut.array();
 
-            auto const local_em = interpolator(particles, emFields, layout, idx);
+            auto const local_em = interpolator.m2p(particles[idx], emFields, layout);
             accelerate_(particles, local_em, coef1, idx);
 
             try
@@ -140,10 +140,7 @@ private:
         for (auto inIdx = rangeIn.ibegin(), outIdx = rangeOut.ibegin(); inIdx < rangeIn.iend();
              ++inIdx, ++outIdx)
         {
-            outParticles.weight(outIdx) = inParticles.weight(inIdx);
-            outParticles.v(outIdx)      = inParticles.v(inIdx);
-            outParticles.delta(outIdx)  = inParticles.delta(inIdx);
-            outParticles.iCell(outIdx)  = inParticles.iCell(inIdx);
+            outParticles[outIdx] = inParticles[inIdx];
 
             auto out = outParticles.begin() + outIdx;
 
@@ -162,11 +159,11 @@ private:
 
             if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
             {
-                if (newCell != inParticles.iCell(inIdx))
+                if (newCell != inParticles[inIdx].iCell())
                     outParticles.change_icell(newCell, outIdx);
             }
             else
-                outParticles.iCell(outIdx) = newCell;
+                outParticles[outIdx].iCell() = newCell;
         }
     }
 
@@ -192,11 +189,11 @@ private:
 
         if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
         {
-            if (newCell != particles.iCell(idx))
+            if (newCell != particles[idx].iCell())
                 particles.change_icell(newCell, idx);
         }
         else
-            particles.iCell(idx) = newCell;
+            particles[idx].iCell() = newCell;
     }
 
     void static accelerate_(auto& particles, auto const& particleEB, double const coef1,

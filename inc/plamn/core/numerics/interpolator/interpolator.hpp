@@ -622,51 +622,6 @@ public:
 
 
 
-    inline auto m2p(auto const& particles, auto const& Em, auto const& layout,
-                    std::size_t idx) DAMN_ALL
-    {
-        using E_B_tuple = std::tuple<std::array<double, 3>, std::array<double, 3>>;
-        using Scalar    = HybridQuantity::Scalar;
-
-        auto& iCell = particles.iCell(idx);
-        auto& delta = particles.delta(idx);
-        indexAndWeights_<QtyCentering::dual>(layout, iCell, delta);
-        indexAndWeights_<QtyCentering::primal>(layout, iCell, delta);
-
-        auto indexWeights = std::forward_as_tuple(dual_startIndex_, dual_weights_,
-                                                  primal_startIndex_, primal_weights_);
-
-        E_B_tuple particle_EB;
-        auto& [pE, pB]        = particle_EB;
-        auto& [pEx, pEy, pEz] = pE;
-        auto& [pBx, pBy, pBz] = pB;
-
-        auto& [Ex, Ey, Ez] = Em.E();
-        auto& [Bx, By, Bz] = Em.B();
-
-        pEx = meshToParticle<Scalar::Ex>(Ex, layout, indexWeights);
-        pEy = meshToParticle<Scalar::Ey>(Ey, layout, indexWeights);
-        pEz = meshToParticle<Scalar::Ez>(Ez, layout, indexWeights);
-        pBx = meshToParticle<Scalar::Bx>(Bx, layout, indexWeights);
-        pBy = meshToParticle<Scalar::By>(By, layout, indexWeights);
-        pBz = meshToParticle<Scalar::Bz>(Bz, layout, indexWeights);
-
-        // DAMN_LOG_LINE_SS(to_string_with_precision(pEx, 22)
-        //                   << " " << to_string_with_precision(pEz, 22) << " "
-        //                   << to_string_with_precision(pBx, 22) << " "
-        //                   << to_string_with_precision(pBz, 22));
-        return particle_EB;
-    }
-
-    inline auto operator()(auto& particles, auto const& Em, auto const& layout,
-                           std::size_t idx) DAMN_ALL
-    {
-        return m2p(particles, Em, layout, idx);
-    }
-
-
-
-
     template<typename VecField, typename Field>
     void particleToMesh(auto const& particle, Field& particleDensity, VecField& flux,
                         damn::core::Box<int, dim> const amrBox, double coef = 1.) DAMN_ALL

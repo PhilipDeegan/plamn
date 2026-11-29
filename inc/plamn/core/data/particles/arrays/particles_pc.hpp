@@ -402,7 +402,7 @@ void PerCellVector<Particles>::sync_add_new()
         for (std::size_t gidx = 0; gidx < gaps_size; ++gidx)
         {
             auto const& idx   = gaps[gidx];
-            auto const& icell = real.iCell(idx);
+            auto const& icell = real[idx].iCell();
             if (not isIn(icell, ghost_box()))
                 continue; // left the ghost box (level ghost): the rm pass deletes it
             auto const newcell = local_cell(icell);
@@ -682,7 +682,7 @@ void PerCellSpan<Particles>::sync_add_new(locell_t const& bix) DAMN_ALL
     for (std::size_t i = 0; i < n_gaps; ++i)
     {
         auto const& gidx    = gaps[n_gaps - (1 + i)];
-        auto const& newcell = real.iCell(gidx);
+        auto const& newcell = real[gidx].iCell();
         if (not isIn(newcell, ghost_box()))
         { // outside this tile's storage: nowhere to append, still removed (left counts them)
             ++left;

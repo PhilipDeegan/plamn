@@ -820,7 +820,8 @@ struct CrossTileCopyDAO
         for (std::size_t i = 0; i < n_gaps; ++i)
         {
             auto const& gidx    = gaps[n_gaps - (1 + i)];
-            auto const& newcell = ps.local_tile_cell(real.iCell(gidx));
+            auto const amr_cell = real.copy(gidx).iCell();
+            auto const& newcell = ps.local_tile_cell(amr_cell);
             auto& ntile         = (*ps().at(newcell));
             auto& nparts        = ntile();
             auto const npidx    = next_index(nparts.size(), nparts.size_address());
@@ -828,7 +829,7 @@ struct CrossTileCopyDAO
             DAMN_ASSERT(&ntile != &tile);
             // ntile owns the new cell: its box for domain particles, a clamp-owned ghost cell
             //  for level ghosts
-            DAMN_ASSERT(ps().at(ps.local_cell(real.iCell(gidx))) == &ntile);
+            DAMN_ASSERT(ps().at(ps.local_cell(amr_cell)) == &ntile);
             nparts.assign(real, gidx, npidx);
             ++left;
         }

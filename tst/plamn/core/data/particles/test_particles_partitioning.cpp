@@ -112,7 +112,7 @@ TYPED_TEST(ParticlesDataTest, works)
 
     for (std::size_t i = 0; i < particles.size(); ++i)
     {
-        EXPECT_TRUE(isIn(particles.iCell(i), middle.ghost_box));
+        EXPECT_TRUE(isIn(particles[i].iCell(), middle.ghost_box));
     }
 
     auto before_size = particles.size();
@@ -124,11 +124,11 @@ TYPED_TEST(ParticlesDataTest, works)
     EXPECT_EQ(iterator.size(), std::pow(Test::box_size, dim) * Test::ppc);
 
     for (std::size_t i = 0; i < static_cast<std::size_t>(iterator.size()); ++i)
-        EXPECT_TRUE(isIn(particles.iCell(i), middle.box));
+        EXPECT_TRUE(isIn(particles[i].iCell(), middle.box));
 
     for (std::size_t i = iterator.size(); i < particles.size(); ++i)
     {
-        auto const& iCell = particles.iCell(i);
+        auto const& iCell = particles[i].iCell();
         EXPECT_TRUE(isIn(iCell, middle.ghost_box));
         EXPECT_TRUE(not isIn(iCell, middle.box));
     }
@@ -145,7 +145,7 @@ TYPED_TEST(ParticlesDataTest, worksVector)
 
     for (std::size_t i = 0; i < particles.size(); ++i)
     {
-        EXPECT_TRUE(isIn(particles.iCell(i), middle.ghost_box));
+        EXPECT_TRUE(isIn(particles[i].iCell(), middle.ghost_box));
     }
 
     auto before_size = particles.size();
@@ -159,11 +159,11 @@ TYPED_TEST(ParticlesDataTest, worksVector)
     EXPECT_EQ(iterator.size(), std::pow(Test::box_size, dim) * Test::ppc);
 
     for (std::size_t i = 0; i < static_cast<std::size_t>(iterator.size()); ++i)
-        EXPECT_TRUE(isIn(particles.iCell(i), middle.box));
+        EXPECT_TRUE(isIn(particles[i].iCell(), middle.box));
 
     for (std::size_t i = iterator.size(); i < particles.size(); ++i)
     {
-        auto const& iCell = particles.iCell(i);
+        auto const& iCell = particles[i].iCell();
         EXPECT_TRUE(isIn(iCell, middle.ghost_box));
         EXPECT_TRUE(not isIn(iCell, middle.box));
     }

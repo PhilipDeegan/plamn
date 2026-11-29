@@ -137,7 +137,7 @@ public:
         auto fv = flats.data();
         damn::kernel::launch(flats.size(), [=, cf = cell_flattener] DAMN_ALL() {
             auto idx          = damn::kernel::idx() + l;
-            fv[damn::kernel::idx()] = cf(ps.iCell(idx));
+            fv[damn::kernel::idx()] = cf(ps[idx].iCell());
         });
         thrust::device_vector<int> indices(flats.size());
         thrust::sequence(indices.begin(), indices.end());

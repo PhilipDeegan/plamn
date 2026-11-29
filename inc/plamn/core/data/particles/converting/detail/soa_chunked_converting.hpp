@@ -33,7 +33,7 @@ namespace detail
         if (!src.sorted())
         {
             for (std::size_t i = 0; i < src.size(); ++i)
-                if (src.weight(i) != 0) // not a gap
+                if (src.weight()[i] != 0) // not a gap
                     out.emplace_back(src.copy(i));
             return;
         }

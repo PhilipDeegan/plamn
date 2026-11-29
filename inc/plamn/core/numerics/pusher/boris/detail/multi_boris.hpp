@@ -527,7 +527,7 @@ struct MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
         if constexpr (is_soa(Particles_t::layout_mode))
             for (std::size_t i = 0; i < particles.size(); ++i)
             {
-                if (particles.weight(i) == 0) // SoAChunked's gaps
+                if (particles.weight()[i] == 0) // SoAChunked's gaps
                     continue;
                 auto particle = particles.copy(i);
                 fn(particle);
@@ -1850,7 +1850,7 @@ struct MultiBorisFunctors
         auto const each = pps()[tile_idx]().size() / ws;
 
         auto const one = [&] DAMN_ALL(std::size_t const pidx) {
-            per_any_particle(parts, layout, tracker(parts.iCell(pidx), tile_cell), pidx, em);
+            per_any_particle(parts, layout, tracker(parts[pidx].iCell(), tile_cell), pidx, em);
         };
 
         std::size_t pid = 0;

@@ -588,12 +588,12 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, particlesUntouchedInMomentOnlyMode)
         EXPECT_EQ(cpy.size(), original.size());
         for (std::size_t iPart = 0; iPart < original.size(); ++iPart)
         {
-            EXPECT_EQ(cpy.iCell(iPart)[0], original.iCell(iPart)[0]);
+            EXPECT_EQ(cpy[iPart].iCell()[0], original[iPart].iCell()[0]);
 
-            EXPECT_DOUBLE_EQ(cpy.delta(iPart)[0], original.delta(iPart)[0]);
+            EXPECT_DOUBLE_EQ(cpy[iPart].delta()[0], original[iPart].delta()[0]);
             for (std::size_t iDir = 0; iDir < 3; ++iDir)
             {
-                EXPECT_DOUBLE_EQ(cpy.v(iPart)[iDir], original.v(iPart)[iDir]);
+                EXPECT_DOUBLE_EQ(cpy[iPart].v()[iDir], original[iPart].v()[iDir]);
             }
         }
     };

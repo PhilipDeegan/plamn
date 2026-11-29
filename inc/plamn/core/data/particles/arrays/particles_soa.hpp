@@ -291,8 +291,7 @@ void SoAArray<dim, size_>::assign(Particles_t const& src, std::size_t const idx,
 {
     assert(dst < size_);
     assert(idx < src.size());
-    detail::write_particle<dim>(*this, dst, src.weight(idx), src.iCell(idx), src.delta(idx),
-                                src.v(idx));
+    assign(src.copy(idx), dst);
 }
 
 template<std::size_t dim, std::size_t size_>
@@ -359,23 +358,6 @@ public:
     This& operator=(This&& that)      = default;
     This& operator=(This const& that) = default;
 
-
-    auto& weight(std::size_t i) const DAMN_ALL { return weight_[i]; }
-    auto& weight(std::size_t i) DAMN_ALL { return weight_[i]; }
-
-    // per component storage: a copy, const so writing through it doesn't compile,
-    //  writers use iCell_[d][i]
-    std::array<int, dimension> const iCell(std::size_t i) const DAMN_ALL
-    {
-        return mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto d) { return iCell_[d][i]; });
-    }
-
-    auto& delta(std::size_t i) const DAMN_ALL { return delta_[i]; }
-    auto& delta(std::size_t i) DAMN_ALL { return delta_[i]; }
-
-    auto& v(std::size_t i) const DAMN_ALL { return v_[i]; }
-    auto& v(std::size_t i) DAMN_ALL { return v_[i]; }
 
     auto& weight() DAMN_ALL { return weight_; }
     auto& iCell() DAMN_ALL { return iCell_; }

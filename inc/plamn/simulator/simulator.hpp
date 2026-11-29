@@ -223,7 +223,7 @@ public:
                 return particles.nbr_particles();
             std::size_t n = 0;
             for (std::size_t i = 0; i < particles.size(); ++i)
-                n += particles.weight(i) != 0;
+                n += particles.copy(i).weight() != 0;
             return n;
         }
         else

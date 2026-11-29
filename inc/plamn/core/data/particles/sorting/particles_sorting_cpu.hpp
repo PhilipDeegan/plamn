@@ -214,12 +214,12 @@ public:
     {
         auto i          = l;
         auto j          = r;
-        auto const half = particles.iCell((l + r) / 2);
+        auto const half = particles.copy((l + r) / 2).iCell();
         do
         {
-            while (el_wise_less(particles.iCell(i), half))
+            while (el_wise_less(particles.copy(i).iCell(), half))
                 i++;
-            while (el_wise_gr8r(particles.iCell(j), half))
+            while (el_wise_gr8r(particles.copy(j).iCell(), half))
                 j--;
             if (i <= j)
             {

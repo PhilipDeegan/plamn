@@ -153,10 +153,10 @@ void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
     std::size_t kept = 0;
     for (std::size_t i = 0; i < levelGhost.size(); ++i)
     {
-        auto const cell = levelGhost.iCell(i);
+        auto const p     = levelGhost.copy(i);
+        auto const& cell = p.iCell();
         if (cells.owned(cell))
         {
-            auto const p = levelGhost.copy(i);
             if (!domain.insert(p))
             {
                 domain.push_back(p);
@@ -166,11 +166,11 @@ void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
         else if (cells.keep_level_ghost(cell))
         {
             if (kept != i)
-                levelGhost.assign(levelGhost.copy(i), kept);
+                levelGhost.assign(p, kept);
             ++kept;
         }
         else if (cells.to_patch_ghost(cell))
-            patchGhost.push_back(levelGhost.copy(i));
+            patchGhost.push_back(p);
     }
     levelGhost.resize(kept);
     if (appended)
