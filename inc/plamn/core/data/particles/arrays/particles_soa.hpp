@@ -114,51 +114,26 @@ struct ColumnsSpan : public Columns
     ColumnsSpan() = default;
 
     template<typename Src>
-    ColumnsSpan(Src&& src, std::size_t const& beg, std::size_t const& siz)
-    {
-        reset(src);
-        mkn::kul::apply(this->as_tuple(), [&](auto& column) { column += beg; });
-        size_ = siz;
-    }
+    ColumnsSpan(Src&& src, std::size_t const& beg, std::size_t const& siz);
 
     template<typename Src>
-    ColumnsSpan(Src&& src, std::size_t const& siz)
-        : ColumnsSpan{src, 0, siz}
-    {
-    }
+    ColumnsSpan(Src&& src, std::size_t const& siz);
 
     template<typename Src>
     ColumnsSpan(Src&& src)
         requires(!std::is_same_v<std::decay_t<Src>, ColumnsSpan> // not copies
                  and requires { is_soa(std::decay_t<Src>::layout_mode); }
-                 and is_soa(std::decay_t<Src>::layout_mode))
-        : ColumnsSpan{src, 0, src.size()}
-    {
-    }
+                 and is_soa(std::decay_t<Src>::layout_mode));
 
     auto size() const DAMN_ALL { return size_; }
     void clear() DAMN_ALL { size_ = 0; }
     void resize(std::size_t const& s) { size_ = s; }
-
     void pop_back() DAMN_ALL { --size_; }
     auto size_address() DAMN_ALL { return &size_; }
 
     // src's columns are vectors, arrays, or pointers if src is itself a span
     template<typename Src>
-    void reset(Src& src)
-    {
-        auto const data = [](auto& column) {
-            if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
-                return column;
-            else
-                return column.data();
-        };
-        auto self = this->as_tuple();
-        auto that = src.as_tuple();
-        mkn::kul::for_N<std::tuple_size_v<decltype(self)>>(
-            [&](auto i) { std::get<i>(self) = data(std::get<i>(that)); });
-        size_ = src.size();
-    }
+    void reset(Src& src);
 
     SIZE_T size_;
 };
@@ -174,29 +149,15 @@ struct ColumnsVector : public Columns
     using container_t = typename Columns::template column_t<T>;
 
     ColumnsVector() {}
-
-    // every column sized (std::array members can't be from a size directly)
-    ColumnsVector(std::size_t size) { resize(size); }
+    ColumnsVector(std::size_t size); // every column sized
 
     auto size() const DAMN_ALL { return this->weight_.size(); }
-
-    void pop_back()
-    {
-        mkn::kul::apply(this->as_tuple(), [](auto& column) { column.pop_back(); });
-    }
-
-    void clear()
-    {
-        mkn::kul::apply(this->as_tuple(), [](auto& column) { column.clear(); });
-    }
+    void pop_back();
+    void clear();
 
     // damn::resize_columns: past the capacity half as much again (appends grow a little each
     //  step), the columns' regrow copies queued before any old buffer is freed: one wait
-    void resize(std::size_t const& size)
-    {
-        std::apply([&](auto&... column) { damn::resize_columns(size, true, column...); },
-                   this->as_tuple());
-    }
+    void resize(std::size_t const& size);
 
     template<auto type>
     void on_appended()
@@ -220,35 +181,127 @@ struct SoAArray : public SoAColumns<dim, ArrayColumn<size_>>
 
     auto constexpr static size() { return size_; }
 
+    // particle idx of src into slot dst
     template<typename Particles_t>
-    void assign(Particles_t const& src, std::size_t const idx, std::size_t const dst) DAMN_ALL
-    {
-        assert(dst < size_);
-        assert(idx < src.size());
-        this->weight_[dst] = src.weight(idx);
-        auto const cell    = src.iCell(idx);
-        mkn::kul::for_N<dim>([&](auto vi) { this->iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { this->delta_[vi][dst] = src.delta(idx)[vi]; });
-        mkn::kul::for_N<3>([&](auto vi) { this->v_[vi][dst] = src.v(idx)[vi]; });
-    }
+    void assign(Particles_t const& src, std::size_t const idx, std::size_t const dst) DAMN_ALL;
 
+    // a particle into slot dst
     template<typename Particle_t>
-    void assign(Particle_t const& src, std::size_t const dst) DAMN_ALL
-    {
-        assert(dst < size_);
-        this->weight_[dst] = src.weight();
-        auto const cell    = src.iCell();
-        mkn::kul::for_N<dim>([&](auto vi) { this->iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { this->delta_[vi][dst] = src.delta()[vi]; });
-        mkn::kul::for_N<3>([&](auto vi) { this->v_[vi][dst] = src.v()[vi]; });
-    }
+    void assign(Particle_t const& src, std::size_t const dst) DAMN_ALL;
 
 #if DAMN_HAVE_THRUST
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
-
     auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 #endif
 };
+
+
+namespace detail
+{
+    // a column's first element: the pointer itself, or a container's data()
+    auto column_data(auto& column) DAMN_ALL
+    {
+        if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
+            return column;
+        else
+            return column.data();
+    }
+
+    template<std::size_t dim>
+    void write_particle(auto& columns, std::size_t const dst, double const weight, auto const& cell,
+                        auto const& delta, auto const& v) DAMN_ALL
+    {
+        columns.weight_[dst] = weight;
+        mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
+        mkn::kul::for_N<dim>([&](auto vi) { columns.delta_[vi][dst] = delta[vi]; });
+        mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
+    }
+} // namespace detail
+
+
+template<typename Columns, auto alloc_mode_>
+template<typename Src>
+ColumnsSpan<Columns, alloc_mode_>::ColumnsSpan(Src&& src, std::size_t const& beg,
+                                               std::size_t const& siz)
+{
+    reset(src);
+    mkn::kul::apply(this->as_tuple(), [&](auto& column) { column += beg; });
+    size_ = siz;
+}
+
+template<typename Columns, auto alloc_mode_>
+template<typename Src>
+ColumnsSpan<Columns, alloc_mode_>::ColumnsSpan(Src&& src, std::size_t const& siz)
+    : ColumnsSpan{src, 0, siz}
+{
+}
+
+template<typename Columns, auto alloc_mode_>
+template<typename Src>
+ColumnsSpan<Columns, alloc_mode_>::ColumnsSpan(Src&& src)
+    requires(!std::is_same_v<std::decay_t<Src>, ColumnsSpan>
+             and requires { is_soa(std::decay_t<Src>::layout_mode); }
+             and is_soa(std::decay_t<Src>::layout_mode))
+    : ColumnsSpan{src, 0, src.size()}
+{
+}
+
+template<typename Columns, auto alloc_mode_>
+template<typename Src>
+void ColumnsSpan<Columns, alloc_mode_>::reset(Src& src)
+{
+    auto self = this->as_tuple();
+    auto that = src.as_tuple();
+    mkn::kul::for_N<std::tuple_size_v<decltype(self)>>(
+        [&](auto i) { std::get<i>(self) = detail::column_data(std::get<i>(that)); });
+    size_ = src.size();
+}
+
+
+template<typename Columns, auto alloc_mode_>
+ColumnsVector<Columns, alloc_mode_>::ColumnsVector(std::size_t size)
+{
+    resize(size);
+}
+
+template<typename Columns, auto alloc_mode_>
+void ColumnsVector<Columns, alloc_mode_>::pop_back()
+{
+    mkn::kul::apply(this->as_tuple(), [](auto& column) { column.pop_back(); });
+}
+
+template<typename Columns, auto alloc_mode_>
+void ColumnsVector<Columns, alloc_mode_>::clear()
+{
+    mkn::kul::apply(this->as_tuple(), [](auto& column) { column.clear(); });
+}
+
+template<typename Columns, auto alloc_mode_>
+void ColumnsVector<Columns, alloc_mode_>::resize(std::size_t const& size)
+{
+    std::apply([&](auto&... column) { damn::resize_columns(size, true, column...); },
+               this->as_tuple());
+}
+
+
+template<std::size_t dim, std::size_t size_>
+template<typename Particles_t>
+void SoAArray<dim, size_>::assign(Particles_t const& src, std::size_t const idx,
+                                  std::size_t const dst) DAMN_ALL
+{
+    assert(dst < size_);
+    assert(idx < src.size());
+    detail::write_particle<dim>(*this, dst, src.weight(idx), src.iCell(idx), src.delta(idx),
+                                src.v(idx));
+}
+
+template<std::size_t dim, std::size_t size_>
+template<typename Particle_t>
+void SoAArray<dim, size_>::assign(Particle_t const& src, std::size_t const dst) DAMN_ALL
+{
+    assert(dst < size_);
+    detail::write_particle<dim>(*this, dst, src.weight(), src.iCell(), src.delta(), src.v());
+}
 
 
 
