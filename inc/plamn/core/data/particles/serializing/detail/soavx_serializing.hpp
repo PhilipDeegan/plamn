@@ -7,7 +7,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/serializing/detail/def_serializing.hpp"
 
-#include <stdexcept>
 #include <string>
 
 namespace plamn::core

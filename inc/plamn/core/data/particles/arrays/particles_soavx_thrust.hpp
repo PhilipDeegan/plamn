@@ -12,11 +12,6 @@
 #include <thrust/iterator/zip_iterator.h>
 #endif // DAMN_HAVE_THRUST
 
-#include <array>
-#include <cstddef>
-#include <tuple>
-#include <variant>
-
 
 namespace plamn::core
 {

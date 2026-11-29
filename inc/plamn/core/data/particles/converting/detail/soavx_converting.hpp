@@ -3,17 +3,12 @@
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CONVERTING
 
 #include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/for.hpp"
-#include "damn/core/memory/operators.hpp"
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
 
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
-#include <tuple>
-#include <utility>
 
 namespace plamn::core
 {

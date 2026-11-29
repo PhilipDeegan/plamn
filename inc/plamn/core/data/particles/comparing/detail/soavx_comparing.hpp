@@ -2,13 +2,9 @@
 #define PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_SOAVX_COMPARING
 
 #include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/float.hpp"
 #include "mkn/kul/equality.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
-
-#include <cstddef>
-#include <string>
 
 namespace plamn::core
 {

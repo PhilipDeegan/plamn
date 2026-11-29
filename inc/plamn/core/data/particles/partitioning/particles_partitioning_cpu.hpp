@@ -28,8 +28,7 @@ public:
         if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = SoAVXIteratorAdaptor;
-                auto it = Iterator_t::make(array);
+                using Iterator_t = SoAVXIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return isIn(Iterator_t::iCell(z), box); });
@@ -60,8 +59,7 @@ public:
         if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = SoAVXIteratorAdaptor;
-                auto it = Iterator_t::make(array);
+                using Iterator_t = SoAVXIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return !isIn(Iterator_t::iCell(z), box); });

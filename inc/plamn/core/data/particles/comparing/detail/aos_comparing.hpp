@@ -11,7 +11,6 @@
 // #include <format>
 
 #include <cstddef>
-#include <stdexcept>
 #include <string>
 #include <optional>
 

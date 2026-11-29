@@ -110,7 +110,7 @@ public:
     {
         using enum LayoutMode;
 
-if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
                 using Iterator_t = SoAVXIteratorAdaptor;

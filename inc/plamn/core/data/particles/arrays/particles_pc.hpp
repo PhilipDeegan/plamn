@@ -14,7 +14,6 @@
 #include "damn/core/memory/span.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-#include "mkn/kul/tuple.hpp"
 #include "damn/core/sys/monitoring.hpp"
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"

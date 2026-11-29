@@ -15,7 +15,6 @@
 // #include "plamn/core/data/particles/particle_packer.hpp"
 // #include "plamn/core/data/particles/converting/particles_converting.hpp"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <tuple>
@@ -44,8 +43,8 @@ template<auto type, typename Src, typename Dst>
 void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::GPU_UNIFIED>::operator()( //
     Src const& src, Dst& dst)
 {
-    ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::CPU>{}.template operator()<type>(
-        src, dst);
+    ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::CPU>{}.template operator()<type>(src,
+                                                                                              dst);
 }
 
 

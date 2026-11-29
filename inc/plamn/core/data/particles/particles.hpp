@@ -6,7 +6,6 @@
 #include "damn/core/logger.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/float.hpp"
-#include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "mkn/kul/equality.hpp"

@@ -2,8 +2,6 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DETAIL_HPP
 
 #include "mkn/kul/string.hpp"
-#include "mkn/kul/for.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_pc.hpp"
 #include "plamn/core/data/particles/arrays/particles_ts.hpp"
@@ -13,7 +11,6 @@
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx_chunked.hpp"
 #include "plamn/core/data/particles/arrays/particles_aos4soavx_chunked.hpp"
-
 #include "magic_enum/magic_enum.hpp"
 #include "magic_enum/magic_enum_switch.hpp"  // IWYU pragma: keep
 #include "magic_enum/magic_enum_utility.hpp" // IWYU pragma: keep
