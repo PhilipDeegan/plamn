@@ -625,7 +625,7 @@ TYPED_TEST(SoAExportingTest, partitionsAreStableAndMoveWholeParticles)
     auto constexpr opts = SimOpts{.dimension = dim};
     using Layout_t      = PLAMN_Types<opts>::Hybrid::Layout_t;
     using AoS_t         = ParticlesAoS<dim>;
-    using SoA_t       = Particles<ParticlesOptions{
+    using SoA_t         = Particles<ParticlesOptions{
         .dim = dim, .layout_mode = LayoutMode::SoA, .alloc_mode = TypeParam::alloc_mode}>;
 
     Layout_t const layout = *TestLayout<Layout_t>{std::uint32_t{5}};
