@@ -422,6 +422,13 @@ public:
             if (c >= n_cells or sizes[c] == 0) // the whole warp: n_cells * 32 threads
                 return;
             auto const lane = static_cast<std::uint32_t>(i % 32);
+#if MKN_GPU_ROCM
+            // wave64: the cell is one 32 lane half of the wavefront (the xor offsets stay in it),
+            //  the other half may be another cell or have returned
+            auto const mask = 0xffffffffull << (__lane_id() & 32);
+#else
+            std::uint32_t constexpr mask = 0xffffffff;
+#endif
 
             damn::core::Box<int, dim> nodes; // the cell's: [cell, cell + 1]
             {
@@ -481,7 +488,7 @@ public:
                 {
                     double const send = upper ? v[k] : v[k + h];
                     double const keep = upper ? v[k + h] : v[k];
-                    v[k]              = keep + __shfl_xor_sync(0xffffffff, send, h);
+                    v[k]              = keep + __shfl_xor_sync(mask, send, h);
                 }
             });
             if (lane >= n_values or v[0] == 0)
