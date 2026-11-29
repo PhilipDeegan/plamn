@@ -11,7 +11,7 @@
 namespace plamn::core
 {
 
-// tile by tile; SoAVX columns as a Particle copy, SoAVXChunked's gaps (weight 0) too
+// tile by tile; SoA columns as a Particle copy, SoAChunked's gaps (weight 0) too
 void for_each_particle(TiledParticles auto const& particles, auto&& fn)
 {
     for (auto const& tile : particles())
@@ -21,7 +21,7 @@ void for_each_particle(auto const& particles, auto&& fn)
     requires(!TiledParticles<decltype(particles)>)
 {
     for (std::size_t i = 0; i < particles.size(); ++i)
-        if constexpr (requires { particles.copy(i); }) // SoAVX columns: a Particle
+        if constexpr (requires { particles.copy(i); }) // SoA columns: a Particle
             fn(particles.copy(i));
         else
             fn(particles[i]);

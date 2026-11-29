@@ -285,9 +285,9 @@ void compare(auto const& layout, auto& ref, C& cmp)
     double diff = 1e-13; // 0.0000000000000011102230
     if constexpr (Particles_t::alloc_mode == GPU_UNIFIED)
         diff *= 1e2; // atomics: no order guaranteed
-    // else if constexpr (any_in(Particles_t::layout_mode, AoSTS, SoAVXTS))
+    // else if constexpr (any_in(Particles_t::layout_mode, AoSTS, SoATS))
     //     diff *= 1e1; // p2m op order diff
-    // else if constexpr (any_in(Particles_t::layout_mode, SoAVX))
+    // else if constexpr (any_in(Particles_t::layout_mode, SoA))
     //     diff *= 1e1; // not sure really
 
 
@@ -383,25 +383,25 @@ using Permutations_t = testing::Types< // ! notice commas !
 //      TestParam<1, LayoutMode::AoS>
 
 // DAMN_WITH_THRUST(
-//     ,TestParam<1, LayoutMode::SoAVX>
+//     ,TestParam<1, LayoutMode::SoA>
 // )
 
 //     ,TestParam<2, LayoutMode::AoS>
 
 // DAMN_WITH_THRUST(
-//     ,TestParam<2, LayoutMode::SoAVX>
+//     ,TestParam<2, LayoutMode::SoA>
 // )
 
      TestParam<3, LayoutMode::AoS>
     ,TestParam<3, LayoutMode::AoSMapped>
 
 DAMN_WITH_MKN_AVX(
-    // ,TestParam<3, LayoutMode::SoAVX>
+    // ,TestParam<3, LayoutMode::SoA>
 )
 
 
 DAMN_WITH_THRUST(
-    // ,TestParam<3, LayoutMode::SoAVX>
+    // ,TestParam<3, LayoutMode::SoA>
 )
 
 

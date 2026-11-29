@@ -207,7 +207,7 @@ struct LevelRun
     {
         using enum LayoutMode;
         if constexpr (Particles_t::layout_mode == AoS or Particles_t::layout_mode == AoSMapped
-                      or Particles_t::layout_mode == SoAVXChunked)
+                      or Particles_t::layout_mode == SoAChunked)
             append_particles<type>(src, dst);
         else
             append_particles<type>(convert_particles<ParticlesAoSMapped<dim>>(src, layout), dst);
@@ -543,15 +543,15 @@ using LevelPermutations_t = testing::Types< // ! notice commas !
    ,LevelParam<2, LayoutMode::AoS, Updater::parallel, true>
    ,LevelParam<2, LayoutMode::AoSCMTS, Updater::parallel, false>
    ,LevelParam<2, LayoutMode::AoSCMTS, Updater::parallel, true>
-   ,LevelParam<2, LayoutMode::SoAVXChunked, Updater::parallel, false>
-   ,LevelParam<2, LayoutMode::SoAVXChunked, Updater::parallel, true>
+   ,LevelParam<2, LayoutMode::SoAChunked, Updater::parallel, false>
+   ,LevelParam<2, LayoutMode::SoAChunked, Updater::parallel, true>
 DAMN_WITH_GPU( // on the device: mkn_xyz's updater, its tiled and flat GPU kernels
    // AoSPCTS on the device: off for now. The CUDA simulator (PantheonSim) loses its cell change
    //  registrations, it passes on NVIDIA GPUs: https://github.com/mkn/mkn.gpu/pull/44
 // ,LevelParam<2, LayoutMode::AoSPCTS, Updater::parallel, false, damn::AllocatorMode::GPU_UNIFIED>
 // ,LevelParam<2, LayoutMode::AoSPCTS, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
-   ,LevelParam<2, LayoutMode::SoAVX, Updater::parallel, false, damn::AllocatorMode::GPU_UNIFIED>
-   ,LevelParam<2, LayoutMode::SoAVX, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
+   ,LevelParam<2, LayoutMode::SoA, Updater::parallel, false, damn::AllocatorMode::GPU_UNIFIED>
+   ,LevelParam<2, LayoutMode::SoA, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
 )
 >;
 // clang-format on
@@ -709,13 +709,13 @@ using CrossingPermutations_t = testing::Types< // ! notice commas !
    ,LevelParam<2, LayoutMode::AoSCMTS, Updater::parallel, false>
    ,LevelParam<2, LayoutMode::AoSCMTS, Updater::parallel, true>
    ,LevelParam<3, LayoutMode::AoSCMTS, Updater::parallel, true>
-   ,LevelParam<2, LayoutMode::SoAVXChunked, Updater::parallel, false>
-   ,LevelParam<2, LayoutMode::SoAVXChunked, Updater::parallel, true>
+   ,LevelParam<2, LayoutMode::SoAChunked, Updater::parallel, false>
+   ,LevelParam<2, LayoutMode::SoAChunked, Updater::parallel, true>
 DAMN_WITH_GPU(
    // AoSPCTS on the device: off for now. The CUDA simulator (PantheonSim) loses its cell change
    //  registrations, it passes on NVIDIA GPUs: https://github.com/mkn/mkn.gpu/pull/44
 // ,LevelParam<2, LayoutMode::AoSPCTS, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
-   ,LevelParam<2, LayoutMode::SoAVX, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
+   ,LevelParam<2, LayoutMode::SoA, Updater::parallel, true, damn::AllocatorMode::GPU_UNIFIED>
 )
 >;
 // clang-format on

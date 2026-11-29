@@ -18,7 +18,7 @@
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #include "plamn/core/numerics/pusher/boris/basics.hpp" // IWYU pragma: keep (GPU builds' push)
 
 #include "interpolator.hpp"
@@ -265,12 +265,12 @@ public:
             throw std::runtime_error("fail");
     }
 
-    // stream: optional, GPU_UNIFIED SoAVX deposits on it (queued after prior work on it)
+    // stream: optional, GPU_UNIFIED SoA deposits on it (queued after prior work on it)
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
                         double coef = 1., auto&... stream)
-        requires(mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoS, LayoutMode::SoAVX,
-                                  LayoutMode::SoAVXChunked, LayoutMode::AoS4SoAVXChunked))
+        requires(mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoS, LayoutMode::SoA,
+                                  LayoutMode::SoAChunked, LayoutMode::AoS4SoAChunked))
     DAMN_ALL
     {
         auto constexpr static alloc_mode = Particles::alloc_mode;
@@ -278,10 +278,10 @@ public:
         // not atomic (level init, messenger ghosts): on the host, GPU_UNIFIED memory included
         if constexpr (alloc_mode == damn::AllocatorMode::CPU or !atomic_ops)
         {
-            if constexpr (is_soavx(Particles::layout_mode))
+            if constexpr (is_soa(Particles::layout_mode))
             {
 #if defined(MKN_WITH_MKN_AVX)
-                if constexpr (Particles::layout_mode == LayoutMode::SoAVXChunked
+                if constexpr (Particles::layout_mode == LayoutMode::SoAChunked
                               and alloc_mode == damn::AllocatorMode::CPU and interpOrder == 1)
                     if (particles.sorted() and coef == 1.)
                     {
@@ -291,10 +291,10 @@ public:
                     }
 #endif
                 for (auto const& it : particles)
-                    if (it.weight() != 0) // SoAVXChunked's gaps
+                    if (it.weight() != 0) // SoAChunked's gaps
                         interp_.particleToMesh(it, rhoP, flux, layout, coef);
             }
-            else if constexpr (Particles::layout_mode == LayoutMode::AoS4SoAVXChunked)
+            else if constexpr (Particles::layout_mode == LayoutMode::AoS4SoAChunked)
             {
 #if defined(MKN_WITH_MKN_AVX)
                 if constexpr (interpOrder == 1)
@@ -315,11 +315,10 @@ public:
         else if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
         {
             static_assert(atomic_ops, "GPU must be atomic");
-            if constexpr (is_soavx(Particles::layout_mode))
+            if constexpr (is_soa(Particles::layout_mode))
             {
 #if DAMN_HAVE_MKN_GPU_HW
-                if constexpr (Particles::layout_mode == LayoutMode::SoAVXChunked
-                              and interpOrder == 1)
+                if constexpr (Particles::layout_mode == LayoutMode::SoAChunked and interpOrder == 1)
                     if (particles.sorted()
                         and particles.size() >= warp_cell_min_ppc() * particles.shell().size())
                     {
@@ -329,11 +328,10 @@ public:
 #endif
                 // a thread per particle, loaded from the columns, global atomics
                 // plain views (basic::, device copyable), written through per thread copies
-                DAMN_WITH_MKN_GPU( //
-                    SoAVXConstSpanParticles<Particles::dimension, alloc_mode> const ps{
-                        particles};                   //
-                    auto rho_v  = untiled_view(rhoP); //
-                    auto flux_v = untiled_view(flux); //
+                DAMN_WITH_MKN_GPU(                                                               //
+                    SoAConstSpanParticles<Particles::dimension, alloc_mode> const ps{particles}; //
+                    auto rho_v  = untiled_view(rhoP);                                            //
+                    auto flux_v = untiled_view(flux);                                            //
                     damn::kernel::launch(stream..., ps.size(),
                                          [=] DAMN_ALL() {
                                              auto rho = rho_v;
@@ -378,7 +376,7 @@ public:
         return min;
     }
 
-    // sorted SoAVXChunked, interp 1: a warp per cell of the chunks' shell, whose particles all
+    // sorted SoAChunked, interp 1: a warp per cell of the chunks' shell, whose particles all
     //  deposit on the cell's 2^dim nodes. Each lane sums its share of them in registers (4 fields
     //  x 2^dim values), the warp reduce-scatters those (lane L ends with value L's total): one
     //  global atomic per field and node a cell, not a particle. Why and how:
@@ -393,7 +391,7 @@ public:
         std::uint32_t constexpr static n_values = 4 * n_nodes; // <= 32: one value a lane
         static_assert(n_values <= 32);
 
-        SoAVXConstSpanParticles<dim, Particles::alloc_mode> const ps{particles};
+        SoAConstSpanParticles<dim, Particles::alloc_mode> const ps{particles};
         auto const* const starts = particles.starts_data();
         auto const* const sizes  = particles.sizes_data();
         auto const shell         = particles.shell();
@@ -989,12 +987,12 @@ public:
         interp_(particles, momentumTensor, layout, mass);
     }
 
-    // SoAVX columns have no particle reference to iterate: deposited from an AoS buffer
+    // SoA columns have no particle reference to iterate: deposited from an AoS buffer
     //  loaded in batches, on the host (diagnostics only)
     template<auto type = ParticleType::Domain, typename Particles_t>
     void particleToMesh(Particles_t& particles, auto& momentumTensor, auto const& layout,
                         double mass = 1.)
-        requires(is_soavx(Particles_t::layout_mode))
+        requires(is_soa(Particles_t::layout_mode))
     {
         static constexpr std::size_t batch = 1024;
         using Buffer_t = Particles<ParticlesOptions{Particles_t::dimension, LayoutMode::AoS}>;

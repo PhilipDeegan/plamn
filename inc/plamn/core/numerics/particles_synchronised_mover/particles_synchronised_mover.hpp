@@ -180,7 +180,7 @@ void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
 
 // a layout's own post push step (is_synced_on_move): the chunks' resettle on the host
 template<typename Particles_t>
-    requires(Particles_t::layout_mode == LayoutMode::SoAVXChunked
+    requires(Particles_t::layout_mode == LayoutMode::SoAChunked
              and Particles_t::alloc_mode == damn::AllocatorMode::CPU)
 void synced_on_move(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
                     auto const& boxing)
@@ -236,7 +236,7 @@ namespace detail
         }
     };
 
-    // a SoAVX array's columns as plain pointers (device copyable: no tuple), from its
+    // a SoA array's columns as plain pointers (device copyable: no tuple), from its
     //  components (addresses only, nothing read on the host)
     template<std::size_t dim>
     struct ColumnPointers
@@ -346,7 +346,7 @@ namespace detail
 //  cell (PostMoveSyncCells' rules), the movers appended to their array, the rest left as gaps for
 //  the following sort (on_moved) to drop
 template<typename Particles_t>
-    requires(Particles_t::layout_mode == LayoutMode::SoAVXChunked
+    requires(Particles_t::layout_mode == LayoutMode::SoAChunked
              and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
 void synced_on_move(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
                     auto const& boxing)
@@ -765,7 +765,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::post_move_sync_(au
     {
         core::post_push_sync<spec>(pop.domainParticles(), pop.patchGhostParticles(),
                                    pop.levelGhostParticles(), patch_boxings);
-        if constexpr (Particles_t::layout_mode == LayoutMode::SoAVXChunked)
+        if constexpr (Particles_t::layout_mode == LayoutMode::SoAChunked)
         { // offsets stale after the push and the sync
             pop.domainParticles().template on_moved<ParticleType::Domain>();
             pop.patchGhostParticles().template on_moved<ParticleType::PatchGhost>();

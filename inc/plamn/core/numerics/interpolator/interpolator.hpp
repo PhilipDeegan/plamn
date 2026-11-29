@@ -744,7 +744,7 @@ public:
     {
         DAMN_LOG_START(3, "ParticleToMesh::operator()");
 
-        // SoAVX's iterators are thrust's zip iterators (thrust on the host too, see
+        // SoA's iterators are thrust's zip iterators (thrust on the host too, see
         //  damn/core/def/detail/thrust.hpp)
         auto begin = particles.begin();
         auto end   = particles.end();

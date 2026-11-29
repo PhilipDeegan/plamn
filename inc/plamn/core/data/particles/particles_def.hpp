@@ -54,40 +54,40 @@ MKN_KUL_FN_SIG_RET auto DAMN_ALL isIn(Particle const& particle,
 
 enum class LayoutMode : std::uint16_t {
     AoS = 0,
-    AoSMapped,    // 1
-    AoSCMTS,      // 2
-    AoSTS,        // 3 - tiled AoS (MHD only builds: tiled fields without particles)
-    AoSPC,        // 4
-    SoAVX,        // 5
-    SoAVXTS,      // 6
-    AoSPCTS,      // 7
-    SoAVXChunked, // 8 - SoAVX sorted by cell, per cell offsets (as AoSMapped: AoS + CellMap)
-    // 9 - AoS sorted by cell, per cell offsets, pushed staged as SoAVX blocks
-    AoS4SoAVXChunked,
+    AoSMapped,  // 1
+    AoSCMTS,    // 2
+    AoSTS,      // 3 - tiled AoS (MHD only builds: tiled fields without particles)
+    AoSPC,      // 4
+    SoA,        // 5
+    SoATS,      // 6
+    AoSPCTS,    // 7
+    SoAChunked, // 8 - SoA sorted by cell, per cell offsets (as AoSMapped: AoS + CellMap)
+    // 9 - AoS sorted by cell, per cell offsets, pushed staged as SoA blocks
+    AoS4SoAChunked,
 };
 
 bool constexpr is_tiled(LayoutMode lm)
 {
     using enum LayoutMode;
-    return mkn::kul::any_in(lm, AoSCMTS, AoSTS, SoAVXTS, AoSPCTS);
+    return mkn::kul::any_in(lm, AoSCMTS, AoSTS, SoATS, AoSPCTS);
 }
 
 // a tiled particle array, whatever its cv/ref: what the tile/untiled overloads branch on
 template<typename P>
 concept TiledParticles = is_tiled(std::decay_t<P>::layout_mode);
 
-// flat SoAVX columns, with or without per cell offsets
-bool constexpr is_soavx(LayoutMode lm)
+// flat SoA columns, with or without per cell offsets
+bool constexpr is_soa(LayoutMode lm)
 {
     using enum LayoutMode;
-    return mkn::kul::any_in(lm, SoAVX, SoAVXChunked);
+    return mkn::kul::any_in(lm, SoA, SoAChunked);
 }
 
 // sorted by cell in per cell chunks, gap slots (weight 0) between them (particles_chunked.hpp)
 bool constexpr is_chunked(LayoutMode lm)
 {
     using enum LayoutMode;
-    return mkn::kul::any_in(lm, SoAVXChunked, AoS4SoAVXChunked);
+    return mkn::kul::any_in(lm, SoAChunked, AoS4SoAChunked);
 }
 
 // for a forwarding constructor: a self-type first argument (e.g. a non-const This&) excluded,
@@ -243,8 +243,8 @@ Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const g
         return Particles_t{box, ghost_cells};
     else if constexpr (is_tiled(Particles_t::layout_mode))
         return Particles_t{box, ghost_cells};
-    else if constexpr (mkn::kul::any_in(Particles_t::layout_mode, AoSMapped, SoAVXChunked,
-                                        AoS4SoAVXChunked))
+    else if constexpr (mkn::kul::any_in(Particles_t::layout_mode, AoSMapped, SoAChunked,
+                                        AoS4SoAChunked))
     {
         // !!! TODO(cell-jump-limit): TEMPORARY margin, back to grow(box, ghost_cells) !!!
         int const ghosts = static_cast<int>(ghost_cells);

@@ -1,6 +1,6 @@
 // IWYU pragma: private, include "plamn/core/data/particles/converting/particles_converting.hpp"
-#ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CONVERTING
-#define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CONVERTING
+#ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
+#define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
 
 #include "damn/core/memory/allocators.hpp"
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
@@ -17,7 +17,7 @@ using enum damn::AllocatorMode;
 
 template<>
 template<typename Dst, typename Src, typename Layout>
-Dst ParticlesConverter<SoAVX, CPU, AoS, CPU>::operator()( //
+Dst ParticlesConverter<SoA, CPU, AoS, CPU>::operator()( //
     Src const& src, Layout const& layout)
 {
     auto out = make_particles<Dst>(layout);
@@ -32,4 +32,4 @@ Dst ParticlesConverter<SoAVX, CPU, AoS, CPU>::operator()( //
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CONVERTING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING */

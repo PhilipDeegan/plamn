@@ -430,7 +430,7 @@ void declare_particle_array(nb::module_& m, char const* name)
 
     if constexpr (plamn::core::HasComponents<Particles_t>)
     {
-        // a copy of particle i, whatever the layout (SoAVX holds no Particle to refer to)
+        // a copy of particle i, whatever the layout (SoA holds no Particle to refer to)
         particles.def("__getitem__", [](Particles_t& self, std::size_t const i) {
             if (i >= self.size())
                 throw nb::index_error();
@@ -465,7 +465,7 @@ void declare_particle_array(nb::module_& m, char const* name)
     else
     {
         using At_t = decltype(core::particle_at(std::declval<Particles_t&>(), std::size_t{}));
-        // a reference into the array, or a proxy by value (SoAVX's zip particle, thrust builds):
+        // a reference into the array, or a proxy by value (SoA's zip particle, thrust builds):
         //  nanobind's policies are tag objects of their own types, one registration per case
         auto const at = [](Particles_t& self, std::size_t const i) -> At_t {
             if (i >= self.size())

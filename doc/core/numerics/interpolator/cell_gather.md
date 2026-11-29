@@ -50,7 +50,7 @@ particle by particle order.
 
 Sorted arrays are deposited cell by cell:
 
-- **SoAVXChunked**: each chunk in blocks of `L` slots, with masked loads (past the chunk's end:
+- **SoAChunked**: each chunk in blocks of `L` slots, with masked loads (past the chunk's end:
   weight 0). Every particle is in its chunk's cell.
-- **AoS4SoAVXChunked**: a block of a chunk's particle structures is staged into lanes (past the
+- **AoS4SoAChunked**: a block of a chunk's particle structures is staged into lanes (past the
   chunk's end: weight 0, not live).

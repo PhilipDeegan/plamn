@@ -1,8 +1,8 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING
-#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING
+#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING
+#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING
 
-// SoAVX: untiled and untracked, particles leaving a box are partitioned over the zipped columns
-//  (thrust), then moved to dst / dropped from the tail. Needs thrust, as SoAVX iteration does
+// SoA: untiled and untracked, particles leaving a box are partitioned over the zipped columns
+//  (thrust), then moved to dst / dropped from the tail. Needs thrust, as SoA iteration does
 //  GPU_UNIFIED partitions and moves on the device (thrust::device, device copies)
 
 #include "damn/core/def/damn_config.hpp"
@@ -25,7 +25,7 @@ struct Box;
 } // namespace damn::core
 
 #if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/arrays/particles_soavx_thrust.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp"
 
 #include <thrust/partition.h>
 #include <thrust/execution_policy.h>
@@ -38,9 +38,9 @@ template<auto layout_mde, auto alloc_mde>
 struct ParticlesExporter;
 
 template<auto alloc_mde>
-struct ParticlesExporter<LayoutMode::SoAVX, alloc_mde>
+struct ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
-    auto constexpr static layout_mode = LayoutMode::SoAVX;
+    auto constexpr static layout_mode = LayoutMode::SoA;
     auto constexpr static alloc_mode  = alloc_mde;
 
     template<typename Src, std::size_t dim>
@@ -138,7 +138,7 @@ private:
     static std::size_t partition_([[maybe_unused]] auto& src, [[maybe_unused]] auto const keep)
     {
 #if DAMN_HAVE_THRUST
-        using Iterator_t = SoAVXIteratorAdaptor;
+        using Iterator_t = SoAIteratorAdaptor;
         auto const it    = Iterator_t::make(src);
         auto const pred  = [=] DAMN_ALL(auto&& z) { return keep(Iterator_t::iCell(z)); };
         auto const pivot = [&]() {
@@ -150,7 +150,7 @@ private:
         return static_cast<std::size_t>(std::distance(it, pivot));
 #else
         static_assert(mkn::kul::dependent_false_v<decltype(src)>,
-                      "SoAVX partitioning needs thrust (on the host too: damn's tpp/cccl)");
+                      "SoA partitioning needs thrust (on the host too: damn's tpp/cccl)");
         return 0;
 #endif
     }
@@ -176,15 +176,15 @@ private:
     }
 };
 
-// SoAVXChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
+// SoAChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
 //  are rebuilt by the following on_moved / on_appended
 template<auto alloc_mde>
-struct ParticlesExporter<LayoutMode::SoAVXChunked, alloc_mde>
-    : public ParticlesExporter<LayoutMode::SoAVX, alloc_mde>
+struct ParticlesExporter<LayoutMode::SoAChunked, alloc_mde>
+    : public ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
-    auto constexpr static layout_mode = LayoutMode::SoAVXChunked;
+    auto constexpr static layout_mode = LayoutMode::SoAChunked;
 };
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING */

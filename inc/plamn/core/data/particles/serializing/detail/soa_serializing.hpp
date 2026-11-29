@@ -1,6 +1,6 @@
 // IWYU pragma: private, include "plamn/core/data/particles/serializing/particles_serializing.hpp"
-#ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING
-#define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING
+#ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
+#define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
 
 #include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/for.hpp"
@@ -15,19 +15,17 @@ namespace plamn::core
 using enum LayoutMode;
 using enum damn::AllocatorMode;
 
-// SoAMapped
 template<>
 template<typename Src>
-void ParticlesSerializer<LayoutMode::SoAVX, CPU>::operator()(std::string const& file_name,
-                                                             Src const& src)
+void ParticlesSerializer<LayoutMode::SoA, CPU>::operator()(std::string const& file_name,
+                                                           Src const& src)
 {
 }
 
 
 template<>
 template<typename Dst, typename Src>
-void ParticlesDeserializer<LayoutMode::SoAVX, CPU>::operator()(std::string const& file_name,
-                                                               Dst& dst)
+void ParticlesDeserializer<LayoutMode::SoA, CPU>::operator()(std::string const& file_name, Dst& dst)
 {
     using enum LayoutMode;
 
@@ -45,4 +43,4 @@ void ParticlesDeserializer<LayoutMode::SoAVX, CPU>::operator()(std::string const
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING */

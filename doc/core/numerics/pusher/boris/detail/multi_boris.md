@@ -36,16 +36,16 @@ so they run in one task; different tiles are independent.
 | AoSPCTS | tiled: an AoS per cell per tile. The GPU COPY goes through `move_rest`: only flat tiles have a push and deposit GPU kernel |
 | AoSCMTS | tiled: flat, cell-mapped |
 | AoSTS, AoSMapped | tiled: flat |
-| AoS | untiled and untracked: leavers are partitioned out after the push (`post_move_sync`). On GPU_UNIFIED SoAVX, REF and COPY run on the device, a thread per particle, with global atomics |
-| SoAVX | as AoS: leavers are sorted or partitioned out after the push; the AoS backend branches where SoAVX cannot be pushed in place |
-| SoAVXChunked | as SoAVX, the offsets rebuilt after the post push sync (`on_moved`); on the CPU its own batched patch loop (below), on the GPU the flat backend's |
-| AoS4SoAVXChunked | staged through SoAVX arrays (below) |
+| AoS | untiled and untracked: leavers are partitioned out after the push (`post_move_sync`). On GPU_UNIFIED SoA, REF and COPY run on the device, a thread per particle, with global atomics |
+| SoA | as AoS: leavers are sorted or partitioned out after the push; the AoS backend branches where SoA cannot be pushed in place |
+| SoAChunked | as SoA, the offsets rebuilt after the post push sync (`on_moved`); on the CPU its own batched patch loop (below), on the GPU the flat backend's |
+| AoS4SoAChunked | staged through SoA arrays (below) |
 
 The per tile functors (`MultiBorisFunctors`) are shared by the CPU and the GPU and by every
 dispatch. The per tile containers differ per layout, so each is handled by its own
 `requires(layout)` overload.
 
-## SoAVXChunked on the CPU: batched in phases
+## SoAChunked on the CPU: batched in phases
 
 The CPU patch loop works in phases over a block of particles (load and half step; m2p,
 accelerate and half step; deposit or store back), rather than the flat backend's load, push and
@@ -91,12 +91,12 @@ stay in registers. The block is inlined into each call site, where `g` and the w
 to be null or not; otherwise gcc keeps one copy that tests them, about 9% slower on the coupled
 case.
 
-## AoS4SoAVXChunked: staged pushes
+## AoS4SoAChunked: staged pushes
 
-An AoS sorted by cell (`particles_aos4soavx_chunked.hpp`), pushed as SoAVXChunked's
+An AoS sorted by cell (`particles_aos4soa_chunked.hpp`), pushed as SoAChunked's
 `batched_avx`:
 
-- a cell's run of particles (contiguous) is staged into a SoAVXArray, `stage_size` slots at a
+- a cell's run of particles (contiguous) is staged into a SoAArray, `stage_size` slots at a
   time, transposed 8 at a time;
 - pushed there (`boris::avx::Push`: the cell's gather loaded once, its deposit window);
 - written back: in REF the live slots, with the crossings recorded against the array's slots;

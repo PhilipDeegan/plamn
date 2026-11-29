@@ -26,9 +26,9 @@ A layout with `components()` also gives checkpoints its columns (`for_each_colum
 Between patches, particles move through damn's cell_items hooks (`damn/amr/cell_items.hpp`):
 `pack_items`, `unpack_items`, `append_items_from` (the same without the bytes) and `read_items`
 (refine's coarse particles, to be split). Two layout families have their own hooks; unsorted
-layouts (`AoS`, `SoAVX`), for tests and benchmarks, take damn's default, a scan of every item.
+layouts (`AoS`, `SoA`), for tests and benchmarks, take damn's default, a scan of every item.
 
-### Columns: `SoAVXChunked` (host memory)
+### Columns: `SoAChunked` (host memory)
 
 Moved column by column. The bytes:
 
@@ -40,7 +40,7 @@ Moved column by column. The bytes:
 - A selection is the layout's own, as index ranges (see
   [particles_selecting.md](../core/data/particles/selecting/particles_selecting.md)): each range
   is copied per column straight into damn's per peer buffer, no intermediate copy.
-- Appends are column wise; a `SoAVXChunked` array that is sorted with slack takes arrivals into
+- Appends are column wise; a `SoAChunked` array that is sorted with slack takes arrivals into
   its chunks' gaps, one at a time, and the rest are appended and sorted once after all of them
   (`items_appended`).
 - A resource over `Particles const` (a read only source, see `particle_access.hpp`) packs too.
@@ -48,7 +48,7 @@ Moved column by column. The bytes:
   are taken before the resize (into a per thread `damn::core::scratch` buffer), and the columns
   are read after it.
 
-### Structures: `AoSMapped`, `AoS4SoAVXChunked` (host memory)
+### Structures: `AoSMapped`, `AoS4SoAChunked` (host memory)
 
 Moved as whole particle structures. The bytes: `n` (`std::uint64_t`), then the `n` structures.
 
@@ -61,7 +61,7 @@ Moved as whole particle structures. The bytes: `n` (`std::uint64_t`), then the `
 
 ### Chunked layouts
 
-`SoAVXChunked` leaves gaps in its chunks, marked by a zero weight; iteration and selection skip
+`SoAChunked` leaves gaps in its chunks, marked by a zero weight; iteration and selection skip
 them. `items_appended` sorts an array once after a copy or regrid appended to it (only if it was
 appended to, not only inserted into its gaps).
 

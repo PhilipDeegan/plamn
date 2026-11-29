@@ -1,6 +1,6 @@
 // IWYU pragma: private, include "plamn/core/data/particles/appending/particles_appending.hpp"
-#ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_APPENDING
-#define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_APPENDING
+#ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_APPENDING
+#define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_APPENDING
 
 #include "mkn/kul/for.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -8,7 +8,7 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
 
 // #include "plamn/core/data/particles/particles.hpp"
@@ -29,7 +29,7 @@ using AM = damn::AllocatorMode;
 
 template<>
 template<auto type, typename Src, typename Dst>
-void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::CPU>::operator()( //
+void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoA, AM::CPU>::operator()( //
     Src const& src, Dst& dst)
 {
     dst.reserve(dst.size() + src.size());
@@ -40,17 +40,17 @@ void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::CPU>::operator()( 
 // unified memory columns, appended on the host as for CPU
 template<>
 template<auto type, typename Src, typename Dst>
-void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::GPU_UNIFIED>::operator()( //
+void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoA, AM::GPU_UNIFIED>::operator()( //
     Src const& src, Dst& dst)
 {
-    ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVX, AM::CPU>{}.template operator()<type>(src,
-                                                                                              dst);
+    ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoA, AM::CPU>{}.template operator()<type>(src,
+                                                                                            dst);
 }
 
 
 template<>
 template<auto type, typename Src, typename Dst>
-void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVXTS, AM::CPU>::operator()( //
+void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoATS, AM::CPU>::operator()( //
     Src const& src, Dst& dst)
 {
     static constexpr std::uint8_t N = 128;
@@ -81,7 +81,7 @@ void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVXTS, AM::CPU>::operator()
         src_start += S;
     };
 
-    SoAVXArray<Src::dimension, N> tmp;
+    SoAArray<Src::dimension, N> tmp;
 
     auto finish = [&](auto const lix, auto const size) {
         auto& particles       = dst(lix);
@@ -113,4 +113,4 @@ void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoAVXTS, AM::CPU>::operator()
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_APPENDING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_APPENDING */

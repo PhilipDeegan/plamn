@@ -42,7 +42,7 @@ MKN_KUL_FN_SIG_RET std::vector<std::string> restart_names(HybridModel<opts> cons
     return names;
 }
 
-// around a restart's writing (writing: true before, false after). SoAVXChunked: the particles
+// around a restart's writing (writing: true before, false after). SoAChunked: the particles
 //  written without the domains' gaps, laid out again after, as loading does (the same memory
 //  order then on both sides of a restart)
 template<auto opts>
@@ -69,7 +69,7 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
         {
             if constexpr (requires { pop.domainParticles().remap(); })
                 pop.domainParticles().remap();
-            if constexpr (requires { pop.domainParticles().compact(); }) // SoAVXChunked
+            if constexpr (requires { pop.domainParticles().compact(); }) // SoAChunked
                 pop.domainParticles().sort(); // the gaps as at initialization
         }
     });

@@ -1,4 +1,4 @@
-// the device deposit of one SoAVXChunked GPU_UNIFIED patch's domain particles: untiled, a thread
+// the device deposit of one SoAChunked GPU_UNIFIED patch's domain particles: untiled, a thread
 //  per particle into the patch fields with global atomics (the simulator's), against kernels over
 //  windows of the same untiled, cell sorted, particles (a window: a box of cells, its particles
 //  the cells' chunks; no tiled layout, no window fields):
@@ -85,13 +85,13 @@ struct TileDeposit
     auto constexpr static ref_opts = SimOpts{.dimension = dim, .interp_order = interp};
     auto constexpr static opts     = SimOpts{.dimension    = dim,
                                              .interp_order = interp,
-                                             .layout_mode  = LayoutMode::SoAVXChunked,
+                                             .layout_mode  = LayoutMode::SoAChunked,
                                              .alloc_mode   = alloc};
     using RefTypes                 = PLAMN_Types<ref_opts>::Hybrid;
     using Layout_t                 = PLAMN_Types<opts>::Hybrid::Layout_t;
     using Interpolator_t           = Interpolator<dim, interp, /*atomic=*/true>;
     using Box_t                    = damn::core::Box<int, dim>;
-    using Span_t                   = SoAVXConstSpanParticles<dim, alloc>;
+    using Span_t                   = SoAConstSpanParticles<dim, alloc>;
 
     // nodes a particle of a window's cells deposits on, beyond its cells: interp on either side,
     //  one more above (primal)

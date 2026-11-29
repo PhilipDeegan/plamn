@@ -1,5 +1,5 @@
 // chunks per cell with free slots between them, so particles change cells without a full sort
-// (PLAMN_GAPS_LAYOUT: the layout, default SoAVXChunked). Cells are changed by hand, as a push
+// (PLAMN_GAPS_LAYOUT: the layout, default SoAChunked). Cells are changed by hand, as a push
 // would, then resettle() puts the particles back in their cells' chunks
 //
 // every particle's weight is its id (1, 2, ...): after each operation, each chunk must hold the
@@ -28,20 +28,20 @@
 #include <vector>
 
 #ifndef PLAMN_GAPS_LAYOUT
-#define PLAMN_GAPS_LAYOUT SoAVXChunked
+#define PLAMN_GAPS_LAYOUT SoAChunked
 #endif
 
 namespace plamn::core
 {
-// slot i's cell, writable: a column's (SoAVX) or the particle's (AoS)
+// slot i's cell, writable: a column's (SoA) or the particle's (AoS)
 template<typename Particles_t>
-    requires(is_soavx(Particles_t::layout_mode))
+    requires(is_soa(Particles_t::layout_mode))
 int& cell_ref(Particles_t& ps, std::size_t const i, std::size_t const d)
 {
     return components(ps).iCell[d][i];
 }
 template<typename Particles_t>
-    requires(!is_soavx(Particles_t::layout_mode))
+    requires(!is_soa(Particles_t::layout_mode))
 int& cell_ref(Particles_t& ps, std::size_t const i, std::size_t const d)
 {
     return ps.iCell(i)[d];
@@ -51,7 +51,7 @@ template<std::size_t dim_>
 struct GapsTest : public ::testing::Test
 {
     auto constexpr static dim  = dim_;
-    auto constexpr static opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAVXChunked};
+    auto constexpr static opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAChunked};
     using Layout_t             = PLAMN_Types<opts>::Hybrid::Layout_t;
     using Chunked_t            = Particles<ParticlesOptions{dim, LayoutMode::PLAMN_GAPS_LAYOUT}>;
     using Box_t                = damn::core::Box<int, dim>;
@@ -170,7 +170,7 @@ struct GapsTest : public ::testing::Test
     }
 };
 
-// a recorded resettle (SoAVXChunked::resettle from the push's crossings): the same particles
+// a recorded resettle (SoAChunked::resettle from the push's crossings): the same particles
 //  in the same chunks as the scan, rounds of moves with the slots recorded as the push does
 template<typename Test>
 void recorded_rounds(Test& t, std::size_t const rounds, std::size_t const moves)
@@ -361,8 +361,8 @@ TEST_F(Gaps2D, aMoveAlongXUsesTheGapsOfAChunkARowAway)
     auto const [start, size] = ps.cell_range(Cell_t{4, 4});
     for (std::size_t i = start; i < start + room; ++i)
     {
-        cell_ref(ps, i, 0)         = 5;
-        where[ps.weight(i)]        = ps.iCell(i);
+        cell_ref(ps, i, 0)  = 5;
+        where[ps.weight(i)] = ps.iCell(i);
     }
     EXPECT_FALSE(ps.resettle(box, [](auto const&) { FAIL() << "nothing leaves the box"; }));
     expect_consistent(ps, "moved along x");
@@ -372,9 +372,9 @@ TEST_F(Gaps2D, aMoveAlongXUsesTheGapsOfAChunkARowAway)
     std::size_t slid = 0, sorts = 0;
     while (ps.cell_range(Cell_t{4, 4}).second)
     {
-        auto const [s2, n2]         = ps.cell_range(Cell_t{4, 4});
-        cell_ref(ps, s2, 0)         = 5;
-        where[ps.weight(s2)]        = ps.iCell(s2);
+        auto const [s2, n2]  = ps.cell_range(Cell_t{4, 4});
+        cell_ref(ps, s2, 0)  = 5;
+        where[ps.weight(s2)] = ps.iCell(s2);
         sorts += ps.resettle(box, [](auto const&) {});
         expect_consistent(ps, "move " + std::to_string(++slid));
     }

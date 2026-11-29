@@ -2,7 +2,7 @@
 #define PLAMN_CORE_NUMERICS_INTERPOLATOR_CELL_GATHER_HPP
 
 #include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/particles/particles_def.hpp" // IWYU pragma: keep (is_soavx)
+#include "plamn/core/data/particles/particles_def.hpp" // IWYU pragma: keep (is_soa)
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
@@ -337,10 +337,10 @@ private:
     }
 };
 
-// the deposit of a sorted SoAVXChunked array at order 1: cell by cell, its chunk in blocks of
+// the deposit of a sorted SoAChunked array at order 1: cell by cell, its chunk in blocks of
 //  L slots (masked loads: past the chunk's end weight 0), every particle in its chunk's cell
 template<std::size_t L, typename Particles_t>
-    requires(is_soavx(Particles_t::layout_mode))
+    requires(is_soa(Particles_t::layout_mode))
 void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux,
                          auto const& layout)
 {
@@ -379,10 +379,10 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
     });
 }
 
-// the same of a sorted AoS4SoAVXChunked array: a block of a chunk's particle structures staged
+// the same of a sorted AoS4SoAChunked array: a block of a chunk's particle structures staged
 //  into lanes (past the chunk's end weight 0: not live)
 template<std::size_t L, typename Particles_t>
-    requires(!is_soavx(Particles_t::layout_mode))
+    requires(!is_soa(Particles_t::layout_mode))
 void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux,
                          auto const& layout)
 {

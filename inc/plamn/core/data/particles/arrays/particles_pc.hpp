@@ -33,7 +33,7 @@
 #include <vector>
 
 #if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #endif
 
 namespace plamn::core

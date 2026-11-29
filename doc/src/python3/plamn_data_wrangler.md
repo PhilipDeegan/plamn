@@ -54,7 +54,7 @@ tile, each its own array, live.
 A particle array's python class has `size`, `__len__`, `__getitem__` and `components()`:
 
 - `__getitem__` gives a reference into the array, or a proxy by value where the layout holds no
-  `Particle` to refer to (SoAVX's zip particle, thrust builds);
+  `Particle` to refer to (SoA's zip particle, thrust builds);
 - `components()` gives `{name: numpy array}` for every component (`weight`, `iCell_x..`,
   `delta_x..`, `v_x..`): live, writable views in the array's own memory where it has columns;
   copies, tile by tile, for a tiled array (it has no contiguous columns).

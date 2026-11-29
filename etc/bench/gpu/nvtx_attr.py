@@ -2,7 +2,7 @@
 innermost NVTX range open (phlop's scopes with -DPHLOP_NVTX, mkn.gpu's, thrust's / CUB's).
 
 Build a module with the scopes as NVTX ranges, profile, export, attribute:
-    ./mkn.py --dim 3 --layout SoAVXChunked --allocator GPU_UNIFIED --no-etc \\
+    ./mkn.py --dim 3 --layout SoAChunked --allocator GPU_UNIFIED --no-etc \\
         --scope-flags 1=time 2=time 3=time -- -g 0 -x res/mkn/clang_cuda_mpi \\
         -a "-DPHLOP_NVTX" -l "-ldl"
     nsys profile -o run -t cuda,nvtx --cuda-um-cpu-page-faults=true \\

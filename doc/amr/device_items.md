@@ -1,7 +1,7 @@
 # Device items of particles
 
 `inc/plamn/amr/device_items.hpp` gives damn's device item hooks (damn's
-`doc/amr/device_items.md`) for `SoAVXChunked` particles in unified memory (GPU builds with
+`doc/amr/device_items.md`) for `SoAChunked` particles in unified memory (GPU builds with
 thrust). damn moves a copy's leaving particles on the device as columns, locally and between
 ranks, the host never touching them.
 

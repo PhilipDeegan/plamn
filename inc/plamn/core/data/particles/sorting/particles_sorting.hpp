@@ -6,7 +6,7 @@
 #include "damn/core/logger.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "phlop/timing/scope.hpp"
 
@@ -51,7 +51,7 @@ struct ParticlesSorter
 
     bool constexpr static is_sortable()
     {
-        return true; //! any_in(Particles::layout_mode, AoSTS, SoAVXTS);
+        return true; //! any_in(Particles::layout_mode, AoSTS, SoATS);
     }
 
     bool constexpr static is_cell_sortable()

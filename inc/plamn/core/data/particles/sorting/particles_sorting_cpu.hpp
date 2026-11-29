@@ -58,17 +58,17 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAVXIteratorAdaptor;
+                using Iterator_t = SoAIteratorAdaptor;
                 auto it          = Iterator_t::make(particles);
                 std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
                     return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, AoSTS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, AoSTS, SoATS))
         {
             for (auto& tile : particles())
             {
@@ -110,10 +110,10 @@ public:
     {
         using enum LayoutMode;
 
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAVXIteratorAdaptor;
+                using Iterator_t = SoAIteratorAdaptor;
                 auto it          = Iterator_t::make(particles);
                 std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
                     return as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
@@ -121,9 +121,9 @@ public:
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS))
         {
-            throw std::runtime_error("no sort for AoSTS/SoAVXTS");
+            throw std::runtime_error("no sort for AoSTS/SoATS");
         }
         else
         {
@@ -145,7 +145,7 @@ public:
             damn::core::for_each_point(particles.local_box(), [&](auto const& bix) {
                 std::sort(particles(bix).begin(), particles(bix).end(), by_deltas());
             });
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS))
         {
             // tiles mix cells: by (cell, delta), a delta-only sort would lose the cell order
             for (auto& tile : particles())

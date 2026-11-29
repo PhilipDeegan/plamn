@@ -40,7 +40,7 @@ public:
             return range_t{box, array.begin() + start,
                            array.begin() + std::distance(view.begin(), pivot)};
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked, SoATS))
             throw std::runtime_error("no impl");
     }
 
@@ -56,7 +56,7 @@ public:
             return range_t{box, array.begin() + start,
                            array.begin() + std::distance(array.begin(), pivot)};
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked, SoATS))
             throw std::runtime_error("no impl");
     }
 

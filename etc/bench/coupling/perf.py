@@ -1,11 +1,11 @@
 """coupled run timing (MHD under hybrid): L0 MHD 1000 cells dl 0.2, L1 hybrid over
 cells 400-599, 100 ppc, Te 0.5, dt 0.001, 2000 steps. Prints the advance loop's wall time.
 
-Local only, not in CI (CI checks correctness). Time -g 0 builds; SoAVXChunked with mkn.avx:
-    ./mkn.py --coupled --dim 1 --layout SoAVXChunked -- -g 0 -w mkn.avx
+Local only, not in CI (CI checks correctness). Time -g 0 builds; SoAChunked with mkn.avx:
+    ./mkn.py --coupled --dim 1 --layout SoAChunked -- -g 0 -w mkn.avx
 then from the plamn root (profile: perf record -e cycles:u -F 2000 before python3):
     PYTHONPATH=.:$PHARE/pyphare:tst/plamn/python \\
-      python3 etc/bench/coupling/perf.py --layout SoAVXChunked
+      python3 etc/bench/coupling/perf.py --layout SoAChunked
 """
 
 import argparse

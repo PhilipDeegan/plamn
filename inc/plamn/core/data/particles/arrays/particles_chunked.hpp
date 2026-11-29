@@ -383,7 +383,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::remove(std::size_t const c, std::size
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::take_crossers_(std::vector<Particle_t>& moved)
 {
-    DAMN_LOG_SCOPE(3, "SoAVXChunked::take_crossers");
+    DAMN_LOG_SCOPE(3, "SoAChunked::take_crossers");
     self().crossers_valid_ = false;
     moved.reserve(self().crossers_.size());
     for (auto const& [slot, c] : self().crossers_)
@@ -421,7 +421,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
         else
             return keep(cell);
     };
-    DAMN_LOG_SCOPE(2, "SoAVXChunked::resettle");
+    DAMN_LOG_SCOPE(2, "SoAChunked::resettle");
     DAMN_ASSERT(self().sorted());
     // the thread's (patches resettle concurrently): moved, then overflow, used up here
     static thread_local std::vector<Particle_t> moved;    // the particles that changed cell
@@ -466,7 +466,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::sort()
 {
-    DAMN_LOG_SCOPE(2, "SoAVXChunked::sort");
+    DAMN_LOG_SCOPE(2, "SoAChunked::sort");
     self().crossers_valid_     = false; // the slots change
     auto static constexpr gpu  = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     using Op                   = damn::core::Operators<chunk_offset_t, /*atomic=*/gpu, /*GPU=*/gpu>;

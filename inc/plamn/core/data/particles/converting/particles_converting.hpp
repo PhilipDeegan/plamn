@@ -7,8 +7,8 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/converting/detail/def_converting.hpp"
 #include "plamn/core/data/particles/converting/detail/aos_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/soavx_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/soavx_chunked_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/soa_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/soa_chunked_converting.hpp"
 #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
 #include "phlop/timing/scope.hpp"
 

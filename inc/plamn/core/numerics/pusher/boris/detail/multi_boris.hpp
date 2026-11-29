@@ -19,7 +19,7 @@
 #include "plamn/core/data/electromag/electromag.hpp"
 #include "plamn/core/numerics/pusher/boris/basics.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
@@ -28,7 +28,7 @@
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 
-#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAVXChunked staging
+#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
 #include "plamn/core/data/particles/aos_transpose.hpp"
 #endif
 
@@ -471,11 +471,11 @@ struct MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
     static constexpr auto alloc_mode = Particles_t::alloc_mode;
 
     // mkn_xyz::MultiBoris dispatch: untiled, untracked (leavers partitioned after,
-    //  post_move_sync), GPU_UNIFIED SoAVX pushes (REF) and pushes copies + deposits (COPY) on the
+    //  post_move_sync), GPU_UNIFIED SoA pushes (REF) and pushes copies + deposits (COPY) on the
     //  device, a thread per particle, global atomics
     static constexpr bool flat = true;
     static constexpr bool has_gpu_copy
-        = alloc_mode == damn::AllocatorMode::GPU_UNIFIED and is_soavx(Particles_t::layout_mode);
+        = alloc_mode == damn::AllocatorMode::GPU_UNIFIED and is_soa(Particles_t::layout_mode);
 
     static void prepare_gpu_copy(auto& in, auto const& boxings)
     {
@@ -519,15 +519,15 @@ struct MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
     template<auto type>
     static void push_copies_and_deposit(auto const& particles, auto& pop, auto&&... args);
 
-    // fn(particle) for each particle: SoAVX stores components in columns, so a Particle<dim>
+    // fn(particle) for each particle: SoA stores components in columns, so a Particle<dim>
     //  is loaded per index and, if `store`, written back after fn
     template<bool store>
     static void per_particle(auto& particles, auto&& fn)
     {
-        if constexpr (is_soavx(Particles_t::layout_mode))
+        if constexpr (is_soa(Particles_t::layout_mode))
             for (std::size_t i = 0; i < particles.size(); ++i)
             {
-                if (particles.weight(i) == 0) // SoAVXChunked's gaps
+                if (particles.weight(i) == 0) // SoAChunked's gaps
                     continue;
                 auto particle = particles.copy(i);
                 fn(particle);
@@ -543,21 +543,21 @@ struct MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
     }
 };
 
-// SoAVX: untiled and untracked like AoS (leavers are sorted / partitioned out after the
-//  push), so the AoS backend, which branches where SoAVX can't be pushed in place
+// SoA: untiled and untracked like AoS (leavers are sorted / partitioned out after the
+//  push), so the AoS backend, which branches where SoA can't be pushed in place
 template<typename ModelAccessor, typename Interpolator>
-struct MultiBorisBackend<LayoutMode::SoAVX, ModelAccessor, Interpolator>
+struct MultiBorisBackend<LayoutMode::SoA, ModelAccessor, Interpolator>
     : public MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
 {
 };
 
-// SoAVXChunked: as SoAVX, the offsets are rebuilt after the post push sync (on_moved). CPU: its
+// SoAChunked: as SoA, the offsets are rebuilt after the post push sync (on_moved). CPU: its
 //  own patch loop, batched in phases: doc/core/numerics/pusher/boris/detail/multi_boris.md. Same
 //  particles in the same order: the same results. GPU: the flat backend's
 #if defined(MKN_WITH_MKN_AVX)
 namespace boris::avx
 {
-    // the columns of a block's slots: an array's own (SoAVXChunked), or a staging buffer's
+    // the columns of a block's slots: an array's own (SoAChunked), or a staging buffer's
     template<std::size_t dim>
     struct Columns
     {
@@ -582,9 +582,9 @@ namespace boris::avx
         return cols;
     }
 
-    // a staging buffer's (SoAVXArray: AoS particles staged, pushed, written back)
+    // a staging buffer's (SoAArray: AoS particles staged, pushed, written back)
     template<std::size_t dim, std::size_t N>
-    MKN_KUL_FN_SIG_RET auto columns(SoAVXArray<dim, N>& staged)
+    MKN_KUL_FN_SIG_RET auto columns(SoAArray<dim, N>& staged)
     {
         Columns<dim> cols;
         cols.w = staged.weight_.data();
@@ -600,7 +600,7 @@ namespace boris::avx
 
     // staged slot i as a particle (the deposit of a staged copy)
     template<std::size_t dim, std::size_t N>
-    MKN_KUL_FN_SIG_RET auto particle_at(SoAVXArray<dim, N> const& staged, std::size_t const i)
+    MKN_KUL_FN_SIG_RET auto particle_at(SoAArray<dim, N> const& staged, std::size_t const i)
     {
         Particle<dim> p;
         p.weight() = staged.weight_[i];
@@ -936,7 +936,7 @@ namespace boris::avx
 #endif // MKN_WITH_MKN_AVX
 
 template<typename ModelAccessor, typename Interpolator>
-struct MultiBorisBackend<LayoutMode::SoAVXChunked, ModelAccessor, Interpolator>
+struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
     : public MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
 {
     using Super               = MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>;
@@ -1237,7 +1237,7 @@ struct MultiBorisBackend<LayoutMode::SoAVXChunked, ModelAccessor, Interpolator>
     {
         static constexpr std::size_t L = avx_lanes;
         static constexpr bool copy     = mode == MultiBorisMode::COPY;
-        // the REF push of a domain array records its crossings (SoAVXChunked::resettle)
+        // the REF push of a domain array records its crossings (SoAChunked::resettle)
         static constexpr bool record = !copy and type == ParticleType::Domain;
         if constexpr (record)
             particles.begin_crossers();
@@ -1305,11 +1305,11 @@ struct MultiBorisBackend<LayoutMode::SoAVXChunked, ModelAccessor, Interpolator>
 };
 
 
-// AoS4SoAVXChunked: a cell's run staged into a SoAVXArray, pushed there as SoAVXChunked's
+// AoS4SoAChunked: a cell's run staged into a SoAArray, pushed there as SoAChunked's
 //  batched_avx, written back: doc/core/numerics/pusher/boris/detail/multi_boris.md
 //  PLAMN_AVX_STAGE: stage_size (a multiple of the lanes, default 256)
 template<typename ModelAccessor, typename Interpolator>
-struct MultiBorisBackend<LayoutMode::AoS4SoAVXChunked, ModelAccessor, Interpolator>
+struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator>
     : public MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>
 {
     using Super               = MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>;
@@ -1330,7 +1330,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAVXChunked, ModelAccessor, Interpolat
     template<MultiBorisMode mode>
     static void move_pooled(MultiBoris_t& in, auto const& boxings)
     {
-        static_assert(cpu, "AoS4SoAVXChunked: host only");
+        static_assert(cpu, "AoS4SoAChunked: host only");
         damn::core::ThreadPool::INSTANCE().patch_exec(
             in.accessor.size(), [&](auto const i) { return in.accessor[i]; },
             [&](auto& view) { move_patch<mode>(in, view, boxings); });
@@ -1353,7 +1353,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAVXChunked, ModelAccessor, Interpolat
     template<MultiBorisMode mode>
     static void move_patch(auto& in, auto& view, auto const& boxings)
     {
-        DAMN_LOG_SCOPE(3, "MultiBoris::aos4soavx::move_patch");
+        DAMN_LOG_SCOPE(3, "MultiBoris::aos4soa::move_patch");
 
         auto [ions, em]    = view.args;
         auto const& layout = view.layout;
@@ -1397,7 +1397,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAVXChunked, ModelAccessor, Interpolat
         auto const push = boris::avx::push<type, mode, Interpolator_t, L, record>(
             em, layout, boxing, halfdt, coef1, rhoP, flux);
 
-        SoAVXArray<dim, N> stage;
+        SoAArray<dim, N> stage;
         auto const cols = boris::avx::columns(stage);
 
         // the stage's slots [k, k + 8) as transpose columns
@@ -1551,7 +1551,7 @@ bool MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::push_parti
 }
 
 
-// REF push of one patch: GPU_UNIFIED SoAVX on the device, a thread per particle loading it from
+// REF push of one patch: GPU_UNIFIED SoA on the device, a thread per particle loading it from
 //  the columns, pushing and storing it back; else the host loop
 template<typename ModelAccessor, typename Interpolator>
 template<MultiBorisMode mode>
@@ -1563,7 +1563,7 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_rest(
 
     auto view = in.accessor[i];
     if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                  and is_soavx(Particles_t::layout_mode))
+                  and is_soa(Particles_t::layout_mode))
     {
 #if DAMN_HAVE_MKN_GPU
         auto [ions, em]     = view.args;
@@ -1626,7 +1626,7 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_gpu_c
         auto flux = untiled_view(pop.flux());
 
         auto const launch = [&]<auto type>(auto const& particles) {
-            using Span_t = SoAVXConstSpanParticles<dim, alloc_mode>;
+            using Span_t = SoAConstSpanParticles<dim, alloc_mode>;
             Span_t const ps{particles};
             if (ps.size() == 0)
                 return;

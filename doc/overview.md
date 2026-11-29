@@ -48,7 +48,7 @@ plamn/plamn_cpp_<dim>_<interp>_<refined>_<layout>_<allocator>.so
 
 ```sh
 ./mkn.py --dim 2 3                         # 2D and 3D, interp 1, AoSMapped, CPU
-./mkn.py --dim 3 --layout SoAVXChunked     # another particle layout
+./mkn.py --dim 3 --layout SoAChunked     # another particle layout
 ./mkn.py --dim 2 --diag-doubles --cell-jump 1   # as a PHARE_DIAG_DOUBLES=1 build, jump 1 ghost widths
 ./mkn.py --mhd                             # MHD only
 ```

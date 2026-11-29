@@ -1,7 +1,16 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_THRUST_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_THRUST_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
+#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
+
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+
+#include "mkn/kul/for.hpp"
+
+#include <cstddef>
+#include <stdexcept>
+#include <type_traits>
 
 #if DAMN_HAVE_THRUST
 #include <thrust/partition.h>
@@ -18,14 +27,14 @@ namespace plamn::core
 
 #if DAMN_HAVE_THRUST
 
-struct SoAVXIteratorAdaptor
+struct SoAIteratorAdaptor
 {
     template<typename Particles>
-    static auto soaxv_tuple_as_thrust_tuple(Particles& v, std::size_t const idx)
+    static auto soa_tuple_as_thrust_tuple(Particles& v, std::size_t const idx)
     {
         auto constexpr static dim = Particles::dimension;
 
-        // weight, iCell[dim], delta[dim], v[3]: as soaxv_as_tuple
+        // weight, iCell[dim], delta[dim], v[3]: as soa_as_tuple
         if constexpr (dim == 1)
             return thrust::make_tuple(&v.weight_[idx],   // 0
                                       &v.iCell_[0][idx], // 1
@@ -63,7 +72,7 @@ struct SoAVXIteratorAdaptor
     template<typename Particles>
     auto static make(Particles& particles, std::size_t const idx = 0) DAMN_ALL
     {
-        return thrust::make_zip_iterator(soaxv_tuple_as_thrust_tuple(particles, idx));
+        return thrust::make_zip_iterator(soa_tuple_as_thrust_tuple(particles, idx));
     }
 
 
@@ -93,7 +102,7 @@ struct SoAVXIteratorAdaptor
     static auto fdelta(T&& it) DAMN_ALL
     {
         return mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto d) { return SoAVXIteratorAdaptor::template delta<dim, d>(it); });
+            [&](auto d) { return SoAIteratorAdaptor::template delta<dim, d>(it); });
     }
 
     template<std::uint8_t dim, std::uint8_t idx = 0, typename T>
@@ -109,69 +118,69 @@ struct SoAVXIteratorAdaptor
     static auto fv(T&& it) DAMN_ALL
     {
         return mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto d) { return SoAVXIteratorAdaptor::template v<dim, d>(it); });
+            [&](auto d) { return SoAIteratorAdaptor::template v<dim, d>(it); });
     }
 };
 
 
-template<typename SoAVXParticles_t>
-struct SoAVXZipParticle
+template<typename SoAParticles_t>
+struct SoAZipParticle
 {
-    auto constexpr static dim = SoAVXParticles_t::dimension;
-    using Iterator = std::decay_t<decltype(SoAVXIteratorAdaptor::template make<SoAVXParticles_t>(
-        std::declval<SoAVXParticles_t&>()))>;
+    auto constexpr static dim = SoAParticles_t::dimension;
+    using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
+        std::declval<SoAParticles_t&>()))>;
 
-    SoAVXZipParticle(SoAVXParticles_t& ps, std::size_t const& i) DAMN_ALL
-        : it{SoAVXIteratorAdaptor::make(ps, i)}
+    SoAZipParticle(SoAParticles_t& ps, std::size_t const& i) DAMN_ALL
+        : it{SoAIteratorAdaptor::make(ps, i)}
     {
     }
 
     void set(auto that) { it = that.it; }
 
-    auto& weight() DAMN_ALL { return SoAVXIteratorAdaptor::weight(*it); }
-    auto& weight() const DAMN_ALL { return SoAVXIteratorAdaptor::weight(*it); }
-    decltype(auto) iCell() const DAMN_ALL { return SoAVXIteratorAdaptor::iCell(*it); }
-    // auto& delta() DAMN_ALL { return SoAVXIteratorAdaptor::delta(*it); }
-    // auto& delta() const DAMN_ALL { return SoAVXIteratorAdaptor::delta(*it); }
-    // auto& v() DAMN_ALL { return SoAVXIteratorAdaptor::v(*it); }
-    // auto& v() const DAMN_ALL { return SoAVXIteratorAdaptor::v(*it); }
-    auto fdelta() const DAMN_ALL { return SoAVXIteratorAdaptor::template fdelta<dim>(*it); }
-    auto fv() const DAMN_ALL { return SoAVXIteratorAdaptor::template fv<dim>(*it); }
+    auto& weight() DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
+    // auto& delta() DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& v() DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
+    auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
 
     Iterator it;
 };
 
 
 
-template<typename SoAVXParticles_t>
-struct SoAVXZipConstParticle
+template<typename SoAParticles_t>
+struct SoAZipConstParticle
 {
-    auto constexpr static dim = SoAVXParticles_t::dimension;
-    using Iterator = std::decay_t<decltype(SoAVXIteratorAdaptor::template make<SoAVXParticles_t>(
-        std::declval<SoAVXParticles_t&>()))>;
+    auto constexpr static dim = SoAParticles_t::dimension;
+    using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
+        std::declval<SoAParticles_t&>()))>;
 
-    SoAVXZipConstParticle(SoAVXParticles_t& ps, std::size_t const& i) DAMN_ALL
-        : it{SoAVXIteratorAdaptor::make(ps, i)}
+    SoAZipConstParticle(SoAParticles_t& ps, std::size_t const& i) DAMN_ALL
+        : it{SoAIteratorAdaptor::make(ps, i)}
     {
     }
     void set(auto that) { it = that.it; }
 
-    auto& weight() const DAMN_ALL { return SoAVXIteratorAdaptor::weight(*it); }
-    decltype(auto) iCell() const DAMN_ALL { return SoAVXIteratorAdaptor::iCell(*it); }
-    // auto& delta() const DAMN_ALL { return SoAVXIteratorAdaptor::delta(*it); }
-    // auto& v() const DAMN_ALL { return SoAVXIteratorAdaptor::v(*it); }
+    auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
+    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
 
-    auto fdelta() const DAMN_ALL { return SoAVXIteratorAdaptor::template fdelta<dim>(*it); }
-    auto fv() const DAMN_ALL { return SoAVXIteratorAdaptor::template fv<dim>(*it); }
+    auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
+    auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
 
     auto copy() const DAMN_ALL
     {
         return Particle<dim>{
             weight(), iCell(),
             mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
-                [&](auto d) { return SoAVXIteratorAdaptor::template delta<dim, d>(*it); }),
+                [&](auto d) { return SoAIteratorAdaptor::template delta<dim, d>(*it); }),
             mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>(
-                [&](auto d) -> auto& { return SoAVXIteratorAdaptor::template v<dim, d>(*it); })};
+                [&](auto d) -> auto& { return SoAIteratorAdaptor::template v<dim, d>(*it); })};
     }
 
     Iterator it;
@@ -180,14 +189,14 @@ struct SoAVXZipConstParticle
 
 
 
-template<typename SoAVXParticles_t, bool _is_const = false>
-struct SoAVXZipParticle_t
+template<typename SoAParticles_t, bool _is_const = false>
+struct SoAZipParticle_t
 {
     bool static constexpr is_const
-        = _is_const || std::is_const_v<std::remove_reference_t<SoAVXParticles_t>>;
+        = _is_const || std::is_const_v<std::remove_reference_t<SoAParticles_t>>;
 
-    using value_type = std::conditional_t<is_const, SoAVXZipConstParticle<SoAVXParticles_t const>,
-                                          SoAVXZipParticle<SoAVXParticles_t>>;
+    using value_type = std::conditional_t<is_const, SoAZipConstParticle<SoAParticles_t const>,
+                                          SoAZipParticle<SoAParticles_t>>;
 };
 
 
@@ -195,8 +204,8 @@ template<typename Particles>
 auto particle_zip_iterator(Particles& ps, std::size_t const i)
 {
     using enum LayoutMode;
-    if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
-        return typename SoAVXZipParticle_t<Particles>::value_type{ps, i};
+    if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked))
+        return typename SoAZipParticle_t<Particles>::value_type{ps, i};
     else
         throw std::runtime_error("no impl");
 }
@@ -206,4 +215,4 @@ auto particle_zip_iterator(Particles& ps, std::size_t const i)
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_THRUST_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP */

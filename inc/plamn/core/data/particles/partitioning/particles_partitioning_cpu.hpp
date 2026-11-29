@@ -25,10 +25,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = SoAVXIteratorAdaptor; auto it = Iterator_t::make(array);
+                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return isIn(Iterator_t::iCell(z), box); });
@@ -36,7 +36,7 @@ public:
                                array.begin() + std::distance(it, pivot)}; //
             )
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
         else if constexpr (mkn::kul::any_in(layout_mode, AoSMapped))
         {
@@ -56,10 +56,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = SoAVXIteratorAdaptor; auto it = Iterator_t::make(array);
+                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return !isIn(Iterator_t::iCell(z), box); });
@@ -67,7 +67,7 @@ public:
                                array.begin() + std::distance(it, pivot)}; //
             )
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
         else if constexpr (mkn::kul::any_in(layout_mode, AoSMapped))
         {

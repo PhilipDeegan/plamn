@@ -2,8 +2,8 @@
 timed; B, E, the density and the particle count saved to compare runs. Optional: cells per side
 (10), patch size per side (default: SAMRAI's choice), particles per cell (100)
 
-    PYTHONPATH=.:$PHARE/pyphare python3 etc/bench/gpu/uniform_3d.py SoAVXChunked GPU_UNIFIED 20 out.npz
-    PYTHONPATH=.:$PHARE/pyphare python3 etc/bench/gpu/uniform_3d.py SoAVXChunked GPU_UNIFIED 5 out.npz 100 25 20
+    PYTHONPATH=.:$PHARE/pyphare python3 etc/bench/gpu/uniform_3d.py SoAChunked GPU_UNIFIED 20 out.npz
+    PYTHONPATH=.:$PHARE/pyphare python3 etc/bench/gpu/uniform_3d.py SoAChunked GPU_UNIFIED 5 out.npz 100 25 20
 """
 import sys
 import time

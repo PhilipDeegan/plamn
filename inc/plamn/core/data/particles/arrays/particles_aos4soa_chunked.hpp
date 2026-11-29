@@ -1,9 +1,9 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOAVX_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOAVX_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP
+#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP
 
-// AoS4SoAVXChunked: AoS sorted by cell, with per cell chunks (particles_chunked.hpp: the chunks'
-//  bookkeeping, as SoAVXChunked's), no CellMap: a cell's particles are one contiguous run, staged
-//  into SoAVX blocks for the push. The particle structures' part: a slot moved or written whole,
+// AoS4SoAChunked: AoS sorted by cell, with per cell chunks (particles_chunked.hpp: the chunks'
+//  bookkeeping, as SoAChunked's), no CellMap: a cell's particles are one contiguous run, staged
+//  into SoA blocks for the push. The particle structures' part: a slot moved or written whole,
 //  sort() scattering the particles into a second array, swapped in. Host memory only for now
 
 #include "damn/core/vector.hpp"
@@ -32,17 +32,17 @@ struct ChunkContainers
 
 
 template<auto opts>
-class AoS4SoAVXChunkedSpan : public AoSSpan<opts>
+class AoS4SoAChunkedSpan : public AoSSpan<opts>
 {
     using Super = AoSSpan<opts>;
 
 public:
     using box_t = damn::core::Box<int, opts.dim>;
 
-    AoS4SoAVXChunkedSpan() = default;
+    AoS4SoAChunkedSpan() = default;
 
     template<typename Particles_t>
-    AoS4SoAVXChunkedSpan(Particles_t& particles)
+    AoS4SoAChunkedSpan(Particles_t& particles)
         : Super{particles}
         , box_{particles.box()}
         , starts_{particles.starts_data()}
@@ -64,7 +64,7 @@ public:
 
 
 template<auto opts>
-class AoS4SoAVXChunkedVector
+class AoS4SoAChunkedVector
     : public AoSVector<opts>,
       public ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>
 {
@@ -72,10 +72,10 @@ class AoS4SoAVXChunkedVector
     using Chunks = ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>;
 
 public:
-    static_assert(opts.alloc_mode == damn::AllocatorMode::CPU, "AoS4SoAVXChunked: host only");
+    static_assert(opts.alloc_mode == damn::AllocatorMode::CPU, "AoS4SoAChunked: host only");
     using box_t = damn::core::Box<int, opts.dim>;
 
-    AoS4SoAVXChunkedVector(box_t const& box = {}, std::size_t const size = 0)
+    AoS4SoAChunkedVector(box_t const& box = {}, std::size_t const size = 0)
         : Super(size)
         , Chunks{box}
     {
@@ -88,19 +88,19 @@ public:
 
 
 template<template<auto> typename Super_, auto opts>
-class AoS4SoAVXChunkedParticles
+class AoS4SoAChunkedParticles
     : public AoSParticles<Super_, opts>,
-      public ChunkedOps<AoS4SoAVXChunkedParticles<Super_, opts>, opts.dim, opts.alloc_mode>
+      public ChunkedOps<AoS4SoAChunkedParticles<Super_, opts>, opts.dim, opts.alloc_mode>
 {
     using Super = AoSParticles<Super_, opts>;
-    using This  = AoS4SoAVXChunkedParticles;
+    using This  = AoS4SoAChunkedParticles;
     using Ops   = ChunkedOps<This, opts.dim, opts.alloc_mode>;
     friend Ops;
 
 public:
     auto static constexpr dimension    = Super::dimension;
     auto static constexpr alloc_mode   = Super::alloc_mode;
-    auto static constexpr layout_mode  = LayoutMode::AoS4SoAVXChunked;
+    auto static constexpr layout_mode  = LayoutMode::AoS4SoAChunked;
     auto static constexpr storage_mode = Super::storage_mode;
 
     using Particle_t = Super::Particle_t;
@@ -110,16 +110,16 @@ public:
     using Super::size;
 
     template<typename... Args>
-    AoS4SoAVXChunkedParticles(Args&&... args)
+    AoS4SoAChunkedParticles(Args&&... args)
         requires(self_excluding_constructible<This, Super, Args...>())
         : Super{std::forward<Args>(args)...}
     {
     }
 
-    AoS4SoAVXChunkedParticles(AoS4SoAVXChunkedParticles const&)            = default;
-    AoS4SoAVXChunkedParticles(AoS4SoAVXChunkedParticles&&)                 = default;
-    AoS4SoAVXChunkedParticles& operator=(AoS4SoAVXChunkedParticles const&) = default;
-    AoS4SoAVXChunkedParticles& operator=(AoS4SoAVXChunkedParticles&&)      = default;
+    AoS4SoAChunkedParticles(AoS4SoAChunkedParticles const&)            = default;
+    AoS4SoAChunkedParticles(AoS4SoAChunkedParticles&&)                 = default;
+    AoS4SoAChunkedParticles& operator=(AoS4SoAChunkedParticles const&) = default;
+    AoS4SoAChunkedParticles& operator=(AoS4SoAChunkedParticles&&)      = default;
 
     auto copy(std::size_t const i) const { return particles_[i]; }
 
@@ -268,8 +268,8 @@ private:
 
 
 template<auto opts>
-using AoS4SoAVXChunkedVectorParticles = AoS4SoAVXChunkedParticles<AoS4SoAVXChunkedVector, opts>;
+using AoS4SoAChunkedVectorParticles = AoS4SoAChunkedParticles<AoS4SoAChunkedVector, opts>;
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOAVX_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP */

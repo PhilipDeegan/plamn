@@ -49,7 +49,7 @@ would come back as a duplicate.
   chunks' gaps (resettle), level ghosts entering the domain into its gaps, with no sort while
   there is room. The fates are `post_move_sync`'s. An array not sorted yet, or without slack
   (which would mean a sort every push), takes the generic way.
-- **SoAVXChunked, device** (`synced_on_move`): no host access to the particles. One kernel per
+- **SoAChunked, device** (`synced_on_move`): no host access to the particles. One kernel per
   array classifies its slots by cell, appends the movers to their destination array (in no
   particular order) and sets the weight of moved or deleted slots to 0, leaving gaps the
   following sort (`on_moved`) drops.

@@ -1,4 +1,4 @@
-// compared as sets: SoAVXChunked keeps the particles by cell
+// compared as sets: SoAChunked keeps the particles by cell
 
 #include "plamn/core/data/particles/particle_components.hpp"
 
@@ -29,22 +29,21 @@ struct ParticleComponentsTest : public ::testing::Test
     using Particles_t = Particles<ParticlesOptions{C::dim, C::layout}>;
 };
 
-using Cases
-    = ::testing::Types<Case<1, LayoutMode::AoS>, Case<2, LayoutMode::AoS>, Case<3, LayoutMode::AoS>,
-                       Case<1, LayoutMode::AoSMapped>, Case<2, LayoutMode::AoSMapped>,
-                       Case<3, LayoutMode::AoSMapped>, Case<1, LayoutMode::SoAVX>,
-                       Case<2, LayoutMode::SoAVX>, Case<3, LayoutMode::SoAVX>,
-                       Case<1, LayoutMode::SoAVXChunked>, Case<2, LayoutMode::SoAVXChunked>,
-                       Case<3, LayoutMode::SoAVXChunked>>;
+using Cases = ::testing::Types<Case<1, LayoutMode::AoS>, Case<2, LayoutMode::AoS>,
+                               Case<3, LayoutMode::AoS>, Case<1, LayoutMode::AoSMapped>,
+                               Case<2, LayoutMode::AoSMapped>, Case<3, LayoutMode::AoSMapped>,
+                               Case<1, LayoutMode::SoA>, Case<2, LayoutMode::SoA>,
+                               Case<3, LayoutMode::SoA>, Case<1, LayoutMode::SoAChunked>,
+                               Case<2, LayoutMode::SoAChunked>, Case<3, LayoutMode::SoAChunked>>;
 TYPED_TEST_SUITE(ParticleComponentsTest, Cases, );
 
 namespace
 {
-    // add_particles, through AoSMapped for SoAVX (it has no emplace_back)
+    // add_particles, through AoSMapped for SoA (it has no emplace_back)
     template<typename Particles_t>
     void fill(Particles_t& particles, auto const& box, std::size_t const ppc)
     {
-        if constexpr (Particles_t::layout_mode == LayoutMode::SoAVX)
+        if constexpr (Particles_t::layout_mode == LayoutMode::SoA)
         {
             Particles<ParticlesOptions{Particles_t::dimension, LayoutMode::AoSMapped}> staging;
             add_particles(staging, box, ppc);
@@ -86,7 +85,7 @@ TYPED_TEST(ParticleComponentsTest, readsAndWritesTheArraysOwnStorage)
 
     damn::core::Box<int, dim> const box{mkn::kul::ConstArray<int, dim>(0),
                                         mkn::kul::ConstArray<int, dim>(3)};
-    auto particles = [&] { // SoAVXChunked's offsets cover a box
+    auto particles = [&] { // SoAChunked's offsets cover a box
         if constexpr (std::is_constructible_v<Particles_t, decltype(box)>)
             return Particles_t{box};
         else

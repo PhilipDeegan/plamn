@@ -547,24 +547,24 @@ TYPED_TEST(LevelGhostSyncTest, test_level_ghost_move_sync_works)
 
 
 
-// SoAVXChunked's converters (it has no element iteration): AoS -> SoAVXChunked sorts, its
+// SoAChunked's converters (it has no element iteration): AoS -> SoAChunked sorts, its
 //  offsets give each cell's particles; back to AoS, cell by cell through them, the same particles
 template<typename Dim>
-struct SoAVXChunkedConvertingTest : public ::testing::Test
+struct SoAChunkedConvertingTest : public ::testing::Test
 {
 };
 using ChunkedDims_t
     = testing::Types<std::integral_constant<std::size_t, 1>, std::integral_constant<std::size_t, 2>,
                      std::integral_constant<std::size_t, 3>>;
-TYPED_TEST_SUITE(SoAVXChunkedConvertingTest, ChunkedDims_t, );
+TYPED_TEST_SUITE(SoAChunkedConvertingTest, ChunkedDims_t, );
 
-TYPED_TEST(SoAVXChunkedConvertingTest, roundTripKeepsParticlesAndOffsetsCountCells)
+TYPED_TEST(SoAChunkedConvertingTest, roundTripKeepsParticlesAndOffsetsCountCells)
 {
     auto constexpr dim  = TypeParam::value;
-    auto constexpr opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAVXChunked};
+    auto constexpr opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAChunked};
     using Layout_t      = PLAMN_Types<opts>::Hybrid::Layout_t;
     using AoS_t         = ParticlesAoS<dim>;
-    using Chunked_t     = Particles<ParticlesOptions{dim, LayoutMode::SoAVXChunked}>;
+    using Chunked_t     = Particles<ParticlesOptions{dim, LayoutMode::SoAChunked}>;
 
     Layout_t const layout = *TestLayout<Layout_t>{std::uint32_t{6}};
     auto aos              = make_particles<AoS_t>(layout);

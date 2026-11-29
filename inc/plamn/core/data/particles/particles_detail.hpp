@@ -8,9 +8,9 @@
 #include "plamn/core/data/particles/arrays/particles_pc_ts.hpp"
 #include "plamn/core/data/particles/arrays/particles_cm_ts.hpp"
 #include "plamn/core/data/particles/arrays/particles_aos.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx_chunked.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos4soavx_chunked.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/arrays/particles_soa_chunked.hpp"
+#include "plamn/core/data/particles/arrays/particles_aos4soa_chunked.hpp"
 #include "magic_enum/magic_enum.hpp"
 #include "magic_enum/magic_enum_switch.hpp"  // IWYU pragma: keep
 #include "magic_enum/magic_enum_utility.hpp" // IWYU pragma: keep
@@ -72,21 +72,21 @@ namespace detail
         else if constexpr (lm == AoSMapped)
             return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
                                  AoSMappedParticles<AoSMappedSpan, o>>>;
-        else if constexpr (lm == SoAVX)
-            return id<by_storage<opts, SoAVXParticles<SoAVXVector<d, am>>,
-                                 SoAVXParticles<SoAVXSpan<d, am>>>>;
-        else if constexpr (lm == SoAVXChunked)
-            return id<by_storage<opts, SoAVXChunkedParticles<SoAVXChunkedVector<d, am>>,
-                                 SoAVXChunkedParticles<SoAVXChunkedSpan<d, am>>>>;
-        else if constexpr (lm == AoS4SoAVXChunked)
-            return id<by_storage<opts, AoS4SoAVXChunkedParticles<AoS4SoAVXChunkedVector, o>,
-                                 AoS4SoAVXChunkedParticles<AoS4SoAVXChunkedSpan, o>>>;
+        else if constexpr (lm == SoA)
+            return id<
+                by_storage<opts, SoAParticles<SoAVector<d, am>>, SoAParticles<SoASpan<d, am>>>>;
+        else if constexpr (lm == SoAChunked)
+            return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am>>,
+                                 SoAChunkedParticles<SoAChunkedSpan<d, am>>>>;
+        else if constexpr (lm == AoS4SoAChunked)
+            return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
+                                 AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
         else if constexpr (lm == AoSPC)
             return id<nested<opts, AoS, PerCellParticles, PerCellVector, PerCellSpan>>;
         else if constexpr (lm == AoSTS)
             return id<nested<opts, AoS, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == SoAVXTS)
-            return id<nested<opts, SoAVX, TileSetParticles, TileSetVector, TileSetSpan>>;
+        else if constexpr (lm == SoATS)
+            return id<nested<opts, SoA, TileSetParticles, TileSetVector, TileSetSpan>>;
         else if constexpr (lm == AoSCMTS)
             return id<nested<opts, AoSMapped, MappedTileSetParticles, MappedTileSetVector,
                              MappedTileSetSpan>>;

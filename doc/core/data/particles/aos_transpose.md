@@ -1,7 +1,7 @@
 # AoS to columns transpose
 
 `inc/plamn/core/data/particles/aos_transpose.hpp` converts blocks of 8 particle structures
-(`Particle<dim>`) to and from columns (weight, iCell, delta, v: SoAVX's).
+(`Particle<dim>`) to and from columns (weight, iCell, delta, v: SoA's).
 
 ## Strategy
 
@@ -28,7 +28,7 @@ cells read or written (the deposit's case).
 
 ## Measured
 
-Harris 2D, `AoS4SoAVXChunked`:
+Harris 2D, `AoS4SoAChunked`:
 
 | Use | Faster |
 |---|---|

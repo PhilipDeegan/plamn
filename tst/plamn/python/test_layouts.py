@@ -15,8 +15,8 @@ cells, particles per cell, boxes and tolerances. Fields (B, E, every moment) on 
 after initialization and after every step, within atol; the level's domain particles too,
 sorted (layouts keep particles in their own order).
 
-plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSCMTS SoAVXChunked
-AoS4SoAVXChunked; GPU: --layout SoAVXChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSCMTS SoAChunked
+AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -40,9 +40,9 @@ TIME_STEP = 0.001
 REF = ("AoSMapped", "CPU")
 LAYOUTS = [
     ("AoSCMTS", "CPU"),
-    ("SoAVXChunked", "CPU"),
-    ("AoS4SoAVXChunked", "CPU"),
-    ("SoAVXChunked", "GPU_UNIFIED"),
+    ("SoAChunked", "CPU"),
+    ("AoS4SoAChunked", "CPU"),
+    ("SoAChunked", "GPU_UNIFIED"),
 ]
 
 L0_BOX = (1, 12)
@@ -176,7 +176,7 @@ def state(simulator, ndim, np):
         rows = np.stack([np.concatenate(columns[c]) for c in cols], axis=1)
         rows = rows[
             rows[:, cols.index("weight")] != 0
-        ]  # SoAVXChunked's gaps
+        ]  # SoAChunked's gaps
         out[f"particles@{ln}"] = rows[np.lexsort(rows.T[::-1])]
         for c in "xyz":  # B through the wrangler (tiled layouts: a patch data per tile)
             values, dup = wrangler_nodes(dw.getPatchLevel(ln).getB(c), c, ndim, np)
@@ -299,7 +299,7 @@ class Layouts:
             self.skipTest(f"no {REF} module (./mkn.py --dim {ndim} --layout {REF[0]})")
         layouts = [l for l in LAYOUTS if module_built(ndim, *l)]
         if not layouts:
-            self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAVXChunked)")
+            self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAChunked)")
         import numpy as np
 
         atol = CASES[case]["atol"]

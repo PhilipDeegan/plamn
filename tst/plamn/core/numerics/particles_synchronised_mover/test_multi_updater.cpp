@@ -508,21 +508,21 @@ using Permutations_t = testing::Types< // ! notice commas !
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::all>
 
-DAMN_WITH_THRUST( // SoAVX* iteration needs thrust; SoAVX (unsorted) off: not a priority, its
+DAMN_WITH_THRUST( // SoA* iteration needs thrust; SoA (unsorted) off: not a priority, its
                   //  GPU_UNIFIED mkn_parallel cases fail intermittently (moments/particles race)
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
 
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
 )
 
    ,TestParam<1, LayoutMode::AoSTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
@@ -559,20 +559,20 @@ DAMN_WITH_GPU(
    ,TestParam<3, LayoutMode::AoSTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
 // ,TestParam<3, LayoutMode::AoSTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 
-DAMN_WITH_THRUST( // SoAVX* GPU needs thrust (rocThrust on ROCm)
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+DAMN_WITH_THRUST( // SoA* GPU needs thrust (rocThrust on ROCm)
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 )
 )
 

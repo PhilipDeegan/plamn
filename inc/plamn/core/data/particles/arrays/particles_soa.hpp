@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
+#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
 
 #include "damn/core/vector.hpp"
 #include "damn/core/memory/span.hpp"
@@ -8,7 +8,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
 #include "damn/core/memory/allocators.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
@@ -28,7 +28,7 @@ namespace plamn::core
 {
 
 template<std::size_t dim>
-static auto soaxv_as_tuple(auto& v)
+static auto soa_as_tuple(auto& v)
 {
     // every component its own container: weight, iCell[dim], delta[dim], v[3]
     auto tup = std::tuple_cat(std::forward_as_tuple(v.weight_),
@@ -46,9 +46,9 @@ static auto soaxv_as_tuple(auto& v)
 }
 
 template<std::size_t dim, std::size_t size_>
-struct SoAVXArray
+struct SoAArray
 {
-    // using This                         = SoAVXArray<dim, size_>;
+    // using This                         = SoAArray<dim, size_>;
     auto static constexpr storage_mode = StorageMode::ARRAY;
     auto static constexpr dimension    = dim;
     auto static constexpr is_vector    = false;
@@ -79,16 +79,13 @@ struct SoAVXArray
     }
 
 #if DAMN_HAVE_THRUST
-    auto operator[](std::size_t const& s) DAMN_ALL { return SoAVXZipParticle(*this, s); }
+    auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
 
-    auto operator[](std::size_t const& s) const DAMN_ALL
-    {
-        return SoAVXZipConstParticle(*this, s);
-    }
+    auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 #endif
 
-    auto as_tuple() DAMN_ALL { return soaxv_as_tuple<dim>(*this); }
-    auto as_tuple() const DAMN_ALL { return soaxv_as_tuple<dim>(*this); }
+    auto as_tuple() DAMN_ALL { return soa_as_tuple<dim>(*this); }
+    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
 
     // aligned as mkn::avx's arrays (a staging buffer's columns loaded on lanes), no fill
 #if defined(MKN_WITH_MKN_AVX)
@@ -108,7 +105,7 @@ struct SoAVXArray
 // used when the memory is owned elsewhere, e.g. numpy arrays
 //  _const_: columns are T const*, a view of const particles
 template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
-struct SoAVXSpan
+struct SoASpan
 {
     static_assert(std::is_same_v<decltype(alloc_mode_), damn::AllocatorMode>);
 
@@ -121,11 +118,11 @@ struct SoAVXSpan
     template<typename T>
     using container_t = std::conditional_t<_const_, T const*, T*>;
 
-    SoAVXSpan() = default;
+    SoASpan() = default;
 
     // particles [beg, beg + siz) of array
     template<typename Particles>
-    SoAVXSpan(Particles&& array, std::size_t const& beg, std::size_t const& siz)
+    SoASpan(Particles&& array, std::size_t const& beg, std::size_t const& siz)
     {
         reset(array);
         this->weight_ += beg;
@@ -136,24 +133,24 @@ struct SoAVXSpan
     }
 
     template<typename Particles>
-    SoAVXSpan(Particles&& array, std::size_t const& siz)
-        : SoAVXSpan{array, 0, siz}
+    SoASpan(Particles&& array, std::size_t const& siz)
+        : SoASpan{array, 0, siz}
     {
     }
 
     template<typename Particles,
-             typename = std::enable_if_t<is_soavx(std::decay_t<Particles>::layout_mode)>>
-    SoAVXSpan(Particles& array)
-        requires(!std::is_same_v<std::decay_t<Particles>, SoAVXSpan>) // not copies
-        : SoAVXSpan{array, 0, array.size()}
+             typename = std::enable_if_t<is_soa(std::decay_t<Particles>::layout_mode)>>
+    SoASpan(Particles& array)
+        requires(!std::is_same_v<std::decay_t<Particles>, SoASpan>) // not copies
+        : SoASpan{array, 0, array.size()}
     {
     }
 
     template<typename Particles,
-             typename = std::enable_if_t<is_soavx(std::decay_t<Particles>::layout_mode)>>
-    SoAVXSpan(Particles&& array)
-        requires(!std::is_same_v<std::decay_t<Particles>, SoAVXSpan>) // not copies
-        : SoAVXSpan{array, 0, array.size()}
+             typename = std::enable_if_t<is_soa(std::decay_t<Particles>::layout_mode)>>
+    SoASpan(Particles&& array)
+        requires(!std::is_same_v<std::decay_t<Particles>, SoASpan>) // not copies
+        : SoASpan{array, 0, array.size()}
     {
     }
 
@@ -168,8 +165,8 @@ struct SoAVXSpan
     void pop_back() DAMN_ALL { --size_; }
     auto size_address() DAMN_ALL { return &size_; }
 
-    auto as_tuple() DAMN_ALL { return soaxv_as_tuple<dim>(*this); }
-    auto as_tuple() const DAMN_ALL { return soaxv_as_tuple<dim>(*this); }
+    auto as_tuple() DAMN_ALL { return soa_as_tuple<dim>(*this); }
+    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
 
     template<typename Particles_t>
     void reset(Particles_t& src)
@@ -198,20 +195,20 @@ struct SoAVXSpan
 
 
 template<std::size_t dim, auto alloc_mode_>
-struct SoAVXVector
+struct SoAVector
 {
     auto static constexpr storage_mode = StorageMode::VECTOR;
     auto static constexpr alloc_mode   = alloc_mode_;
     auto static constexpr dimension    = dim;
-    using This                         = SoAVXVector<dim, alloc_mode>;
+    using This                         = SoAVector<dim, alloc_mode>;
 
     template<typename Type>
     using container_t = damn::Vector<Type, particle_allocation(alloc_mode)>;
 
-    SoAVXVector() {}
+    SoAVector() {}
 
     // every component container sized (std::array members can't be from a size directly)
-    SoAVXVector(std::size_t size) { resize(size); }
+    SoAVector(std::size_t size) { resize(size); }
 
     auto size() const DAMN_ALL { return weight_.size(); }
 
@@ -221,8 +218,8 @@ struct SoAVXVector
     }
 
 
-    auto as_tuple() { return soaxv_as_tuple<dim>(*this); }
-    auto as_tuple() const { return soaxv_as_tuple<dim>(*this); }
+    auto as_tuple() { return soa_as_tuple<dim>(*this); }
+    auto as_tuple() const { return soa_as_tuple<dim>(*this); }
 
     void clear()
     {
@@ -252,28 +249,28 @@ struct SoAVXVector
 
 
 template<typename Super_>
-class SoAVXParticles : public Super_
+class SoAParticles : public Super_
 {
     template<typename T>
     struct iterator_impl;
 
 public:
     using Super                        = Super_;
-    using This                         = SoAVXParticles<Super>;
+    using This                         = SoAParticles<Super>;
     auto static constexpr dimension    = Super::dimension;
     auto static constexpr alloc_mode   = Super::alloc_mode;
-    auto static constexpr layout_mode  = LayoutMode::SoAVX;
+    auto static constexpr layout_mode  = LayoutMode::SoA;
     auto static constexpr storage_mode = Super::storage_mode;
 
     using SIZE_T = damn::core::default_span_size_t;
-    // using Particle_t = SoAVXParticle_crt<dimension>;
+    // using Particle_t = SoAParticle_crt<dimension>;
     using Super::size;
 
-    using Span_t = SoAVXParticles<SoAVXSpan<dimension, alloc_mode>>;
-    friend class SoAVXParticles<SoAVXSpan<dimension, alloc_mode>>;
+    using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
+    friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
 
     // template<std::size_t size>
-    //  using array_type = SoAVXParticles<SoAVXArray<dimension, size>>;
+    //  using array_type = SoAParticles<SoAArray<dimension, size>>;
 
     using iterator       = iterator_impl<This>;
     using const_iterator = iterator_impl<This const>;
@@ -289,7 +286,7 @@ public:
     // not for copies (a const one would match: copies and moves stay the defaulted, trivial ones,
     //  as kernels' captures need)
     template<typename... Args>
-    SoAVXParticles(Args&&... args)
+    SoAParticles(Args&&... args)
         requires(std::is_constructible_v<Super, Args && ...>
                  and !(sizeof...(Args) == 1
                        and (std::is_same_v<std::remove_cvref_t<Args>, This> and ...)))
@@ -297,10 +294,10 @@ public:
     {
     }
 
-    SoAVXParticles(iterator start, iterator end);
+    SoAParticles(iterator start, iterator end);
 
-    SoAVXParticles(This const& that)  = default;
-    SoAVXParticles(This&& that)       = default;
+    SoAParticles(This const& that)    = default;
+    SoAParticles(This&& that)         = default;
     This& operator=(This&& that)      = default;
     This& operator=(This const& that) = default;
 
@@ -346,8 +343,8 @@ public:
     //                                  this->delta_[i], this->v_[i]);
     // }
 
-    auto as_tuple() DAMN_ALL { return soaxv_as_tuple<dimension>(*this); }
-    auto as_tuple() const DAMN_ALL { return soaxv_as_tuple<dimension>(*this); }
+    auto as_tuple() DAMN_ALL { return soa_as_tuple<dimension>(*this); }
+    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dimension>(*this); }
 
 
     template<typename T, typename... Args>
@@ -432,12 +429,12 @@ public:
     //     }
 
     //     template<typename That>
-    //     auto emplace_back(SoAVXZipParticle<That> const& particle)
+    //     auto emplace_back(SoAZipParticle<That> const& particle)
     //     {
     //         return emplace_back_zip(particle);
     //     }
     //     template<typename That>
-    //     auto emplace_back(SoAVXZipConstParticle<That> const& particle)
+    //     auto emplace_back(SoAZipConstParticle<That> const& particle)
     //     {
     //         return emplace_back_zip(particle);
     //     }
@@ -459,7 +456,7 @@ public:
 
     //     template<typename That, auto S = storage_mode,
     //              typename = std::enable_if_t<S == StorageMode::VECTOR
-    //                                          and That::layout_mode == LayoutMode::SoAVX>>
+    //                                          and That::layout_mode == LayoutMode::SoA>>
     //     void emplace_back(That const& src)
     //     {
     //         auto this_tuple = as_tuple();
@@ -475,7 +472,7 @@ public:
 
     //     template<typename That, auto S = storage_mode,
     //              typename = std::enable_if_t<S == StorageMode::VECTOR
-    //                                          and That::layout_mode == LayoutMode::SoAVX>>
+    //                                          and That::layout_mode == LayoutMode::SoA>>
     //     void emplace_back(That const& src, std::size_t const& idx)
     //     {
     //         auto this_tuple = as_tuple();
@@ -584,8 +581,9 @@ public:
     {
         using Tuple = std::decay_t<decltype(std::declval<This&>().as_tuple())>;
         return []<std::size_t... I>(std::index_sequence<I...>) {
-            return (sizeof(std::decay_t<decltype(std::declval<std::tuple_element_t<I, Tuple>>()[0])>)
-                    + ...);
+            return (
+                sizeof(std::decay_t<decltype(std::declval<std::tuple_element_t<I, Tuple>>()[0])>)
+                + ...);
         }(std::make_index_sequence<std::tuple_size_v<Tuple>>{});
     }
 
@@ -630,12 +628,12 @@ public:
     }
 
 #if DAMN_HAVE_THRUST // needs thrust or no compile on non-const access
-    auto operator[](std::size_t const& s) DAMN_ALL { return SoAVXZipParticle(*this, s); }
+    auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
 #endif
 
     auto operator[](std::size_t const& s) const DAMN_ALL
     {
-        return DAMN_WITH_THRUST(SoAVXZipConstParticle(*this, s));
+        return DAMN_WITH_THRUST(SoAZipConstParticle(*this, s));
         // else
         DAMN_WITH_THRUST_ELSE(copy(s));
     }
@@ -643,31 +641,31 @@ public:
 
 
 template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVXVectorParticles = SoAVXParticles<SoAVXVector<dim, alloc_mode>>;
+using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode>>;
 
-// a view of const SoAVX particles, columns T const*
+// a view of const SoA particles, columns T const*
 template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVXConstSpanParticles = SoAVXParticles<SoAVXSpan<dim, alloc_mode, /*const*/ 1>>;
+using SoAConstSpanParticles = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1>>;
 
 template<std::size_t dim, std::size_t size>
-using SoAVXArrayParticles = SoAVXParticles<SoAVXArray<dim, size>>;
+using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;
 
 
 #if DAMN_HAVE_THRUST
 template<typename OuterSuper>
 template<typename T>
-struct SoAVXParticles<OuterSuper>::iterator_impl
+struct SoAParticles<OuterSuper>::iterator_impl
 {
     auto static constexpr dimension = OuterSuper::dimension;
     // T is the array, or a pointer to it: const if what it points to is
-    auto static constexpr is_const = std::is_const_v<std::remove_pointer_t<std::remove_reference_t<T>>>;
-    auto static constexpr is_soavx = true;
+    auto static constexpr is_const
+        = std::is_const_v<std::remove_pointer_t<std::remove_reference_t<T>>>;
+    auto static constexpr is_soa = true;
 
     using outer_type        = std::decay_t<T>;
     using difference_type   = std::size_t;
     using iterator_category = std::forward_iterator_tag;
-    using Particle_t =
-        typename SoAVXZipParticle_t<SoAVXParticles<OuterSuper>, is_const>::value_type;
+    using Particle_t = typename SoAZipParticle_t<SoAParticles<OuterSuper>, is_const>::value_type;
     using value_type = Particle_t;
     using pointer    = Particle_t*;
     using reference  = Particle_t&;
@@ -789,8 +787,8 @@ namespace plamn::core
 
 
 template<typename Super>
-SoAVXParticles<Super>::SoAVXParticles(SoAVXParticles<Super>::iterator start,
-                                      SoAVXParticles<Super>::iterator end)
+SoAParticles<Super>::SoAParticles(SoAParticles<Super>::iterator start,
+                                  SoAParticles<Super>::iterator end)
     : Super{std::distance(start, end)}
 {
     std::copy(start, end, this->begin());
@@ -801,4 +799,4 @@ SoAVXParticles<Super>::SoAVXParticles(SoAVXParticles<Super>::iterator start,
 
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP */

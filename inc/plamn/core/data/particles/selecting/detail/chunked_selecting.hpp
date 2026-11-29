@@ -46,7 +46,7 @@ namespace detail
 
 template<>
 template<typename Src, std::size_t dim, typename Fn>
-void ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU>::operator()(
+void ParticlesSelector<LayoutMode::SoAChunked, damn::AllocatorMode::CPU>::operator()(
     Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn) const
 {
     detail::visit_by_chunks(src, box, fn);
@@ -54,7 +54,7 @@ void ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU>::oper
 
 template<>
 template<typename Src, std::size_t dim>
-std::size_t ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU>::count(
+std::size_t ParticlesSelector<LayoutMode::SoAChunked, damn::AllocatorMode::CPU>::count(
     Src const& src, damn::core::Box<int, dim> const& box) const
 {
     return detail::count_by_chunks(src, box);
@@ -62,7 +62,7 @@ std::size_t ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU
 
 template<>
 template<typename Src, std::size_t dim, typename Fn>
-void ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED>::operator()(
+void ParticlesSelector<LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED>::operator()(
     Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn) const
 {
     detail::visit_by_chunks(src, box, fn);
@@ -70,7 +70,7 @@ void ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIE
 
 template<>
 template<typename Src, std::size_t dim>
-std::size_t ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED>::count(
+std::size_t ParticlesSelector<LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED>::count(
     Src const& src, damn::core::Box<int, dim> const& box) const
 {
     return detail::count_by_chunks(src, box);
@@ -78,7 +78,7 @@ std::size_t ParticlesSelector<LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU
 
 template<>
 template<typename Src, std::size_t dim, typename Fn>
-void ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::CPU>::operator()(
+void ParticlesSelector<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::CPU>::operator()(
     Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn) const
 {
     detail::visit_by_chunks(src, box, fn);
@@ -86,7 +86,7 @@ void ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::CPU>::
 
 template<>
 template<typename Src, std::size_t dim>
-std::size_t ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::CPU>::count(
+std::size_t ParticlesSelector<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::CPU>::count(
     Src const& src, damn::core::Box<int, dim> const& box) const
 {
     return detail::count_by_chunks(src, box);
@@ -94,7 +94,7 @@ std::size_t ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode:
 
 template<>
 template<typename Src, std::size_t dim, typename Fn>
-void ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED>::operator()(
+void ParticlesSelector<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::GPU_UNIFIED>::operator()(
     Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn) const
 {
     detail::visit_by_chunks(src, box, fn);
@@ -102,8 +102,7 @@ void ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::GPU_UN
 
 template<>
 template<typename Src, std::size_t dim>
-std::size_t
-ParticlesSelector<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED>::count(
+std::size_t ParticlesSelector<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::GPU_UNIFIED>::count(
     Src const& src, damn::core::Box<int, dim> const& box) const
 {
     return detail::count_by_chunks(src, box);

@@ -90,7 +90,7 @@ jobs:
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/clang_cuda_ci -t 4
 
-  # test_layouts on a simulated GPU: SoAVXChunked GPU_UNIFIED against AoSMapped CPU in 1D,
+  # test_layouts on a simulated GPU: SoAChunked GPU_UNIFIED against AoSMapped CPU in 1D,
   #  2D and 3D, the CPU modules with the image's gcc, Open MPI and HDF5 (/opt/mpi, /opt/hdf5), the
   #  GPU ones with clang through the same mpicxx. The CPU modules first: CPU and GPU builds share
   #  damn's bin/
@@ -178,11 +178,11 @@ jobs:
         chmod +x mkn && mv mkn /usr/local/bin/mkn
     - name: CPU modules
       run: |
-        KLOG=3 ./mkn.py --dim 1 2 3 --layout AoSMapped SoAVXChunked --jobs 4 -- -q \
+        KLOG=3 ./mkn.py --dim 1 2 3 --layout AoSMapped SoAChunked --jobs 4 -- -q \
           -x res/mkn/hpc_ci
     - name: GPU modules
       run: |
-        KLOG=3 ./mkn.py --no-etc --dim 1 2 3 --layout SoAVXChunked --allocator GPU_UNIFIED \
+        KLOG=3 ./mkn.py --no-etc --dim 1 2 3 --layout SoAChunked --allocator GPU_UNIFIED \
           --jobs 4 -- -q -x res/mkn/clang_cuda_mpi_ci -l "-ldl"
     - uses: actions/checkout@v6
       with:
