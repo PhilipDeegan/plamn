@@ -25,7 +25,7 @@ struct Box;
 } // namespace damn::core
 
 #if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp"
+#include "plamn/core/data/particles/arrays/particles_soavx_thrust.hpp"
 
 #include <thrust/partition.h>
 #include <thrust/execution_policy.h>

@@ -34,7 +34,6 @@
 #include <vector>
 
 #if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #include "plamn/core/data/particles/arrays/particles_soavx.hpp"
 #endif
 
@@ -292,10 +291,7 @@ public:
 
     void static resize(Particles& ps, std::size_t const& s, bool const& copy = true)
     {
-        if constexpr (mkn::kul::any_in(layout_mode, LayoutMode::SoA))
-            mkn::kul::apply(ps.as_tuple(), [&](auto& v) { resize(v, s, copy); });
-        else
-            resize(ps.particles_, s, copy);
+        resize(ps.particles_, s, copy);
     }
 
     template<typename V>
@@ -306,10 +302,7 @@ public:
 
     void static reserve(Particles& ps, std::size_t const& s, bool const& copy = true)
     {
-        if constexpr (mkn::kul::any_in(layout_mode, LayoutMode::SoA))
-            mkn::kul::apply(ps.as_tuple(), [&](auto& v) { reserve(v, s, copy); });
-        else
-            reserve(ps.particles_, s, copy);
+        reserve(ps.particles_, s, copy);
     }
 
     template<typename V>

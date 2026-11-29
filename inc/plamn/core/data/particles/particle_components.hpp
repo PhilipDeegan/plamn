@@ -49,7 +49,6 @@ concept HasComponents
            and is_soavx(std::decay_t<Particles>::layout_mode)))
       and (std::decay_t<Particles>::layout_mode == LayoutMode::AoS
            or std::decay_t<Particles>::layout_mode == LayoutMode::AoSMapped
-           or std::decay_t<Particles>::layout_mode == LayoutMode::SoA
            or std::decay_t<Particles>::layout_mode == LayoutMode::SoAVX
            or std::decay_t<Particles>::layout_mode == LayoutMode::SoAVXChunked
            or std::decay_t<Particles>::layout_mode == LayoutMode::AoS4SoAVXChunked);
@@ -82,19 +81,6 @@ MKN_KUL_FN_SIG_RET auto components(Particles& particles)
         }
         for (std::size_t i = 0; i < 3; ++i)
             c.v[i] = strided_span(&p->v()[i], n, stride);
-    }
-    else if constexpr (layout == LayoutMode::SoA)
-    {
-        c.weight = strided_span(particles.weight_.data(), n, sizeof(double));
-        for (std::size_t i = 0; i < dim; ++i)
-        {
-            c.iCell[i]
-                = strided_span(&particles.iCell_.data()[0][i], n, sizeof(particles.iCell_[0]));
-            c.delta[i]
-                = strided_span(&particles.delta_.data()[0][i], n, sizeof(particles.delta_[0]));
-        }
-        for (std::size_t i = 0; i < 3; ++i)
-            c.v[i] = strided_span(&particles.v_.data()[0][i], n, sizeof(particles.v_[0]));
     }
     else // SoAVX, SoAVXChunked: a column per component
     {

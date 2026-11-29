@@ -430,7 +430,7 @@ void declare_particle_array(nb::module_& m, char const* name)
 
     if constexpr (plamn::core::HasComponents<Particles_t>)
     {
-        // a copy of particle i, whatever the layout (SoA / SoAVX hold no Particle to refer to)
+        // a copy of particle i, whatever the layout (SoAVX holds no Particle to refer to)
         particles.def("__getitem__", [](Particles_t& self, std::size_t const i) {
             if (i >= self.size())
                 throw nb::index_error();

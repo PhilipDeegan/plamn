@@ -42,14 +42,6 @@ public:
         }
         else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
             throw std::runtime_error("no impl");
-        else if constexpr (Particles::layout_mode == SoA)
-        {
-            auto it    = SoAIteratorAdaptor::make(array);
-            auto pivot = thrust::partition(
-                thrust::device, it + start, it + end,
-                [=] DAMN_ALL(auto& z) { return isIn(SoAIteratorAdaptor::iCell(z), box); });
-            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
-        }
     }
 
     auto notIn(box_t const& box)
@@ -66,14 +58,6 @@ public:
         }
         else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
             throw std::runtime_error("no impl");
-        else if constexpr (Particles::layout_mode == SoA)
-        {
-            auto it    = SoAIteratorAdaptor::make(array);
-            auto pivot = thrust::partition(
-                thrust::device, it + start, it + end,
-                [=] DAMN_ALL(auto& z) { return !isIn(SoAIteratorAdaptor::iCell(z), box); });
-            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
-        }
     }
 
 

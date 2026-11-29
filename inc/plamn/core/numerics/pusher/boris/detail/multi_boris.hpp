@@ -1906,13 +1906,7 @@ struct MultiBorisFunctors
     void per_any_particle(auto& particles, auto&&... args) DAMN_ALL
     {
         auto const& pidx = std::get<2>(std::forward_as_tuple(args...));
-#if DAMN_HAVE_THRUST
-        using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(Particles_t::layout_mode, SoA, SoAPC, SoATS))
-            per_particle(SoAZipParticle{particles, pidx}, args...);
-        else
-#endif
-            per_particle(particles[pidx], args...);
+        per_particle(particles[pidx], args...);
     }
 
 

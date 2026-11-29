@@ -4,7 +4,7 @@
 
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
 #include "plamn/core/data/particles/comparing/detail/aos_comparing.hpp" // IWYU pragma: keep
-#include "plamn/core/data/particles/comparing/detail/soa_comparing.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/comparing/detail/soavx_comparing.hpp" // IWYU pragma: keep
 
 namespace plamn::core
 {

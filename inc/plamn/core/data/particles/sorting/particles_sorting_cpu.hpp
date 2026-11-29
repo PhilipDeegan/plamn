@@ -58,20 +58,18 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = std::conditional_t<layout_mode == SoA, SoAIteratorAdaptor,
-                                                      SoAVXIteratorAdaptor>;
+                using Iterator_t = SoAVXIteratorAdaptor;
                 auto it          = Iterator_t::make(particles);
                 std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
                     return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, AoSTS, SoATS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, AoSTS, SoAVXTS))
         {
-            // fix soa - not finished
             for (auto& tile : particles())
             {
                 std::sort(tile().begin(), tile().end(),
@@ -83,7 +81,7 @@ public:
 
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, SoAPC, AoSPCTS),
+            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
                           "cell sorting not implemented for this layout (no flat iteration)");
             std::sort(particles.begin() + l, particles.begin() + r,
                       [cf = cell_flattener](auto const& a, auto const& b) {
@@ -112,17 +110,7 @@ public:
     {
         using enum LayoutMode;
 
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA))
-        {
-            DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAIteratorAdaptor;
-                auto it          = Iterator_t::make(particles);
-                std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
-                    return as_tuple(Iterator_t::delta(a)) < as_tuple(Iterator_t::delta(b));
-                });
-            })
-        }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
+if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
                 using Iterator_t = SoAVXIteratorAdaptor;
@@ -133,9 +121,9 @@ public:
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoAVXTS))
         {
-            throw std::runtime_error("no sort for AoSTS/SoATS");
+            throw std::runtime_error("no sort for AoSTS/SoAVXTS");
         }
         else
         {
@@ -153,14 +141,13 @@ public:
         using enum LayoutMode;
 
 
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSPC, SoAPC))
+        if constexpr (Particles::layout_mode == AoSPC)
             damn::core::for_each_point(particles.local_box(), [&](auto const& bix) {
                 std::sort(particles(bix).begin(), particles(bix).end(), by_deltas());
             });
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoAVXTS))
         {
             // tiles mix cells: by (cell, delta), a delta-only sort would lose the cell order
-            // fix soa - not finished
             for (auto& tile : particles())
                 std::sort(tile().begin(), tile().end(),
                           [cf = cell_flattener](auto const& a, auto const& b) {

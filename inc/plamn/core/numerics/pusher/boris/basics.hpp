@@ -142,7 +142,6 @@ void accelerate_noavx(Particles_t& ps, Args&... args) DAMN_ALL
     static constexpr Float one                    = 1;
     static constexpr Float two                    = 2;
 
-    // index-based: SoA has no flat iterator
     auto const& eb        = interp.m2p(ps, em, layout, pidx);
     auto& [pE, pB]        = eb;
     auto& [pEx, pEy, pEz] = pE;

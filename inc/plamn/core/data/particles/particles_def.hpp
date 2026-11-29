@@ -56,24 +56,20 @@ enum class LayoutMode : std::uint16_t {
     AoS = 0,
     AoSMapped,    // 1
     AoSCMTS,      // 2
-    SoA,          // 3 - internal only on CPU: HDF5/restart write buffer + python particle-splitting
-                  //     interop (zero-copy span over numpy arrays)
-    AoSTS,        // 4 - tiled AoS (MHD only builds: tiled fields without particles)
-    AoSPC,        // 5
-    SoAVX,        // 6
-    SoATS,        // 7
-    SoAVXTS,      // 8
-    SoAPC,        // 9
-    AoSPCTS,      // 10
-    SoAVXChunked, // 11 - SoAVX sorted by cell, per cell offsets (as AoSMapped: AoS + CellMap)
-    // 12 - AoS sorted by cell, per cell offsets, pushed staged as SoAVX blocks
+    AoSTS,        // 3 - tiled AoS (MHD only builds: tiled fields without particles)
+    AoSPC,        // 4
+    SoAVX,        // 5
+    SoAVXTS,      // 6
+    AoSPCTS,      // 7
+    SoAVXChunked, // 8 - SoAVX sorted by cell, per cell offsets (as AoSMapped: AoS + CellMap)
+    // 9 - AoS sorted by cell, per cell offsets, pushed staged as SoAVX blocks
     AoS4SoAVXChunked,
 };
 
 bool constexpr is_tiled(LayoutMode lm)
 {
     using enum LayoutMode;
-    return mkn::kul::any_in(lm, AoSCMTS, AoSTS, SoATS, SoAVXTS, AoSPCTS);
+    return mkn::kul::any_in(lm, AoSCMTS, AoSTS, SoAVXTS, AoSPCTS);
 }
 
 // a tiled particle array, whatever its cv/ref: what the tile/untiled overloads branch on
@@ -243,7 +239,7 @@ Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const g
     static_assert(Particles_t::storage_mode == StorageMode::VECTOR);
 
     using enum LayoutMode;
-    if constexpr (mkn::kul::any_in(Particles_t::layout_mode, AoSPC, SoAPC))
+    if constexpr (Particles_t::layout_mode == AoSPC)
         return Particles_t{box, ghost_cells};
     else if constexpr (is_tiled(Particles_t::layout_mode))
         return Particles_t{box, ghost_cells};

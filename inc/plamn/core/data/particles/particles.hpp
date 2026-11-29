@@ -171,19 +171,11 @@ using ParticlesAoS = Particles<ParticlesOptions{dim, LayoutMode::AoS}>;
 template<std::size_t dim>
 using ParticlesAoSMapped = Particles<ParticlesOptions{dim, LayoutMode::AoSMapped}>;
 
-template<std::size_t dim>
-using ParticlesSoA = Particles<ParticlesOptions{dim, LayoutMode::SoA}>;
-
-
 template<auto opts>
 std::ostream& operator<<(std::ostream& out, Particles<opts> const& arr)
 {
-    if constexpr (Particles<opts>::layout_mode == LayoutMode::SoAPC)
-    {
-    }
-    else
-        for (auto const& p : arr)
-            out << p.copy();
+    for (auto const& p : arr)
+        out << p.copy();
     return out;
 }
 
@@ -255,20 +247,6 @@ template<auto o>
 mkn::kul::EqualityReport operator==(Particles<o> const& p0, std::vector<Particle<o>> const& p1)
 {
     return particles_equals(p0, p1);
-}
-
-
-
-template<typename Particles_t>
-auto constexpr base_layout_type()
-{
-    using enum LayoutMode;
-    auto constexpr layout_mode = Particles_t::layout_mode;
-    // SoAVX: AoS staging (pack buffers, refine buffers), SoA has no ARRAY storage
-    if constexpr (mkn::kul::any_in(layout_mode, AoS, AoSMapped, AoSPC, AoSTS, AoSCMTS, AoSPCTS,
-                                   SoAVX, SoAVXChunked))
-        return AoS;
-    return SoA;
 }
 
 

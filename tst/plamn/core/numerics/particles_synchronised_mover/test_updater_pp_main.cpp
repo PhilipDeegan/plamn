@@ -285,7 +285,7 @@ void compare(auto const& layout, auto& ref, C& cmp)
     double diff = 1e-13; // 0.0000000000000011102230
     if constexpr (Particles_t::alloc_mode == GPU_UNIFIED)
         diff *= 1e2; // atomics: no order guaranteed
-    // else if constexpr (any_in(Particles_t::layout_mode, AoSTS, SoATS))
+    // else if constexpr (any_in(Particles_t::layout_mode, AoSTS, SoAVXTS))
     //     diff *= 1e1; // p2m op order diff
     // else if constexpr (any_in(Particles_t::layout_mode, SoAVX))
     //     diff *= 1e1; // not sure really
@@ -383,14 +383,12 @@ using Permutations_t = testing::Types< // ! notice commas !
 //      TestParam<1, LayoutMode::AoS>
 
 // DAMN_WITH_THRUST(
-//     ,TestParam<1, LayoutMode::SoA>
 //     ,TestParam<1, LayoutMode::SoAVX>
 // )
 
 //     ,TestParam<2, LayoutMode::AoS>
 
 // DAMN_WITH_THRUST(
-//     ,TestParam<2, LayoutMode::SoA>
 //     ,TestParam<2, LayoutMode::SoAVX>
 // )
 
@@ -403,7 +401,6 @@ DAMN_WITH_MKN_AVX(
 
 
 DAMN_WITH_THRUST(
-    // ,TestParam<3, LayoutMode::SoA>
     // ,TestParam<3, LayoutMode::SoAVX>
 )
 
@@ -413,22 +410,18 @@ DAMN_WITH_MKN_GPU(
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED> // 4
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED,  /*impl=*/1> // 5
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED,  /*impl=*/2>
-    // ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 )
     // ,TestParam<2, LayoutMode::AoS>
     // ,TestParam<2, LayoutMode::AoSPC>
 DAMN_WITH_MKN_GPU(
-    // ,TestParam<2, LayoutMode::SoA>
     // ,TestParam<2, LayoutMode::AoS, AllocatorMode::GPU_UNIFIED>
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED>
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/1> // 13
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/2> // 14
-    // ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 )
     // /*,*/TestParam<3, LayoutMode::AoS>
     // ,TestParam<3, LayoutMode::AoSPC>
 DAMN_WITH_THRUST(
-    // ,TestParam<3, LayoutMode::SoA>
 )
 
 DAMN_WITH_MKN_GPU(
@@ -438,7 +431,6 @@ DAMN_WITH_MKN_GPU(
 //     // ,TestParam<3, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/1> //
 //     // ,TestParam<3, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/2> // 22
 // DAMN_WITH_THRUST(
-//     ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 // )
 )
 

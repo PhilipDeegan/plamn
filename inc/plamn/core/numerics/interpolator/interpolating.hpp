@@ -229,17 +229,6 @@ public:
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
                         double coef = 1.)
-        requires(Particles::layout_mode == LayoutMode::SoATS)
-    DAMN_ALL
-    {
-        for (auto const& tile : particles())
-            for (std::size_t i = 0; i < tile().size(); ++i)
-                interp_.particleToMesh(tile()[i], rhoP, flux, layout, coef);
-    }
-
-    template<auto type = ParticleType::Domain, typename Particles>
-    void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
-                        double coef = 1.)
         requires(Particles::layout_mode == LayoutMode::AoSPC)
     DAMN_ALL
     {
@@ -280,8 +269,7 @@ public:
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
                         double coef = 1., auto&... stream)
-        requires(mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoS, LayoutMode::SoA,
-                                  LayoutMode::SoAVX, LayoutMode::SoAVXChunked,
+        requires(mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoS, LayoutMode::SoAVX, LayoutMode::SoAVXChunked,
                                   LayoutMode::AoS4SoAVXChunked))
     DAMN_ALL
     {

@@ -8,7 +8,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/arrays/particles_soavx_thrust.hpp" // IWYU pragma: keep
 #include "damn/core/memory/allocators.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
@@ -106,7 +106,7 @@ struct SoAVXArray
 
 
 // used when the memory is owned elsewhere, e.g. numpy arrays
-//  _const_: columns are T const*, a view of const particles (as SoASpan)
+//  _const_: columns are T const*, a view of const particles
 template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
 struct SoAVXSpan
 {
@@ -123,7 +123,7 @@ struct SoAVXSpan
 
     SoAVXSpan() = default;
 
-    // particles [beg, beg + siz) of array (as SoASpan)
+    // particles [beg, beg + siz) of array
     template<typename Particles>
     SoAVXSpan(Particles&& array, std::size_t const& beg, std::size_t const& siz)
     {

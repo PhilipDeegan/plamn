@@ -6,7 +6,6 @@ particle component as a `mkn::kul::StridedSpan` over the array's own memory, wha
 | Layout | A component is | Stride |
 |---|---|---|
 | `AoS`, `AoSMapped` | a member of `Particle` | `sizeof(Particle)` |
-| `SoA` | a component of a member's array | `sizeof(std::array<., n>)` |
 | `SoAVX`, `SoAVXChunked` | a column | contiguous |
 
 This is what the DataWrangler hands python (live numpy views) and what restarts write and read in

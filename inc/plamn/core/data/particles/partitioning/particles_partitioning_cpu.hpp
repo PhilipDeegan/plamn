@@ -25,11 +25,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = std::conditional_t < layout_mode == SoA, SoAIteratorAdaptor,
-                SoAVXIteratorAdaptor > ;
+                using Iterator_t = SoAVXIteratorAdaptor;
                 auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
@@ -47,7 +46,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, SoAPC, AoSPCTS),
+            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box);
         }
@@ -58,11 +57,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAVX, SoAVXChunked))
+        if constexpr (mkn::kul::any_in(layout_mode, SoAVX, SoAVXChunked))
         {
             DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = std::conditional_t < layout_mode == SoA, SoAIteratorAdaptor,
-                SoAVXIteratorAdaptor > ;
+                using Iterator_t = SoAVXIteratorAdaptor;
                 auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
@@ -80,7 +78,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, SoAPC, AoSPCTS),
+            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box,
                                 [=](auto& part) { return !isIn(cellAsPoint(part.iCell()), box); });

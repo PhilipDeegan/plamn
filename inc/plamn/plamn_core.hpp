@@ -100,7 +100,6 @@ struct PLAMN_Types
             dimension, layout_mode, StorageMode::VECTOR, allocator_mode}>;
 
         using ParticleAoS_t = Particles_t;
-        using ParticleSoA_t = ParticlesSoA<dimension>;
 
         using MaxwellianParticleInitializer_t
             = MaxwellianParticleInitializer<Particles_t, Layout_t>;

@@ -1,6 +1,6 @@
 // IWYU pragma: private, include "plamn/core/data/particles/serializing/particles_serializing.hpp"
-#ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
-#define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
+#ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING
+#define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING
 
 #include "damn/core/memory/allocators.hpp"
 #include "mkn/kul/for.hpp"
@@ -15,37 +15,6 @@ namespace plamn::core
 
 using enum LayoutMode;
 using enum damn::AllocatorMode;
-
-// SoA
-template<>
-template<typename Src>
-void ParticlesSerializer<LayoutMode::SoA, CPU>::operator()(std::string const& file_name,
-                                                           Src const& src)
-{
-}
-
-
-template<>
-template<typename Dst, typename Src>
-void ParticlesDeserializer<LayoutMode::SoA, CPU>::operator()(std::string const& file_name, Dst& dst)
-{
-    using enum LayoutMode;
-
-    static_assert(Dst::alloc_mode == Src::alloc_mode);
-    static_assert(layout_mode == Src::layout_mode
-                  || mkn::kul::any_in(Src::layout_mode, AoS, AoSMapped, AoSTS, AoSPCTS));
-
-    if constexpr (layout_mode == Src::layout_mode)
-    {
-        throw std::runtime_error("no impl");
-    }
-    else if (mkn::kul::any_in(Src::layout_mode, AoS, AoSMapped))
-    {
-        //
-    }
-    else
-        throw std::runtime_error("no impl");
-}
 
 // SoAMapped
 template<>
@@ -77,4 +46,4 @@ void ParticlesDeserializer<LayoutMode::SoAVX, CPU>::operator()(std::string const
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOAVX_SERIALIZING */

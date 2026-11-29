@@ -32,9 +32,7 @@ struct ParticleComponentsTest : public ::testing::Test
 using Cases
     = ::testing::Types<Case<1, LayoutMode::AoS>, Case<2, LayoutMode::AoS>, Case<3, LayoutMode::AoS>,
                        Case<1, LayoutMode::AoSMapped>, Case<2, LayoutMode::AoSMapped>,
-                       Case<3, LayoutMode::AoSMapped>, Case<1, LayoutMode::SoA>,
-                       Case<2, LayoutMode::SoA>, Case<3, LayoutMode::SoA>,
-                       Case<1, LayoutMode::SoAVX>, Case<2, LayoutMode::SoAVX>,
+                       Case<3, LayoutMode::AoSMapped>, Case<1, LayoutMode::SoAVX>, Case<2, LayoutMode::SoAVX>,
                        Case<3, LayoutMode::SoAVX>, Case<1, LayoutMode::SoAVXChunked>,
                        Case<2, LayoutMode::SoAVXChunked>, Case<3, LayoutMode::SoAVXChunked>>;
 TYPED_TEST_SUITE(ParticleComponentsTest, Cases, );
