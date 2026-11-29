@@ -20,9 +20,9 @@
 #include "mkn/kul/math.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
-#include "damn/core/vector.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/particle_translation_tracking.hpp"
 #include "mkn/gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -37,12 +37,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-namespace damn::core
-{
-template<typename Type, std::size_t dim>
-class Point;
-} // namespace damn::core
 
 namespace plamn::core
 {
@@ -106,8 +100,10 @@ private:
 
 
 template<typename Particles>
-class TileSetSpan
+class TileSetSpan : public ParticleTranslationTrackerSpan<Particles::dimension>
 {
+    using Base = ParticleTranslationTrackerSpan<Particles::dimension>;
+
     friend struct TileSetParticlesService;
     template<typename>
     friend struct CrossTileCopyDAO;
@@ -115,11 +111,25 @@ class TileSetSpan
     friend struct TileSetBlockDAO;
 
 protected:
-    using SIZE_T = damn::core::default_span_size_t;
+    using SIZE_T = typename Base::SIZE_T;
+    using Base::add_into_;
+    using Base::box_;
+    using Base::cap_;
+    using Base::gap_idx_;
+    using Base::gaps_;
+    using Base::ghost_box_;
+    using Base::left_;
+    using Base::size_;
 
 public:
     auto static constexpr alloc_mode = Particles::alloc_mode;
     auto static constexpr dim        = Particles::dimension;
+
+    using Base::box;
+    using Base::ghost_box;
+    using Base::local_box;
+    using Base::local_cell;
+    using Base::size;
 
     using This               = TileSetSpan<Particles>;
     using lobox_t            = damn::core::Box<std::uint32_t, dim>;
@@ -153,21 +163,20 @@ public:
 
     template<typename TileSetArray>
     TileSetSpan(TileSetArray& arr)
-        : particles_{resolve(arr)}
-        , gaps_{resolve_gaps(arr)}
-        , gap_idx_{arr.gap_idx_}
-        , add_into_{arr.add_into_}
+        : Base{{.gaps            = resolve_gaps(arr),
+                .gap_idx         = arr.gap_idx_,
+                .add_into        = arr.add_into_,
+                .cap             = arr.cap_,
+                .left            = arr.left_,
+                .size            = arr.size(),
+                .box             = arr.box_,
+                .ghost_box       = arr.ghost_box(),
+                .local_ghost_box = arr.local_box()}}
+        , particles_{resolve(arr)}
         , cell_size_{arr.cell_size_}
-        , cap_{arr.cap_}
-        , left_{arr.left_}
-        , size_{arr.size()}
-        , box_{arr.box_}
-        , ghost_box_{arr.ghost_box()}
-        , local_ghost_box_{arr.local_box()}
     {
     }
 
-    auto size() const DAMN_ALL { return size_; }
     auto size(std::size_t const& idx) const DAMN_ALL { return particles_.data()[idx].size(); }
     void resize(std::size_t s) { particles_.s = s; }
 
@@ -177,24 +186,6 @@ public:
     {
         particles_.reset(arr.particles_);
         size_ = arr.size();
-    }
-
-    auto& box() const DAMN_ALL { return box_; }
-    auto& ghost_box() const DAMN_ALL { return ghost_box_; }
-    auto local_cell(std::array<int, dim> const& icell) const DAMN_ALL
-    {
-        return as_local_cell(ghost_box_, icell);
-    }
-    auto local_cell(damn::core::Point<int, dim> const& icell) const DAMN_ALL
-    {
-        return local_cell(icell.toArray());
-    }
-
-    auto& local_box() const DAMN_ALL { return local_ghost_box_; }
-
-    auto local_box(damn::core::Box<int, dim> const& from) const DAMN_ALL
-    {
-        return lobox_t{local_cell(from.lower), local_cell(from.upper)};
     }
 
     auto& operator()() DAMN_ALL { return particles_; }
@@ -230,25 +221,31 @@ protected:
 
 
     damn::core::TileSetView<ParticlesTile<Particles>> particles_;
-    damn::core::NdArrayView<dim, damn::core::Span<std::size_t>> gaps_;
-    damn::core::NdArrayView<dim, SIZE_T> gap_idx_, add_into_, cell_size_, cap_, left_;
-
-    std::size_t size_;
-
-    damn::core::Box<int, dim> box_, ghost_box_;
-    lobox_t local_ghost_box_;
+    damn::core::NdArrayView<dim, std::size_t> cell_size_;
 
 }; // TileSetSpan
 
 
 template<typename Particles>
-class TileSetVector
+class TileSetVector : public ParticleTranslationTracker<Particles::dimension, Particles::alloc_mode>
 {
-    using This                    = TileSetVector<Particles>;
-    bool static constexpr c_order = true;
+    using This = TileSetVector<Particles>;
+    using Base = ParticleTranslationTracker<Particles::dimension, Particles::alloc_mode>;
 
 protected:
-    using SIZE_T = damn::core::default_span_size_t;
+    using SIZE_T = typename Base::SIZE_T;
+    using Base::add_into_;
+    using Base::box_;
+    using Base::cap_;
+    using Base::cell_size_;
+    using Base::gap_idx_;
+    using Base::gap_views_;
+    using Base::gaps_;
+    using Base::ghost_box_;
+    using Base::ghost_cells_;
+    using Base::left_;
+    using Base::total_size;
+    using Base::zero_bookkeeping;
 
 private:
     template<typename P>
@@ -270,50 +267,35 @@ public:
     using PSpan_t                      = Particles::view_t;
     using per_tile_particles           = Particles;
 
-    template<typename T>
-    using vector_t = damn::Vector<T, particle_allocation(alloc_mode)>;
+    using size_t_vector = typename Base::size_t_vector;
 
-    template<typename T>
-    using nd_array_t = damn::core::NdArrayVector<dim, T, c_order, alloc_mode>;
-
-    using size_t_vector = vector_t<std::size_t>;
+    using Base::box;
+    using Base::ghost_box;
+    using Base::local_box;
+    using Base::local_cell;
 
     using VecTile = ParticlesTile<Particles>;
     using SpnTile = ParticlesTile<PSpan_t>;
 
 
     TileSetVector(box_t const& box, auto const ghost_cells)
-        : ghost_cells_{ghost_cells}
-        , box_{box}
-        , ghost_box_{damn::core::grow(box, ghost_cells)}
+        : Base{box, ghost_cells}
     {
-        cell_size_.zero();
-        gap_idx_.zero();
-        add_into_.zero();
-        left_.zero();
-        cap_.zero();
-
         reset_views();
         damn::core::TileSet<VecTile, alloc_mode>::build_links(particles_);
         damn::core::TileSet<SpnTile, alloc_mode>::build_links(particles_views_);
     }
 
     TileSetVector(TileSetVector&& that)
-        : ghost_cells_{that.ghost_cells_}
-        , box_{that.box_}
-        , ghost_box_{that.ghost_box_}
+        : Base{that.box_, that.ghost_cells_}
         , particles_{std::move(that.particles_)}
-        , total_size{that.total_size}
     {
         on_appended(); // without std::swap does not work well
     }
 
     TileSetVector(TileSetVector const& that)
-        : ghost_cells_{that.ghost_cells_}
-        , box_{that.box_}
-        , ghost_box_{that.ghost_box_}
+        : Base{that.box_, that.ghost_cells_}
         , particles_{that.particles_}
-        , total_size{that.total_size}
     {
         on_appended();
     }
@@ -393,9 +375,6 @@ public:
 
 
 
-    auto& box() const { return box_; }
-    auto& ghost_box() const { return ghost_box_; }
-
     auto& operator()() { return particles_; }
     auto& operator()() const { return particles_; }
     auto& operator()(locell_t const& cell) { return (*particles_.at(cell))(); }
@@ -406,21 +385,6 @@ public:
     auto& views() { return particles_views_; }
     auto& views() const { return particles_views_; }
     auto& view(locell_t const& cell) { return (*particles_views_.at(cell))(); }
-
-    auto local_cell(std::array<int, dim> const& icell) const
-    {
-        return as_local_cell(ghost_box_, icell);
-    }
-    auto local_cell(damn::core::Point<int, dim> const& icell) const { return local_cell(icell.toArray()); }
-    auto local_box() const
-    {
-        return damn::core::box_from_zero_to_upper_minus_one(
-            ghost_box_.shape().template toArray<std::uint32_t>());
-    }
-    auto local_box(damn::core::Box<int, dim> const& from) const
-    {
-        return lobox_t{local_cell(from.lower), local_cell(from.upper)};
-    }
 
     // recount, gap sizing, views: after a raw append, or the end of on_moved()
     template<auto type = ParticleType::Domain>
@@ -461,11 +425,7 @@ public:
 
         // cell_size_ is cached per tile (on_appended()), not the tile's own size(): stale,
         //  size(icell) would be wrong after clear()
-        cell_size_.zero();
-        gap_idx_.zero();
-        add_into_.zero();
-        left_.zero();
-        cap_.zero();
+        zero_bookkeeping();
 
         reset_views();
         total_size = 0;
@@ -508,28 +468,11 @@ protected:
     }
 
 
-    std::size_t ghost_cells_;
-
-    damn::core::Box<int, dim> box_, ghost_box_;
-
-    nd_array_t<size_t_vector> gaps_{local_box().shape()};
-    nd_array_t<damn::core::Span<std::size_t>> gap_views_{local_box().shape()};
-
-    nd_array_t<SIZE_T> gap_idx_{local_box().shape()};
-    nd_array_t<SIZE_T> add_into_{local_box().shape()};
-    nd_array_t<SIZE_T> left_{local_box().shape()};
-    nd_array_t<SIZE_T> cap_{local_box().shape()};
-    nd_array_t<SIZE_T> cell_size_{local_box().shape()};
-
-
     // tiles build from amrbox, but `.at()` function maps ghosts box
     damn::core::GhostClampedTileSet<VecTile, alloc_mode> particles_{box_, ghost_cells_, ghost_cells_};
     damn::core::GhostClampedTileSet<SpnTile, alloc_mode> particles_views_
         = damn::core::GhostClampedTileSet<SpnTile, alloc_mode>::make_from(
             [](auto& tile) -> auto& { return tile; }, particles_);
-
-    std::size_t total_size = 0;
-
 
 }; // TileSetVector<Particles>
 
