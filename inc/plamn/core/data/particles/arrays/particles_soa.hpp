@@ -4,6 +4,7 @@
 #include "damn/core/vector.hpp"
 #include "damn/core/memory/span.hpp"
 #include "mkn/kul/for.hpp"
+#include "mkn/kul/tuple.hpp"
 #include "damn/core/sys/monitoring.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particle.hpp"
@@ -45,12 +46,176 @@ static auto soa_as_tuple(auto& v)
     return tup;
 }
 
-template<std::size_t dim, std::size_t size_>
-struct SoAArray
+// what a column is, per storage mode: the same columns (weight, iCell[dim], delta[dim], v[3])
+//  over pointers (a span: memory owned elsewhere, e.g. numpy arrays), vectors, or fixed arrays
+template<auto _const_>
+struct SpanColumn
 {
-    // using This                         = SoAArray<dim, size_>;
+    template<typename T>
+    using type                         = std::conditional_t<_const_, T const*, T*>;
+    static constexpr std::size_t align = 1;
+};
+
+template<auto alloc_mode>
+struct VectorColumn
+{
+    template<typename T>
+    using type                         = damn::Vector<T, particle_allocation(alloc_mode)>;
+    static constexpr std::size_t align = 1;
+};
+
+// aligned as mkn::avx's arrays (a staging buffer's columns loaded on lanes), no fill
+template<std::size_t n>
+struct ArrayColumn
+{
+    template<typename T>
+    using type = std::array<T, n>;
+#if defined(MKN_WITH_MKN_AVX)
+    static constexpr std::size_t align = mkn::avx::Options::ALIGN();
+#else
+    static constexpr std::size_t align = alignof(double);
+#endif
+};
+
+
+template<std::size_t dim, typename Column>
+struct SoAColumns
+{
+    auto static constexpr dimension = dim;
+
+    template<typename T>
+    using column_t = typename Column::template type<T>;
+
+    template<typename T>
+    static constexpr std::size_t align = std::max(Column::align, alignof(T));
+
+    auto as_tuple() DAMN_ALL { return soa_as_tuple<dim>(*this); }
+    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
+
+    alignas(align<column_t<double>>) column_t<double> weight_;
+    alignas(align<column_t<int>>) std::array<column_t<int>, dim> iCell_;
+    alignas(align<column_t<double>>) std::array<column_t<double>, dim> delta_;
+    alignas(align<column_t<double>>) std::array<column_t<double>, 3> v_;
+};
+
+
+// a view of particles [beg, beg + siz) of a columns owner (vector, array or span), pointer per
+//  column
+template<typename Columns, auto alloc_mode_>
+struct ColumnsSpan : public Columns
+{
+    static_assert(std::is_same_v<decltype(alloc_mode_), damn::AllocatorMode>);
+
+    auto static constexpr alloc_mode   = alloc_mode_;
+    auto static constexpr storage_mode = StorageMode::SPAN;
+
+    using SIZE_T = damn::core::default_span_size_t;
+
+    ColumnsSpan() = default;
+
+    template<typename Src>
+    ColumnsSpan(Src&& src, std::size_t const& beg, std::size_t const& siz)
+    {
+        reset(src);
+        mkn::kul::apply(this->as_tuple(), [&](auto& column) { column += beg; });
+        size_ = siz;
+    }
+
+    template<typename Src>
+    ColumnsSpan(Src&& src, std::size_t const& siz)
+        : ColumnsSpan{src, 0, siz}
+    {
+    }
+
+    template<typename Src>
+    ColumnsSpan(Src&& src)
+        requires(!std::is_same_v<std::decay_t<Src>, ColumnsSpan> // not copies
+                 and requires { is_soa(std::decay_t<Src>::layout_mode); }
+                 and is_soa(std::decay_t<Src>::layout_mode))
+        : ColumnsSpan{src, 0, src.size()}
+    {
+    }
+
+    auto size() const DAMN_ALL { return size_; }
+    void clear() DAMN_ALL { size_ = 0; }
+    void resize(std::size_t const& s) { size_ = s; }
+
+    void pop_back() DAMN_ALL { --size_; }
+    auto size_address() DAMN_ALL { return &size_; }
+
+    // src's columns are vectors, arrays, or pointers if src is itself a span
+    template<typename Src>
+    void reset(Src& src)
+    {
+        auto const data = [](auto& column) {
+            if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
+                return column;
+            else
+                return column.data();
+        };
+        auto self = this->as_tuple();
+        auto that = src.as_tuple();
+        mkn::kul::for_N<std::tuple_size_v<decltype(self)>>(
+            [&](auto i) { std::get<i>(self) = data(std::get<i>(that)); });
+        size_ = src.size();
+    }
+
+    SIZE_T size_;
+};
+
+
+template<typename Columns, auto alloc_mode_>
+struct ColumnsVector : public Columns
+{
+    auto static constexpr storage_mode = StorageMode::VECTOR;
+    auto static constexpr alloc_mode   = alloc_mode_;
+
+    template<typename T>
+    using container_t = typename Columns::template column_t<T>;
+
+    ColumnsVector() {}
+
+    // every column sized (std::array members can't be from a size directly)
+    ColumnsVector(std::size_t size) { resize(size); }
+
+    auto size() const DAMN_ALL { return this->weight_.size(); }
+
+    void pop_back()
+    {
+        mkn::kul::apply(this->as_tuple(), [](auto& column) { column.pop_back(); });
+    }
+
+    void clear()
+    {
+        mkn::kul::apply(this->as_tuple(), [](auto& column) { column.clear(); });
+    }
+
+    // damn::resize_columns: past the capacity half as much again (appends grow a little each
+    //  step), the columns' regrow copies queued before any old buffer is freed: one wait
+    void resize(std::size_t const& size)
+    {
+        std::apply([&](auto&... column) { damn::resize_columns(size, true, column...); },
+                   this->as_tuple());
+    }
+
+    template<auto type>
+    void on_appended()
+    {
+    }
+};
+
+
+template<std::size_t dim, auto alloc_mode, auto _const_ = 0>
+using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>>, alloc_mode>;
+
+template<std::size_t dim, auto alloc_mode>
+using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>>, alloc_mode>;
+
+
+template<std::size_t dim, std::size_t size_>
+struct SoAArray : public SoAColumns<dim, ArrayColumn<size_>>
+{
     auto static constexpr storage_mode = StorageMode::ARRAY;
-    auto static constexpr dimension    = dim;
     auto static constexpr is_vector    = false;
 
     auto constexpr static size() { return size_; }
@@ -83,169 +248,9 @@ struct SoAArray
 
     auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 #endif
-
-    auto as_tuple() DAMN_ALL { return soa_as_tuple<dim>(*this); }
-    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
-
-    // aligned as mkn::avx's arrays (a staging buffer's columns loaded on lanes), no fill
-#if defined(MKN_WITH_MKN_AVX)
-    static constexpr std::size_t align = mkn::avx::Options::ALIGN();
-#else
-    static constexpr std::size_t align = alignof(double);
-#endif
-    alignas(align) std::array<double, size_> weight_;
-    alignas(align) std::array<std::array<int, size_>, dim> iCell_;
-    alignas(align) std::array<std::array<double, size_>, dim> delta_;
-    alignas(align) std::array<std::array<double, size_>, 3> v_;
 };
 
 
-
-
-// used when the memory is owned elsewhere, e.g. numpy arrays
-//  _const_: columns are T const*, a view of const particles
-template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
-struct SoASpan
-{
-    static_assert(std::is_same_v<decltype(alloc_mode_), damn::AllocatorMode>);
-
-    auto static constexpr alloc_mode   = alloc_mode_;
-    auto static constexpr storage_mode = StorageMode::SPAN;
-    auto static constexpr dimension    = dim;
-
-    using SIZE_T = damn::core::default_span_size_t;
-
-    template<typename T>
-    using container_t = std::conditional_t<_const_, T const*, T*>;
-
-    SoASpan() = default;
-
-    // particles [beg, beg + siz) of array
-    template<typename Particles>
-    SoASpan(Particles&& array, std::size_t const& beg, std::size_t const& siz)
-    {
-        reset(array);
-        this->weight_ += beg;
-        mkn::kul::for_N<dim>([&](auto vi) { this->iCell_[vi] += beg; });
-        mkn::kul::for_N<dim>([&](auto vi) { this->delta_[vi] += beg; });
-        mkn::kul::for_N<3>([&](auto vi) { this->v_[vi] += beg; });
-        size_ = siz;
-    }
-
-    template<typename Particles>
-    SoASpan(Particles&& array, std::size_t const& siz)
-        : SoASpan{array, 0, siz}
-    {
-    }
-
-    template<typename Particles,
-             typename = std::enable_if_t<is_soa(std::decay_t<Particles>::layout_mode)>>
-    SoASpan(Particles& array)
-        requires(!std::is_same_v<std::decay_t<Particles>, SoASpan>) // not copies
-        : SoASpan{array, 0, array.size()}
-    {
-    }
-
-    template<typename Particles,
-             typename = std::enable_if_t<is_soa(std::decay_t<Particles>::layout_mode)>>
-    SoASpan(Particles&& array)
-        requires(!std::is_same_v<std::decay_t<Particles>, SoASpan>) // not copies
-        : SoASpan{array, 0, array.size()}
-    {
-    }
-
-    auto size() const DAMN_ALL { return size_; }
-    void clear() DAMN_ALL { size_ = 0; }
-    void resize(std::size_t const& s)
-    {
-        // DAMN_ASSERT(s <= size_); // can't be bigger
-        size_ = s;
-    }
-
-    void pop_back() DAMN_ALL { --size_; }
-    auto size_address() DAMN_ALL { return &size_; }
-
-    auto as_tuple() DAMN_ALL { return soa_as_tuple<dim>(*this); }
-    auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
-
-    template<typename Particles_t>
-    void reset(Particles_t& src)
-    {
-        // src columns are vectors, or pointers if src is itself a span
-        auto const data = [](auto& column) {
-            if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
-                return column;
-            else
-                return column.data();
-        };
-        this->weight_ = data(src.weight_);
-        mkn::kul::for_N<dim>([&](auto vi) { this->iCell_[vi] = data(src.iCell_[vi]); });
-        mkn::kul::for_N<dim>([&](auto vi) { this->delta_[vi] = data(src.delta_[vi]); });
-        mkn::kul::for_N<3>([&](auto vi) { this->v_[vi] = data(src.v_[vi]); });
-        size_ = src.size();
-    }
-
-    SIZE_T size_;
-    container_t<double> weight_;
-    std::array<container_t<int>, dim> iCell_;
-    std::array<container_t<double>, dim> delta_;
-    std::array<container_t<double>, 3> v_;
-};
-
-
-
-template<std::size_t dim, auto alloc_mode_>
-struct SoAVector
-{
-    auto static constexpr storage_mode = StorageMode::VECTOR;
-    auto static constexpr alloc_mode   = alloc_mode_;
-    auto static constexpr dimension    = dim;
-    using This                         = SoAVector<dim, alloc_mode>;
-
-    template<typename Type>
-    using container_t = damn::Vector<Type, particle_allocation(alloc_mode)>;
-
-    SoAVector() {}
-
-    // every component container sized (std::array members can't be from a size directly)
-    SoAVector(std::size_t size) { resize(size); }
-
-    auto size() const DAMN_ALL { return weight_.size(); }
-
-    void pop_back()
-    {
-        std::apply([](auto&... v) { ((v.pop_back()), ...); }, as_tuple());
-    }
-
-
-    auto as_tuple() { return soa_as_tuple<dim>(*this); }
-    auto as_tuple() const { return soa_as_tuple<dim>(*this); }
-
-    void clear()
-    {
-        std::apply([](auto&... container) { ((container.clear()), ...); }, as_tuple());
-    }
-
-    // damn::resize_columns: past the capacity half as much again (appends grow a little each
-    //  step), the columns' regrow copies queued before any old buffer is freed: one wait
-    void resize(std::size_t const& size)
-    {
-        std::apply([&](auto&... container) { damn::resize_columns(size, true, container...); },
-                   as_tuple());
-    }
-
-    template<auto type>
-    void on_appended()
-    {
-    }
-
-
-    container_t<double> weight_;
-    std::array<container_t<int>, dim> iCell_; // per component, 10 zipped columns in 3d is fine
-                                              //  with thrust >= 2 (variadic cuda::std::tuple)
-    std::array<container_t<double>, dim> delta_;
-    std::array<container_t<double>, 3> v_;
-};
 
 
 template<typename Super_>
