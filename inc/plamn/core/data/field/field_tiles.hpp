@@ -256,7 +256,7 @@ public:
             throw std::runtime_error("invalid state");
 
         for (auto& tile : *this)
-            std::fill(tile().data(), tile().data() + tile().size(), 0);
+            damn::core::mem::fill_async<alloc_mode>(tile().data(), tile().size(), type{0});
     }
 
     void fill(auto const v)
@@ -265,7 +265,8 @@ public:
             throw std::runtime_error("invalid state");
 
         for (auto& tile : *this)
-            std::fill(tile().data(), tile().data() + tile().size(), v);
+            damn::core::mem::fill_async<alloc_mode>(tile().data(), tile().size(),
+                                                    static_cast<type>(v));
     }
 
     auto& operator()() DAMN_ALL
