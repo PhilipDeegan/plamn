@@ -54,10 +54,7 @@ struct ParticlesSorter
         return true; //! any_in(Particles::layout_mode, AoSTS, SoATS);
     }
 
-    bool constexpr static is_cell_sortable()
-    {
-        return !mkn::kul::any_in(Particles::layout_mode, LM::AoSPC, LM::AoSPCTS);
-    }
+    bool constexpr static is_cell_sortable() { return !is_per_cell(Particles::layout_mode); }
 
     auto constexpr static sortable      = is_sortable();
     auto constexpr static cell_sortable = is_cell_sortable();

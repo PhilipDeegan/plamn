@@ -59,41 +59,55 @@ namespace detail
     template<typename T>
     auto constexpr static id = std::type_identity<T>{};
 
+    // one array: its storage and index mutator (mapped / chunked / none)
+    template<auto opts, auto o>
+    consteval auto resolve_flat()
+    {
+        auto constexpr parts = parts_of(opts.layout_mode);
+        auto constexpr d     = opts.dim;
+        auto constexpr am    = opts.alloc_mode;
+        using enum Mutator;
+
+        if constexpr (parts.storage == Storage::AoS and parts.mutators.has(mapped))
+            return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
+                                 AoSMappedParticles<AoSMappedSpan, o>>>;
+        else if constexpr (parts.storage == Storage::AoS and parts.mutators.has(chunked))
+            return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
+                                 AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
+        else if constexpr (parts.storage == Storage::AoS)
+            return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
+        else if constexpr (parts.mutators.has(chunked))
+            return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am>>,
+                                 SoAChunkedParticles<SoAChunkedSpan<d, am>>>>;
+        else
+            return id<
+                by_storage<opts, SoAParticles<SoAVector<d, am>>, SoAParticles<SoASpan<d, am>>>>;
+    }
+
+    // the outermost mutator first: containers (tiled, per_cell) hold Particles of the layout
+    //  without it
     template<auto opts, auto o>
     consteval auto resolve()
     {
-        using enum LayoutMode;
         auto constexpr lm = opts.layout_mode;
-        auto constexpr d  = opts.dim;
-        auto constexpr am = opts.alloc_mode;
+        using enum Mutator;
 
-        if constexpr (lm == AoS)
-            return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
-        else if constexpr (lm == AoSMapped)
-            return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
-                                 AoSMappedParticles<AoSMappedSpan, o>>>;
-        else if constexpr (lm == SoA)
+        if constexpr (is_tiled(lm))
+        {
+            auto constexpr inner = without(lm, tiled);
+            if constexpr (is_per_cell(inner))
+                return id<nested<opts, inner, PCTileSetParticles, PCTileSetVector, PCTileSetSpan>>;
+            else if constexpr (is_mapped(inner))
+                return id<nested<opts, inner, MappedTileSetParticles, MappedTileSetVector,
+                                 MappedTileSetSpan>>;
+            else
+                return id<nested<opts, inner, TileSetParticles, TileSetVector, TileSetSpan>>;
+        }
+        else if constexpr (is_per_cell(lm))
             return id<
-                by_storage<opts, SoAParticles<SoAVector<d, am>>, SoAParticles<SoASpan<d, am>>>>;
-        else if constexpr (lm == SoAChunked)
-            return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am>>,
-                                 SoAChunkedParticles<SoAChunkedSpan<d, am>>>>;
-        else if constexpr (lm == AoS4SoAChunked)
-            return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
-                                 AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
-        else if constexpr (lm == AoSPC)
-            return id<nested<opts, AoS, PerCellParticles, PerCellVector, PerCellSpan>>;
-        else if constexpr (lm == AoSTS)
-            return id<nested<opts, AoS, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == SoATS)
-            return id<nested<opts, SoA, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == AoSCMTS)
-            return id<nested<opts, AoSMapped, MappedTileSetParticles, MappedTileSetVector,
-                             MappedTileSetSpan>>;
-        else if constexpr (lm == AoSPCTS)
-            return id<nested<opts, AoSPC, PCTileSetParticles, PCTileSetVector, PCTileSetSpan>>;
+                nested<opts, without(lm, per_cell), PerCellParticles, PerCellVector, PerCellSpan>>;
         else
-            return id<void>;
+            return resolve_flat<opts, o>();
     }
 
 } // namespace detail
@@ -139,7 +153,7 @@ void per_particle(Particles_t& particles, auto const& fn)
     if constexpr (is_tiled(Particles_t::layout_mode))
         for (auto& tile : particles())
             per_particle(tile(), fn);
-    else if constexpr (Particles_t::layout_mode == AoSPC)
+    else if constexpr (is_per_cell(Particles_t::layout_mode))
         for (auto& cell : particles())
             per_particle(cell, fn);
     else

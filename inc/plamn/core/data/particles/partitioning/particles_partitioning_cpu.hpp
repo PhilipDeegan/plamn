@@ -25,7 +25,7 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
+        if constexpr (is_soa(layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW(
                 using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
@@ -45,7 +45,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
+            static_assert(!is_per_cell(layout_mode),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box);
         }
@@ -56,7 +56,7 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
+        if constexpr (is_soa(layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW( //
                 using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
@@ -76,7 +76,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
+            static_assert(!is_per_cell(layout_mode),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box,
                                 [=](auto& part) { return !isIn(cellAsPoint(part.iCell()), box); });

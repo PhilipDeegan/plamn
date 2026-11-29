@@ -204,7 +204,7 @@ template<typename Particles>
 auto particle_zip_iterator(Particles& ps, std::size_t const i)
 {
     using enum LayoutMode;
-    if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked))
+    if constexpr (is_soa(Particles::layout_mode))
         return typename SoAZipParticle_t<Particles>::value_type{ps, i};
     else
         throw std::runtime_error("no impl");

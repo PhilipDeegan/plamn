@@ -2,13 +2,12 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DEF_HPP
 
 #include "mkn/kul/std/array.hpp"
-#include "mkn/kul/for.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
-
 #include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particles_layout.hpp" // IWYU pragma: export
 
 #include <array>
 #include <algorithm>
@@ -52,43 +51,9 @@ MKN_KUL_FN_SIG_RET auto DAMN_ALL isIn(Particle const& particle,
 
 
 
-enum class LayoutMode : std::uint16_t {
-    AoS = 0,
-    AoSMapped,  // 1
-    AoSCMTS,    // 2
-    AoSTS,      // 3 - tiled AoS (MHD only builds: tiled fields without particles)
-    AoSPC,      // 4
-    SoA,        // 5
-    SoATS,      // 6
-    AoSPCTS,    // 7
-    SoAChunked, // 8 - SoA sorted by cell, per cell offsets (as AoSMapped: AoS + CellMap)
-    // 9 - AoS sorted by cell, per cell offsets, pushed staged as SoA blocks
-    AoS4SoAChunked,
-};
-
-bool constexpr is_tiled(LayoutMode lm)
-{
-    using enum LayoutMode;
-    return mkn::kul::any_in(lm, AoSCMTS, AoSTS, SoATS, AoSPCTS);
-}
-
 // a tiled particle array, whatever its cv/ref: what the tile/untiled overloads branch on
 template<typename P>
 concept TiledParticles = is_tiled(std::decay_t<P>::layout_mode);
-
-// flat SoA columns, with or without per cell offsets
-bool constexpr is_soa(LayoutMode lm)
-{
-    using enum LayoutMode;
-    return mkn::kul::any_in(lm, SoA, SoAChunked);
-}
-
-// sorted by cell in per cell chunks, gap slots (weight 0) between them (particles_chunked.hpp)
-bool constexpr is_chunked(LayoutMode lm)
-{
-    using enum LayoutMode;
-    return mkn::kul::any_in(lm, SoAChunked, AoS4SoAChunked);
-}
 
 // for a forwarding constructor: a self-type first argument (e.g. a non-const This&) excluded,
 //  else it is an exact match beating the copy constructor's This const&
@@ -239,12 +204,9 @@ Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const g
     static_assert(Particles_t::storage_mode == StorageMode::VECTOR);
 
     using enum LayoutMode;
-    if constexpr (Particles_t::layout_mode == AoSPC)
+    if constexpr (is_tiled(Particles_t::layout_mode) or is_per_cell(Particles_t::layout_mode))
         return Particles_t{box, ghost_cells};
-    else if constexpr (is_tiled(Particles_t::layout_mode))
-        return Particles_t{box, ghost_cells};
-    else if constexpr (mkn::kul::any_in(Particles_t::layout_mode, AoSMapped, SoAChunked,
-                                        AoS4SoAChunked))
+    else if constexpr (is_mapped(Particles_t::layout_mode) or is_chunked(Particles_t::layout_mode))
     {
         // !!! TODO(cell-jump-limit): TEMPORARY margin, back to grow(box, ghost_cells) !!!
         int const ghosts = static_cast<int>(ghost_cells);

@@ -58,7 +58,7 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAChunked))
+        if constexpr (is_soa(layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
                 using Iterator_t = SoAIteratorAdaptor;
@@ -68,7 +68,7 @@ public:
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, AoSTS, SoATS))
+        else if constexpr (is_tiled_flat(layout_mode))
         {
             for (auto& tile : particles())
             {
@@ -81,7 +81,7 @@ public:
 
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, AoSPCTS),
+            static_assert(!is_per_cell(layout_mode),
                           "cell sorting not implemented for this layout (no flat iteration)");
             std::sort(particles.begin() + l, particles.begin() + r,
                       [cf = cell_flattener](auto const& a, auto const& b) {
@@ -110,7 +110,7 @@ public:
     {
         using enum LayoutMode;
 
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, SoA, SoAChunked))
+        if constexpr (is_soa(Particles::layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW({
                 using Iterator_t = SoAIteratorAdaptor;
@@ -121,7 +121,7 @@ public:
                 });
             })
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS))
+        else if constexpr (is_tiled_flat(Particles::layout_mode))
         {
             throw std::runtime_error("no sort for AoSTS/SoATS");
         }
@@ -145,7 +145,7 @@ public:
             damn::core::for_each_point(particles.local_box(), [&](auto const& bix) {
                 std::sort(particles(bix).begin(), particles(bix).end(), by_deltas());
             });
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSTS, SoATS))
+        else if constexpr (is_tiled_flat(Particles::layout_mode))
         {
             // tiles mix cells: by (cell, delta), a delta-only sort would lose the cell order
             for (auto& tile : particles())
