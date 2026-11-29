@@ -1,10 +1,11 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
 
+#include "damn/core/def/damn_config.hpp"
+
+#if DAMN_HAVE_THRUST
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-
-#include "damn/core/def/damn_config.hpp"
 
 #include "mkn/kul/for.hpp"
 
@@ -12,7 +13,6 @@
 #include <stdexcept>
 #include <type_traits>
 
-#if DAMN_HAVE_THRUST
 #include <thrust/partition.h>
 #include <thrust/execution_policy.h>
 #include <thrust/device_vector.h>
