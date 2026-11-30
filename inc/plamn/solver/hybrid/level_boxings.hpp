@@ -14,6 +14,7 @@
 #if DAMN_HAVE_MKN_GPU
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/span.hpp"
+#include "mkn/kul/span.hpp" // after damn: device functions (MKN_KUL_FN_SIG_ALL)
 #endif
 
 #include <algorithm>
@@ -22,6 +23,8 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <memory>
+#include <numeric>
 #include <vector>
 #include <utility>
 
@@ -60,11 +63,11 @@ template<typename Boxing_t>
 struct LevelBoxings<Boxing_t, damn::AllocatorMode::GPU_UNIFIED> : LevelBoxingMap<Boxing_t>
 {
     using Box_t           = damn::core::Box<int, Boxing_t::Layout_t::dimension>;
-    using GpuBoxSpanSet_t = damn::core::SpanSet<Box_t, damn::core::default_span_size_t,
-                                                mkn::gpu::ManagedAllocator<Box_t>>;
+    using GpuBoxSpanSet_t = mkn::kul::SpanSet<Box_t, damn::core::default_span_size_t>;
 
-    GpuBoxSpanSet_t gpu_nlgb;      // per patch, the accessor's order
-    GpuBoxSpanSet_t gpu_non_owned; // per patch
+    // per patch, the accessor's order: spans over managed memory, passed to the kernels
+    std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;
+    std::shared_ptr<GpuBoxSpanSet_t> gpu_non_owned;
 
     void rebuild(std::uint64_t const generation, auto const& accessor, auto const& data)
     {
@@ -74,15 +77,15 @@ struct LevelBoxings<Boxing_t, damn::AllocatorMode::GPU_UNIFIED> : LevelBoxingMap
             sizes.reserve(accessor.size());
             for (std::size_t i = 0; i < accessor.size(); ++i)
                 sizes.push_back(boxes_of(this->at(accessor.id(i))).size());
-            GpuBoxSpanSet_t set{std::move(sizes)};
-            std::size_t offset = 0;
+            std::vector<Box_t, mkn::gpu::ManagedAllocator<Box_t>> block;
+            block.reserve(std::accumulate(sizes.begin(), sizes.end(), std::size_t{0}));
             for (std::size_t i = 0; i < accessor.size(); ++i)
             {
                 auto const& boxes = boxes_of(this->at(accessor.id(i)));
-                std::copy(boxes.begin(), boxes.end(), set.vec.begin() + offset);
-                offset += boxes.size();
+                block.insert(block.end(), boxes.begin(), boxes.end());
             }
-            return set;
+            return mkn::kul::owned_span_set<Box_t, damn::core::default_span_size_t>(
+                std::move(block), sizes);
         };
         gpu_nlgb         = to_gpu([](auto const& b) -> auto& { return b.nonLevelGhostBox; });
         gpu_non_owned    = to_gpu([](auto const& b) -> auto& { return b.nonOwnedBoxes; });

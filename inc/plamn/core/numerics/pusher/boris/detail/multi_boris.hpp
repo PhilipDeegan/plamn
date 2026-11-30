@@ -12,6 +12,7 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "mkn/kul/span.hpp" // after damn: device functions (MKN_KUL_FN_SIG_ALL)
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
 #include "plamn/core/def.hpp"
@@ -45,6 +46,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <memory>
+#include <numeric>
 
 namespace plamn::core
 {
@@ -358,26 +361,28 @@ void prepare_gpu_copy_boxes(auto& in, auto const& boxings)
 {
     DAMN_LOG_SCOPE(3, "MultiBoris::prepare_gpu_copy");
 
-    using GpuBoxSpanSet_t = std::remove_cvref_t<decltype(in.gpu_nlgb)>;
+    using Box_t   = std::remove_cvref_t<decltype(*in.gpu_nlgb)>::value_type;
+    using size_t_ = damn::core::default_span_size_t;
 
     auto const to_gpu = [&](auto const& patch_boxes) {
-        std::vector<damn::core::default_span_size_t> sizes;
+        std::vector<size_t_> sizes;
         sizes.reserve(in.accessor.size());
         for (std::size_t i = 0; i < in.accessor.size(); ++i)
             sizes.push_back(patch_boxes(boxings.at(in.accessor[i].patchID())).size());
-        GpuBoxSpanSet_t gpu_boxes{std::move(sizes)};
-        std::size_t offset = 0;
+        std::vector<Box_t, mkn::gpu::ManagedAllocator<Box_t>> block;
+        block.reserve(std::accumulate(sizes.begin(), sizes.end(), std::size_t{0}));
         for (std::size_t i = 0; i < in.accessor.size(); ++i)
         {
             auto const& boxes = patch_boxes(boxings.at(in.accessor[i].patchID()));
-            std::copy(boxes.begin(), boxes.end(), gpu_boxes.vec.begin() + offset);
-            offset += boxes.size();
+            block.insert(block.end(), boxes.begin(), boxes.end());
         }
-        return gpu_boxes;
+        return mkn::kul::owned_span_set<Box_t, size_t_>(std::move(block), sizes);
     };
 
     in.gpu_nlgb      = to_gpu([](auto const& b) -> auto& { return b.nonLevelGhostBox; });
     in.gpu_non_owned = to_gpu([](auto const& b) -> auto& { return b.nonOwnedBoxes; });
+    in.nlgb          = in.gpu_nlgb.get();
+    in.non_owned     = in.gpu_non_owned.get();
 }
 
 
@@ -2118,8 +2123,7 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
     using Particles_t     = Super::Particles_t;
     using Box_t           = damn::core::Box<int, Super::dim>;
     using StreamLauncher  = damn::core::gpu::ThreadedStreamLauncher<ModelAccessor>;
-    using GpuBoxSpanSet_t = damn::core::SpanSet<Box_t, damn::core::default_span_size_t,
-                                                mkn::gpu::ManagedAllocator<Box_t>>;
+    using GpuBoxSpanSet_t = mkn::kul::SpanSet<Box_t, damn::core::default_span_size_t>;
 
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
     static constexpr bool synchronous = damn::core::ThreadPool::synchronous;
@@ -2139,10 +2143,10 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
         return synchronous ? 0 : std::max<std::size_t>(n, 1);
     }
     StreamLauncher streamer{this->accessor, stream_threads()};
-    GpuBoxSpanSet_t gpu_nlgb;      // built per push (prepare_gpu_copy), unless borrowed:
-    GpuBoxSpanSet_t gpu_non_owned; //  the boxings' own (a level's kept LevelBoxings)
-    GpuBoxSpanSet_t const* nlgb      = &gpu_nlgb;
-    GpuBoxSpanSet_t const* non_owned = &gpu_non_owned;
+    std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;      // built per push (prepare_gpu_copy), unless
+    std::shared_ptr<GpuBoxSpanSet_t> gpu_non_owned; //  borrowed: the boxings' own (a level's
+    GpuBoxSpanSet_t const* nlgb      = nullptr;     //  kept LevelBoxings); what the push reads
+    GpuBoxSpanSet_t const* non_owned = nullptr;
 };
 
 
@@ -2161,8 +2165,8 @@ void MultiBoris<ModelAccessor, Interpolator>::move(auto const& boxings)
                           boxings.gpu_non_owned;
                       })
         { // the level's, kept per decomposition: nothing built or allocated per push
-            nlgb      = &boxings.gpu_nlgb;
-            non_owned = &boxings.gpu_non_owned;
+            nlgb      = boxings.gpu_nlgb.get();
+            non_owned = boxings.gpu_non_owned.get();
         }
         else
             Backend::prepare_gpu_copy(*this, boxings);
