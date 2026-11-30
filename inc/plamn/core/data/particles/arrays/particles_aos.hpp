@@ -100,6 +100,7 @@ class AoSMappedSpan : public AoSSpan<opts>
 public:
     using Super = AoSSpan<opts>;
 
+    AoSMappedSpan() = default;
 
     template<typename Particles_t>
     AoSMappedSpan(Particles_t& particles)
@@ -107,6 +108,15 @@ public:
         , box_{particles.box()}
         , cellMap_{particles.cellMap_}
     {
+    }
+
+    // a tile's span re-pointed at its storage (particles_tiled.hpp): the map too
+    template<typename Particles_t>
+    void reset(Particles_t& particles)
+    {
+        Super::reset(particles);
+        box_     = particles.box();
+        cellMap_ = CellMap_t{particles.cellMap_};
     }
 
 
@@ -501,9 +511,15 @@ public:
     // }
 
     AoSMappedParticles(box_t box = {}, std::size_t size = 0)
+        requires(storage_mode == StorageMode::VECTOR)
         : Super(box, size)
     {
     }
+
+    // a tile's span before it is pointed at its storage (particles_tiled.hpp)
+    AoSMappedParticles()
+        requires(storage_mode == StorageMode::SPAN)
+    = default;
 
     template<typename Particle_t>
     AoSMappedParticles(box_t box, std::size_t size, Particle_t const& from)

@@ -21,8 +21,11 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "mkn/gpu.hpp"
 #include "mkn/kul/for.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include <cassert>
+#include <algorithm>
+#include <functional>
 #include <tuple>
 #include <stdexcept>
 #include <array>
@@ -34,7 +37,7 @@
 #include <vector>
 #include <format>
 
-// tiled particles over flat inner arrays (AoSTS, SoATS): doc/core/data/particles/tile_set.md
+// tiled particles (AoSTS, SoATS, AoSCMTS): doc/core/data/particles/tile_set.md
 
 namespace plamn::core
 {
@@ -132,10 +135,12 @@ public:
     auto static constexpr dim          = dimension;
     auto static constexpr alloc_mode   = Inner_t::alloc_mode;
     auto static constexpr storage_mode = StorageMode::SPAN;
-    using Particle_t                   = typename ParticleDefaults<dim>::Particle_t;
-    using box_t                        = damn::core::Box<int, dim>;
-    using lobox_t                      = damn::core::Box<std::uint32_t, dim>;
-    using locell_t                     = std::array<std::uint32_t, dim>;
+    // tiles with a cell map (AoSCMTS): host only, moves registered and applied on the vector
+    auto static constexpr mapped = is_mapped(Inner_t::layout_mode);
+    using Particle_t             = typename ParticleDefaults<dim>::Particle_t;
+    using box_t                  = damn::core::Box<int, dim>;
+    using lobox_t                = damn::core::Box<std::uint32_t, dim>;
+    using locell_t               = std::array<std::uint32_t, dim>;
 
     TileSetSpan(TileSetSpan const&)            = default;
     TileSetSpan(TileSetSpan&&)                 = default;
@@ -145,6 +150,7 @@ public:
     MKN_KUL_FN_SIG_RET auto size() const DAMN_ALL { return size_; }
     auto& box() const DAMN_ALL { return box_; }
     auto& ghost_box() const DAMN_ALL { return ghost_box_; }
+    auto ghost_cells() const DAMN_ALL { return ghost_cells_; }
 
     auto local_cell(std::array<int, dim> const& icell) const DAMN_ALL
     {
@@ -253,6 +259,17 @@ public:
     }
     void push_back(Particle_t const& p) { emplace_back(p); }
 
+    using Base::mapped;
+
+    // flat tiles: the span's. Mapped tiles: the tile's cell map follows the particle, a leaver
+    //  is unmapped until on_moved
+    template<auto particle_type>
+    auto& move_check(auto const& pt, std::size_t const idx, auto& particle)
+    {
+        move_check_<particle_type>(pt, idx, particle);
+        return *this;
+    }
+
     // the tiles' spans and the counters' views on the current storage, each tile's gaps grown to
     //  its size: before a push, whatever appended to the tiles (refinement does not call
     //  on_appended)
@@ -265,7 +282,32 @@ public:
     // applies move_check's registered moves: grows the tiles by their arrivals, the sync, then
     //  on_appended()
     template<auto type>
-    void on_moved(auto&&... args);
+    void on_moved(auto&&... args)
+        requires(!mapped);
+
+    // host: each leaver emplaced into the tile owning its new cell (mapped there), then the
+    //  leavers swap-popped, the moved last particle remapped
+    template<auto type>
+    void on_moved()
+        requires(mapped);
+
+    // removes every particle matching pred, handing each to on_erase first. Descending swap-pop
+    //  per tile, the cell map kept without a remap
+    void erase_if(auto&& pred, auto&& on_erase)
+        requires(mapped);
+    void erase_if(auto&& pred)
+        requires(mapped)
+    {
+        erase_if(pred, [](auto const&) {});
+    }
+
+    // removes the given mapped particles of tile ti (any order, no duplicates) by descending
+    //  swap-pop. No on_appended(): callers erase over several tiles, then call it once
+    void erase_in_tile(std::size_t const ti, std::vector<std::size_t>& idxs)
+        requires(mapped);
+
+    MKN_KUL_FN_SIG_RET bool is_consistent() const
+        requires(mapped);
 
     void clear();
 
@@ -297,6 +339,33 @@ protected:
 
     // tiles grown by their arrivals, their spans at the pre-move sizes: the copies append there
     void reserve_arrivals();
+
+    template<auto particle_type>
+    void move_check_(auto const& pt, std::size_t const idx, auto& particle)
+        requires(!mapped)
+    {
+        Base::template move_check<particle_type>(pt, idx, particle);
+    }
+    template<auto particle_type>
+    void move_check_(auto const& pt, std::size_t const idx, auto& particle)
+        requires(mapped);
+
+    // a tile's own bookkeeping after an append. A cell map follows its emplace_backs: no remap
+    template<auto type>
+    void static tile_appended_(auto& inner)
+        requires(!mapped)
+    {
+        inner.template on_appended<type>();
+    }
+    template<auto type>
+    void static tile_appended_(auto& /*inner*/)
+        requires(mapped)
+    {
+    }
+
+    // swap-pop of particle idx, a mapped last particle remapped to idx
+    void static swap_pop_(auto& ps, std::size_t const idx)
+        requires(mapped);
 
     void zero_counters();
 
@@ -334,8 +403,24 @@ struct TileSetParticles : public Super_
 
     // no begin() / end(): tiled, enumerate() / per_particle() instead
 
+    // mapped: its tile's cell map
+    auto nbr_particles_in(std::array<int, dimension> const arr) const
+        requires(Super::mapped)
+    {
+        return (*this)()[this->tile_of(arr)]().nbr_particles_in(arr);
+    }
+    auto nbr_particles_in(damn::core::Box<int, dimension> const box) const
+        requires(Super::mapped)
+    {
+        std::size_t n = 0;
+        damn::core::for_each_point(
+            box, [&](auto const& cell) { n += nbr_particles_in(cell.toArray()); });
+        return n;
+    }
+
     // the mean per cell of the tile owning arr
     auto nbr_particles_in(std::array<int, dimension> const arr) const
+        requires(!Super::mapped)
     {
         auto const& tile = (*this)()[this->tile_of(arr)];
         return tile().size() / tile.size();
@@ -343,6 +428,7 @@ struct TileSetParticles : public Super_
 
     // the tiles whose lower corner is in box, whole
     auto nbr_particles_in(damn::core::Box<int, dimension> const box) const
+        requires(!Super::mapped)
     {
         std::size_t n = 0;
         for (std::size_t i = 0; i < (*this)().size(); ++i)
@@ -773,7 +859,7 @@ void TileSetVector<Inner_t>::on_appended()
     for (auto& tile : tiles_)
     {
         size_ += tile().size();
-        tile().template on_appended<type>(); // the tile's own, e.g. a cell map
+        tile_appended_<type>(tile());
     }
 
     reset_views();
@@ -805,6 +891,7 @@ void TileSetVector<Inner_t>::reserve_arrivals()
 template<typename Inner_t>
 template<auto type>
 void TileSetVector<Inner_t>::on_moved(auto&&... args)
+    requires(!mapped)
 {
     reserve_arrivals();
     Base::template sync<type>(args...);
@@ -943,6 +1030,134 @@ void TileSetVector<Inner_t>::append_on_device(Particle_t const* const particles,
 #else
     throw std::runtime_error("TileSetVector::append_on_device needs mkn.gpu");
 #endif
+}
+
+
+template<typename Inner_t>
+template<auto particle_type>
+void TileSetVector<Inner_t>::move_check_(auto const& pt, std::size_t const idx, auto& particle)
+    requires(mapped)
+{
+    static_assert(alloc_mode == damn::AllocatorMode::CPU, "AoSCMTS is CPU only");
+    using enum ParticleType;
+    static_assert(mkn::kul::any_in(particle_type, Domain, LevelGhost));
+
+    auto const& newcell = particle.iCell();
+    if (mkn::kul::array_equals(newcell, pt.icell))
+        return;
+
+    auto& ps = tiles_[pt.tile]();
+    ps.map(pt.icell).remove(idx);
+
+    // Domain: leaving the patch box it stays in its tile's ghost layer. LevelGhost: out of the
+    //  ghost box it has no tile, removed in on_moved
+    bool leaves = false;
+    if constexpr (particle_type == LevelGhost)
+        leaves = !isIn(newcell, this->ghost_box_) or this->tile_of(newcell) != pt.tile;
+    else
+        leaves = isIn(newcell, this->box_) and this->tile_of(newcell) != pt.tile;
+
+    if (leaves)
+        gaps_v_[pt.tile][gap_idx_v_[pt.tile]++] = idx;
+    else
+        ps.map(newcell).add(idx);
+}
+
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::swap_pop_(auto& ps, std::size_t const idx)
+    requires(mapped)
+{
+    // the last particle is mapped at its cell: remapped to its new index
+    auto const last = ps.size() - 1;
+    if (idx != last)
+    {
+        ps.map(ps[last].iCell()).updateIndex(last, idx);
+        ps.assign(last, idx);
+    }
+    ps.pop_back();
+}
+
+
+template<typename Inner_t>
+template<auto type>
+void TileSetVector<Inner_t>::on_moved()
+    requires(mapped)
+{
+    DAMN_LOG_SCOPE(3, "TileSetVector::on_moved(mapped)");
+
+    for (std::size_t ti = 0; ti < tiles_.size(); ++ti)
+    {
+        auto& src = tiles_[ti]();
+        for (std::size_t k = 0; k < gap_idx_v_[ti]; ++k)
+        {
+            auto const p = src[gaps_v_[ti][k]]; // a copy: the destination may reallocate
+            if (isIn(p.iCell(), this->ghost_box_))
+                tiles_[this->tile_of(p.iCell())]().emplace_back(p); // maps it
+        }
+    }
+
+    // descending: the indexes still to remove stay valid, the last particle is never one of them
+    for (std::size_t ti = 0; ti < tiles_.size(); ++ti)
+    {
+        auto& gaps   = gaps_v_[ti];
+        auto const n = gap_idx_v_[ti];
+        std::sort(gaps.data(), gaps.data() + n, std::greater<>());
+        for (std::size_t k = 0; k < n; ++k)
+            swap_pop_(tiles_[ti](), gaps[k]);
+        gap_idx_v_[ti] = 0;
+    }
+
+    on_appended<type>();
+}
+
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::erase_if(auto&& pred, auto&& on_erase)
+    requires(mapped)
+{
+    for (auto& tile : tiles_)
+    {
+        auto& ps = tile();
+        for (std::size_t i = ps.size(); i-- > 0;) // the last was already checked and kept
+        {
+            if (!pred(ps[i]))
+                continue;
+            on_erase(ps[i]);
+            ps.map(ps[i].iCell()).remove(i);
+            swap_pop_(ps, i);
+        }
+    }
+    on_appended();
+}
+
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::erase_in_tile(std::size_t const ti, std::vector<std::size_t>& idxs)
+    requires(mapped)
+{
+    auto& ps = tiles_[ti]();
+    std::sort(idxs.begin(), idxs.end(), std::greater<>());
+    for (auto const i : idxs)
+    {
+        ps.map(ps[i].iCell()).remove(i);
+        swap_pop_(ps, i);
+    }
+}
+
+
+template<typename Inner_t>
+MKN_KUL_FN_SIG_RET bool TileSetVector<Inner_t>::is_consistent() const
+    requires(mapped)
+{
+    std::size_t n = 0;
+    for (auto const& tile : tiles_)
+    {
+        if (!tile().is_consistent())
+            return false;
+        n += tile().size();
+    }
+    return n == size_;
 }
 
 

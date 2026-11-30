@@ -48,6 +48,6 @@ holds `Particles` of the layout without it: `without(AoSPCTS, tiled)` is `AoSPC`
 
 `detail::resolve` (particles_detail.hpp) takes the outermost mutator: a container wraps
 `Particles<without(lm, mutator)>`, anything else is one array chosen by its storage and index
-mutator. The classes behind it are still one per preset (`TileSet*`, `MappedTileSet*`,
-`PCTileSet*`, `PerCell*`); they become one implementation per mutator, each container tracking the
-crossings of its own index space (cells, tiles).
+mutator. `tiled` over a flat or mapped array is `TileSet*` ([tile_set.md](tile_set.md));
+`PCTileSet*` (tiled over per_cell) and `PerCell*` are still their own until they move onto the
+same hooks, each container tracking the crossings of its own index space (cells, tiles).

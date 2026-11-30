@@ -462,7 +462,7 @@ void ParticlesExporter<AoSTS, CPU>::delete_particles_in(Src& src, Boxes const& b
 
 
 
-// AoSCMTS: one flat cell-mapped array per tile, see MappedTileSetVector::erase_if
+// AoSCMTS: one flat cell-mapped array per tile, see TileSetVector::erase_if
 template<>
 template<typename Src, std::size_t dim>
 void ParticlesExporter<AoSCMTS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)

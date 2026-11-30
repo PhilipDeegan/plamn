@@ -6,7 +6,6 @@
 #include "plamn/core/data/particles/arrays/particles_pc.hpp"
 #include "plamn/core/data/particles/arrays/particles_tiled.hpp"
 #include "plamn/core/data/particles/arrays/particles_pc_ts.hpp"
-#include "plamn/core/data/particles/arrays/particles_cm_ts.hpp"
 #include "plamn/core/data/particles/arrays/particles_aos.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa.hpp"
 #include "plamn/core/data/particles/arrays/particles_soa_chunked.hpp"
@@ -97,9 +96,6 @@ namespace detail
             auto constexpr inner = without(lm, tiled);
             if constexpr (is_per_cell(inner))
                 return id<nested<opts, inner, PCTileSetParticles, PCTileSetVector, PCTileSetSpan>>;
-            else if constexpr (is_mapped(inner))
-                return id<nested<opts, inner, MappedTileSetParticles, MappedTileSetVector,
-                                 MappedTileSetSpan>>;
             else
                 return id<nested<opts, inner, TileSetParticles, TileSetVector, TileSetSpan>>;
         }
