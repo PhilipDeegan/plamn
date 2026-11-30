@@ -20,7 +20,6 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -76,35 +75,6 @@ struct MHDPatch
         }
     };
 
-    // a vector field view over its own grids (name_x, name_y, name_z): not in the sets
-    struct OwnedVecField : Types::VecField_t
-    {
-        using Super = Types::VecField_t;
-
-        OwnedVecField(std::string const& name, Layout_t const& layout, V const qty,
-                      std::optional<double> const value = std::nullopt)
-            : Super{name, qty}
-            , grids{grid_(0, layout, value), grid_(1, layout, value), grid_(2, layout, value)}
-        {
-            Super::setBuffer(&grids);
-        }
-        OwnedVecField(OwnedVecField const&)            = delete;
-        OwnedVecField(OwnedVecField&&)                 = delete;
-        OwnedVecField& operator=(OwnedVecField const&) = delete;
-        OwnedVecField& operator=(OwnedVecField&&)      = delete;
-
-        std::array<Grid_t, 3> grids;
-
-    private:
-        Grid_t grid_(std::size_t const i, Layout_t const& layout,
-                     std::optional<double> const value) const
-        {
-            return Grid_t{Super::componentNames()[i], layout,
-                          core::MHDQuantity::componentsQuantities(Super::physicalQuantity())[i],
-                          value};
-        }
-    };
-
     using State_t  = core::MHDState<Storage_t, VecField>;
     using Fluxes_t = core::MHDFaceFluxes<Storage_t, VecField>;
     using CT_t     = core::MHDFaceCT<Storage_t, VecField>;
@@ -138,17 +108,26 @@ struct MHDPatch
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order)
+    //  (under_hybrid: the finest MHD level's, a hybrid level over it)
     static std::shared_ptr<Sets_t> make_sets(std::size_t const n_states,
-                                             std::vector<Layout_t> const& layouts)
+                                             std::vector<Layout_t> const& layouts,
+                                             bool const under_hybrid = false)
     {
-        return Storage::make_sets(mhd::sets(n_states, hall), layouts);
+        return Storage::make_sets(mhd::sets(n_states, hall, under_hybrid), layouts);
     }
 
-    // binding: where its fields are, in its level's sets; none: sets of its own (one patch)
-    MHDPatch(Layout_t const& layout_, std::size_t const n_states, Binding binding = {})
+    // binding: where its fields are, in its level's sets; none: sets of its own (one patch).
+    //  under_hybrid: its coupling storage too, in sets made with it
+    MHDPatch(Layout_t const& layout_, std::size_t const n_states, bool const under_hybrid = false,
+             Binding binding = {})
         : layout{layout_}
-        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(n_states, {layout_}), 0}}
+        , binding_{binding.sets ? std::move(binding)
+                                : Binding{make_sets(n_states, {layout_}, under_hybrid), 0}}
     {
+        if constexpr (opts.hybrid_enabled)
+            if (under_hybrid)
+                coupling.under.emplace(*this);
+
         for (std::size_t s = 0; s < n_states; ++s)
             states.data.emplace_back(new State_t{
                 store_(state_name("rho", s), S::rho),
@@ -190,7 +169,7 @@ struct MHDPatch
     // fn(grid) for every grid of the patch
     void for_each_grid(auto&& fn)
     {
-        auto const vector = [&](auto& v) { // VecField, OwnedVecField (the coupling's)
+        auto const vector = [&](auto& v) {
             for (auto& g : v.grids)
                 fn(g);
         };
@@ -260,11 +239,13 @@ struct MHDPatch
     //  and E (simulator/coupling.hpp)
     struct UnderHybrid
     {
-        explicit UnderHybrid(Layout_t const& layout)
-            : E_old{"E_old", layout, V::E, 0.}
+        explicit UnderHybrid(MHDPatch& patch)
+            : E_old{patch, "E_old", V::E}
         {
+            for (auto& g : E_old.grids)
+                g.fill(0.);
         }
-        OwnedVecField E_old; // on the boundary level's patches only: not in the sets
+        VecField E_old; // the mhd_coupling set's: the boundary level's patches only
     };
     [[no_unique_address]] CouplingStorage<
         std::conditional_t<opts.hybrid_enabled, UnderHybrid, void>, void> coupling{};
@@ -358,14 +339,6 @@ void for_each_coupling_vector(MHDPatch<opts>& patch, auto&& vector)
 {
     if (patch.coupling.under)
         vector(patch.coupling.under->E_old);
-}
-
-// a patch of the finest MHD level, a hybrid level over it: its coupling storage
-template<auto opts>
-    requires(opts.hybrid_enabled)
-void make_under_hybrid(MHDPatch<opts>& patch)
-{
-    patch.coupling.under.emplace(patch.layout);
 }
 
 // a level's step start (prepare_step): E into E_old on the patches under a hybrid level (the

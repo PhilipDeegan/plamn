@@ -120,7 +120,7 @@ void Simulator<opts>::allocate_level_(int const ln)
         std::vector<Layout_t> layouts;
         for (auto const& p : damn::amr::local_patches(level, rank_))
             layouts.push_back(layout_of_<Layout_t>(ln, p.box));
-        auto const sets   = make_sets_(model, layouts);
+        auto const sets   = make_sets_(model, ln, layouts);
         std::size_t index = 0;
         model.levels[ln]  = damn::amr::allocate(level, rank_, [&](auto const& p) {
             // no local patch: allocate's prototype (Patch{}), with sets of its own
@@ -148,13 +148,9 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
     {
         using Patch_t  = Model_t::Patch_t;
         using Layout_t = Patch_t::Layout_t;
-        auto patch     = std::make_unique<Patch_t>(layout_of_<Layout_t>(ln, box), model.n_states(),
-                                                   std::forward<decltype(binding)>(binding)...);
-        // the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
-        if constexpr (Models_t::hybrid_on)
-            if (ln + 1 < static_cast<int>(hierarchy_.max_levels) and !models_.is_mhd(ln + 1))
-                models::make_under_hybrid(*patch);
-        return patch;
+        return std::make_unique<Patch_t>(layout_of_<Layout_t>(ln, box), model.n_states(),
+                                         under_hybrid_(ln),
+                                         std::forward<decltype(binding)>(binding)...);
     }
     else
         return solver::hybrid::make_patch(
@@ -164,11 +160,11 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
 }
 
 template<auto opts>
-auto Simulator<opts>::make_sets_(auto const& model, auto const& layouts) const
+auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& layouts) const
 {
     using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
     if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
-        return Patch_t::make_sets(model.n_states(), layouts);
+        return Patch_t::make_sets(model.n_states(), layouts, under_hybrid_(ln));
     else
         return Patch_t::make_sets(dict_["simulation"], layouts);
 }
@@ -189,7 +185,7 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
             place[d] = layouts.size();
             layouts.push_back(layout_of_<Layout>(ln, map.new_local[d].box));
         }
-    auto const sets = layouts.empty() ? nullptr : make_sets_(model, layouts);
+    auto const sets = layouts.empty() ? nullptr : make_sets_(model, ln, layouts);
     return [this, &model, ln, &map, place = std::move(place), sets](auto const& p) {
         for (std::size_t d = 0; d < map.new_local.size(); ++d)
             if (place[d] != none and map.new_local[d].box == p.box)
@@ -198,6 +194,21 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
     };
 }
 
+
+// the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
+template<auto opts>
+bool Simulator<opts>::under_hybrid_(int const ln) const
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        if (ln + 1 >= hierarchy_.max_levels)
+            return false;
+        auto const l = static_cast<std::size_t>(ln);
+        return models_.is_mhd(l) and !models_.is_mhd(l + 1);
+    }
+    else
+        return false;
+}
 
 template<auto opts>
 void Simulator<opts>::link_level_(int const ln)

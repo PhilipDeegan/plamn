@@ -64,8 +64,10 @@ namespace detail
 } // namespace detail
 
 // the sets of an MHD patch with n_states states: what a regrid moves as its resources do
-//  (models/mhd/resources.hpp), a step's own remapped
-MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states, bool const hall)
+//  (models/mhd/resources.hpp), a step's own remapped; under_hybrid: the finest MHD level's, a
+//  hybrid level over it
+MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states, bool const hall,
+                                                bool const under_hybrid = false)
 {
     using detail::qtys;
     std::vector<Set> out;
@@ -124,6 +126,9 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states, bool
         }
         out.push_back(set);
     }
+    // the coupling's E at the step's start: moved, as the patch's resources do
+    if (under_hybrid)
+        out.push_back(Set{"mhd_coupling", OnRegrid::move}.vector("E_old", qtys(Vector::E)));
     return out;
 }
 

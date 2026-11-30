@@ -48,9 +48,10 @@ per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 | `mhd_E` | `E`, `butcherE` | move |
 | `mhd_butcher`, `mhd_flux_sum` | the butcher fluxes, the summed fluxes per face direction, `E_sum` | move |
 | `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
+| `mhd_coupling` | `E_old`, E at the step's start: the finest MHD level's only, a hybrid level over it (`under_hybrid`) | move |
 
-The coupling's `E_old` (MHD under hybrid) is not in the sets: only the boundary level's patches
-have one.
+A set a level's patches only sometimes need is a set only those levels' sets have: their
+patches' views over it are made with them.
 
 ## A patch's fields
 
