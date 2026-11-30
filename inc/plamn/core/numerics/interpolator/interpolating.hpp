@@ -18,7 +18,7 @@
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/numerics/pusher/boris/basics.hpp" // IWYU pragma: keep (GPU builds' push)
 
 #include "interpolator.hpp"

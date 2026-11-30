@@ -5,7 +5,7 @@
 //  flags, their scan for the slots, every column scattered), then moved to dst / dropped from the
 //  tail. GPU_UNIFIED partitions and moves on the device (kernels, device copies)
 
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include "damn/core/def/damn_config.hpp"

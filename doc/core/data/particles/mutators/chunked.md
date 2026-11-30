@@ -1,6 +1,6 @@
 # Chunked particles
 
-`inc/plamn/core/data/particles/arrays/particles_chunked.hpp` keeps particles sorted by cell, in
+`inc/plamn/core/data/particles/mutators/chunked.hpp` keeps particles sorted by cell, in
 per cell chunks. It is the bookkeeping, whatever the storage: columns (`SoAChunked`) or particle
 structures (`AoS4SoAChunked`).
 

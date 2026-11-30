@@ -28,7 +28,7 @@
 #include "phlop/timing/scope.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/operators.hpp"
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "damn/core/memory/allocators.hpp"
 
 #include <string>

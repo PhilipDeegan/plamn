@@ -1,12 +1,12 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP
 
-// SoAChunked: SoA sorted by cell, with per cell chunks (particles_chunked.hpp: the chunks'
+// SoAChunked: SoA sorted by cell, with per cell chunks (mutators/chunked.hpp: the chunks'
 //  bookkeeping), as AoSMapped is AoS + CellMap. The columns' part: slots moved and written column
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -200,7 +200,7 @@ public:
 private:
     using Particle_t = Particle<dimension>;
 
-    // ChunkedOps' storage hooks (particles_chunked.hpp): the columns
+    // ChunkedOps' storage hooks (mutators/chunked.hpp): the columns
     double weight_at_(std::size_t const i) const { return this->weight_[i]; }
     void set_weight_(std::size_t const i, double const w) { this->weight_[i] = w; }
     std::array<int, dimension> cell_at_(std::size_t const i) const
@@ -335,4 +335,4 @@ using SoAChunkedVectorParticles = SoAChunkedParticles<SoAChunkedVector<dim, allo
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP */

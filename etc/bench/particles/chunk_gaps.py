@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SoAChunked's gaps (particles_soa_chunked.hpp) against a sort on every change of cell:
+"""SoAChunked's gaps (mutators/chunked/soa.hpp) against a sort on every change of cell:
 harris 2D or 3D (the comparison ladder's, etc/compare/phare/cases.py: tagging, 3 levels), no
 diagnostics, one process (one rank, one thread) per run, each slack (PLAMN_CHUNK_SLACK, 0: no
 gaps, the post push sync and the exchange sort each time) in turn, repeated. --vbulk: the

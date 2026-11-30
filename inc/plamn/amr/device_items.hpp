@@ -10,7 +10,7 @@
 
 #include "damn/amr/copy.hpp" // damn::amr::DeviceItems (device_items.hpp, after copy.hpp)
 #include "plamn/amr/resources.hpp"
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/def.hpp"
 

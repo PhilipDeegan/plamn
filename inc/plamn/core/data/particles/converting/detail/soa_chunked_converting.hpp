@@ -2,7 +2,7 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING
 
-// SoAChunked (SoA sorted by cell, per cell offsets, see particles_soa_chunked.hpp), CPU:
+// SoAChunked (SoA sorted by cell, per cell offsets, see mutators/chunked/soa.hpp), CPU:
 //
 //   from it   cell by cell through its offsets (the layout's order), a range at a time; while
 //             its offsets are stale (a change since the last sort()) in memory order instead

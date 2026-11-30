@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
+#define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
 
 #include "damn/core/def/damn_config.hpp"
 
@@ -215,4 +215,4 @@ auto particle_zip_iterator(Particles& ps, std::size_t const i)
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_THRUST_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP */

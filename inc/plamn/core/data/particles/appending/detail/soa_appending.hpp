@@ -8,7 +8,7 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
 
 // #include "plamn/core/data/particles/particles.hpp"

@@ -93,7 +93,7 @@ case.
 
 ## AoS4SoAChunked: staged pushes
 
-An AoS sorted by cell (`particles_aos4soa_chunked.hpp`), pushed as SoAChunked's
+An AoS sorted by cell (`mutators/chunked/aos4soa.hpp`), pushed as SoAChunked's
 `batched_avx`:
 
 - a cell's run of particles (contiguous) is staged into a SoAArray, `stage_size` slots at a

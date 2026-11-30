@@ -1,8 +1,8 @@
 # Tiled particles
 
-`inc/plamn/core/data/particles/arrays/particles_tiled.hpp`
+`inc/plamn/core/data/particles/mutators/tiled.hpp`
 
-The `tiled` mutator ([layout.md](layout.md)): a patch's particles split into threading tiles, one
+The `tiled` mutator ([layout.md](../layout.md)): a patch's particles split into threading tiles, one
 `Particles<without(lm, tiled)>` per tile. One container (`TileSetSpan` / `TileSetVector`, wrapped
 by `TileSetParticles`) for every inner array: flat (`AoSTS`, `SoATS`), mapped (`AoSCMTS`) and per
 cell (`AoSPCTS`).

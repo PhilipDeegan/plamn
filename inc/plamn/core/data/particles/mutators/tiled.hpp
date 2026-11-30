@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_ARRAYS_PARTICLES_TILED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_ARRAYS_PARTICLES_TILED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
 
 #include "damn/core/math/sort.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -37,7 +37,7 @@
 #include <vector>
 #include <format>
 
-// tiled particles (AoSTS, SoATS, AoSCMTS, AoSPCTS): doc/core/data/particles/tile_set.md
+// tiled particles (AoSTS, SoATS, AoSCMTS, AoSPCTS): doc/core/data/particles/mutators/tiled.md
 
 namespace plamn::core
 {
@@ -1340,4 +1340,4 @@ void TileSetParticles<Super>::check() const
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_ARRAYS_PARTICLES_TILED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP */

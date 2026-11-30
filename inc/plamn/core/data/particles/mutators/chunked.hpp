@@ -1,7 +1,7 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP
 
-// particles in per cell chunks: doc/core/data/particles/arrays/particles_chunked.md
+// particles in per cell chunks: doc/core/data/particles/mutators/chunked.md
 // stale (sorted() false) after any change but resettle / insert / remove, until sort();
 //  GPU_UNIFIED sorts: the order within a cell is not deterministic
 
@@ -583,4 +583,4 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP */

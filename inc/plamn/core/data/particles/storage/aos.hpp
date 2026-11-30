@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP
+#define PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/vector.hpp"
@@ -110,7 +110,7 @@ public:
     {
     }
 
-    // a tile's span re-pointed at its storage (particles_tiled.hpp): the map too
+    // a tile's span re-pointed at its storage (mutators/tiled.hpp): the map too
     template<typename Particles_t>
     void reset(Particles_t& particles)
     {
@@ -148,8 +148,8 @@ public:
     auto static constexpr alloc_mode   = opts.alloc_mode;
     auto static constexpr dimension    = opts.dim;
 
-    using Particle_t     = ParticleDefaults<opts.dim>::Particle_t;
-    using value_type     = Particle_t;
+    using Particle_t = ParticleDefaults<opts.dim>::Particle_t;
+    using value_type = Particle_t;
     // device particles not constructed (kernels write them)
     using container_type
         = damn::Vector<Particle_t,
@@ -345,7 +345,7 @@ struct AoSParticles : public Super_<opts>
     AoSParticles(AoSParticles&& that) DAMN_ALL : Super{std::forward<AoSParticles>(that)} {}
     AoSParticles(AoSParticles const&) DAMN_ALL       = default;
     AoSParticles& operator=(AoSParticles&&) DAMN_ALL = default;
-    AoSParticles& operator=(AoSParticles const&)           = default;
+    AoSParticles& operator=(AoSParticles const&)     = default;
 
     template<typename... Args>
     AoSParticles(Args&&... args)
@@ -433,8 +433,7 @@ struct AoSParticles : public Super_<opts>
     void check() const {}
 
     template<typename _Particles>
-    void assign(_Particles const& src, std::size_t const& idx,
-                std::size_t const& dst) DAMN_ALL
+    void assign(_Particles const& src, std::size_t const& idx, std::size_t const& dst) DAMN_ALL
     {
         particles_[dst] = src[idx];
         // if constexpr (layout_mode == LayoutMode::AoSMapped)
@@ -443,10 +442,7 @@ struct AoSParticles : public Super_<opts>
         // }
     }
 
-    void assign(Particle_t const& src, std::size_t const& dst) DAMN_ALL
-    {
-        particles_[dst] = src;
-    }
+    void assign(Particle_t const& src, std::size_t const& dst) DAMN_ALL { particles_[dst] = src; }
 
     void assign(std::size_t const& src, std::size_t const& dst) DAMN_ALL
     {
@@ -516,7 +512,7 @@ public:
     {
     }
 
-    // a tile's span before it is pointed at its storage (particles_tiled.hpp)
+    // a tile's span before it is pointed at its storage (mutators/tiled.hpp)
     AoSMappedParticles()
         requires(storage_mode == StorageMode::SPAN)
     = default;
@@ -800,7 +796,7 @@ struct AoSParticles<Super, opts>::iterator_impl
 
     iterator_impl() DAMN_ALL = default;
     iterator_impl(T& particles_, std::size_t const s = 0) DAMN_ALL : particles{particles_},
-                                                                           curr_pos{s}
+                                                                     curr_pos{s}
     {
     }
     iterator_impl(iterator_impl&& that) DAMN_ALL      = default;
@@ -900,4 +896,4 @@ struct AoSParticles<Super, opts>::iterator_impl
 
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP */

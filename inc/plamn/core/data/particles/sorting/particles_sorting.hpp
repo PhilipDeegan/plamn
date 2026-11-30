@@ -6,7 +6,7 @@
 #include "damn/core/logger.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "phlop/timing/scope.hpp"
 

@@ -3,12 +3,12 @@
 
 #include "mkn/kul/string.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_pc.hpp"
-#include "plamn/core/data/particles/arrays/particles_tiled.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa_chunked.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos4soa_chunked.hpp"
+#include "plamn/core/data/particles/mutators/per_cell.hpp"
+#include "plamn/core/data/particles/mutators/tiled.hpp"
+#include "plamn/core/data/particles/storage/aos.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked/soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked/aos4soa.hpp"
 #include "magic_enum/magic_enum.hpp"
 #include "magic_enum/magic_enum_switch.hpp"  // IWYU pragma: keep
 #include "magic_enum/magic_enum_utility.hpp" // IWYU pragma: keep

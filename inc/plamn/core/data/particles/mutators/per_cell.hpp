@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_PerCell_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_PerCell_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_PER_CELL_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_PER_CELL_HPP
 
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -34,7 +34,7 @@
 #include <vector>
 
 #if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #endif
 
 namespace plamn::core
@@ -80,7 +80,7 @@ public:
     template<typename PerCellArray>
     PerCellSpan(PerCellArray& arr);
 
-    // a tile's span re-pointed at its storage (particles_tiled.hpp)
+    // a tile's span re-pointed at its storage (mutators/tiled.hpp)
     template<typename PerCellArray>
     void reset(PerCellArray& arr)
     {
@@ -89,7 +89,8 @@ public:
 
     auto size(std::size_t const& idx) const DAMN_ALL { return particles_.data()[idx].size(); }
 
-    // the tiled container's hooks (doc/core/data/particles/tile_set.md), atomic: a leaver at its
+    // the tiled container's hooks (doc/core/data/particles/mutators/tiled.md), atomic: a leaver at
+    // its
     //  old cell, an arrival expected at its new one
     void register_leaver(std::array<int, dim> const& old_cell, std::size_t const idx) DAMN_ALL;
     void expect_arrival(std::array<int, dim> const& new_cell) DAMN_ALL;
@@ -282,7 +283,7 @@ public:
     template<auto type = ParticleType::Domain>
     void on_appended();
 
-    // applies move_check's registered moves: doc/core/data/particles/arrays/particles_pc.md
+    // applies move_check's registered moves: doc/core/data/particles/mutators/per_cell.md
     template<auto type>
     void on_moved();
 
@@ -351,7 +352,8 @@ protected:
 
 
     damn::core::NdArrayVector<dim, Particles, c_order, alloc_mode> particles_{local_box().shape()};
-    damn::core::NdArrayVector<dim, PSpan_t, c_order, alloc_mode> particles_views_{local_box().shape()};
+    damn::core::NdArrayVector<dim, PSpan_t, c_order, alloc_mode> particles_views_{
+        local_box().shape()};
     damn::core::NdArrayVector<dim, SIZE_T, c_order, alloc_mode> off_sets_{local_box().shape()};
 
 }; // PerCellVector<Particles>
@@ -523,7 +525,8 @@ struct PerCellParticles : public Super_
     {
         std::vector<Particle_t> out;
         std::size_t n = 0;
-        damn::core::for_each_point(local, [&](auto const& b) { n += particles_(b.toArray()).size(); });
+        damn::core::for_each_point(local,
+                                   [&](auto const& b) { n += particles_(b.toArray()).size(); });
         out.reserve(n);
         damn::core::for_each_point(local, [&](auto const& b) {
             std::copy(particles_(b).begin(), particles_(b).end(), std::back_inserter(out));
@@ -628,11 +631,11 @@ void PerCellSpan<Particles>::sync(Args&&... args)
 
     if constexpr (alloc_mode == damn::AllocatorMode::CPU)
     {
-        damn::core::for_each_point(local_box(),
-                       [&](auto const& bix) { sync_add_new<PHASE, type>(bix.toArray()); });
+        damn::core::for_each_point(
+            local_box(), [&](auto const& bix) { sync_add_new<PHASE, type>(bix.toArray()); });
 
-        damn::core::for_each_point(local_box(),
-                       [&](auto const& bix) { sync_rm_left<PHASE, type>(bix.toArray()); });
+        damn::core::for_each_point(
+            local_box(), [&](auto const& bix) { sync_rm_left<PHASE, type>(bix.toArray()); });
     }
     else if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
@@ -820,4 +823,4 @@ void PerCellVector<Particles>::on_moved()
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_PerCell_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_PER_CELL_HPP */

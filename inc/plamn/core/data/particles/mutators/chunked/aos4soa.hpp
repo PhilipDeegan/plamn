@@ -1,7 +1,7 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_AOS4SOA_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_AOS4SOA_HPP
 
-// AoS4SoAChunked: AoS sorted by cell, with per cell chunks (particles_chunked.hpp: the chunks'
+// AoS4SoAChunked: AoS sorted by cell, with per cell chunks (mutators/chunked.hpp: the chunks'
 //  bookkeeping, as SoAChunked's), no CellMap: a cell's particles are one contiguous run, staged
 //  into SoA blocks for the push. The particle structures' part: a slot moved or written whole,
 //  sort() scattering the particles into a second array, swapped in. Host memory only for now
@@ -10,8 +10,8 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos.hpp"
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "plamn/core/data/particles/storage/aos.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "damn/core/memory/allocators.hpp"
 
 #include <array>
@@ -206,7 +206,7 @@ private:
         }
     }
 
-    // ChunkedOps' storage hooks (particles_chunked.hpp): whole particles
+    // ChunkedOps' storage hooks (mutators/chunked.hpp): whole particles
     double weight_at_(std::size_t const i) const { return particles_[i].weight(); }
     void set_weight_(std::size_t const i, double const w) { particles_[i].weight() = w; }
     std::array<int, dimension> cell_at_(std::size_t const i) const
@@ -272,4 +272,4 @@ using AoS4SoAChunkedVectorParticles = AoS4SoAChunkedParticles<AoS4SoAChunkedVect
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_AOS4SOA_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_AOS4SOA_HPP */

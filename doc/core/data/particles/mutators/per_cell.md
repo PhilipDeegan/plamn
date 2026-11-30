@@ -1,6 +1,6 @@
 # Per cell particles
 
-`inc/plamn/core/data/particles/arrays/particles_pc.hpp` stores particles in one container per
+`inc/plamn/core/data/particles/mutators/per_cell.hpp` stores particles in one container per
 cell (`PerCellVector`, viewed by `PerCellSpan`). Iteration and `size()` go through `cell_size_`,
 not each cell container's own `size()`, so every bit of per cell bookkeeping must be kept in step
 with the containers (`clear()` resets it as the constructor does).
@@ -33,7 +33,7 @@ departure is registered against the old cell. Per cell:
 
 ## In a tile
 
-Tiled (`AoSPCTS`, [tile_set.md](../tile_set.md)), the same counters serve the tile set: a
+Tiled (`AoSPCTS`, [tiled.md](tiled.md)), the same counters serve the tile set: a
 leaver registers at its old cell (`register_leaver`), its arrival at the new cell of the array it
 goes to (`expect_arrival`), that array this one or another tile's. `reserve_arrivals`,
 `copy_out(dst_of)` and `remove_registered` are steps 1 to 3 above with the destination array

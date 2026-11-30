@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP
+#define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP
 
 #include "damn/core/vector.hpp"
 #include "damn/core/memory/span.hpp"
@@ -9,7 +9,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
 #include "damn/core/memory/allocators.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
@@ -658,8 +658,7 @@ public:
     }
 
     template<typename _Particles>
-    void assign(_Particles const& src, std::size_t const& idx,
-                std::size_t const& dst) DAMN_ALL
+    void assign(_Particles const& src, std::size_t const& idx, std::size_t const& dst) DAMN_ALL
     {
         auto this_tuple = as_tuple();
         auto that_tuple = src.as_tuple();
@@ -839,4 +838,4 @@ SoAParticles<Super>::SoAParticles(SoAParticles<Super>::iterator start,
 
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOA_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP */

@@ -48,6 +48,6 @@ holds `Particles` of the layout without it: `without(AoSPCTS, tiled)` is `AoSPC`
 
 `detail::resolve` (particles_detail.hpp) takes the outermost mutator: a container wraps
 `Particles<without(lm, mutator)>`, anything else is one array chosen by its storage and index
-mutator. `tiled` is `TileSet*` over any inner array ([tile_set.md](tile_set.md)), `per_cell`
-is `PerCell*` ([arrays/particles_pc.md](arrays/particles_pc.md)); the counters belong to the
+mutator. `tiled` is `TileSet*` over any inner array ([mutators/tiled.md](mutators/tiled.md)), `per_cell`
+is `PerCell*` ([mutators/per_cell.md](mutators/per_cell.md)); the counters belong to the
 innermost array, indexed by its own index space.
