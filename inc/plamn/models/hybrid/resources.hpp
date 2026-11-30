@@ -42,6 +42,10 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     detail::vector_grids("EM_E_old", patch.oldE, fn);
     detail::vector_grids("EM_B_old", patch.oldB, fn);
     detail::vector_grids("EM_fluxSum_E", patch.fluxSumE, fn);
+    if (patch.external_Bxyz) // every patch of the model or none: the input's
+        detail::vector_grids("EM_B0", *patch.external_Bxyz, fn);
+    if (patch.external_dBdtxyz)
+        detail::vector_grids("EM_dB0dt", *patch.external_dBdtxyz, fn);
 
     fn("ions_charge_density", patch.chargeDensity);
     detail::vector_grids("ions_charge_flux", patch.chargeFlux, fn);

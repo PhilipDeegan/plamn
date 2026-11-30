@@ -36,6 +36,14 @@ inline CArray view(mkn::kul::Span<double const, damn::core::default_span_size_t>
     return CArray{x.data(), {static_cast<std::size_t>(x.size())}, owner};
 }
 
+// what a user function returned, copied into C++ (the GIL held)
+inline auto values_of(nb::object const& returned)
+{
+    auto const values = nb::cast<InArray>(returned);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
+        std::vector<double>(values.data(), values.data() + values.shape(0)));
+}
+
 // a python callable as InitFunction<dim>
 template<std::size_t dim>
 InitFunction<dim> init_function(nb::callable fn)
@@ -43,10 +51,30 @@ InitFunction<dim> init_function(nb::callable fn)
     return [fn = std::move(fn)](auto const&... xyz) {
         static_assert(sizeof...(xyz) == dim);
         nb::gil_scoped_acquire gil;
-        auto const values = nb::cast<InArray>(fn(view(xyz)...));
-        return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
-            std::vector<double>(values.data(), values.data() + values.shape(0)));
+        return values_of(fn(view(xyz)...));
     };
+}
+
+// a python callable f(x[, y[, z]], t) as SpaceTimeFunction<dim>
+template<std::size_t dim>
+initializer::SpaceTimeFunction<dim> space_time_function(nb::callable fn)
+{
+    using X = mkn::kul::Span<double const, damn::core::default_span_size_t>;
+    if constexpr (dim == 1)
+        return [fn = std::move(fn)](X const& x, double const t) {
+            nb::gil_scoped_acquire gil;
+            return values_of(fn(view(x), t));
+        };
+    else if constexpr (dim == 2)
+        return [fn = std::move(fn)](X const& x, X const& y, double const t) {
+            nb::gil_scoped_acquire gil;
+            return values_of(fn(view(x), view(y), t));
+        };
+    else
+        return [fn = std::move(fn)](X const& x, X const& y, X const& z, double const t) {
+            nb::gil_scoped_acquire gil;
+            return values_of(fn(view(x), view(y), view(z), t));
+        };
 }
 
 
@@ -100,6 +128,18 @@ struct Dict
         auto const fn  = get<InitFunction<dim>>(path);
         auto const out = fn(
             mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...);
+        return {out->data(), out->data() + out->size()};
+    }
+
+    // calls the space time function at path at t, for tests
+    template<std::size_t dim, typename... X>
+    std::vector<double> eval_space_time(std::string const& path, X const&... x,
+                                        double const t) const
+    {
+        auto const fn  = get<initializer::SpaceTimeFunction<dim>>(path);
+        auto const out = fn(
+            mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...,
+            t);
         return {out->data(), out->data() + out->size()};
     }
 

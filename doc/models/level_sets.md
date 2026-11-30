@@ -28,6 +28,7 @@ only when the new level does not fit its capacity. Then, per set:
 | `Pe` | `Pe` | move when the closure's next step reads it first (`electron_restart_names`: polytropic), else remap | |
 | `hybrid_coupling` | `mhd_rho`, `mhd_V_x`, `mhd_V_y`, `mhd_V_z`, `mhd_P`: a coarser MHD level's primitives | remap | the hybrid level over an MHD level only (`over_mhd_`): refined each coarser step before the spawns read them |
 | `electron_closure` | the closure's own fields (`electron_fields`, polytropic: `Se_old`, `Se`, `Se_tmp`) | remap | from `Pe` each step; no set for a closure without fields |
+| `external_field` | `EM_B0`, `EM_dB0dt` when time dependent | remap | the input's external field, set again after a regrid (`set_external_field_`); no set without one |
 
 Not sets yet, grids of each patch's: the computed quantities' scratch (made on first use), the
 untiled temporaries.
@@ -53,6 +54,7 @@ per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 | `mhd_E` | `E`, `butcherE` | move |
 | `mhd_butcher`, `mhd_flux_sum` | the butcher fluxes, the summed fluxes per face direction, `E_sum` | move |
 | `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
+| `external_field` | `EM_B0`, `EM_dB0dt` when time dependent (no set without an external field) | remap |
 | `mhd_coupling` | `E_old`, E at the step's start: the finest MHD level's only, a hybrid level over it (`under_hybrid`) | move |
 
 A neighbouring model's set: see Hybrid's.

@@ -13,6 +13,7 @@ from .plamn_etc import (  # noqa: F401
     MpiLifeCycle,
     BoundaryType,
     Dict,
+    ExternalFieldUpdaterType,
     HyperMode,
     LayoutMode,
     ReconstructionType,

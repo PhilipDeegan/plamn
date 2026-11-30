@@ -356,6 +356,7 @@ void Simulator<opts>::rebalance_(double const t)
                 pop.patchGhostParticles().clear();
         }
         link_level_(0);
+        set_external_field_(0, t);
         fill_magnetic_ghosts_(0, "EM_B", t);
         fill_electric_ghosts_(0, "EM_E", t);
         // the moments deposited again from the moved particles, the totals under level 1
@@ -421,6 +422,7 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
             make_level_(ln + 1, boxes);
             initialize_refined_level_(ln + 1, startTime_);
             prepare_step_(ln + 1, t);
+            set_external_field_(fine, t);
         }
     }
     rebuild_moments_(from);
@@ -468,6 +470,7 @@ void Simulator<opts>::regrid_level_(int const ln, std::vector<Box_t> const& boxe
     }
     else if constexpr (Models_t::hybrid_on)
         regrid_hybrid_data_(ln, map, old_cells, t, hybrid_moved);
+    set_external_field_(fine, t); // its new cells: nothing refines it
 }
 
 template<auto opts>

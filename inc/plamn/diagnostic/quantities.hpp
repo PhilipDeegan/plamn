@@ -30,6 +30,11 @@ hybrid_quantities(std::vector<std::string> const& population_names)
     std::map<std::string, Accessor<View>> q;
     q["/EM_B"]                = [=](View const& v) { return vec(v.em.B); };
     q["/EM_E"]                = [=](View const& v) { return vec(v.em.E); };
+    q["/EM_B0"]               = [=](View const& v) {
+        if (!v.external_B)
+            throw std::runtime_error("plamn diagnostics: EM_B0 without an external field");
+        return vec(*v.external_B);
+    };
     q["/ions/charge_density"] = [](View const& v) { return Fields{&v.charge_density}; };
     q["/ions/mass_density"]   = [](View const& v) { return Fields{&v.mass_density}; };
     q["/ions/bulkVelocity"]   = [=](View const& v) { return vec(v.bulk_velocity); };
@@ -66,6 +71,11 @@ MKN_KUL_FN_SIG_RET std::map<std::string, Accessor<Patch>> mhd_quantities()
     q["/mhd/P"]    = [](Patch const& p) { return Fields{std::addressof(p.states[0].P)}; };
     q["/EM_B"]     = [=](Patch const& p) { return vec(p.states[0].B); };
     q["/EM_E"]     = [=](Patch const& p) { return vec(p.E); };
+    q["/EM_B0"]    = [=](Patch const& p) {
+        if (!p.external_B)
+            throw std::runtime_error("plamn diagnostics: EM_B0 without an external field");
+        return vec(*p.external_B);
+    };
     q["/ions/mass_density"] = q["/mhd/rho"];
     q["/ions/bulkVelocity"] = q["/mhd/V"];
     return q;

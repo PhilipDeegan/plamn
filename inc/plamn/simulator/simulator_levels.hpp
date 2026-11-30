@@ -150,9 +150,15 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
     {
         using Patch_t  = Model_t::Patch_t;
         using Layout_t = Patch_t::Layout_t;
-        return std::make_unique<Patch_t>(layout_of_<Layout_t>(ln, box), model.n_states(),
-                                         under_hybrid_(ln),
-                                         std::forward<decltype(binding)>(binding)...);
+        auto const layout = layout_of_<Layout_t>(ln, box);
+        // without a binding: sets of its own, the external field's too
+        if constexpr (sizeof...(binding) == 0)
+            return std::make_unique<Patch_t>(
+                layout, model.n_states(), under_hybrid_(ln),
+                typename Patch_t::Binding{make_sets_(model, ln, std::vector{layout}), 0});
+        else
+            return std::make_unique<Patch_t>(layout, model.n_states(), under_hybrid_(ln),
+                                             std::forward<decltype(binding)>(binding)...);
     }
     else
         return solver::hybrid::make_patch(
@@ -166,7 +172,9 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
 {
     using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
     if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
-        return Patch_t::make_sets(model.n_states(), layouts, under_hybrid_(ln));
+        return Patch_t::make_sets(
+            model.n_states(), layouts, under_hybrid_(ln),
+            {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
     else
         return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln));
 }
@@ -302,7 +310,35 @@ void Simulator<opts>::initialize()
             initialize_hybrid_();
     };
     init();
+    for (std::size_t ln = 0; ln < levels_.size(); ++ln) // made, or loaded from a restart
+        set_external_field_(ln, currentTime_);
     record_decomposition_("init", currentTime_, /*always=*/true);
+}
+
+template<auto opts>
+void Simulator<opts>::set_external_field_(std::size_t const ln, double const t)
+{
+    if (!external_field_)
+        return;
+    models_.visit(ln, [&](auto& model) {
+        auto& ld = model.levels[static_cast<int>(ln)];
+        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+        {
+            auto& patch = *ld.data[i];
+            if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
+            {
+                using V = typename std::decay_t<decltype(patch)>::Types::VecField_t;
+                (*external_field_)(static_cast<V&>(*patch.external_B),
+                                   patch.external_dBdt ? static_cast<V*>(&*patch.external_dBdt)
+                                                       : nullptr,
+                                   patch.layout, t);
+            }
+            else
+                (*external_field_)(*patch.external_B,
+                                   patch.external_dBdt ? &*patch.external_dBdt : nullptr,
+                                   patch.layout, t);
+        }
+    });
 }
 
 // level 0 from the user's functions (MHD alone, one level: MHD refinement and coupling to hybrid

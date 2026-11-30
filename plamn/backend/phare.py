@@ -20,6 +20,7 @@ _forward = {
     **{
         name: ("pyphare.pharein", name)
         for name in (
+            "DipoleExternalField",
             "ElectromagDiagnostics",
             "ElectronModel",
             "FluidDiagnostics",
@@ -32,6 +33,7 @@ _forward = {
             "ParticleDiagnostics",
             "Simulation",
             "UniformModel",
+            "UserDefinedExternalField",
             "NO_GUI",
             "clearDict",
             "populateDict",

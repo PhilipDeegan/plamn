@@ -140,6 +140,14 @@ public:
     {
         return vector_(c, [](auto& p) -> auto& { return p.em.E; });
     }
+    auto getB0(std::string const& c)
+    {
+        return vector_(c, [](auto& p) -> auto& {
+            if (!p.external_B)
+                throw std::runtime_error("no external field was declared");
+            return *p.external_B;
+        });
+    }
     auto getVi(std::string const& c)
     {
         return vector_(c, [](auto& p) -> auto& { return p.ions.velocity(); });
@@ -525,6 +533,7 @@ void declare_data_wrangler(nb::module_& m)
     nb::class_<Level>(m, "HybridPatchLevel")
         .def("getB", &Level::getB)
         .def("getE", &Level::getE)
+        .def("getB0", &Level::getB0)
         .def("getVi", &Level::getVi)
         .def("getNi", &Level::getNi)
         .def("getN", &Level::getN)

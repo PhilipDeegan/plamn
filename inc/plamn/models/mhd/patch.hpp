@@ -114,9 +114,10 @@ struct MHDPatch
     //  (under_hybrid: the finest MHD level's, a hybrid level over it)
     static std::shared_ptr<Sets_t> make_sets(std::size_t const n_states,
                                              std::vector<Layout_t> const& layouts,
-                                             bool const under_hybrid = false)
+                                             bool const under_hybrid         = false,
+                                             ExternalFieldSet const external = {})
     {
-        return Storage::make_sets(mhd::sets(n_states, hall, under_hybrid), layouts);
+        return Storage::make_sets(mhd::sets(n_states, hall, under_hybrid, external), layouts);
     }
 
     // binding: where its fields are, in its level's sets; none: sets of its own (one patch).
@@ -137,6 +138,11 @@ struct MHDPatch
                 VecField{*this, state_name("rhoV", s), V::rhoV},
                 VecField{*this, state_name("B", s), V::B}, store_(state_name("Etot", s), S::Etot),
                 VecField{*this, state_name("V", s), V::V}, store_(state_name("P", s), S::P)});
+
+        if (binding_.sets->has("EM_B0_x"))
+            external_B.emplace(*this, "EM_B0", V::B);
+        if (binding_.sets->has("EM_dB0dt_x"))
+            external_dBdt.emplace(*this, "EM_dB0dt", V::B);
 
         // the sets are not set when laid out: what starts at 0
         auto const zero = [](auto& grid) { grid.fill(0.); };
@@ -203,6 +209,9 @@ struct MHDPatch
                 vector(h.jt);
                 fn(h.rhot);
             }
+        for (auto* v : {&external_B, &external_dBdt})
+            if (*v)
+                vector(**v);
         for_each_coupling_vector(*this, vector);
     }
 
@@ -236,6 +245,9 @@ struct MHDPatch
     VecField flux_sum_E{*this, "E_sum", V::E};
     // resistive MHD (MHDSteps: eta > 0): J = curl B, the dissipative E = eta J; Hall: J too
     VecField J{*this, "J", V::J}, E_diss{*this, "E_diss", V::E};
+    // the input's external field (core/models/external_field.hpp): B0, and dB0/dt when it
+    //  depends on time, from the external_field set; none without one
+    std::optional<VecField> external_B, external_dBdt;
     std::conditional_t<hall, std::array<HallCT, 3>, NoHall> hall_ct = hall_ct_();
 
     // under a hybrid level: E at the step's start, its E ghosts interpolate in time between it
