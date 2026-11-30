@@ -61,6 +61,15 @@ public:
             std::ignore = arenas_[s].layout(specs_[s], layouts);
     }
 
+    // set name's values, every patch's, to 0: one fill (LevelArena::zero)
+    void zero(std::string const& name)
+    {
+        for (std::size_t s = 0; s < specs_.size(); ++s)
+            if (specs_[s].name == name)
+                return arenas_[s].zero();
+        throw std::runtime_error("LevelSets: no set " + name);
+    }
+
     void release_previous()
     {
         for (auto& arena : arenas_)

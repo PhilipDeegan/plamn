@@ -5,6 +5,7 @@
 //  patch's slice of it in order: doc/models/level_sets.md
 
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/vector.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/math.hpp"
@@ -81,6 +82,9 @@ public:
             return mkn::kul::math::product(alloc_shape(l, q), std::size_t{1});
         });
     }
+
+    // every field's values (padding too) set to 0: one fill, asynchronous on the device
+    void zero() { damn::core::mem::fill_async<spec>(memory_.data(), memory_.size(), 0.); }
 
     // field f's slice on local patch p
     MKN_KUL_FN_SIG_RET Slice slice(std::size_t const f, std::size_t const p)

@@ -24,7 +24,9 @@
 #include "damn/core/memory/allocators.hpp"
 #include "dict.hpp"
 #include "mkn/kul/math.hpp"
+#include "plamn/core/data/field/field_tiles.hpp"
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -37,6 +39,7 @@
 #include <utility>
 #include <variant>
 #include <format>
+#include <ranges>
 
 namespace plamn::models
 {
@@ -410,6 +413,42 @@ struct HybridPatch
 private:
     std::optional<Electrons_t> electrons_;
 };
+
+namespace detail
+{
+    // after the fills: a deposit that is a host loop over device memory (tiled GPU) waits for
+    //  them, a device deposit follows them on the stream
+    template<auto opts>
+    void before_host_deposit()
+        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+                 and core::is_tiled(opts.layout_mode))
+    {
+        core::host_waits_for_device<opts.alloc_mode>();
+    }
+    template<auto opts>
+    void before_host_deposit()
+        requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+                   and core::is_tiled(opts.layout_mode)))
+    {
+    }
+} // namespace detail
+
+// what a domain deposit sums into, zeroed per sets object (a cluster of patches: today a level's,
+//  and a regrid's new patches'), not per patch: every population set, one fill each
+template<auto opts>
+void zero_domain_moments(auto& level)
+{
+    std::vector<typename HybridPatch<opts>::Sets_t*> done;
+    level.per_patch([&](auto& patch) {
+        auto* const sets = patch.binding_.sets.get();
+        if (std::ranges::find(done, sets) != done.end())
+            return;
+        done.push_back(sets);
+        for (auto const& pop : patch.ions)
+            sets->zero("pop_" + pop.name());
+    });
+    detail::before_host_deposit<opts>();
+}
 
 } // namespace plamn::models
 

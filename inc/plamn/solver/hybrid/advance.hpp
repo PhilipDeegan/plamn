@@ -12,7 +12,6 @@
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/simulator/level_accessor.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -24,6 +23,7 @@
 #include "damn/core/exec/kernels.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
+#include "plamn/models/hybrid/patch.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -325,7 +325,7 @@ namespace detail
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     void deposit_domains(auto& level)
     {
-        core::level_of<opts.alloc_mode>(level, core::domain_moments).zero();
+        models::zero_domain_moments<opts>(level);
         level.per_patch([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
@@ -335,15 +335,19 @@ namespace detail
                 core::DomainDeposit{});
         });
     }
-    // host memory: per patch, as deposit_domain
+    // host memory: zeroed per sets object, deposited per patch
     template<auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::CPU)
     void deposit_domains(auto& level)
     {
+        models::zero_domain_moments<opts>(level);
         level.per_patch_threaded([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
-            core::deposit_domain<opts.dimension, opts.interp_order>(patch.ions, patch.layout);
+            core::depositParticles(
+                patch.ions, patch.layout,
+                core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
+                core::DomainDeposit{});
         });
     }
 } // namespace detail
