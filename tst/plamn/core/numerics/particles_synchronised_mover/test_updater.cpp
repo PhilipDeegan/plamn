@@ -739,7 +739,7 @@ void populate_particles(auto& ions, Layout& layout)
 }
 
 
-// Overlapping same-level patches: cells in `nonOwnedBoxes` belong to another patch.
+// Ownership: a patch owns its domain's cells, level ghosts entering them become its domain.
 // Particles move only along x, at a fixed fraction of a cell per step (E = B = 0).
 template<typename TestParam_t>
 struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMoverTest<TestParam_t>
@@ -758,25 +758,13 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
 
     // the patch alone on its level: its ghost cells are level ghost cells, where its level
     //  ghosts are (a level ghost lives in one patch, in cells no patch of the level covers)
-    Boxing_t makeBoxing(std::vector<Box_t> const& nonOwned) const
-    {
-        return {this->layout, {this->layout.cells}, nonOwned};
-    }
-
-    static Box_t box(int lower, int upper) { return Box_t{{lower}, {upper}}; }
+    Boxing_t makeBoxing() const { return {this->layout, {this->layout.cells}}; }
 
     void setVelocityX(auto& particles, double const v)
     {
         auto const dx = this->layout.dx[0];
         for (auto& particle : particles)
             particle.v()[0] = v * cellsPerStep * dx / this->dt;
-    }
-
-    // what level initialization does on overlapping patches
-    void eraseNonOwned(std::vector<Box_t> const& nonOwned)
-    {
-        for (auto& pop : this->ions)
-            delete_particles_in(pop.domainParticles(), nonOwned);
     }
 
     static std::size_t count(auto const& particles, auto&& predicate)
@@ -801,16 +789,13 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
 
     static double total(auto const& field) { return mkn::kul::math::sum(field); }
 
-    // level ghosts move into the first domain cell, which is owned (domain) or not (handed to
-    //  its owner, as a patch ghost)
-    void checkLevelGhostExport(bool const withNonOwned)
+    // level ghosts move into the first domain cell: they become domain particles
+    void checkLevelGhostExport()
     {
         using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
         ParticlesSynchronisedMover_t ionUpdater{};
 
-        auto const nonOwned = withNonOwned ? std::vector{box(0, 9)} : std::vector<Box_t>{};
-        auto const boxing   = this->makeBoxing(nonOwned);
-        eraseNonOwned(nonOwned);
+        auto const boxing = this->makeBoxing();
 
         std::vector<std::size_t> nbrDomain, nbrEntering;
         for (auto& pop : this->ions)
@@ -828,23 +813,21 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
         for (auto& pop : this->ions)
         {
             auto const& domain = pop.domainParticles();
-            EXPECT_EQ(domain.size(), nbrDomain[ipop] + (withNonOwned ? 0 : nbrEntering[ipop]));
+            EXPECT_EQ(domain.size(), nbrDomain[ipop] + nbrEntering[ipop]);
             EXPECT_EQ(count(domain, [&](auto const& p) { return !boxing.isOwned(p.iCell()); }), 0u);
             EXPECT_EQ(
                 count(pop.patchGhostParticles(), [](auto const& p) { return p.iCell()[0] == 0; }),
-                withNonOwned ? nbrEntering[ipop] : 0u);
+                0u);
             ++ipop;
         }
     }
 
-    void checkLevelGhostDeposit(bool const withNonOwned, UpdaterMode const mode)
+    void checkLevelGhostDeposit(UpdaterMode const mode)
     {
         using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
         ParticlesSynchronisedMover_t ionUpdater{};
 
-        auto const nonOwned = withNonOwned ? std::vector{box(0, 9)} : std::vector<Box_t>{};
-        auto const boxing   = this->makeBoxing(nonOwned);
-        eraseNonOwned(nonOwned);
+        auto const boxing = this->makeBoxing();
 
         std::vector<double> expected;
         for (auto& pop : this->ions)
@@ -858,10 +841,8 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
                     enteringWeights += p.weight();
             ASSERT_GT(enteringWeights, 0.);
 
-            // domain_only: deposited where it lands, by the one patch holding it; all: by the
-            //  patch whose domain it enters, after the exchange
-            bool const here = mode == UpdaterMode::domain_only or !withNonOwned;
-            expected.push_back(weights(pop.domainParticles()) + (here ? enteringWeights : 0.));
+            // deposited here: the patch whose domain it enters
+            expected.push_back(weights(pop.domainParticles()) + enteringWeights);
         }
 
         ionUpdater.updatePopulations(*this->ions, *this->EM, boxing, this->dt, mode);
@@ -885,7 +866,7 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
         using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
         ParticlesSynchronisedMover_t ionUpdater{};
 
-        auto const boxing = makeBoxing({});
+        auto const boxing = makeBoxing();
         auto const pastGhostBox
             = [&](auto const& p) { return !isIn(damn::core::Point{p.iCell()}, boxing.ghostBox); };
         auto const twoCellsPast = [&](auto const& p) {
@@ -920,107 +901,25 @@ using OwnershipPermutations = ::testing::Types<
 TYPED_TEST_SUITE(ParticlesSynchronisedMoverOwnershipTest, OwnershipPermutations, );
 
 
-TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest,
-           particleEnteringNonOwnedCellLeavesDomainAndIsNotDepositedHere)
-{
-    typename TestFixture::ParticlesSynchronisedMover_t ionUpdater{};
-
-    auto const nonOwned = std::vector{TestFixture::box(60, 99)};
-    auto const boxing   = this->makeBoxing(nonOwned);
-    this->eraseNonOwned(nonOwned);
-
-    std::vector<std::size_t> nbrDomain, nbrCrossing;
-    for (auto& pop : this->ions)
-    {
-        this->setVelocityX(pop.domainParticles(), 1);
-        this->setVelocityX(pop.levelGhostParticles(), 0);
-        nbrDomain.push_back(pop.domainParticles().size());
-        nbrCrossing.push_back(TestFixture::crossing(pop.domainParticles(), 59));
-        ASSERT_GT(nbrCrossing.back(), 0u);
-    }
-
-    ionUpdater.updatePopulations(*this->ions, *this->EM, boxing, this->dt, UpdaterMode::all);
-    TestFixture::ParticlesSynchronisedMover_t::depositDomain(*this->ions, this->layout);
-
-    std::size_t ipop = 0;
-    for (auto& pop : this->ions)
-    {
-        auto const& domain     = pop.domainParticles();
-        auto const& patchGhost = pop.patchGhostParticles();
-
-        EXPECT_EQ(domain.size(), nbrDomain[ipop] - nbrCrossing[ipop]);
-        EXPECT_EQ(
-            TestFixture::count(domain, [&](auto const& p) { return !boxing.isOwned(p.iCell()); }),
-            0u);
-
-        // the leaving particles wait in the patch ghost array for the exchange
-        EXPECT_EQ(patchGhost.size(), nbrCrossing[ipop]);
-        EXPECT_EQ(TestFixture::count(patchGhost, [](auto const& p) { return p.iCell()[0] == 60; }),
-                  nbrCrossing[ipop]);
-
-        // the leaving particles are deposited by the patch owning their cell, after the exchange
-        auto const deposited = TestFixture::total(pop.particleDensity());
-        auto const expected  = TestFixture::weights(domain);
-        EXPECT_NEAR(deposited, expected, 1e-10 * expected);
-        ++ipop;
-    }
-}
-
-
 TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostEnteringOwnedCellIsExported)
 {
-    this->checkLevelGhostExport(/*withNonOwned=*/false);
-}
-
-TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostEnteringNonOwnedCellIsHandedOver)
-{
-    this->checkLevelGhostExport(/*withNonOwned=*/true);
+    this->checkLevelGhostExport();
 }
 
 TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest,
            levelGhostEnteringOwnedCellIsDepositedInMomentsOnlyMode)
 {
-    this->checkLevelGhostDeposit(/*withNonOwned=*/false, UpdaterMode::domain_only);
-}
-
-TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest,
-           levelGhostEnteringNonOwnedCellIsDepositedInMomentsOnlyMode)
-{
-    this->checkLevelGhostDeposit(/*withNonOwned=*/true, UpdaterMode::domain_only);
+    this->checkLevelGhostDeposit(UpdaterMode::domain_only);
 }
 
 TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostEnteringOwnedCellIsDeposited)
 {
-    this->checkLevelGhostDeposit(/*withNonOwned=*/false, UpdaterMode::all);
+    this->checkLevelGhostDeposit(UpdaterMode::all);
 }
-
-TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest,
-           levelGhostEnteringNonOwnedCellIsNotDepositedHere)
-{
-    this->checkLevelGhostDeposit(/*withNonOwned=*/true, UpdaterMode::all);
-}
-
 
 TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostsPushedPastTheGhostBoxAreDropped)
 {
     this->checkLevelGhostsPastTheGhostBoxAreDropped(2.0); // the most Boris allows
-}
-
-
-TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, ownershipFollowsDomainAndNonOwnedBoxes)
-{
-    auto const boxing = this->makeBoxing({TestFixture::box(10, 19), TestFixture::box(50, 50)});
-    auto const owned  = [&](int i) { return boxing.isOwned(std::array{i}); };
-
-    EXPECT_FALSE(owned(-1));
-    EXPECT_TRUE(owned(0));
-    EXPECT_TRUE(owned(9));
-    EXPECT_FALSE(owned(10));
-    EXPECT_FALSE(owned(19));
-    EXPECT_TRUE(owned(20));
-    EXPECT_FALSE(owned(50));
-    EXPECT_TRUE(owned(99));
-    EXPECT_FALSE(owned(100));
 }
 
 

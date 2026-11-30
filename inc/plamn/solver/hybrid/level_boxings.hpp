@@ -2,9 +2,9 @@
 #define PLAMN_SOLVER_HYBRID_LEVEL_BOXINGS_HPP
 
 // what a level's push needs of its decomposition, kept from one step to the next: every patch's
-//  boxing by patch id (a PatchBoxings: .at(id)), and on unified memory the device lists of their
-//  non level ghost and non owned boxes (in the level accessor's patch order, read by the device
-//  copy push: mkn_xyz::MultiBoris borrows them instead of building its own each push). Rebuilt
+//  boxing by patch id (a PatchBoxings: .at(id)), and on unified memory the device list of their
+//  non level ghost boxes (in the level accessor's patch order, read by the device copy push:
+//  mkn_xyz::MultiBoris borrows it instead of building its own each push). Rebuilt
 //  when the level's generation (a new decomposition) differs from the one they were made for
 
 #include "damn/core/memory/allocators.hpp"
@@ -67,7 +67,6 @@ struct LevelBoxings<Boxing_t, damn::AllocatorMode::GPU_UNIFIED> : LevelBoxingMap
 
     // per patch, the accessor's order: spans over managed memory, passed to the kernels
     std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;
-    std::shared_ptr<GpuBoxSpanSet_t> gpu_non_owned;
 
     void rebuild(std::uint64_t const generation, auto const& accessor, auto const& data)
     {
@@ -88,7 +87,6 @@ struct LevelBoxings<Boxing_t, damn::AllocatorMode::GPU_UNIFIED> : LevelBoxingMap
                 std::move(block), sizes);
         };
         gpu_nlgb         = to_gpu([](auto const& b) -> auto& { return b.nonLevelGhostBox; });
-        gpu_non_owned    = to_gpu([](auto const& b) -> auto& { return b.nonOwnedBoxes; });
         this->generation = generation;
     }
 };

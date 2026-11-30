@@ -29,8 +29,8 @@ After a push, a particle's fate depends only on its cell (`PostMoveSyncCells`):
 
 | Particle | Cell | Fate |
 |---|---|---|
-| domain | owned (in the domain, not in a non-owned box) | stays |
-| domain | a non-owned domain cell, or the patch ghost layer | patch ghost |
+| domain | owned (in the domain) | stays |
+| domain | the patch ghost layer | patch ghost |
 | domain | elsewhere | deleted |
 | level ghost | owned | domain |
 | level ghost | still in the level ghost layer (no patch of the level covers it) | stays |
@@ -57,8 +57,7 @@ would come back as a duplicate.
   `emplace_back` routes by that same owner, so tile `ti` of each array is only ever written
   from tile `ti`. Distinct tiles can be synced concurrently, then `post_move_sync_finalize`
   runs once per patch. For AoSCMTS, only the cells of a tile's ghost layer outside the patch
-  domain and its non-owned domain cells are visited, through the tile's cellmap; level ghosts
-  only live in patch border tiles.
+  domain are visited, through the tile's cellmap; level ghosts only live in patch border tiles.
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic

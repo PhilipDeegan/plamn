@@ -355,7 +355,7 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_pooled(MultiBo
 }
 
 
-// every patch's boxings as managed span sets on in (gpu_nlgb, gpu_non_owned), read by
+// every patch's non level ghost boxes as a managed span set on in (gpu_nlgb), read by
 //  the GPU COPY kernels per patch index: shared by the tiled and flat backends
 void prepare_gpu_copy_boxes(auto& in, auto const& boxings)
 {
@@ -379,10 +379,8 @@ void prepare_gpu_copy_boxes(auto& in, auto const& boxings)
         return mkn::kul::owned_span_set<Box_t, size_t_>(std::move(block), sizes);
     };
 
-    in.gpu_nlgb      = to_gpu([](auto const& b) -> auto& { return b.nonLevelGhostBox; });
-    in.gpu_non_owned = to_gpu([](auto const& b) -> auto& { return b.nonOwnedBoxes; });
-    in.nlgb          = in.gpu_nlgb.get();
-    in.non_owned     = in.gpu_non_owned.get();
+    in.gpu_nlgb = to_gpu([](auto const& b) -> auto& { return b.nonLevelGhostBox; });
+    in.nlgb     = in.gpu_nlgb.get();
 }
 
 
@@ -416,7 +414,6 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
         auto const coef1     = pop.charge() * (0.5 * in.dt / pop.mass());
         auto const halfdt    = in.mesh(view.layout.dx, in.dt);
         auto const nlgb      = (*in.nlgb)[i];
-        auto const non_owned = (*in.non_owned)[i]; // its type: no excluded boxes
         auto rhop            = untiled_view(pop.particleDensity()); // plain views
         auto flux            = untiled_view(pop.flux());
         auto const n_points  = rhop.max_tile_size(); // largest tile field, incl. ghosts
@@ -426,7 +423,7 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
         auto const deposit_mode
             = tile_deposit_mode(n_points, extra, damn::core::gpu::max_dynamic_shared_bytes());
 
-        auto const launch = [&](auto parts, auto const filter_box, auto const exclude_boxes) {
+        auto const launch = [&](auto parts, auto const filter_box) {
             if (parts().size() == 0)
                 return;
             // grid x = tile, y = blocks per tile, enough for the fullest tile
@@ -449,14 +446,14 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
                     Interpolating_::template on_tiles_push_deposit<Tile_vt_, ParticleType::Domain,
                                                                    Particles_t::alloc_mode,
                                                                    decltype(deposit_c)::value>(
-                        parts, emv, flux, rhop, filter_box, exclude_boxes, coef1, halfdt);
+                        parts, emv, flux, rhop, filter_box, coef1, halfdt);
                 });
             });
         };
 
         // level ghosts as domain particles: each is held by one patch only
-        launch(*pop.domainParticles(), nlgb, decltype(non_owned){});
-        launch(*pop.levelGhostParticles(), nlgb, decltype(non_owned){});
+        launch(*pop.domainParticles(), nlgb);
+        launch(*pop.levelGhostParticles(), nlgb);
     }
 #else
     throw std::runtime_error("NEEDS GPU IMPL!");
@@ -2137,10 +2134,10 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
         return synchronous ? 0 : std::max<std::size_t>(n, 1);
     }
     StreamLauncher streamer{this->accessor, stream_threads()};
-    std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;      // built per push (prepare_gpu_copy), unless
-    std::shared_ptr<GpuBoxSpanSet_t> gpu_non_owned; //  borrowed: the boxings' own (a level's
-    GpuBoxSpanSet_t const* nlgb      = nullptr;     //  kept LevelBoxings); what the push reads
-    GpuBoxSpanSet_t const* non_owned = nullptr;
+    // built per push (prepare_gpu_copy), unless borrowed: the boxings' own (a level's kept
+    //  LevelBoxings); nlgb what the push reads
+    std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;
+    GpuBoxSpanSet_t const* nlgb = nullptr;
 };
 
 
@@ -2154,13 +2151,9 @@ void MultiBoris<ModelAccessor, Interpolator>::move(auto const& boxings)
 
     if constexpr (gpu_copy)
     {
-        if constexpr (requires {
-                          boxings.gpu_nlgb;
-                          boxings.gpu_non_owned;
-                      })
+        if constexpr (requires { boxings.gpu_nlgb; })
         { // the level's, kept per decomposition: nothing built or allocated per push
-            nlgb      = boxings.gpu_nlgb.get();
-            non_owned = boxings.gpu_non_owned.get();
+            nlgb = boxings.gpu_nlgb.get();
         }
         else
             Backend::prepare_gpu_copy(*this, boxings);
