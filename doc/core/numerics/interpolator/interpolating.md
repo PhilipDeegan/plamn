@@ -37,7 +37,7 @@ pushes a register copy.
 The grid is `x` = tile, `y` = blocks per tile; each block takes a strided share of the tile's
 particles, in batches over all the blocks of the tile.
 
-Particles that qualify after the push (in `filter_box` and in none of `exclude_boxes`) are
+Particles that qualify after the push (in `filter_box`) are
 placed atomically into a block buffer in shared memory. Once the buffer holds a full block, the
 whole block deposits together and the buffer is compacted; the remainder is deposited at the
 end. With `shared_one`, the push runs once per staged field.

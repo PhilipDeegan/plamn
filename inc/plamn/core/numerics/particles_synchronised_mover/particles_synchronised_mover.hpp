@@ -70,16 +70,8 @@ template<typename Particles_t>
 void detail::post_move_sync_all(Particles_t& domain, Particles_t& patchGhost,
                                 Particles_t& levelGhost, auto const& boxing)
 {
-    auto const& nonOwnedBoxes = boxing.nonOwnedBoxes;
-
     delete_particles_not_in(domain, boxing.nonLevelGhostBox);
     move_in_ghost_layer(patchGhost, domain, boxing.domainBox, boxing.nonLevelGhostBox);
-    if (!nonOwnedBoxes.empty())
-        for (auto const& box : nonOwnedBoxes)
-        {
-            move_in_domain(patchGhost, domain, box);
-            move_in_domain(patchGhost, levelGhost, box);
-        }
     move_in_domain(domain, levelGhost, boxing.domainBox);
     move_in_ghost_layer(patchGhost, levelGhost, boxing.domainBox, boxing.nonLevelGhostBox);
     delete_particles_not_in(levelGhost, boxing.ghostBox);
@@ -91,14 +83,9 @@ void detail::post_move_sync_all(Particles_t& domain, Particles_t& patchGhost,
 template<typename Boxing_t>
 struct PostMoveSyncCells
 {
-    bool owned(auto const& cell) const
-    {
-        return isIn(cell, boxing.domainBox)
-               and (boxing.nonOwnedBoxes.empty() or !isIn(cell, boxing.nonOwnedBoxes));
-    }
+    bool owned(auto const& cell) const { return isIn(cell, boxing.domainBox); }
 
-    // domain particles not owned: non-owned domain cells and the patch ghost layer -> patch
-    //  ghost, else deleted
+    // domain particles not owned: the patch ghost layer -> patch ghost, else deleted
     bool to_patch_ghost(auto const& cell) const
     {
         return isIn(cell, boxing.domainBox) or isIn(cell, boxing.nonLevelGhostBox);
@@ -110,14 +97,6 @@ struct PostMoveSyncCells
     {
         return !isIn(cell, boxing.domainBox) and isIn(cell, boxing.ghostBox)
                and !isIn(damn::core::Point{cell}, boxing.nonLevelGhostBox);
-    }
-
-    bool touches_non_owned(auto const& box) const
-    {
-        for (auto const& nob : boxing.nonOwnedBoxes)
-            if (box * nob)
-                return true;
-        return false;
     }
 
     Boxing_t const& boxing;
@@ -197,8 +176,8 @@ namespace detail
         static constexpr std::size_t max_boxes = 64;
 
         Box_t domain, ghost;
-        std::array<Box_t, max_boxes> non_level_ghost{}, non_owned{};
-        std::uint32_t n_non_level_ghost = 0, n_non_owned = 0;
+        std::array<Box_t, max_boxes> non_level_ghost{};
+        std::uint32_t n_non_level_ghost = 0;
 
         explicit DeviceSyncCells(auto const& boxing)
             : domain{boxing.domainBox}
@@ -211,7 +190,6 @@ namespace detail
                     to[n++] = b;
             };
             copy(boxing.nonLevelGhostBox, non_level_ghost, n_non_level_ghost);
-            copy(boxing.nonOwnedBoxes, non_owned, n_non_owned);
         }
 
         static bool in_any(auto const& p, auto const& boxes, std::uint32_t const n) DAMN_ALL
@@ -221,10 +199,7 @@ namespace detail
                     return true;
             return false;
         }
-        bool owned(auto const& p) const DAMN_ALL
-        {
-            return isIn(p, domain) and !in_any(p, non_owned, n_non_owned);
-        }
+        bool owned(auto const& p) const DAMN_ALL { return isIn(p, domain); }
         bool to_patch_ghost(auto const& p) const DAMN_ALL
         {
             return isIn(p, domain) or in_any(p, non_level_ghost, n_non_level_ghost);
@@ -397,9 +372,8 @@ void post_push_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
 // routes by that same owner, so tile ti of each array is only ever written from tile ti:
 // distinct tiles can be synced concurrently, then post_move_sync_finalize once per patch
 
-// AoSCMTS: only the cells of a tile's ghost layer outside the patch domain, and its non-owned
-// domain cells, are visited, through the tile's cellmap. Level ghosts only live in patch
-// border tiles
+// AoSCMTS: only the cells of a tile's ghost layer outside the patch domain are visited, through
+// the tile's cellmap. Level ghosts only live in patch border tiles
 template<typename Particles_t>
     requires(Particles_t::layout_mode == LayoutMode::AoSCMTS)
 void post_move_sync_tile(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
@@ -412,7 +386,7 @@ void post_move_sync_tile(Particles_t& domain, Particles_t& patchGhost, Particles
         auto& tile        = domain()[ti];
         auto& ps          = tile();
         auto const reach  = damn::core::grow(*tile, domain.ghost_cells()); // the tile's cellmap box
-        bool const inside = boxing.domainBox * reach == reach and !cells.touches_non_owned(*tile);
+        bool const inside = boxing.domainBox * reach == reach;
         if (ps.size() and !inside) // else interior tile, every particle is owned
         {
             erased.clear();
