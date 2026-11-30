@@ -9,9 +9,9 @@
 #include "plamn/models/set_spec.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
-#include <algorithm>
 #include <string>
 #include <vector>
+#include <ranges>
 
 namespace plamn::models::hybrid
 {

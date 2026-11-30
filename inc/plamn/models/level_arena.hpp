@@ -4,9 +4,6 @@
 // one set's memory on a level: a region per field, each the level's capacity, every local
 //  patch's slice of it in order: doc/models/level_sets.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/models/set_spec.hpp"
-
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/vector.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -17,9 +14,13 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+#include <format>
 
 namespace plamn::models
 {
+template<typename Scalar>
+struct SetSpec;
+
 template<auto alloc_mode>
 class LevelArena
 {

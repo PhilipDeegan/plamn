@@ -5,7 +5,9 @@
 //  every patch of the model (grid_table): doc/models/hybrid/patch.md
 
 #include "plamn/amr/resources.hpp"
+
 #include "plamn/models/hybrid/patch.hpp"
+#include "plamn/amr/untiled.hpp"
 
 #include <array>
 #include <cstddef>

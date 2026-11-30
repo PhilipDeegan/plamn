@@ -20,9 +20,10 @@
 #include "plamn/core/numerics/reconstructions/weno3.hpp"
 #include "plamn/core/numerics/reconstructions/wenoz.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/models/mhd/resources.hpp"
 #include "plamn/solver/model_def.hpp"
 #include "dict.hpp"
+#include "plamn/models/mhd/patch.hpp"
+#include "plamn/models/mhd/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
 #include <cstddef>
 #include <map>

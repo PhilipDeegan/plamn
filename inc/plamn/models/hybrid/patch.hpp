@@ -14,7 +14,6 @@
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/utilities/variants.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
 #include "plamn/core/data/ions/ion_population/particle_pack.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
@@ -37,9 +36,13 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <format>
 
 namespace plamn::models
 {
+template<typename Scalar>
+struct SetSpec;
+
 template<auto opts>
 struct HybridPatch
 {

@@ -15,11 +15,12 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/diagnostic/quantities.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/solver/computed.hpp"
 #include "plamn/solver/hybrid/level_boxings.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/solver/model_def.hpp"
+#include "plamn/models/hybrid/patch.hpp"
+#include "plamn/models/hybrid/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
 #include <cstddef>
 #include <map>
