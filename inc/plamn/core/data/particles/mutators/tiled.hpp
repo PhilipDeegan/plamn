@@ -20,6 +20,7 @@
 #include <type_traits>
 #include <utility>
 #include <format>
+#include <vector>
 
 namespace damn::core
 {
@@ -34,9 +35,6 @@ namespace plamn::core
 
 template<auto opts>
 class Particles;
-
-
-
 // the sync passes per tile (tiled/on_host.hpp), the GPU block per tile operations
 //  (tiled/on_device.hpp): declared here, either part compiles on its own
 template<typename Span_t>

@@ -12,6 +12,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "dict.hpp"
 #include "mkn/kul/for.hpp"
+#include "damn/core/memory/allocators.hpp"
 // #include "particle_initializers/particle_initializer_factory.hpp"
 
 #include <cassert>
