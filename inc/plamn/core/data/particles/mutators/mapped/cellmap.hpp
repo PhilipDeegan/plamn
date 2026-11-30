@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_CELLMAP_HPP
-#define PLAMN_CORE_DATA_PARTICLES_CELLMAP_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
 
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -36,7 +36,7 @@ struct CellMapOptions
 
     std::size_t dimension;
     damn::AllocatorMode alloc_mode = damn::AllocatorMode::CPU;
-    StorageMode storage_mode = StorageMode::VECTOR;
+    StorageMode storage_mode       = StorageMode::VECTOR;
 
     CellMapOptions static FROM(auto opts)
     {
@@ -507,7 +507,8 @@ template<auto opts>
 inline auto CellMap<opts>::capacity() const
 {
     std::size_t tot = 0;
-    damn::core::for_each_point(box_, [&](auto const& cell) { tot += cellIndexes_(local_(cell)).capacity(); });
+    damn::core::for_each_point(
+        box_, [&](auto const& cell) { tot += cellIndexes_(local_(cell)).capacity(); });
     return tot;
 }
 

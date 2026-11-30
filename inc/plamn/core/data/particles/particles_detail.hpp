@@ -6,6 +6,7 @@
 #include "plamn/core/data/particles/mutators/per_cell.hpp"
 #include "plamn/core/data/particles/mutators/tiled.hpp"
 #include "plamn/core/data/particles/storage/aos.hpp"
+#include "plamn/core/data/particles/mutators/mapped.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/mutators/chunked/soa.hpp"
 #include "plamn/core/data/particles/mutators/chunked/aos4soa.hpp"

@@ -1,6 +1,8 @@
 # Tiled particles
 
-`inc/plamn/core/data/particles/mutators/tiled.hpp`
+`inc/plamn/core/data/particles/mutators/tiled.hpp`: the API; its definitions in `tiled/on_host.hpp`
+(host, and the `DAMN_ALL` ones the device calls too) and `tiled/on_device.hpp` (`GPU_UNIFIED`
+only: the block per tile operations).
 
 The `tiled` mutator ([layout.md](../layout.md)): a patch's particles split into threading tiles, one
 `Particles<without(lm, tiled)>` per tile. One container (`TileSetSpan` / `TileSetVector`, wrapped
