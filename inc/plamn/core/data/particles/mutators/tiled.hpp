@@ -20,6 +20,7 @@
 #include <type_traits>
 #include <utility>
 #include <format>
+#include <vector>
 
 namespace damn::core
 {
@@ -34,9 +35,6 @@ namespace plamn::core
 
 template<auto opts>
 class Particles;
-
-
-
 // the sync passes per tile (tiled/on_host.hpp), the GPU block per tile operations
 //  (tiled/on_device.hpp): declared here, either part compiles on its own
 template<typename Span_t>
@@ -191,14 +189,16 @@ public:
     //  including another tile's ghost cells. Level ghosts leaving the ghost box stay where they
     //  are, post_move_sync deletes them
     template<auto particle_type>
-    auto& move_check(auto const& pt, std::size_t const idx, auto& particle) DAMN_ALL
-        requires(!per_cell);
+    auto& move_check(auto const& pt, std::size_t const idx, auto& particle)
+        requires(!per_cell)
+    DAMN_ALL;
 
     // per cell tiles: every change of cell registers, a leaver at its old cell, an arrival at
     //  the new cell of its destination tile (dst_tile)
     template<auto particle_type>
-    auto& move_check(auto const& pt, std::size_t const idx, auto& particle) DAMN_ALL
-        requires(per_cell);
+    auto& move_check(auto const& pt, std::size_t const idx, auto& particle)
+        requires(per_cell)
+    DAMN_ALL;
 
     // where a particle of tile src now in cell goes: Domain leaving the patch box stays in its
     //  tile's ghost layer, a level ghost leaving the ghost box nowhere (none())
@@ -407,7 +407,9 @@ protected:
     // tiles build from the patch box, `.at()` maps the ghost box
     damn::core::GhostClampedTileSet<Tile_t, alloc_mode> tiles_;
 
-    vector_t<vector_t<std::size_t>> gaps_v_;
+    // the gap vectors' owners on the host (the device spec constructs no elements), their spans
+    //  in gap_spans_ for the kernels
+    std::vector<vector_t<std::size_t>> gaps_v_;
     vector_t<typename Base::template span_t<std::size_t>> gap_spans_;
     vector_t<SIZE_T> gap_idx_v_, add_into_v_, left_v_;
 };

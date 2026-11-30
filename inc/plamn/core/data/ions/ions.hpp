@@ -2,6 +2,8 @@
 #define PLAMN_IONS_HPP
 
 #include "plamn/core/def.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "mkn/gpu.hpp"
 #include "plamn/core/data/field/field_algorithm.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/initializer/data_provider.hpp"
@@ -10,6 +12,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "dict.hpp"
 #include "mkn/kul/for.hpp"
+#include "damn/core/memory/allocators.hpp"
 // #include "particle_initializers/particle_initializer_factory.hpp"
 
 #include <cassert>
@@ -85,12 +88,27 @@ namespace core
         // the compute functions below work on the whole field, or only on tile tile_idx of tiled
         // fields, distinct tiles can then be computed concurrently
 
+    private:
+        // zero() fills device memory asynchronously, the compute functions then loop on the host:
+        //  the fill waited for first (until the moments are computed per level on the device)
+        void static fills_done_()
+            requires(particles_type::alloc_mode != damn::AllocatorMode::GPU_UNIFIED)
+        {
+        }
+        void static fills_done_()
+            requires(particles_type::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+        {
+            DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+        }
+
+    public:
         // the charge density of a population is its charge times its particle density,
         // which is complete (border sums, level ghost particles) when this is called
         void computeChargeDensity(auto const&... tile_idx)
         {
             auto&& chargeDensity = maybe_tile_at(chargeDensity_, tile_idx...);
             chargeDensity.zero();
+            fills_done_();
 
             for (auto& pop : populations_)
             {
@@ -109,6 +127,7 @@ namespace core
             check();
             auto&& massDensity = maybe_tile_at(massDensity_, tile_idx...);
             massDensity.zero();
+            fills_done_();
 
             for (auto const& pop : populations_)
             {
@@ -130,6 +149,7 @@ namespace core
             auto&& massDensity  = maybe_tile_at(massDensity_, tile_idx...);
             auto&& bulkVelocity = maybe_tile_at(bulkVelocity_, tile_idx...);
             bulkVelocity.zero();
+            fills_done_();
             auto& vx = bulkVelocity[0];
             auto& vy = bulkVelocity[1];
             auto& vz = bulkVelocity[2];
@@ -158,6 +178,7 @@ namespace core
         {
             auto&& chargeFlux = maybe_tile_at(chargeFlux_, tile_idx...);
             chargeFlux.zero();
+            fills_done_();
 
             for (auto const& pop : populations_)
             {
@@ -177,6 +198,7 @@ namespace core
         {
             assert(momentumTensor_.isUsable());
             momentumTensor_.zero();
+            fills_done_();
             auto& mom = momentumTensor_;
 
             for (auto& pop : populations_)
