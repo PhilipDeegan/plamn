@@ -16,6 +16,34 @@ holding the particle (`TiledParticleTracker::tile`), not today's `tile_cell` (th
 the tile's lower corner, used to index ndarrays over the whole ghost box where only the corners
 were ever read). `tile_of(cell)` is the owner's index.
 
+## Storage: the vector is a span
+
+As for fields (`grid_tiles.hpp`, `field_tiles.hpp`): the owning types derive from their views,
+so an owner decays to its view by reference or by a slicing copy, and no second set of view tiles
+is kept.
+
+| | Fields | Tiled particles |
+|---|---|---|
+| tile | `GridTile` : `FieldTile` (+ its `NdArray`) | vector tile : span tile (+ its particle storage) |
+| tile set | `GridTileSet` : `FieldTileSet` | tiled vector : tiled span |
+| view over the tiles | `TileSetView<Tile_vt, ViewSpan<Tile_vt, Tile_t>>` | the same, over the vector tiles |
+
+- The span tile holds the inner array's span; the vector tile adds the storage and re-points its
+  base at it (`GridTile::reset()`), after a resize and in its copy constructor.
+- The tiled span is the counters' views, the tile set view (`ViewSpan` strides by the vector
+  tile's size and yields the span base) and the boxes. The tiled vector adds the owned tile set
+  and the counters' storage, and points its base at them once (`View::setBuffer(this)`): the
+  counters' shapes never change, only each tile's arrays.
+- Kernels capture the base by value (`TileSet_vt view = vec;`): plain data.
+
+This replaces `particles_views_` (a second `GhostClampedTileSet` of span tiles, its own links),
+`gap_views_`, the `resolve` / `resolve_gaps` branches in the span constructors, and most
+`reset_views()` calls: what is left is each tile re-pointing its base when its storage changed,
+in `reserve` (step 1 below) and `on_appended`.
+
+Fields never resize, particles do every step: a stale base is the risk. The re-point sits in the
+vector tile's own resize / reserve / assignment, not at the call sites.
+
 ## Moves
 
 A push changes particles' cells in place, then `move_check(pt, idx, particle)` registers the move:
