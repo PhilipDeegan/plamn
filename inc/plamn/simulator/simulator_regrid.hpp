@@ -50,9 +50,9 @@
 namespace plamn
 {
 template<auto opts>
-std::vector<typename Simulator<opts>::Box_t> Simulator<opts>::cluster_(int const ln)
+std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>::tags_(int const ln)
 {
-    DAMN_LOG_SCOPE(1, "Simulator::cluster_");
+    DAMN_LOG_SCOPE(1, "Simulator::tags_");
     auto const dx = damn::amr::mesh_size(hierarchy_, ln);
     std::vector<damn::core::Point<int, dimension>> tagged;
     models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
@@ -82,14 +82,143 @@ std::vector<typename Simulator<opts>::Box_t> Simulator<opts>::cluster_(int const
                     throw std::runtime_error("plamn Simulator: no field " + name + " to tag on");
                 return *r;
             };
-            for (auto const& c : amr::tagged_cells(tag, ld.patches[i].box, dx, resource))
-                tagged.push_back(c);
+            auto const& cells = ld.patches[i].box;
+            if (tag.denoise > 0)
+            { // the tags of a ring of ghost cells too, a tag's neighbours on other patches, where
+              //  the ghosts reach the criterion's stencil around the ring; else the patch's own
+                bool const ring = std::visit(
+                    [](auto const& c) {
+                        return Patch_t::field_ghost_width >= static_cast<std::uint32_t>(
+                                   std::decay_t<decltype(c)>::template reach<dimension> + 1);
+                    },
+                    tag.criterion);
+                auto around   = damn::core::grow(cells, ring ? 1 : 0);
+                auto const lv = damn::amr::level_domain(hierarchy_, ln);
+                for (std::size_t d = 0; d < dimension; ++d)
+                    if (!hierarchy_.periodic[d])
+                    {
+                        around.lower[d] = std::max(around.lower[d], lv.lower[d]);
+                        around.upper[d] = std::min(around.upper[d], lv.upper[d]);
+                    }
+                for (auto const& c :
+                     amr::denoised(amr::tagged_cells(tag, cells, around, dx, resource), cells,
+                                   around, tag.denoise))
+                    tagged.push_back(c);
+            }
+            else
+                for (auto const& c : amr::tagged_cells(tag, cells, dx, resource))
+                    tagged.push_back(c);
         }
     });
+    return tagged;
+}
+
+template<auto opts>
+std::vector<typename Simulator<opts>::Box_t>
+Simulator<opts>::cluster_(int const ln,
+                          std::vector<damn::core::Point<int, dimension>> const& tagged)
+{
+    DAMN_LOG_SCOPE(1, "Simulator::cluster_");
     if (n_ranks_ > 1)
         return damn::mpi::cluster(hierarchy_, ln, tagged, clustering_);
     return damn::amr::cluster(
         hierarchy_, ln, damn::amr::tagged_tiles(hierarchy_, ln, tagged, clustering_), clustering_);
+}
+
+namespace detail
+{
+    // whether every tag of a patch (its cells: cells), grown by reach, lies in the union of boxes
+    //  (and their periodic images: shifts) eroded by erode; a cell outside the level's domain
+    //  where it is not periodic counts as covered (nothing to refine there). Over the patch's
+    //  region only: memory as the rank's patches, not the level's domain
+    template<std::size_t dim>
+    bool covers(damn::core::Box<int, dim> const& cells,
+                std::vector<damn::core::Point<int, dim>> const& tags,
+                std::vector<damn::core::Box<int, dim>> const& boxes,
+                std::vector<damn::core::Point<int, dim>> const& shifts,
+                damn::core::Box<int, dim> const& domain, std::array<bool, dim> const& periodic,
+                int const reach, int const erode)
+    {
+        using Box_t       = damn::core::Box<int, dim>;
+        auto const region = damn::core::grow(cells, reach + erode);
+        auto const shape  = region.shape();
+        auto const index  = [&](auto const& p) {
+            std::size_t i = 0;
+            for (std::size_t d = 0; d < dim; ++d)
+                i = i * static_cast<std::size_t>(shape[d])
+                    + static_cast<std::size_t>(p[d] - region.lower[d]);
+            return i;
+        };
+        std::vector<char> covered(region.size(), 0);
+        for (auto const& b : boxes)
+            for (auto const& s : shifts)
+                if (auto const in = damn::core::shift(b, s) * region)
+                    damn::core::for_each_point(*in, [&](auto const& p) { covered[index(p)] = 1; });
+        damn::core::for_each_point(region, [&](auto const& p) {
+            for (std::size_t d = 0; d < dim; ++d)
+                if (!periodic[d] and (p[d] < domain.lower[d] or p[d] > domain.upper[d]))
+                    covered[index(p)] = 1;
+        });
+        auto const kept = [&](auto const& p) { // covered, and so is every cell within erode
+            bool all = true;
+            damn::core::for_each_point(damn::core::grow(Box_t{p, p}, erode),
+                                       [&](auto const& q) { all = all and covered[index(q)]; });
+            return all;
+        };
+        for (auto const& t : tags)
+        {
+            if (!isIn(t, cells))
+                continue;
+            bool all = true;
+            damn::core::for_each_point(damn::core::grow(Box_t{t, t}, reach),
+                                       [&](auto const& p) { all = all and kept(p); });
+            if (!all)
+                return false;
+        }
+        return true;
+    }
+} // namespace detail
+
+template<auto opts>
+bool Simulator<opts>::finer_still_covers_(
+    int const ln, std::vector<damn::core::Point<int, dimension>> const& tags)
+{
+    DAMN_LOG_SCOPE(1, "Simulator::finer_still_covers_");
+    auto const fine = static_cast<std::size_t>(ln) + 1;
+    if (fine >= levels_.size() or fine >= clustered_.size())
+        return false;
+
+    // per local patch of a level: its tags (grown by the tag buffer) in boxes, eroded by erode
+    auto const every_patch_covers
+        = [&](int const l, auto const& tagged, auto const& boxes, int const erode) {
+              auto shifts = damn::amr::periodic_shifts(hierarchy_, l);
+              shifts.insert(shifts.begin(), damn::core::Point<int, dimension>{});
+              auto const domain = damn::amr::level_domain(hierarchy_, l);
+              for (auto const& patch : damn::amr::local_patches(hierarchy_.levels[l], rank_))
+                  if (!detail::covers(patch.box, tagged, boxes, shifts, domain, hierarchy_.periodic,
+                                      clustering_.tag_buffer, erode))
+                      return false;
+              return true;
+          };
+
+    // level ln's tags inside level ln + 1 (coarsened)
+    std::vector<Box_t> coarse;
+    for (auto const& b : clustered_[fine])
+        coarse.push_back(damn::core::coarsen(b, hierarchy_.ratio));
+    bool covered = every_patch_covers(ln, tags, coarse, 0);
+
+    // level ln + 1's tags clear of its edge by the nesting buffer: level ln + 2 can follow them
+    if (covered and fine + 1 < static_cast<std::size_t>(hierarchy_.max_levels))
+        covered = every_patch_covers(static_cast<int>(fine), tags_(static_cast<int>(fine)),
+                                     clustered_[fine], clustering_.nesting_buffer);
+
+    int any_tag = tags.empty() ? 0 : 1, all_covered = covered ? 1 : 0;
+    if (n_ranks_ > 1)
+    {
+        MPI_Allreduce(MPI_IN_PLACE, &any_tag, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, &all_covered, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    }
+    return any_tag and all_covered; // no tag anywhere: clustered (empty), the finer levels go
 }
 
 template<auto opts>
@@ -254,8 +383,10 @@ void Simulator<opts>::rebalance_(double const t)
 }
 
 
-// every level but the finest allowed tagged and clustered again: a finer level whose boxes
-// changed is regridded (made, if new; removed, with the finer, if nothing is tagged)
+// every level but the finest allowed tagged again: a finer level is regridded (made, if new;
+// removed, with the finer, if nothing is tagged) when it no longer covers its coarser level's
+// tags or its own come too close to its edge (finer_still_covers_), and then only if its
+// clustered boxes changed
 template<auto opts>
 void Simulator<opts>::regrid_(double const t, int const from, bool const always)
 {
@@ -267,7 +398,10 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
     for (int ln = from; ln + 1 < hierarchy_.max_levels and ln < static_cast<int>(levels_.size());
          ++ln)
     {
-        auto const boxes = cluster_(ln);
+        auto const tags = tags_(ln);
+        if (!always and !coarser_regridded and finer_still_covers_(ln, tags))
+            continue; // the edge rule: level ln + 1 still covers what level ln tags
+        auto const boxes = cluster_(ln, tags);
         auto const fine  = static_cast<std::size_t>(ln) + 1;
         clustered_.resize(std::max(clustered_.size(), fine + 1));
         if (fine < levels_.size() and boxes == clustered_[fine] and !always and !coarser_regridded)

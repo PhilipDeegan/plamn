@@ -900,7 +900,17 @@ private:
     MKN_KUL_FN_SIG_RET auto layout_of_(int ln, Box_t const& box) const;
     MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box) const;
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
-    MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln);
+    // level ln's tagged cells on this rank's patches (level ln's index space), clustered into
+    //  level ln + 1's boxes (every rank's)
+    MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dimension>> tags_(int ln);
+    MKN_KUL_FN_SIG_RET std::vector<Box_t>
+    cluster_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags);
+    MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln) { return cluster_(ln, tags_(ln)); }
+    // regrid_'s edge rule: level ln + 1 kept as it is while it still covers level ln's tags (grown
+    //  by the tag buffer) and level ln + 2 can still follow its own (level ln + 1's tags clear of
+    //  its edge by the nesting buffer), on every rank; never with no tag on any rank
+    MKN_KUL_FN_SIG_RET bool
+    finer_still_covers_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags);
     MKN_KUL_FN_SIG_RET std::vector<std::vector<Box_t>> pretag_();
     // the levels finer than from re-clustered (tagging) at t; always: re-made even where their
     //  boxes did not change (SAMRAI's)

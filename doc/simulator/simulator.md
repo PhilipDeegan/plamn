@@ -60,13 +60,24 @@ When levels are regridded, by `simulation/AMR/regrid_mode` or `PLAMN_REGRID_MODE
 
 | Mode | Tagging | Refinement boxes |
 |---|---|---|
-| `normal` (plamn's) | every `regrid_interval_` level 0 steps, a level only where its boxes changed | never |
+| `normal` (plamn's) | every `regrid_interval_` level 0 steps, a finer level only when it no longer covers its coarser level's tags or its own come near its edge (below), then only where its boxes changed | never |
 | `high` (SAMRAI's) | re-clustered and re-made even with unchanged boxes | re-made with the same boxes, during level 0's first step only |
 
 `high` follows SAMRAI's `TimeRefinementIntegrator` and `GriddingAlgorithm`: after every
 `regrid_interval_`-th substep of a level within its coarser level's step, its finer levels are
 re-made, unless the coarser level regrids then too. SAMRAI marks the user's refinement boxes
 changed for its first cycle, hence the first step regrids.
+
+In `normal` mode a finer level is kept as it is while it still does its job
+(`finer_still_covers_`), its coarser level's tags not even clustered:
+
+- every tag of level ln, grown by `tag_buffer`, lies in level ln + 1 (coarsened), and
+- every tag of level ln + 1 (when it can have a finer level), grown by `tag_buffer`, lies at least
+  `nesting_buffer` inside it, so that level ln + 2 can follow them.
+
+Otherwise, or with no tag on any rank (the finer levels go), level ln is clustered and regridded
+as before. Every rank takes the same decision (an `MPI_Allreduce`). A kept finer level may cover
+cells no longer tagged until the next regrid.
 
 `high` is for `etc/compare/phare`. There a regrid is not a no-op: the level ghost fields are
 refilled after the synchronization.
