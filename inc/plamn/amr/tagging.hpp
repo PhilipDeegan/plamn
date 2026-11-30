@@ -4,10 +4,10 @@
 // the cells of a level to refine, from its fields: doc/amr/tagging.md
 
 #include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/amr/resources.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+#include "damn/core/geometry/box.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,8 +25,6 @@ namespace damn::core
 {
 template<typename Type, std::size_t dim>
 class Point;
-template<typename Type, std::size_t dim>
-struct Box;
 } // namespace damn::core
 
 namespace plamn::amr
