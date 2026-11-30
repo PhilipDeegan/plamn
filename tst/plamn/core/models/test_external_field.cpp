@@ -2,13 +2,15 @@
 
 #include "plamn/core/models/external_field.hpp"
 #include "plamn/plamn_core.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
+
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/span.hpp"
-#include "mkn/kul/span.hpp"
 
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "gtest/gtest.h"
 

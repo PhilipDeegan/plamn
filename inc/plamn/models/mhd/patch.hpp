@@ -16,6 +16,7 @@
 #include "plamn/models/mhd/coupling_storage.hpp"
 #include "plamn/models/mhd/sets.hpp"
 #include "plamn/models/patch_storage.hpp"
+#include "plamn/models/set_spec.hpp"
 
 #include "damn/core/def.hpp"
 
@@ -24,6 +25,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>

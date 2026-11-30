@@ -5,24 +5,30 @@
 //  potential A0, a dipole's or the user's functions of space and time, and dB0/dt = curl dA0/dt
 //  when they depend on time: doc/core/models/external_field.md
 
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/grid/layout.hpp"
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
-#include "plamn/initializer/data_provider.hpp"
 
-#include "damn/core/memory/scratch.hpp"
-#include "mkn/kul/math.hpp"
-#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/for.hpp"
-#include "dict.hpp"
+#include "damn/core/memory/scratch.hpp"
 
+#include "dict.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/math.hpp"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>

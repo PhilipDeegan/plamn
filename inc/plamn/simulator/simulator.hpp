@@ -372,7 +372,7 @@ private:
         std::string dir;
         bool phareh5   = false;    // else pharevtkhdf
         bool overwrite = false;    // pyphare's mode "overwrite": truncated at the first dump only
-        int fine_dump_lvl_max = 0; // levels 1 to it dumped at their substeps, 0: none
+        int fine_dump_lvl_max = 0;        // levels 1 to it dumped at their substeps, 0: none
         std::vector<diagnostic::Diagnostic> list;
 #if DAMN_HAS_HIGHFIVE
         std::map<std::string, std::unique_ptr<damn::hdf5::h5::HighFiveFile>> files; // open ones
