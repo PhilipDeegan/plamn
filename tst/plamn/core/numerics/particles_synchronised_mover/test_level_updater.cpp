@@ -11,7 +11,7 @@
 #include "mkn/kul/env.hpp"
 
 #include "plamn/amr/resources.hpp"
-#include "plamn/core/data/field/field_box.hpp"
+#include "tst/plamn/core/data/field/test_field_reduce.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/comparing/particles_comparing.hpp"

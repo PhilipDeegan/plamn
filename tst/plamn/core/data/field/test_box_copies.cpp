@@ -6,7 +6,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "plamn/core/data/field/box_copies.hpp"
-#include "plamn/core/data/field/field_box.hpp"
+#include "tst/plamn/core/data/field/test_field_reduce.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/plamn_core.hpp"
 #include "plamn/simulator/simulator_def.hpp"

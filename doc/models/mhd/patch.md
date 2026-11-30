@@ -20,14 +20,18 @@ member names they expect.
 
 ## Storage
 
-The grids are named as their views. The states are not filled (NaN in debug builds): the
-simulator writes them before reading them. The other grids start at 0, which matters in two places:
+The fields are slices of the patch's level's sets (`mhd::sets`, doc/models/level_sets.md), named
+as their views; the vector fields are views over three of them (`VecField`). The coupling's `E_old`
+owns its grids (`OwnedVecField`): only the boundary level's patches have one. The states are not
+filled (NaN in debug builds): the simulator writes them before reading them. The other fields are
+zeroed when the patch binds them (the sets are not set when laid out), which matters in two
+places:
 
 - E's component without an equation (`E_x` in 1D) stays 0;
 - a direction a lower dimension does not have has 0 fluxes.
 
-A patch is not movable: the vector fields are views over their own grids. `LevelData` keeps
-patches behind `unique_ptr`.
+A patch is not movable: the vector fields are views over its members. `LevelData` keeps patches
+behind `unique_ptr`.
 
 ## Resources
 

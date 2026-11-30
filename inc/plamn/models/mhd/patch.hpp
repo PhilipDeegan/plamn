@@ -1,14 +1,17 @@
 #ifndef PLAMN_MODELS_MHD_PATCH_HPP
 #define PLAMN_MODELS_MHD_PATCH_HPP
 
-// one patch of an MHD level, what the time integration schemes use; its members and the
-// resources damn's schedules may move: doc/models/mhd/patch.md
-// not movable: the vector fields are views over their own grids
+// one patch of an MHD level, what the time integration schemes use; its fields over its slices of
+// its level's sets (LevelSets); its members and the resources damn's schedules may move:
+// doc/models/mhd/patch.md
+// not movable: the vector fields are views over members
 
 #include "damn/core/def.hpp"
 #include "plamn/amr/untiled.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/models/mhd/coupling_storage.hpp"
+#include "plamn/models/mhd/sets.hpp"
+#include "plamn/models/patch_storage.hpp"
 #include "plamn/core/models/mhd_state.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
@@ -22,6 +25,7 @@
 #include <type_traits>
 #include <vector>
 #include <utility>
+#include <format>
 
 namespace plamn::models
 {
@@ -31,29 +35,63 @@ struct MHDPatch
     using Types      = core::PLAMN_Types<opts>::MHD;
     using Layout_t   = Types::Layout_t;
     using Grid_t     = Types::Grid_t;
-    using field_type = Grid_t; // what diagnostics read (diagnostic/quantities.hpp)
     using S          = core::MHDQuantity::Scalar;
     using V          = core::MHDQuantity::Vector;
+
+    // its fields over its slices of the level's sets (models/patch_storage.hpp)
+    using Storage    = PatchStorage<opts, Types, S>;
+    using Storage_t  = Storage::Storage_t;
+    using Sets_t     = Storage::Sets_t;
+    using Binding    = Storage::Binding;
+    using field_type = Storage_t; // what diagnostics read (diagnostic/quantities.hpp)
 
     auto static constexpr dimension         = Layout_t::dimension;
     auto static constexpr field_ghost_width = Layout_t::ghost_width;
 
-    // a vector field view over its own grids (name_x, name_y, name_z)
+    // a vector field view over its components' slices (name_x, name_y, name_z)
     struct VecField : Types::VecField_t
     {
         using Super = Types::VecField_t;
 
-        VecField(std::string const& name, Layout_t const& layout, V const qty,
-                 std::optional<double> const value = std::nullopt)
+        VecField(MHDPatch& patch, std::string const& name, V const qty)
             : Super{name, qty}
-            , grids{grid_(0, layout, value), grid_(1, layout, value), grid_(2, layout, value)}
+            , grids{patch.store_(Super::componentNames()[0], component_qty_(0)),
+                    patch.store_(Super::componentNames()[1], component_qty_(1)),
+                    patch.store_(Super::componentNames()[2], component_qty_(2))}
         {
-            Super::setBuffer(&grids);
+            for (std::size_t i = 0; i < 3; ++i)
+                (*this)[i].setBuffer(&grids[i]);
         }
         VecField(VecField const&)            = delete;
         VecField(VecField&&)                 = delete;
         VecField& operator=(VecField const&) = delete;
         VecField& operator=(VecField&&)      = delete;
+
+        std::array<Storage_t, 3> grids;
+
+    private:
+        MKN_KUL_FN_SIG_RET S component_qty_(std::size_t const i) const
+        {
+            return core::MHDQuantity::componentsQuantities(Super::physicalQuantity())[i];
+        }
+    };
+
+    // a vector field view over its own grids (name_x, name_y, name_z): not in the sets
+    struct OwnedVecField : Types::VecField_t
+    {
+        using Super = Types::VecField_t;
+
+        OwnedVecField(std::string const& name, Layout_t const& layout, V const qty,
+                      std::optional<double> const value = std::nullopt)
+            : Super{name, qty}
+            , grids{grid_(0, layout, value), grid_(1, layout, value), grid_(2, layout, value)}
+        {
+            Super::setBuffer(&grids);
+        }
+        OwnedVecField(OwnedVecField const&)            = delete;
+        OwnedVecField(OwnedVecField&&)                 = delete;
+        OwnedVecField& operator=(OwnedVecField const&) = delete;
+        OwnedVecField& operator=(OwnedVecField&&)      = delete;
 
         std::array<Grid_t, 3> grids;
 
@@ -67,9 +105,9 @@ struct MHDPatch
         }
     };
 
-    using State_t  = core::MHDState<Grid_t, VecField>;
-    using Fluxes_t = core::MHDFaceFluxes<Grid_t, VecField>;
-    using CT_t     = core::MHDFaceCT<Grid_t, VecField>;
+    using State_t  = core::MHDState<Storage_t, VecField>;
+    using Fluxes_t = core::MHDFaceFluxes<Storage_t, VecField>;
+    using CT_t     = core::MHDFaceCT<Storage_t, VecField>;
 
     // Hall MHD (the build's opts.Hall): the faces' current and rho averages (jt, rhot) the
     //  constrained transport reads, per face direction; in no other build
@@ -77,7 +115,7 @@ struct MHDPatch
     struct HallCT
     {
         VecField jt;
-        Grid_t rhot;
+        Storage_t rhot;
     };
     struct NoHall
     {
@@ -96,19 +134,31 @@ struct MHDPatch
     // a state's names: pyphare's for the advanced one, _s<s> after the others'
     MKN_KUL_FN_SIG_RET static std::string state_name(std::string const& name, std::size_t const s)
     {
-        return s == 0 ? name : name + "_s" + std::to_string(s);
+        return mhd::state_name(name, s);
     }
 
-    MHDPatch(Layout_t const& layout_, std::size_t const n_states)
+    // sets laid out on these patches' layouts (a level's local patches, in its order)
+    static std::shared_ptr<Sets_t> make_sets(std::size_t const n_states,
+                                             std::vector<Layout_t> const& layouts)
+    {
+        return Storage::make_sets(mhd::sets(n_states, hall), layouts);
+    }
+
+    // binding: where its fields are, in its level's sets; none: sets of its own (one patch)
+    MHDPatch(Layout_t const& layout_, std::size_t const n_states, Binding binding = {})
         : layout{layout_}
+        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(n_states, {layout_}), 0}}
     {
         for (std::size_t s = 0; s < n_states; ++s)
-            states.data.emplace_back(new State_t{Grid_t{state_name("rho", s), layout, S::rho},
-                                                 VecField{state_name("rhoV", s), layout, V::rhoV},
-                                                 VecField{state_name("B", s), layout, V::B},
-                                                 Grid_t{state_name("Etot", s), layout, S::Etot},
-                                                 VecField{state_name("V", s), layout, V::V},
-                                                 Grid_t{state_name("P", s), layout, S::P}});
+            states.data.emplace_back(new State_t{
+                store_(state_name("rho", s), S::rho),
+                VecField{*this, state_name("rhoV", s), V::rhoV},
+                VecField{*this, state_name("B", s), V::B}, store_(state_name("Etot", s), S::Etot),
+                VecField{*this, state_name("V", s), V::V}, store_(state_name("P", s), S::P)});
+
+        // the sets are not set when laid out: what starts at 0
+        auto const zero = [](auto& grid) { grid.fill(0.); };
+        for_each_step_grid_(zero);
         if constexpr (DAMN_DEBUG)
         {
             auto const nan
@@ -140,7 +190,7 @@ struct MHDPatch
     // fn(grid) for every grid of the patch
     void for_each_grid(auto&& fn)
     {
-        auto const vector = [&](VecField& v) {
+        auto const vector = [&](auto& v) { // VecField, OwnedVecField (the coupling's)
             for (auto& g : v.grids)
                 fn(g);
         };
@@ -175,11 +225,20 @@ struct MHDPatch
     }
 
     Layout_t layout;
+    // where its fields are (the sets kept alive while it is)
+    Binding binding_;
+
+    // the set's field named name on this patch
+    Storage_t store_(std::string const& name, S const qty)
+    {
+        return Storage::store(binding_, layout, name, name, qty);
+    }
+
     States states;
-    State_t old{Grid_t{"rho_old", layout, S::rho}, VecField{"rhoV_old", layout, V::rhoV},
-                VecField{"B_old", layout, V::B},   Grid_t{"Etot_old", layout, S::Etot},
-                VecField{"V_old", layout, V::V},   Grid_t{"P_old", layout, S::P}};
-    VecField E{"E", layout, V::E, 0.}, butcherE{"butcherE", layout, V::E, 0.};
+    State_t old{store_("rho_old", S::rho),      VecField{*this, "rhoV_old", V::rhoV},
+                VecField{*this, "B_old", V::B}, store_("Etot_old", S::Etot),
+                VecField{*this, "V_old", V::V}, store_("P_old", S::P)};
+    VecField E{*this, "E", V::E}, butcherE{*this, "butcherE", V::E};
     std::array<Fluxes_t, 3> fluxes{fluxes_("x", S::ScalarFlux_x, V::VecFlux_x),
                                    fluxes_("y", S::ScalarFlux_y, V::VecFlux_y),
                                    fluxes_("z", S::ScalarFlux_z, V::VecFlux_z)};
@@ -192,9 +251,9 @@ struct MHDPatch
     std::array<Fluxes_t, 3> flux_sum{fluxes_("sum_x", S::ScalarFlux_x, V::VecFlux_x),
                                      fluxes_("sum_y", S::ScalarFlux_y, V::VecFlux_y),
                                      fluxes_("sum_z", S::ScalarFlux_z, V::VecFlux_z)};
-    VecField flux_sum_E{"E_sum", layout, V::E, 0.};
+    VecField flux_sum_E{*this, "E_sum", V::E};
     // resistive MHD (MHDSteps: eta > 0): J = curl B, the dissipative E = eta J; Hall: J too
-    VecField J{"J", layout, V::J, 0.}, E_diss{"E_diss", layout, V::E, 0.};
+    VecField J{*this, "J", V::J}, E_diss{*this, "E_diss", V::E};
     std::conditional_t<hall, std::array<HallCT, 3>, NoHall> hall_ct = hall_ct_();
 
     // under a hybrid level: E at the step's start, its E ghosts interpolate in time between it
@@ -205,13 +264,13 @@ struct MHDPatch
             : E_old{"E_old", layout, V::E, 0.}
         {
         }
-        VecField E_old;
+        OwnedVecField E_old; // on the boundary level's patches only: not in the sets
     };
     [[no_unique_address]] CouplingStorage<
         std::conditional_t<opts.hybrid_enabled, UnderHybrid, void>, void> coupling{};
 
     // a face's fluxes' grids: F_rho, F_rhoV (x y z), F_Etot
-    static std::array<Grid_t*, 5> flux_grids(Fluxes_t& f)
+    static std::array<Storage_t*, 5> flux_grids(Fluxes_t& f)
     {
         auto& v = f.F_rhoV.grids; // Grid overloads operator&
         return {std::addressof(f.F_rho), std::addressof(v[0]), std::addressof(v[1]),
@@ -228,22 +287,20 @@ struct MHDPatch
     using Untiled_t = amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order (see grid_table)
-    std::vector<Grid_t*> grid_table_;
+    std::vector<Storage_t*> grid_table_;
 
 private:
-    Fluxes_t fluxes_(std::string const& d, S const sf, V const vf) const
+    Fluxes_t fluxes_(std::string const& d, S const sf, V const vf)
     {
-        return Fluxes_t{Grid_t{"F_rho_" + d, layout, sf, 0.},
-                        VecField{"F_rhoV_" + d, layout, vf, 0.},
-                        Grid_t{"F_Etot_" + d, layout, sf, 0.}};
+        return Fluxes_t{store_("F_rho_" + d, sf), VecField{*this, "F_rhoV_" + d, vf},
+                        store_("F_Etot_" + d, sf)};
     }
-    auto hall_ct_() const
+    auto hall_ct_()
     {
         if constexpr (hall)
         {
             auto const one = [&](std::string const& d, S const sf, V const vf) {
-                return HallCT{VecField{"ct_jt_" + d, layout, vf, 0.},
-                              Grid_t{"ct_rhot_" + d, layout, sf, 0.}};
+                return HallCT{VecField{*this, "ct_jt_" + d, vf}, store_("ct_rhot_" + d, sf)};
             };
             return std::array{one("x", S::ScalarFlux_x, V::VecFlux_x),
                               one("y", S::ScalarFlux_y, V::VecFlux_y),
@@ -252,11 +309,40 @@ private:
         else
             return NoHall{};
     }
-    CT_t ct_(std::string const& d, S const sf, V const vf) const
+    CT_t ct_(std::string const& d, S const sf, V const vf)
     {
-        return CT_t{VecField{"ct_vt_" + d, layout, vf, 0.}, Grid_t{"ct_aL_" + d, layout, sf, 0.},
-                    Grid_t{"ct_aR_" + d, layout, sf, 0.}, Grid_t{"ct_dL_" + d, layout, sf, 0.},
-                    Grid_t{"ct_dR_" + d, layout, sf, 0.}};
+        return CT_t{VecField{*this, "ct_vt_" + d, vf}, store_("ct_aL_" + d, sf),
+                    store_("ct_aR_" + d, sf), store_("ct_dL_" + d, sf), store_("ct_dR_" + d, sf)};
+    }
+
+    // fn(grid) for every grid but the states' and old's: what used to start at 0
+    void for_each_step_grid_(auto&& fn)
+    {
+        auto const vector = [&](VecField& v) {
+            for (auto& g : v.grids)
+                fn(g);
+        };
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_diss})
+            vector(*v);
+        for (auto* faces : {&fluxes, &butcher, &flux_sum})
+            for (auto& f : *faces)
+            {
+                fn(f.F_rho);
+                vector(f.F_rhoV);
+                fn(f.F_Etot);
+            }
+        for (auto& c : ct)
+        {
+            vector(c.vt);
+            for (auto* g : {&c.aL, &c.aR, &c.dL, &c.dR})
+                fn(*g);
+        }
+        if constexpr (hall)
+            for (auto& h : hall_ct)
+            {
+                vector(h.jt);
+                fn(h.rhot);
+            }
     }
 };
 

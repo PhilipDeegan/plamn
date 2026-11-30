@@ -346,7 +346,7 @@ void Simulator<opts>::rebalance_(double const t)
         auto const map = damn::amr::make_regrid_map(old0, hierarchy_.levels[0], rank_,
                                                     damn::amr::periodic_shifts(hierarchy_, 0));
         auto& ld       = data_(0);
-        ld = regrid_leased_(map, std::move(ld), hybrid_regrid_make_(0, map), /*mpi=*/true);
+        ld = regrid_leased_(map, std::move(ld), regrid_make_(models_.hybrid, 0, map), /*mpi=*/true);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             ld.data[i]->rebox(
@@ -498,7 +498,7 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
     using damn::amr::LevelRegion;
     auto const fine   = static_cast<std::size_t>(ln);
     auto constexpr gw = Patch_t::field_ghost_width;
-    auto const make   = hybrid_regrid_make_(ln, map);
+    auto const make   = regrid_make_(models_.hybrid, ln, map);
     auto& l           = levels_[fine];
     auto& ld          = data_(fine);
     ld                = regrid_leased_(map, std::move(ld), make);
@@ -592,7 +592,7 @@ void Simulator<opts>::regrid_mhd_data_(int const ln, auto const& map,
     using Patch_t     = solver::MHDModel<opts>::Patch_t;
     auto constexpr gw = Patch_t::field_ghost_width;
     auto const fine   = static_cast<std::size_t>(ln);
-    auto const make   = [&](auto const& p) { return make_patch_(models_.mhd, ln, p.box); };
+    auto const make   = regrid_make_(models_.mhd, ln, map);
     auto& ld          = models_.mhd.levels[ln];
     ld                = regrid_leased_(map, std::move(ld), make);
     link_level_(ln);

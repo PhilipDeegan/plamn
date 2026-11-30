@@ -380,7 +380,8 @@ std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_
         auto const count_ln = ln > 0 ? ln - 1 : ln;
         auto const box      = ln > 0 ? damn::core::coarsen(boxes[k], hierarchy_.ratio) : boxes[k];
         double const per    = ln > 0 ? static_cast<double>(opts.nbRefinedPart) : 1.;
-        weights[k]          = w + per * count(layout_of_(count_ln, box));
+        using Layout_t      = solver::HybridModel<opts>::Patch_t::Layout_t;
+        weights[k]          = w + per * count(layout_of_<Layout_t>(count_ln, box));
     }
     if (n_ranks_ > 1)
         MPI_Allreduce(MPI_IN_PLACE, weights.data(), static_cast<int>(weights.size()), MPI_DOUBLE,
