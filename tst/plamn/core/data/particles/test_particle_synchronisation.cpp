@@ -219,7 +219,7 @@ struct MoveParticles<LayoutMode::AoSTS>
 template<>
 struct MoveParticles<LayoutMode::AoSPCTS>
 {
-    // registration goes through the span (move_check lives on PCTileSetSpan); the view's
+    // registration goes through the span (move_check lives on TileSetSpan); the view's
     // gap arrays alias the vector's, so on_moved() on the vector sees every registration
     template<typename Particles, typename Offsets>
     static void apply(Particles& particles, Offsets const& offsets)

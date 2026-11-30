@@ -20,6 +20,7 @@
 #include "plamn/core/data/particles/particle_translation_tracking.hpp"
 #include "phlop/timing/scope.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/def.hpp"
 
 #include <algorithm>
 #include <array>
@@ -74,10 +75,31 @@ public:
     using Particle_t                   = typename ParticleDefaults<dim>::Particle_t;
     using view_t                       = PerCellSpan<Particles>;
 
+    PerCellSpan() = default; // a tile's span before it is pointed at its storage
+
     template<typename PerCellArray>
     PerCellSpan(PerCellArray& arr);
 
+    // a tile's span re-pointed at its storage (particles_tiled.hpp)
+    template<typename PerCellArray>
+    void reset(PerCellArray& arr)
+    {
+        *this = PerCellSpan{arr};
+    }
+
     auto size(std::size_t const& idx) const DAMN_ALL { return particles_.data()[idx].size(); }
+
+    // the tiled container's hooks (doc/core/data/particles/tile_set.md), atomic: a leaver at its
+    //  old cell, an arrival expected at its new one
+    void register_leaver(std::array<int, dim> const& old_cell, std::size_t const idx) DAMN_ALL;
+    void expect_arrival(std::array<int, dim> const& new_cell) DAMN_ALL;
+
+    // every registered leaver into dst_of(its new cell), a span of the same type (nullptr: none,
+    //  only removed), capacity reserved from the arrivals
+    void copy_out(auto const& dst_of) DAMN_ALL;
+
+    // every cell's registered leavers swap-popped, its counters zeroed
+    void remove_registered() DAMN_ALL;
 
     auto& operator()() const { return particles_; }
     auto& operator()(locell_t const& cell) DAMN_ALL { return particles_(cell); }
@@ -99,12 +121,6 @@ public:
 
     template<std::uint8_t PHASE = 0, auto type = ParticleType::Domain>
     void sync_rm_left(locell_t const& bix) DAMN_ALL;
-
-    // also removes x_gaps (ascending) in the same descending swap-pop: two separate passes
-    //  would move particles the other list still indexes
-    template<std::uint8_t PHASE = 0, auto type = ParticleType::Domain>
-    void sync_rm_left(locell_t const& bix, std::size_t const* x_gaps, SIZE_T& x_size,
-                      SIZE_T& x_left) DAMN_ALL;
 
     // false: the cell is full
     bool append_from(locell_t const& bix, auto const& src, std::size_t const idx) DAMN_ALL;
@@ -270,13 +286,16 @@ public:
     template<auto type>
     void on_moved();
 
+    // every cell grown by its expected arrivals, its view at the pre-move size: the tiled
+    //  container's copies append there
+    void reserve_arrivals();
+
+    // every cell's gaps grown to its size: registrations have room, whatever appended
+    void grow_gaps();
+
     template<auto type>
     void sync_moved();
 
-    // in / out: arrivals / departures registered outside this cell's counters (cross-tile).
-    //  Records the pre-move size: freshly reset views start the copy step from it
-    template<auto type>
-    void sync_moved(locell_t const& bix, std::size_t const in, std::size_t const out);
 
     template<auto type>
     void sync_add_new();
@@ -369,23 +388,6 @@ void PerCellVector<Particles>::sync_moved()
     });
 }
 
-template<typename Particles>
-template<auto type>
-void PerCellVector<Particles>::sync_moved(locell_t const& bix, std::size_t const in,
-                                          std::size_t const out)
-{
-    static_assert(std::is_same_v<decltype(type), ParticleType>);
-
-    auto& real          = particles_(bix);
-    auto const old_size = real.size();
-    auto const nu       = add_into_(bix) + in;
-    cell_size_(bix)     = old_size;
-    reserve(real, old_size + nu); // copies transiently exceed the final size before rm
-    resize(real, old_size + nu - (gap_idx_(bix) + out));
-    cap_(bix) = real.capacity();
-    // add_into_(bix) not zeroed: sync_add_new's signal that an arrival is expected here,
-    //  geometry can't tell (doc/core/data/particles/arrays/particles_pc.md)
-}
 
 
 // a registered departure's own iCell() is already its new cell
@@ -688,16 +690,7 @@ void PerCellSpan<Particles>::sync_add_new(locell_t const& bix) DAMN_ALL
             ++left;
             continue;
         }
-        auto const newcell_local = local_cell(newcell);
-        auto& expected           = add_into_(newcell_local);
-        if (expected == 0)
-        { // in ghost_box() but no arrival registered here: handed off to a sibling tile,
-          //  whose domain overlaps this ghost box. add_into_ over geometry
-            ++left;
-            continue;
-        }
-        --expected;
-        if (!append_from(newcell_local, real, gidx))
+        if (!append_from(local_cell(newcell), real, gidx))
             return;
         ++left;
     }
@@ -717,39 +710,102 @@ template<typename Particles>
 template<std::uint8_t PHASE, auto type>
 void PerCellSpan<Particles>::sync_rm_left(locell_t const& bix) DAMN_ALL
 {
-    // 0 already once every tile's sync_add_new ran (one decrement per arrival): reset
-    //  regardless, the next cycle starts clean
-    add_into_(bix) = 0;
-    SIZE_T x_size = 0, x_left = 0;
-    sync_rm_left<PHASE, type>(bix, nullptr, x_size, x_left);
-}
-
-template<typename Particles>
-template<std::uint8_t PHASE, auto type>
-void PerCellSpan<Particles>::sync_rm_left(locell_t const& bix, std::size_t const* x_gaps,
-                                          SIZE_T& x_size, SIZE_T& x_left) DAMN_ALL
-{
+    // descending (gaps sorted ascending by sync_add_new / copy_out): the indexes still to remove
+    //  stay valid
     auto const& gaps = gaps_(bix);
     auto& real       = particles_(bix);
     auto& left       = left_(bix);
     auto& gaps_size  = gap_idx_(bix);
-    while (left or x_left)
+    while (left)
     {
-        bool const own   = !x_left or (left and gaps[gaps_size - 1] > x_gaps[x_size - 1]);
-        auto const& pidx = own ? gaps[gaps_size - 1] : x_gaps[x_size - 1];
-        real.assign(real.size() - 1, pidx); // real[pidx] = real[real.size() - 1];
+        real.assign(real.size() - 1, gaps[gaps_size - 1]);
         real.pop_back();
-        if (own)
+        --gaps_size;
+        --left;
+    }
+    add_into_(bix) = 0;
+}
+
+template<typename Particles>
+void PerCellVector<Particles>::reserve_arrivals()
+{
+    damn::core::for_each_point(local_box(), [&](auto const& bix) {
+        auto& real          = particles_(bix);
+        auto const old_size = real.size();
+        cell_size_(bix)     = old_size;           // the views' size: the copies append from there
+        reserve(real, old_size + add_into_(bix)); // the copies land before the leavers go
+        resize(real, old_size + add_into_(bix) - gap_idx_(bix));
+        cap_(bix) = real.capacity();
+    });
+    reset_views();
+}
+
+template<typename Particles>
+void PerCellVector<Particles>::grow_gaps()
+{
+    damn::core::for_each_point(local_box(), [&](auto const& bix) {
+        auto const& real = particles_(bix);
+        if (auto& gaps = gaps_(bix); gaps.size() < real.size())
         {
-            --gaps_size;
-            --left;
+            reserve(gaps, real.capacity(), false);
+            resize(gaps, real.size(), false);
         }
-        else
+    });
+}
+
+template<typename Particles>
+void PerCellSpan<Particles>::register_leaver(std::array<int, dim> const& old_cell,
+                                             std::size_t const idx) DAMN_ALL
+{
+    using Op = damn::core::Operators<SIZE_T, true, alloc_mode == damn::AllocatorMode::GPU_UNIFIED>;
+    auto const c = local_cell(old_cell);
+    auto const k = Op{gap_idx_(c)}.increment_return_old();
+    DAMN_ASSERT(k < gaps_(c).size());
+    gaps_(c)[k] = idx;
+}
+
+template<typename Particles>
+void PerCellSpan<Particles>::expect_arrival(std::array<int, dim> const& new_cell) DAMN_ALL
+{
+    using Op = damn::core::Operators<SIZE_T, true, alloc_mode == damn::AllocatorMode::GPU_UNIFIED>;
+    Op{add_into_(local_cell(new_cell))}.increment_return_old();
+}
+
+template<typename Particles>
+void PerCellSpan<Particles>::copy_out(auto const& dst_of) DAMN_ALL
+{
+    auto const& lbox = local_box();
+    for (std::size_t ci = 0; ci < lbox.size(); ++ci)
+    {
+        auto const bix     = damn::core::point_at(lbox, ci).toArray();
+        auto const& n_gaps = gap_idx_(bix);
+        if (!n_gaps)
+            continue;
+        auto& gaps = gaps_(bix);
+        sort(gaps.data(), gaps.data() + n_gaps);
+        auto& real = particles_(bix);
+        auto& left = left_(bix);
+        for (std::size_t i = 0; i < n_gaps; ++i)
         {
-            --x_size;
-            --x_left;
+            auto const gidx  = gaps[n_gaps - (1 + i)];
+            auto const& cell = real[gidx].iCell();
+            if (auto* const dst = dst_of(cell))
+            {
+                [[maybe_unused]] bool const ok
+                    = dst->append_from(dst->local_cell(cell), real, gidx);
+                DAMN_ASSERT(ok);
+            }
+            ++left;
         }
     }
+}
+
+template<typename Particles>
+void PerCellSpan<Particles>::remove_registered() DAMN_ALL
+{
+    auto const& lbox = local_box();
+    for (std::size_t ci = 0; ci < lbox.size(); ++ci)
+        sync_rm_left<0, ParticleType::Domain>(damn::core::point_at(lbox, ci).toArray());
 }
 
 template<typename Particles>

@@ -7,18 +7,28 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <type_traits>
 
 namespace plamn::core
 {
 
-// tile by tile; SoA columns as a Particle copy, SoAChunked's gaps (weight 0) too
+template<typename P>
+concept PerCellParticles_c = is_per_cell(std::decay_t<P>::layout_mode);
+
+// tile by tile, cell by cell; SoA columns as a Particle copy, SoAChunked's gaps (weight 0) too
 void for_each_particle(TiledParticles auto const& particles, auto&& fn)
 {
     for (auto const& tile : particles())
         for_each_particle(tile(), fn);
 }
 void for_each_particle(auto const& particles, auto&& fn)
-    requires(!TiledParticles<decltype(particles)>)
+    requires(!TiledParticles<decltype(particles)> and PerCellParticles_c<decltype(particles)>)
+{
+    for (auto const& cell : particles())
+        for_each_particle(cell, fn);
+}
+void for_each_particle(auto const& particles, auto&& fn)
+    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>)
 {
     for (std::size_t i = 0; i < particles.size(); ++i)
         if constexpr (requires { particles.copy(i); }) // SoA columns: a Particle
@@ -27,19 +37,31 @@ void for_each_particle(auto const& particles, auto&& fn)
             fn(particles[i]);
 }
 
-// in for_each_particle's order. Tiled: a walk over the tiles' sizes, for occasional access only
+// in for_each_particle's order. Tiled, per cell: a walk over the tiles' / cells' sizes, for
+//  occasional access only
 decltype(auto) particle_at(TiledParticles auto& particles, std::size_t i)
 {
     for (auto& tile : particles())
     {
         if (i < tile().size())
-            return tile()[i];
+            return particle_at(tile(), i);
         i -= tile().size();
     }
     throw std::out_of_range("plamn::core::particle_at: past the last tile");
 }
+decltype(auto) particle_at(auto& particles, std::size_t i)
+    requires(!TiledParticles<decltype(particles)> and PerCellParticles_c<decltype(particles)>)
+{
+    for (auto& cell : particles())
+    {
+        if (i < cell.size())
+            return particle_at(cell, i);
+        i -= cell.size();
+    }
+    throw std::out_of_range("plamn::core::particle_at: past the last cell");
+}
 decltype(auto) particle_at(auto& particles, std::size_t const i)
-    requires(!TiledParticles<decltype(particles)>)
+    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>)
 {
     return particles[i];
 }

@@ -31,22 +31,13 @@ departure is registered against the old cell. Per cell:
 4. `on_appended()`: recount, gap sizing, views reset. It is also what a raw append (without
    `move_check`) calls.
 
-## `add_into_` as the arrival signal
+## In a tile
 
-`move_check` increments `add_into_` at a destination only when it intends the particle to land
-there; a departure handed off to another tile is counted at that tile instead.
-
-A geometric check (`isIn(ghost_box())`) cannot tell "stays local" from "crossed into a sibling
-tile's domain that overlaps this tile's ghost reach": both are within `ghost_box()`. So
-`sync_add_new` trusts `add_into_` over geometry, decrementing it once per accepted arrival; a mover
-with no expected arrival is only counted as left. `sync_moved` leaves `add_into_` as it is for
-that reason, and `sync_rm_left` resets it to 0 for the next cycle.
-
-## Merged removals
-
-`sync_rm_left` can also remove an externally registered, ascending sorted list of leavers (the
-tile set's cross-tile ones, see [particles_pc_ts.md](particles_pc_ts.md)) in the same descending
-swap-pop. Two separate passes would move particles the other list still indexes.
+Tiled (`AoSPCTS`, [tile_set.md](../tile_set.md)), the same counters serve the tile set: a
+leaver registers at its old cell (`register_leaver`), its arrival at the new cell of the array it
+goes to (`expect_arrival`), that array this one or another tile's. `reserve_arrivals`,
+`copy_out(dst_of)` and `remove_registered` are steps 1 to 3 above with the destination array
+resolved per leaver.
 
 ## Device
 

@@ -16,7 +16,7 @@ after initialization and after every step, within atol; the level's domain parti
 sorted (layouts keep particles in their own order).
 
 plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSTS AoSCMTS
-SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+AoSPCTS SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -41,10 +41,14 @@ REF = ("AoSMapped", "CPU")
 LAYOUTS = [
     ("AoSTS", "CPU"),
     ("AoSCMTS", "CPU"),
+    ("AoSPCTS", "CPU"),
     ("SoAChunked", "CPU"),
     ("AoS4SoAChunked", "CPU"),
     ("SoAChunked", "GPU_UNIFIED"),
 ]
+
+# a tile's components() are copies, not views: per cell tiles have no contiguous columns
+COPIED_COMPONENTS = {"AoSPCTS"}
 
 L0_BOX = (1, 12)
 L1_BOX = (4, 21)
@@ -158,7 +162,7 @@ def setup_model(ph, sim):
     ph.ElectronModel(closure="isothermal", Te=0.12)
 
 
-def state(simulator, ndim, np):
+def state(simulator, ndim, layout, np):
     """per level: the fields, and the domain particles sorted by every column"""
     cpp = simulator.cpp_sim
     out = {}
@@ -169,7 +173,8 @@ def state(simulator, ndim, np):
                 out[f"{q}@{ln}"] = np.asarray(cpp.level_values(q, ln))
         cols = particle_columns(ndim)
         columns = {c: [] for c in cols}
-        live_particles(dw.getPatchLevel(ln).getParticles("protons"), np)
+        if layout not in COPIED_COMPONENTS:
+            live_particles(dw.getPatchLevel(ln).getParticles("protons"), np)
         for pd in dw.getPatchLevel(ln).getParticles("protons"):
             components = pd.data.components()
             for c in cols:
@@ -252,10 +257,10 @@ def run(case, ndim, layout, allocator, out):
     )
     setup_model(ph, sim)
     simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
-    arrays = {f"0:{k}": v for k, v in state(simulator, ndim, np).items()}
+    arrays = {f"0:{k}": v for k, v in state(simulator, ndim, layout, np).items()}
     for step in range(1, c["steps"] + 1):
         simulator.advance()
-        arrays.update({f"{step}:{k}": v for k, v in state(simulator, ndim, np).items()})
+        arrays.update({f"{step}:{k}": v for k, v in state(simulator, ndim, layout, np).items()})
     simulator.reset()
     np.savez(out, **arrays)
 

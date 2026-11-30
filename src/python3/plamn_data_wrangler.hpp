@@ -32,11 +32,15 @@ namespace plamn::python3
 {
 namespace nb = nanobind;
 
-// a tiled particle array's components(): {name: numpy array} of every component, as the
-//  columns' (weight, iCell_x.., delta_x.., v_x..): copies, tile by tile (no contiguous columns)
+template<typename P>
+concept CopiedComponents = core::TiledParticles<P> or core::PerCellParticles_c<P>;
+
+// a tiled or per cell particle array's components(): {name: numpy array} of every component, as
+//  the columns' (weight, iCell_x.., delta_x.., v_x..): copies, tile by tile, cell by cell (no
+//  contiguous columns)
 template<typename Particles_t, std::size_t dim = Particles_t::dimension>
-void def_tiled_components(auto& particles)
-    requires core::TiledParticles<Particles_t>
+void def_copied_components(auto& particles)
+    requires CopiedComponents<Particles_t>
 {
     particles.def("components", [](Particles_t const& self) {
         std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
@@ -73,8 +77,8 @@ void def_tiled_components(auto& particles)
     });
 }
 template<typename Particles_t>
-void def_tiled_components(auto&)
-    requires(!core::TiledParticles<Particles_t>)
+void def_copied_components(auto&)
+    requires(!CopiedComponents<Particles_t>)
 {
 }
 
@@ -476,7 +480,7 @@ void declare_particle_array(nb::module_& m, char const* name)
             particles.def("__getitem__", at, nb::rv_policy::reference_internal);
         else
             particles.def("__getitem__", at, nb::rv_policy::move);
-        def_tiled_components<Particles_t>(particles);
+        def_copied_components<Particles_t>(particles);
     }
 }
 

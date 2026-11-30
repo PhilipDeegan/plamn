@@ -37,7 +37,7 @@
 #include <vector>
 #include <format>
 
-// tiled particles (AoSTS, SoATS, AoSCMTS): doc/core/data/particles/tile_set.md
+// tiled particles (AoSTS, SoATS, AoSCMTS, AoSPCTS): doc/core/data/particles/tile_set.md
 
 namespace plamn::core
 {
@@ -137,10 +137,12 @@ public:
     auto static constexpr storage_mode = StorageMode::SPAN;
     // tiles with a cell map (AoSCMTS): host only, moves registered and applied on the vector
     auto static constexpr mapped = is_mapped(Inner_t::layout_mode);
-    using Particle_t             = typename ParticleDefaults<dim>::Particle_t;
-    using box_t                  = damn::core::Box<int, dim>;
-    using lobox_t                = damn::core::Box<std::uint32_t, dim>;
-    using locell_t               = std::array<std::uint32_t, dim>;
+    // tiles of per cell arrays (AoSPCTS): the counters are the arrays' own, per cell
+    auto static constexpr per_cell = is_per_cell(Inner_t::layout_mode);
+    using Particle_t               = typename ParticleDefaults<dim>::Particle_t;
+    using box_t                    = damn::core::Box<int, dim>;
+    using lobox_t                  = damn::core::Box<std::uint32_t, dim>;
+    using locell_t                 = std::array<std::uint32_t, dim>;
 
     TileSetSpan(TileSetSpan const&)            = default;
     TileSetSpan(TileSetSpan&&)                 = default;
@@ -190,7 +192,24 @@ public:
     //  including another tile's ghost cells. Level ghosts leaving the ghost box stay where they
     //  are, post_move_sync deletes them
     template<auto particle_type>
-    auto& move_check(auto const& pt, std::size_t const idx, auto& particle) DAMN_ALL;
+    auto& move_check(auto const& pt, std::size_t const idx, auto& particle) DAMN_ALL
+        requires(!per_cell);
+
+    // per cell tiles: every change of cell registers, a leaver at its old cell, an arrival at
+    //  the new cell of its destination tile (dst_tile)
+    template<auto particle_type>
+    auto& move_check(auto const& pt, std::size_t const idx, auto& particle) DAMN_ALL
+        requires(per_cell);
+
+    // where a particle of tile src now in cell goes: Domain leaving the patch box stays in its
+    //  tile's ghost layer, a level ghost leaving the ghost box nowhere (none())
+    template<auto type>
+    MKN_KUL_FN_SIG_RET std::uint32_t dst_tile(std::array<int, dim> const& cell,
+                                              std::uint32_t const src) const DAMN_ALL;
+    MKN_KUL_FN_SIG_RET auto none() const DAMN_ALL
+    {
+        return static_cast<std::uint32_t>(tiles_.size());
+    }
 
     // copies the registered leavers into their new tiles, then removes them: CPU tile by tile,
     //  GPU_UNIFIED a launch per pass on the stream in args, else the default stream
@@ -260,6 +279,7 @@ public:
     void push_back(Particle_t const& p) { emplace_back(p); }
 
     using Base::mapped;
+    using Base::per_cell;
 
     // flat tiles: the span's. Mapped tiles: the tile's cell map follows the particle, a leaver
     //  is unmapped until on_moved
@@ -309,6 +329,10 @@ public:
     MKN_KUL_FN_SIG_RET bool is_consistent() const
         requires(mapped);
 
+    // every particle in the cell of its own cell, the total the sum of the tiles'
+    MKN_KUL_FN_SIG_RET bool is_consistent() const
+        requires(per_cell);
+
     void clear();
 
     // GPU_UNIFIED, one block per listed tile: removes the particles pred(particle) selects.
@@ -338,7 +362,16 @@ protected:
     using Base::size_;
 
     // tiles grown by their arrivals, their spans at the pre-move sizes: the copies append there
-    void reserve_arrivals();
+    void reserve_arrivals()
+        requires(!per_cell);
+    void reserve_arrivals()
+        requires(per_cell);
+
+    // tile i's gaps grown to its size: before a push, whatever appended
+    void grow_gaps_(std::size_t const i)
+        requires(!per_cell);
+    void grow_gaps_(std::size_t const i)
+        requires(per_cell);
 
     template<auto particle_type>
     void move_check_(auto const& pt, std::size_t const idx, auto& particle)
@@ -418,9 +451,25 @@ struct TileSetParticles : public Super_
         return n;
     }
 
+    // per cell: its tile's cell
+    auto nbr_particles_in(std::array<int, dimension> const arr) const
+        requires(Super::per_cell)
+    {
+        auto const& pc = (*this)()[this->tile_of(arr)]();
+        return pc(pc.local_cell(arr)).size();
+    }
+    auto nbr_particles_in(damn::core::Box<int, dimension> const box) const
+        requires(Super::per_cell)
+    {
+        std::size_t n = 0;
+        damn::core::for_each_point(
+            box, [&](auto const& cell) { n += nbr_particles_in(cell.toArray()); });
+        return n;
+    }
+
     // the mean per cell of the tile owning arr
     auto nbr_particles_in(std::array<int, dimension> const arr) const
-        requires(!Super::mapped)
+        requires(!Super::mapped and !Super::per_cell)
     {
         auto const& tile = (*this)()[this->tile_of(arr)];
         return tile().size() / tile.size();
@@ -428,7 +477,7 @@ struct TileSetParticles : public Super_
 
     // the tiles whose lower corner is in box, whole
     auto nbr_particles_in(damn::core::Box<int, dimension> const box) const
-        requires(!Super::mapped)
+        requires(!Super::mapped and !Super::per_cell)
     {
         std::size_t n = 0;
         for (std::size_t i = 0; i < (*this)().size(); ++i)
@@ -448,7 +497,12 @@ struct TileSetParticles : public Super_
     }
 
     void print() const {}
-    void check() const;
+    void check() const
+        requires(!Super::per_cell);
+    void check() const // the per cell arrays' own counters
+        requires(Super::per_cell)
+    {
+    }
 };
 
 
@@ -504,6 +558,7 @@ template<typename Inner_t>
 template<auto particle_type>
 auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx,
                                        auto& particle) DAMN_ALL
+    requires(!per_cell)
 {
     using enum ParticleType;
     static_assert(mkn::kul::any_in(particle_type, Domain, LevelGhost));
@@ -529,6 +584,36 @@ auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx,
 }
 
 
+template<typename Inner_t>
+template<auto type>
+std::uint32_t TileSetSpan<Inner_t>::dst_tile(std::array<int, dim> const& cell,
+                                             std::uint32_t const src) const DAMN_ALL
+{
+    if constexpr (type == ParticleType::LevelGhost)
+        return isIn(cell, ghost_box_) ? tile_of(cell) : none();
+    else
+        return isIn(cell, box_) ? tile_of(cell) : src;
+}
+
+
+template<typename Inner_t>
+template<auto particle_type>
+auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx,
+                                       auto& particle) DAMN_ALL
+    requires(per_cell)
+{
+    static_assert(mkn::kul::any_in(particle_type, ParticleType::Domain, ParticleType::LevelGhost));
+    auto const& newcell = particle.iCell();
+    if (mkn::kul::array_equals(newcell, pt.icell))
+        return *this;
+
+    tiles_[pt.tile]().register_leaver(pt.icell, idx);
+    if (auto const dst = dst_tile<particle_type>(newcell, pt.tile); dst != none())
+        tiles_[dst]().expect_arrival(newcell);
+    return *this;
+}
+
+
 // the sync passes of one source tile: copy_in its leavers into their new tiles, then rm_left
 template<typename Span_t>
 struct CrossTileCopyDAO
@@ -540,7 +625,27 @@ struct CrossTileCopyDAO
     Span_t& ps;
     std::size_t tidx;
 
+    // per cell tiles: the arrays' own passes, the destination array resolved per leaver
+    template<auto type>
     void copy_in() DAMN_ALL
+        requires(Span_t::per_cell)
+    {
+        auto& src = ps.tiles_[tidx]();
+        src.copy_out([&](auto const& cell) DAMN_ALL -> std::decay_t<decltype(src)>* {
+            auto const dst = ps.template dst_tile<type>(cell, static_cast<std::uint32_t>(tidx));
+            return dst != ps.none() ? &ps.tiles_[dst]() : nullptr;
+        });
+    }
+    template<auto type>
+    void rm_left() DAMN_ALL
+        requires(Span_t::per_cell)
+    {
+        ps.tiles_[tidx]().remove_registered();
+    }
+
+    template<auto type>
+    void copy_in() DAMN_ALL
+        requires(!Span_t::per_cell)
     {
         auto& real         = ps.tiles_[tidx]();
         auto const& n_gaps = ps.gap_idx_[tidx];
@@ -561,7 +666,9 @@ struct CrossTileCopyDAO
     }
 
     // descending swap-pop: the indexes still to remove stay valid
+    template<auto type>
     void rm_left() DAMN_ALL
+        requires(!Span_t::per_cell)
     {
         auto& real       = ps.tiles_[tidx]();
         auto const& gaps = ps.gaps_[tidx];
@@ -695,9 +802,9 @@ void TileSetSpan<Inner_t>::sync(Args&&... args) DAMN_ALL
     if constexpr (alloc_mode == damn::AllocatorMode::CPU)
     {
         for (std::size_t tidx = 0; tidx < tiles_.size(); ++tidx)
-            DAO{*this, tidx}.copy_in();
+            DAO{*this, tidx}.template copy_in<type>();
         for (std::size_t tidx = 0; tidx < tiles_.size(); ++tidx)
-            DAO{*this, tidx}.rm_left();
+            DAO{*this, tidx}.template rm_left<type>();
     }
     else if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
@@ -718,8 +825,12 @@ void TileSetSpan<Inner_t>::sync(Args&&... args) DAMN_ALL
                     damn::kernel::launch(stream, tiles_.size(), fn);
                 }
             };
-            launch([=] DAMN_ALL() mutable { DAO{view, damn::kernel::idx()}.copy_in(); });
-            launch([=] DAMN_ALL() mutable { DAO{view, damn::kernel::idx()}.rm_left(); });
+            launch([=] DAMN_ALL() mutable {
+                DAO{view, damn::kernel::idx()}.template copy_in<type>();
+            });
+            launch([=] DAMN_ALL() mutable {
+                DAO{view, damn::kernel::idx()}.template rm_left<type>();
+            });
         })
     }
     else
@@ -814,16 +925,7 @@ void TileSetVector<Inner_t>::reset_views()
 {
     for (std::size_t i = 0; i < tiles_.size(); ++i)
     {
-        auto& real = tiles_[i]();
-        auto& gaps = gaps_v_[i];
-        if (gaps.size() < real.size())
-        {
-            if (real.capacity() > gaps.capacity())
-                damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
-            gaps.reserve(real.capacity(), false);
-            gaps.resize(real.size(), false);
-        }
-        gap_spans_[i] = damn::core::make_span(gaps);
+        grow_gaps_(i);
         tiles_[i].reset();
     }
 
@@ -867,7 +969,45 @@ void TileSetVector<Inner_t>::on_appended()
 
 
 template<typename Inner_t>
+void TileSetVector<Inner_t>::grow_gaps_(std::size_t const i)
+    requires(!per_cell)
+{
+    auto& real = tiles_[i]();
+    auto& gaps = gaps_v_[i];
+    if (gaps.size() < real.size())
+    {
+        if (real.capacity() > gaps.capacity())
+            damn::core::MemoryMonitoring::LOG(__PRETTY_FUNCTION__);
+        gaps.reserve(real.capacity(), false);
+        gaps.resize(real.size(), false);
+    }
+    gap_spans_[i] = damn::core::make_span(gaps);
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::grow_gaps_(std::size_t const i)
+    requires(per_cell)
+{
+    tiles_[i]().grow_gaps();
+    tiles_[i]().reset_views(); // its cells' spans, before the tile's span is re-pointed
+}
+
+
+template<typename Inner_t>
 void TileSetVector<Inner_t>::reserve_arrivals()
+    requires(per_cell)
+{
+    DAMN_LOG_SCOPE(3, "TileSetVector::reserve_arrivals");
+    for (auto& tile : tiles_)
+    {
+        tile().reserve_arrivals();
+        tile.reset();
+    }
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::reserve_arrivals()
+    requires(!per_cell)
 {
     DAMN_LOG_SCOPE(3, "TileSetVector::reserve_arrivals");
 
@@ -1161,8 +1301,31 @@ MKN_KUL_FN_SIG_RET bool TileSetVector<Inner_t>::is_consistent() const
 }
 
 
+template<typename Inner_t>
+MKN_KUL_FN_SIG_RET bool TileSetVector<Inner_t>::is_consistent() const
+    requires(per_cell)
+{
+    std::size_t n = 0;
+    for (auto const& tile : tiles_)
+    {
+        auto const& pc = tile();
+        bool valid     = true;
+        damn::core::for_each_point(pc.local_box(), [&](auto const& cell) {
+            for (auto const& p : pc(cell.toArray()))
+                if (pc.local_cell(p.iCell()) != cell.toArray())
+                    valid = false;
+        });
+        if (!valid)
+            return false;
+        n += pc.size();
+    }
+    return n == size_;
+}
+
+
 template<typename Super>
 void TileSetParticles<Super>::check() const
+    requires(!Super::per_cell)
 {
     if constexpr (storage_mode == StorageMode::VECTOR)
         for (std::size_t i = 0; i < (*this)().size(); ++i)
