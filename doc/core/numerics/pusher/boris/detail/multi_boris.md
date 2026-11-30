@@ -108,9 +108,10 @@ Without mkn.avx, or outside host memory, the AoS backend's per particle push is 
 
 ## GPU COPY
 
-Every patch's boxings are copied into managed memory as span sets (`gpu_nlgb`,
-`gpu_non_owned`), read by the GPU COPY kernels per patch index, unless the boxings are a
-level's kept `LevelBoxings`, which are borrowed: then nothing is built or allocated per push.
+Every patch's non level ghost boxes are copied into managed memory as a span set (`gpu_nlgb`,
+one block, a span per patch), read by the GPU COPY kernels per patch index, unless the boxings
+are a level's kept `LevelBoxings`, which are borrowed: then nothing is built or allocated per
+push.
 
 Flat tiles launch `Interpolating::on_tiles_push_deposit` with grid `x` = tile and `y` = blocks
 per tile, enough for the fullest tile at `gpu_copy_threads` (128) threads per block. Several

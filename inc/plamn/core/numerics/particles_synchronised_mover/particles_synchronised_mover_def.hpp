@@ -100,30 +100,19 @@ struct UpdaterSelectionBoxing
     using Layout_t                       = Layout;
     using Box_t                          = damn::core::Box<int, Layout_t::dimension>;
 
-    UpdaterSelectionBoxing(Layout_t const& layout_, std::vector<Box_t> const& nonLevelGhostBox_,
-                           std::vector<Box_t> const& nonOwnedBoxes_ = {})
+    UpdaterSelectionBoxing(Layout_t const& layout_, std::vector<Box_t> const& nonLevelGhostBox_)
         : layout{layout_}
         , nonLevelGhostBox{nonLevelGhostBox_}
-        , nonOwnedBoxes{nonOwnedBoxes_}
     {
     }
 
     Layout_t const layout;
     std::vector<Box_t> const nonLevelGhostBox;
-    // domain cells owned by an overlapping same-level patch, usually empty
-    std::vector<Box_t> const nonOwnedBoxes;
     Box_t const domainBox = layout.cells;
     Box_t const ghostBox  = damn::core::grow(domainBox, partGhostWidth);
 
-    static bool isOwned(auto const& cell, Box_t const& domainBox,
-                        std::vector<Box_t> const& nonOwnedBoxes)
-    {
-        return isIn(cell, domainBox)
-               and (nonOwnedBoxes.empty() or !isIn(damn::core::Point{cell}, nonOwnedBoxes));
-    }
-
-    // a particle belongs to this patch if and only if its cell is in the domain and owned
-    bool isOwned(auto const& cell) const { return isOwned(cell, domainBox, nonOwnedBoxes); }
+    // a particle belongs to this patch if and only if its cell is in the domain
+    bool isOwned(auto const& cell) const { return isIn(cell, domainBox); }
 };
 
 
@@ -136,20 +125,17 @@ struct UpdaterCellMapSelectionBoxing : public UpdaterSelectionBoxing<Layout>
     using Super                          = UpdaterSelectionBoxing<Layout>;
 
     UpdaterCellMapSelectionBoxing(Layout_t const& layout_,
-                                  std::vector<Box_t> const& nonLevelGhostBox_,
-                                  std::vector<Box_t> const& nonOwnedBoxes_ = {})
-        : Super{layout_, nonLevelGhostBox_, nonOwnedBoxes_}
+                                  std::vector<Box_t> const& nonLevelGhostBox_)
+        : Super{layout_, nonLevelGhostBox_}
     {
     }
 
     Selector_t const noop = [](auto& particleRange) { return particleRange; };
 
     // lambda copy captures to detach from above references in case of class copy construct
-    Selector_t const inOwnedDomain = [domainBox     = Super::domainBox,
-                                      nonOwnedBoxes = Super::nonOwnedBoxes](auto& particleRange) {
-        return particleRange.array().partition(particleRange, [&](auto const& cell) {
-            return Super::isOwned(cell, domainBox, nonOwnedBoxes);
-        });
+    Selector_t const inOwnedDomain = [domainBox = Super::domainBox](auto& particleRange) {
+        return particleRange.array().partition(
+            particleRange, [&](auto const& cell) { return isIn(cell, domainBox); });
     };
 
     Selector_t const inGhostBox = [ghostBox = Super::ghostBox](auto& particleRange) {

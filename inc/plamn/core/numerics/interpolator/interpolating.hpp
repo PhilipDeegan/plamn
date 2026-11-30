@@ -749,9 +749,8 @@ public:
     template<typename Field_t, auto particle_type_v, auto alloc_mode_v,
              auto deposit_v = TileDeposit::shared_all>
     static void on_tiles_push_deposit(auto& particles, auto const& electromag, auto& Flux,
-                                      auto& Rhop, auto const& filter_box, auto const& exclude_boxes,
-                                      double const coef1, auto const& halfdt,
-                                      double const coef = 1.) DAMN_DEV
+                                      auto& Rhop, auto const& filter_box, double const coef1,
+                                      auto const& halfdt, double const coef = 1.) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
         using TensorField_t = basic::TensorField<typename Field_t::value_type, 1>;
@@ -807,7 +806,7 @@ public:
                     }
                     p.iCell() = boris::advance<alloc_mode_v>(p, halfdt);
 
-                    if (isIn(p.iCell(), filter_box) and !isIn(p.iCell(), exclude_boxes))
+                    if (isIn(p.iCell(), filter_box))
                     {
                         int const slot = atomicAdd(&buf_count, 1);
                         part_buf[slot] = p;
