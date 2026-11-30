@@ -2157,9 +2157,7 @@ void MultiBoris<ModelAccessor, Interpolator>::move(auto const& boxings)
 
     if constexpr (gpu_copy)
     {
-        if constexpr (requires {
-                          boxings.gpu_nlgb;
-                      })
+        if constexpr (requires { boxings.gpu_nlgb; })
         { // the level's, kept per decomposition: nothing built or allocated per push
             nlgb = boxings.gpu_nlgb.get();
         }
