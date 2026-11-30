@@ -7,6 +7,7 @@
 #include "damn/core/vector.hpp"
 #include "damn/core/data/tiles/tile_set.hpp"
 #include "damn/core/memory/span.hpp"
+#include "mkn/kul/span.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "plamn/core/def.hpp"
@@ -222,8 +223,11 @@ protected:
     Tiles_t tiles_{{}, nullptr, 0, nullptr, {}};
 
     // per tile: leavers (indexes into the tile), their count, arrivals expected, leavers handled
-    damn::core::Span<damn::core::Span<std::size_t>> gaps_;
-    damn::core::Span<SIZE_T> gap_idx_, add_into_, left_;
+    template<typename T>
+    using span_t = mkn::kul::Span<T, damn::core::default_span_size_t>;
+
+    span_t<span_t<std::size_t>> gaps_;
+    span_t<SIZE_T> gap_idx_, add_into_, left_;
 
     std::size_t size_        = 0;
     std::size_t ghost_cells_ = 0;
@@ -404,7 +408,7 @@ protected:
     damn::core::GhostClampedTileSet<Tile_t, alloc_mode> tiles_;
 
     vector_t<vector_t<std::size_t>> gaps_v_;
-    vector_t<damn::core::Span<std::size_t>> gap_spans_;
+    vector_t<typename Base::template span_t<std::size_t>> gap_spans_;
     vector_t<SIZE_T> gap_idx_v_, add_into_v_, left_v_;
 };
 

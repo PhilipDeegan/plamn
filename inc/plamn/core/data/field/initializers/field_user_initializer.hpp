@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_FIELD_INITIALIZERS_FIELD_USER_INITIALIZER_HPP
 
 #include "damn/core/memory/span.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
@@ -22,10 +23,11 @@ class FieldUserFunctionInitializer
         auto const coords
             = coordinate_vectors(layout.dx, qty_ghost_box(layout, field), centering(layout, field));
 
-        std::shared_ptr<damn::core::Span<double>> gridPtr // keep grid data alive
+        std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>
+            gridPtr // keep grid data alive
             = std::apply([&](auto const&... args) { return init(args...); }, coords.spans());
 
-        damn::core::Span<double>& grid = *gridPtr;
+        mkn::kul::Span<double, damn::core::default_span_size_t>& grid = *gridPtr;
 
         for (std::size_t i = 0; i < coords.size(); ++i)
             field(to_local(layout, coords.points[i])) = grid[i];

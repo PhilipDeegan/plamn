@@ -48,7 +48,6 @@ public:
     }
 
 
-    // auto map_size_address() DAMN_ALL { return &particles_.s; }
 
     box_t box_;
     CellMap_t cellMap_;

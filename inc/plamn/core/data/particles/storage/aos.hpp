@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP
 
 #include "damn/core/def/damn_config.hpp"
+#include "mkn/kul/span.hpp"
 #include "damn/core/vector.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -55,10 +56,10 @@ public:
 
 
     auto size() DAMN_ALL { return particles_.size(); }
-    void clear() DAMN_ALL { particles_.s = 0; }
+    void clear() DAMN_ALL { particles_.set_size(0); }
     void resize(std::size_t const& s) // potential out of bounds - so be careful!
     {
-        particles_.s = s;
+        particles_.set_size(s);
     }
 
     auto& operator[](std::size_t i) const DAMN_ALL { return particles_[i]; }
@@ -68,20 +69,19 @@ public:
     auto data() const DAMN_ALL { return particles_.data(); }
     auto data() DAMN_ALL { return particles_.data(); }
 
-    void pop_back() DAMN_ALL { --particles_.s; }
+    void pop_back() DAMN_ALL { particles_.set_size(particles_.size() - 1); }
 
-    auto size_address() DAMN_ALL { return &particles_.s; }
+    auto size_address() DAMN_ALL { return particles_.size_address(); }
 
 
     template<typename Particles_t>
     void reset(Particles_t& particles)
     {
-        particles_.ptr = particles.data();
-        particles_.s   = particles.size();
+        particles_ = {particles.data(), particles.size()};
     }
 
 
-    damn::core::Span<Particle_t> particles_;
+    mkn::kul::Span<Particle_t, damn::core::default_span_size_t> particles_;
 };
 
 
