@@ -504,11 +504,18 @@ private:
         });
     }
     static void lease_all_(auto&, amr::Lease) {}
-    // the field type a patch's field resources hold: a tiled patch's leased untiled temporaries
+    // the field type a patch's field resources hold: its grids, its storage (an untiled hybrid
+    //  patch's views of its level's sets), a tiled patch's leased untiled temporaries
     template<typename Patch>
     struct resource_field_
     {
         using type = Patch::Grid_t;
+    };
+    template<typename Patch>
+        requires(requires { typename Patch::Storage_t; } and !TiledFieldsPatch<Patch>)
+    struct resource_field_<Patch>
+    {
+        using type = Patch::Storage_t;
     };
     template<TiledFieldsPatch Patch>
     struct resource_field_<Patch>
@@ -898,7 +905,9 @@ private:
     void link_geometry_(int ln, int reach, int coarser_reach, int gw);
     // a patch of level ln (its cells): its particle ghost box among the level's other patches
     MKN_KUL_FN_SIG_RET auto layout_of_(int ln, Box_t const& box) const;
-    MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box) const;
+    // binding: a hybrid patch's place in its level's sets (Patch_t::Binding), else its own sets
+    MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
+                                        auto&&... binding) const;
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
     MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln);
     MKN_KUL_FN_SIG_RET std::vector<std::vector<Box_t>> pretag_();

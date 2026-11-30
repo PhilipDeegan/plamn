@@ -1,8 +1,9 @@
 #ifndef PLAMN_MODELS_HYBRID_PATCH_HPP
 #define PLAMN_MODELS_HYBRID_PATCH_HPP
 
-// one patch of a hybrid level, its views and the storage under them; the resources damn's
-// schedules may move: doc/models/hybrid/patch.md
+// one patch of a hybrid level, its views and the storage under them (its slices of the level's
+// sets, LevelSets; tiled layouts: grids of its own); the resources damn's schedules may move:
+// doc/models/hybrid/patch.md
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
 #include "mkn/kul/for.hpp"
@@ -20,6 +21,8 @@
 #include "plamn/initializer/data_provider.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/models/hybrid/sets.hpp"
+#include "plamn/models/level_sets.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "dict.hpp"
 
@@ -65,34 +68,87 @@ struct HybridPatch
     template<std::size_t N>
     using Grids = std::array<Grid_t, N>;
 
-    // a grid for a field view: same name and quantity, not filled
-    static Grid_t grid(auto const& field, Layout_t const& layout)
+    // a field's storage: its slice of the level's sets, a view (untiled); a grid of its own
+    //  (tiled: a grid per tile, not in the sets yet)
+    static constexpr bool owns_fields = core::is_tiled(opts.layout_mode);
+    using Field_t                     = Types::Field_t;
+    using Storage_t                   = std::conditional_t<owns_fields, Grid_t, Field_t>;
+    template<std::size_t N>
+    using Stores = std::array<Storage_t, N>;
+    using Qty    = core::HybridQuantity::Scalar;
+
+    // the level's sets this patch is laid out in, and its place there (LevelSets)
+    using Sets_t = LevelSets<opts.alloc_mode, Qty>;
+    struct Binding
     {
-        return Grid_t{field.name(), layout, field.physicalQuantity()};
+        std::shared_ptr<Sets_t> sets;
+        std::size_t index = 0;
+    };
+
+    // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
+    static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict)
+    {
+        std::vector<std::string> populations;
+        auto const& ions = dict["ions"];
+        auto const n     = ions["nbrPopulations"].template to<std::size_t>();
+        for (std::size_t i = 0; i < n; ++i)
+            populations.push_back(
+                ions["pop" + std::to_string(i)]["name"].template to<std::string>());
+        return hybrid::sets(populations, core::hybrid::make_electron_closure(
+                                             dict["electrons"]["pressure_closure"]));
     }
 
-    // grids for the components of a tensor field view
-    template<typename TensorField>
-    static auto grids(TensorField const& tf, Layout_t const& layout)
+    // sets laid out on these patches' layouts (a level's local patches, in its order)
+    static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
+                                             std::vector<Layout_t> const& layouts)
     {
-        auto constexpr N = std::tuple_size_v<std::decay_t<decltype(tf.components())>>;
-        return mkn::kul::for_N<N, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto i) { return grid(tf[i], layout); });
+        auto sets = std::make_shared<Sets_t>(set_specs(dict));
+        sets->layout(layouts);
+        return sets;
     }
 
-    // grids like a vector's, named name_x, name_y, name_z: storage without a view
-    static Grids<3> like(Grids<3> const& vector, std::string const& name, Layout_t const& layout)
+    // set's field named view_name (a view's own name, as setBuffer checks)
+    Storage_t store_(std::string const& set_name, std::string const& view_name, Qty const qty)
+    {
+        if constexpr (owns_fields)
+            return Grid_t{view_name, layout, qty};
+        else
+        {
+            auto const slice = binding_.sets->slice(set_name, binding_.index);
+            return Storage_t{view_name, qty, slice.data, alloc_shape(layout, qty)};
+        }
+    }
+    Storage_t store_(auto const& view, std::string const& set_name)
+    {
+        return store_(set_name, view.name(), view.physicalQuantity());
+    }
+    // a vector view's components: set_name_x, _y, _z
+    Stores<3> stores_(auto const& view, std::string const& set_name)
+    {
+        std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
+        return mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>([&](auto i) {
+            return store_(set_name + xyz[i], view[i].name(), view[i].physicalQuantity());
+        });
+    }
+    // storage without a view, named as its set's fields: name_x, name_y, name_z
+    Stores<3> like_(std::string const& name, std::array<Qty, 3> const& qtys)
     {
         std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
         return mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto i) { return Grid_t{name + xyz[i], layout, vector[i].physicalQuantity()}; });
+            [&](auto i) { return store_(name + xyz[i], name + xyz[i], qtys[i]); });
     }
 
-    template<typename TensorField, std::size_t N>
-    static void bind(TensorField& tf, Grids<N>& grids)
+    template<typename TensorField, typename Store, std::size_t N>
+    static void bind(TensorField& tf, std::array<Store, N>& stores)
     {
         for (std::size_t i = 0; i < N; ++i)
-            tf[i].setBuffer(&grids[i]);
+            tf[i].setBuffer(&stores[i]); // Grid overloads operator&: its view
+    }
+
+    // a grid for a field view: same name and quantity, not filled (scratch, electron closure)
+    static Grid_t grid(auto const& field, Layout_t const& layout)
+    {
+        return Grid_t{field.name(), layout, field.physicalQuantity()};
     }
 
     // the electrons' own fields (core::hybrid::electron_fields), owning their grids: a scalar, a
@@ -104,10 +160,10 @@ struct HybridPatch
     // one population's data
     struct PopulationData
     {
-        PopulationData(auto& pop, Layout_t const& layout)
-            : density{grid(pop.particleDensity(), layout)}
-            , charge_density{grid(pop.chargeDensity(), layout)}
-            , flux{grids(pop.flux(), layout)}
+        PopulationData(HybridPatch& patch, auto& pop, Layout_t const& layout)
+            : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
+            , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
+            , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
             , domain{core::make_particles<Particles_t>(layout)}
             , patch_ghost{core::make_particles<Particles_t>(layout)}
             , level_ghost{core::make_particles<Particles_t>(layout)}
@@ -135,8 +191,8 @@ struct HybridPatch
         PopulationData(PopulationData const&) = delete;
         PopulationData(PopulationData&&)      = delete;
 
-        Grid_t density, charge_density;
-        Grids<3> flux;
+        Storage_t density, charge_density;
+        Stores<3> flux;
         Particles_t domain, patch_ghost, level_ghost, level_ghost_old, level_ghost_new;
         core::ParticlesPack<Particles_t> pack;
     };
@@ -151,9 +207,12 @@ struct HybridPatch
     };
 
     // dict: the "simulation" node
+    // binding: where its fields are, in its level's sets; none: sets of its own (one patch)
     HybridPatch(Layout_t const& layout_, initializer::Dict const& dict,
-                Surroundings const& surroundings)
+                Surroundings const& surroundings, Binding binding = {})
         : layout{layout_}
+        , binding_{owns_fields or binding.sets ? std::move(binding)
+                                               : Binding{make_sets(dict, {layout_}), 0}}
         , em{dict["electromag"]}
         , emPred{"EMPred"}
         , emAvg{"EMAvg"}
@@ -162,20 +221,20 @@ struct HybridPatch
         , ions{dict["ions"]}
         , boxing{std::in_place, layout, surroundings.non_level_ghost}
         , level_ghost_not_owned{surroundings.owned_elsewhere}
-        , emE{grids(em.E, layout)}
-        , emB{grids(em.B, layout)}
-        , predE{grids(emPred.E, layout)}
-        , predB{grids(emPred.B, layout)}
-        , avgE{grids(emAvg.E, layout)}
-        , avgB{grids(emAvg.B, layout)}
-        , Jxyz{grids(J, layout)}
-        , massDensity{grid(ions.massDensity(), layout)}
-        , chargeDensity{grid(ions.chargeDensity(), layout)}
-        , bulkVelocity{grids(ions.velocity(), layout)}
-        , chargeFlux{grids(ions.chargeFlux(), layout)}
-        , oldE{like(emE, "EM_E_old", layout)}
-        , oldB{like(emB, "EM_B_old", layout)}
-        , fluxSumE{like(emE, "EM_fluxSum_E", layout)}
+        , emE{stores_(em.E, "EM_E")}
+        , emB{stores_(em.B, "EM_B")}
+        , predE{stores_(emPred.E, "EMPred_E")}
+        , predB{stores_(emPred.B, "EMPred_B")}
+        , avgE{stores_(emAvg.E, "EMAvg_E")}
+        , avgB{stores_(emAvg.B, "EMAvg_B")}
+        , Jxyz{stores_(J, "J")}
+        , massDensity{store_(ions.massDensity(), "ions_mass_density")}
+        , chargeDensity{store_(ions.chargeDensity(), "ions_charge_density")}
+        , bulkVelocity{stores_(ions.velocity(), "ions_bulk_velocity")}
+        , chargeFlux{stores_(ions.chargeFlux(), "ions_charge_flux")}
+        , oldE{like_("EM_E_old", core::HybridQuantity::E())}
+        , oldB{like_("EM_B_old", core::HybridQuantity::B())}
+        , fluxSumE{like_("EM_fluxSum_E", core::HybridQuantity::E())}
     {
         bind(em.E, emE);
         bind(em.B, emB);
@@ -192,15 +251,15 @@ struct HybridPatch
         md.setBuffer(&massDensity);
         bind(cF, chargeFlux);
         for (auto& pop : ions)
-            populations.emplace_back(std::make_unique<PopulationData>(pop, layout));
+            populations.emplace_back(std::make_unique<PopulationData>(*this, pop, layout));
 
         // the electrons copy the ions and J views: made once those point at data
         electrons_.emplace(dict["electrons"], ions, J);
-        auto&& [moments]          = electrons_->getCompileTimeResourcesViewList();
-        auto&& [flux, pressure]   = moments.getCompileTimeResourcesViewList();
-        auto&& [ve, ions_, J_]    = flux.getCompileTimeResourcesViewList();
-        electronVelocity.emplace(grids(ve, layout));
-        electronPressure.emplace(grid(pressure, layout));
+        auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
+        auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
+        auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
+        electronVelocity.emplace(stores_(ve, "Ve"));
+        electronPressure.emplace(store_(pressure, "Pe"));
         bind(ve, *electronVelocity);
         pressure.setBuffer(&*electronPressure);
 
@@ -259,6 +318,8 @@ struct HybridPatch
     MKN_KUL_FN_SIG_RET auto& electrons() { return *electrons_; }
 
     Layout_t layout;
+    // where its fields are (the sets kept alive while it is)
+    Binding binding_;
 
     // views
     Electromag_t em, emPred, emAvg;
@@ -277,9 +338,9 @@ struct HybridPatch
     }
 
     // storage
-    Grids<3> emE, emB, predE, predB, avgE, avgB, Jxyz;
-    Grid_t massDensity, chargeDensity;
-    Grids<3> bulkVelocity, chargeFlux;
+    Stores<3> emE, emB, predE, predB, avgE, avgB, Jxyz;
+    Storage_t massDensity, chargeDensity;
+    Stores<3> bulkVelocity, chargeFlux;
     // computed quantities' grids (e.g. the momentum tensor), made on first use, kept
     std::map<std::string, Grid_t> scratch;
     Grid_t& scratch_grid(std::string const& name, core::HybridQuantity::Scalar const qty)
@@ -291,10 +352,10 @@ struct HybridPatch
     }
     // AMR: E and B at the start of the level's step (prepare_step), for the finer level's time
     // interpolation and the reflux; the time average of E over a coarser step (reflux)
-    Grids<3> oldE, oldB, fluxSumE;
+    Stores<3> oldE, oldB, fluxSumE;
     std::vector<std::unique_ptr<PopulationData>> populations;
-    std::optional<Grids<3>> electronVelocity;
-    std::optional<Grid_t> electronPressure;
+    std::optional<Stores<3>> electronVelocity;
+    std::optional<Storage_t> electronPressure;
     std::vector<ElectronField> electron_fields; // reserved once: never reallocated
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
@@ -326,8 +387,9 @@ struct HybridPatch
     //  works on them
     using Untiled_t = amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
-    // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table)
-    std::vector<Grid_t*> grid_table_;
+    // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
+    //  their views (untiled), the grids (tiled)
+    std::vector<std::conditional_t<owns_fields, Grid_t, Field_t>*> grid_table_;
 
 private:
     std::optional<Electrons_t> electrons_;
