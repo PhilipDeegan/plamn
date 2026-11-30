@@ -29,7 +29,7 @@ is kept.
 | view over the tiles | `TileSetView<Tile_vt, ViewSpan<Tile_vt, Tile_t>>` | the same, over the vector tiles |
 
 - The span tile holds the inner array's span; the vector tile adds the storage and re-points its
-  base at it (`GridTile::reset()`), after a resize and in its copy constructor.
+  base at it (`GridTile::reset()`), in its copy constructor and at the sync points below.
 - The tiled span is the counters' views, the tile set view (`ViewSpan` strides by the vector
   tile's size and yields the span base) and the boxes. The tiled vector adds the owned tile set
   and the counters' storage, and points its base at them once (`View::setBuffer(this)`): the
@@ -38,11 +38,12 @@ is kept.
 
 This replaces `particles_views_` (a second `GhostClampedTileSet` of span tiles, its own links),
 `gap_views_`, the `resolve` / `resolve_gaps` branches in the span constructors, and most
-`reset_views()` calls: what is left is each tile re-pointing its base when its storage changed,
-in `reserve` (step 1 below) and `on_appended`.
+`reset_views()` calls: what is left is each tile re-pointing its base in `reserve` (step 1 below)
+and `on_appended`.
 
-Fields never resize, particles do every step: a stale base is the risk. The re-point sits in the
-vector tile's own resize / reserve / assignment, not at the call sites.
+The arrays inside the tiles reallocate, but the views are only used in the device phases: the
+push registering the moves, then the copies and removals, after `reserve` already re-pointed them.
+Between those phases the vectors are used directly, so a resize elsewhere needs no re-point.
 
 ## Moves
 
