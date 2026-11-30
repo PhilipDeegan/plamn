@@ -110,7 +110,6 @@ public:
     template<std::uint8_t PHASE = 0, auto type = ParticleType::Domain, typename... Args>
     void sync(Args&&... args);
 
-    // sync()'s kernels, the cell from damn::kernel::idx()
     template<std::uint8_t PHASE = 0, auto type = ParticleType::Domain>
     void sync_add_new() DAMN_ALL;
 
@@ -389,7 +388,6 @@ void PerCellVector<Particles>::sync_moved()
         resize(real, real.size() + add_into_(bix)); // arrivals assigned in sync_add_new
     });
 }
-
 
 
 // a registered departure's own iCell() is already its new cell

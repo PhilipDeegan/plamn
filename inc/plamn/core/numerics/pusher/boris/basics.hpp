@@ -6,9 +6,6 @@
 #include "mkn/kul/throw.hpp"
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 
-// #include "plamn/core/data/particles/particle.hpp"
-// #include "plamn/core/data/electromag/electromag.hpp"
-// #include "plamn/core/data/tensorfield/tensorfield.hpp"
 
 #include <cmath>
 #include <exception>
@@ -105,8 +102,6 @@ template<typename Particle, typename ParticleEB, typename Float>
     p.v()[1] = vely2 + coef1 * pEy;
     p.v()[2] = velz2 + coef1 * pEz;
 }
-
-
 
 
 } // namespace plamn::core::boris

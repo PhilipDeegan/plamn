@@ -106,8 +106,6 @@ public:
     using Particle_t = Super::Particle_t;
     using box_t      = damn::core::Box<int, dimension>;
 
-    // template<std::size_t size>
-    //  using array_type = typename Super::template array_type<size>;
 
     using Super::particles_;
     using Super2::box_;
@@ -162,8 +160,6 @@ public:
     AoSMappedParticles& operator=(AoSMappedParticles const&) = default;
 
 
-
-
     void clear()
     {
         Super::clear();
@@ -184,18 +180,6 @@ public:
         cellMap_.erase(range);
     }
 
-
-    // template<typename IndexRange>
-    // auto erase(IndexRange& range)
-    // {
-    //     cellMap_.erase(particles_, range);
-    // }
-    // template<typename IndexRange>
-    // auto erase(IndexRange&& range)
-    // {
-    //     // TODO move ctor for range?
-    //     cellMap_.erase(std::forward<IndexRange>(range));
-    // }
 
     template<typename It>
     auto erase(It a, It b)
@@ -353,7 +337,6 @@ public:
     }
 
 
-
     void check() const
     {
         if (particles_.size() != cellMap_.size())
@@ -364,22 +347,8 @@ public:
 
         mkn::kul::abort_if(particles_.size() != cellMap_.size());
         mkn::kul::abort_if(!is_consistent());
-
-        // throw std::runtime_error("particle array not mapped, map.size() != array.size()");
     }
 
-
-    // template<template<typename, std::size_t> typename Arr>
-    // MKN_KUL_FN_SIG_RET auto& map(Arr<std::uint32_t, dimension> const& arr)
-    // {
-    //     return cellMap_(arr);
-    // }
-
-    // template<template<typename, std::size_t> typename Arr>
-    // MKN_KUL_FN_SIG_RET auto& map(Arr<std::uint32_t, dimension> const& arr) const
-    // {
-    //     return cellMap_(arr);
-    // }
 
     // AMR INDEXES!
     MKN_KUL_FN_SIG_RET auto& map(auto const& arr) { return cellMap_(arr); }

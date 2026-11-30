@@ -153,17 +153,6 @@ public:
 };
 
 
-// template<typename Particles>
-// class ParticleSorter<AllocatorMode::GPU, /*impl = */ 0, Particles>
-// {
-// public:
-//     void operator()(std::int64_t /*l*/, std::int64_t /*r*/) { std::abort(); }
-
-//     void operator()() { (*this)(0, particles.size() - 1); }
-
-//     Particles& particles;
-// };
-
 } // namespace plamn::core::detail
 
 

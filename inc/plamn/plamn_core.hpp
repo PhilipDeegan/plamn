@@ -70,7 +70,6 @@ struct UsingResolver<Layout_t, L_, A_>
 template<auto opts_>
 struct PLAMN_Types
 {
-    // auto static constexpr opts           = opts_;
     auto static constexpr dimension      = opts_.dimension;
     auto static constexpr layout_mode    = opts_.layout_mode;
     auto static constexpr allocator_mode = opts_.alloc_mode;

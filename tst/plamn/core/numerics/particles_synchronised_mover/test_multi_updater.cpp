@@ -373,12 +373,10 @@ void compare(auto const& layout, auto& ref, C& cmp)
         cmp.populations[0].particles.level_ghost_particles, diff, "levelghost");
 
     {
-        // zero_ghost_layer(layout, ref.rhoC, cmp.rhoC);
         auto const rhoCport = compare_reduced_fields(ref.rhoC, cmp.rhoC, diff);
         DAMN_LOG_LINE_SS("results: ions rhoC" << rhoCport.why());
         EXPECT_TRUE(rhoCport);
 
-        // zero_ghost_layer(layout, ref.rhoM, cmp.rhoM);
         auto const rhoMport = compare_reduced_fields(ref.rhoM, cmp.rhoM, diff);
         DAMN_LOG_LINE_SS("results: ions rhoM" << rhoMport.why());
         EXPECT_TRUE(rhoMport);
@@ -416,7 +414,6 @@ struct TestParam
     auto constexpr static opts
         = SimOpts{.dimension = _dim, .layout_mode = _layout_mode, .alloc_mode = _alloc_mode};
 };
-
 
 
 template<typename Param>
@@ -476,7 +473,6 @@ struct MultiPatchParticlesSynchronisedMoverTest : public ::testing::Test
             for (auto& cmp : cmp_patches)
                 compare(cmp_layout, ref_patches[0].model.state.ions, cmp.model.state.ions);
     }
-
 
 
     using RefPatch = test::HybridPatch<RefIons_t, RefEM_t>;

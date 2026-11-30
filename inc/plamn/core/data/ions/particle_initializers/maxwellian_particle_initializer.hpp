@@ -178,8 +178,6 @@ public:
         : _n{density(coords...)}
 
     {
-        // std::unique_lock<std::mutex> lock(ThreadPool::mutex(0)); // PYTHON == DEADLOCK
-
         static_assert(sizeof...(coords) <= 3, "can only provide up to 3 coordinates");
         for (std::uint32_t i = 0; i < 3; i++)
         {
@@ -208,8 +206,6 @@ private:
     std::shared_ptr<damn::core::Span<double>> const _n, _ppc;
     std::array<std::shared_ptr<damn::core::Span<double>>, 3> _B, _V, _Vth;
 };
-
-
 
 
 template<typename Particles_t, typename Layout>

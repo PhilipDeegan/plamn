@@ -241,16 +241,6 @@ public:
                     interp_.particleToMesh(p, rhoP, flux, layout, coef);
             });
         }
-        // else if (alloc_mode == AllocatorMode::GPU_UNIFIED and impl < 2)
-        // {
-        //     static_assert(atomic_ops, "GPU must be atomic");
-        //     DAMN_WITH_MKN_GPU(
-        //         mkn::gpu::GDLauncher{particles.size()}([=] DAMN_ALL() mutable {
-        //             auto it = particles[mkn::gpu::idx()];
-        //             Interpolator_t{}.particleToMesh(*it, density, flux, layout, coef);
-        //         }); //
-        //     )
-        // }
         else if (alloc_mode == damn::AllocatorMode::GPU_UNIFIED /*and impl == 2*/)
         {
             DAMN_WITH_MKN_GPU({ //
@@ -850,8 +840,6 @@ public:
     }
 
 
-
-
     template<typename Layout>
     static void chunk_kernel(auto& particles, Layout& layout, auto& flux, auto& density,
                              double /*coef*/ = 1.) DAMN_DEV
@@ -957,8 +945,6 @@ public:
 
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
-
-
 
 
     Interpolator_t interp_;

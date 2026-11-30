@@ -11,9 +11,6 @@
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
 
-// #include "plamn/core/data/particles/particles.hpp"
-// #include "plamn/core/data/particles/particle_packer.hpp"
-// #include "plamn/core/data/particles/converting/particles_converting.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -107,7 +104,6 @@ void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::SoATS, AM::CPU>::operator()( 
 
     dst.template on_appended<type>();
 }
-
 
 
 } // namespace plamn::core

@@ -8,7 +8,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
 
-// #include <format>
 
 #include <cstddef>
 #include <string>

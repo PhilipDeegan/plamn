@@ -303,8 +303,6 @@ void SoAArray<dim, size_>::assign(Particle_t const& src, std::size_t const dst) 
 }
 
 
-
-
 template<typename Super_>
 class SoAParticles : public Super_
 {
@@ -320,14 +318,11 @@ public:
     auto static constexpr storage_mode = Super::storage_mode;
 
     using SIZE_T = damn::core::default_span_size_t;
-    // using Particle_t = SoAParticle_crt<dimension>;
     using Super::size;
 
     using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
     friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
 
-    // template<std::size_t size>
-    //  using array_type = SoAParticles<SoAArray<dimension, size>>;
 
     using iterator       = iterator_impl<This>;
     using const_iterator = iterator_impl<This const>;
@@ -369,19 +364,6 @@ public:
     auto& delta() const DAMN_ALL { return delta_; }
     auto& v() const DAMN_ALL { return v_; }
 
-
-    // for performing the same operation across all vectors e.g. with std apply
-    // auto as_tuple(std::size_t i) DAMN_ALL
-    // {
-    //     return std::forward_as_tuple(this->weight_[i], this->charge_[i], this->iCell_[i],
-    //                                  this->delta_[i], this->v_[i]);
-    // }
-
-    // auto as_tuple(std::size_t i) const DAMN_ALL
-    // {
-    //     return std::forward_as_tuple(this->weight_[i], this->charge_[i], this->iCell_[i],
-    //                                  this->delta_[i], this->v_[i]);
-    // }
 
     auto as_tuple() DAMN_ALL { return soa_as_tuple<dimension>(*this); }
     auto as_tuple() const DAMN_ALL { return soa_as_tuple<dimension>(*this); }
@@ -431,119 +413,6 @@ public:
     }
 
 
-    //     template<typename Impl, auto S = storage_mode,
-    //              typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    //     void push_back(iterator_impl<Impl> const& particle)
-    //     {
-    //         Super::get_vec(this->weight_).push_back(particle.weight());
-    //     //         Super::get_vec(this->iCell_).push_back(particle.iCell());
-    //         Super::get_vec(this->delta_).push_back(particle.delta());
-    //         Super::get_vec(this->v_).push_back(particle.v());
-    //     }
-
-
-    //     template<typename Particle_t, auto S = storage_mode,
-    //              typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    //     void push_back(Particle_t const& particle)
-    //     {
-    //         auto const& [w, c, i, d, v] = particle;
-    //         Super::get_vec(this->weight_).push_back(w);
-    //         Super::get_vec(this->charge_).push_back(c);
-    //         Super::get_vec(this->iCell_).push_back(i);
-    //         Super::get_vec(this->delta_).push_back(d);
-    //         Super::get_vec(this->v_).push_back(v);
-    //     }
-
-
-    // #if DAMN_HAVE_THRUST // needs thrust or no compile on non-const access
-
-    //     template<typename Particle_t>
-    //     auto emplace_back_zip(Particle_t const& particle)
-    //     {
-    //         Super::get_vec(this->weight_).emplace_back(particle.weight());
-    //         Super::get_vec(this->charge_).emplace_back(particle.charge());
-    //         Super::get_vec(this->iCell_).emplace_back(particle.iCell());
-    //         Super::get_vec(this->delta_).emplace_back(particle.delta());
-    //         Super::get_vec(this->v_).emplace_back(particle.v());
-    //         return end() - 1;
-    //     }
-
-    //     template<typename That>
-    //     auto emplace_back(SoAZipParticle<That> const& particle)
-    //     {
-    //         return emplace_back_zip(particle);
-    //     }
-    //     template<typename That>
-    //     auto emplace_back(SoAZipConstParticle<That> const& particle)
-    //     {
-    //         return emplace_back_zip(particle);
-    //     }
-
-    // #endif
-
-
-    //     template<typename Particle_t, auto S = storage_mode,
-    //              typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    //     auto emplace_back(Particle_t const& particle)
-    //     {
-    //         Super::get_vec(this->weight_).emplace_back(particle.weight());
-    //         Super::get_vec(this->charge_).emplace_back(particle.charge());
-    //         Super::get_vec(this->iCell_).emplace_back(particle.iCell());
-    //         Super::get_vec(this->delta_).emplace_back(particle.delta());
-    //         Super::get_vec(this->v_).emplace_back(particle.v());
-    //         return end() - 1;
-    //     }
-
-    //     template<typename That, auto S = storage_mode,
-    //              typename = std::enable_if_t<S == StorageMode::VECTOR
-    //                                          and That::layout_mode == LayoutMode::SoA>>
-    //     void emplace_back(That const& src)
-    //     {
-    //         auto this_tuple = as_tuple();
-    //         auto that_tuple = src.as_tuple();
-    //         for_N<std::tuple_size_v<decltype(this_tuple)>>([&](auto vi) {
-    //             auto& vec            = Super::get_vec(std::get<vi>(this_tuple));
-    //             auto const& that_vec = std::get<vi>(that_tuple);
-    //             for (std::size_t i = 0; i < src.size(); ++i)
-    //                 vec.emplace_back(that_vec[i]);
-    //         });
-    //     }
-
-
-    //     template<typename That, auto S = storage_mode,
-    //              typename = std::enable_if_t<S == StorageMode::VECTOR
-    //                                          and That::layout_mode == LayoutMode::SoA>>
-    //     void emplace_back(That const& src, std::size_t const& idx)
-    //     {
-    //         auto this_tuple = as_tuple();
-    //         auto that_tuple = src.as_tuple();
-    //         for_N<std::tuple_size_v<decltype(this_tuple)>>([&](auto vi) {
-    //             Super::get_vec(std::get<vi>(this_tuple)).emplace_back(std::get<vi>(that_tuple)[idx]);
-    //         });
-    //     }
-
-    //     template<typename... Args>
-    //     auto emplace_back(Args const&... args)
-    //     {
-    //         auto arg_tuple = std::forward_as_tuple(args...);
-
-    //         if constexpr (std::tuple_size_v<decltype(arg_tuple)> == 5)
-    //         {
-    //             auto this_tuple = as_tuple();
-    //             for_N<std::tuple_size_v<decltype(arg_tuple)>>([&](auto ic) {
-    //                 auto constexpr i = ic();
-    //                 Super::get_vec(std::get<i>(this_tuple)).emplace_back(std::get<i>(arg_tuple));
-    //             });
-    //         }
-
-    //         else
-    //             throw std::runtime_error("NO IMPL!");
-
-    //         return end() - 1;
-    //     }
-
-
-
     template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
     void reserve(std::size_t const& size)
     {
@@ -577,8 +446,6 @@ public:
 
         std::apply([&](auto&... v) { (std::swap(v[a], v[b]), ...); }, as_tuple());
     }
-
-
 
 
     template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
@@ -721,10 +588,8 @@ struct SoAParticles<OuterSuper>::iterator_impl
 
     auto& set()
     {
-        // DAMN_LOG_LINE_SS(particle.fdelta()[0]);
         if (curr_pos != mkn::kul::deref(particles).size())
             particle.set(particle_zip_iterator(mkn::kul::deref(particles), curr_pos));
-        // DAMN_LOG_LINE_SS(particle.fdelta()[0]);
         return *this;
     }
 
@@ -753,7 +618,6 @@ struct SoAParticles<OuterSuper>::iterator_impl
         return set();
     }
 
-    // auto operator+(std::size_t i) const;
 
     auto operator+(std::int64_t i) const DAMN_ALL
     {
@@ -787,12 +651,8 @@ struct SoAParticles<OuterSuper>::iterator_impl
     // auto operator<(iterator_impl const& that) const { return curr_pos < that.curr_pos; }
     // auto operator-(iterator_impl const& that) { return curr_pos - that.curr_pos; }
     // auto& operator()() { return deref(particles); }
-    // auto& operator()() const { return deref(particles); }
     auto& operator*() DAMN_ALL { return *this; }
     auto& operator*() const DAMN_ALL { return *this; }
-
-    // auto idx() const { return curr_pos; }
-
 
 
     auto copy() const DAMN_ALL { return mkn::kul::deref(particles).copy(curr_pos); }
@@ -817,7 +677,6 @@ struct SoAParticles<OuterSuper>::iterator_impl
 #endif // DAMN_HAVE_THRUST
 
 
-
 } // namespace plamn::core
 
 
@@ -834,8 +693,6 @@ SoAParticles<Super>::SoAParticles(SoAParticles<Super>::iterator start,
 }
 
 } // namespace plamn::core
-
-
 
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP */

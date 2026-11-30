@@ -30,16 +30,12 @@ namespace plamn::core::detail
 {
 template<typename Particles>
 class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, /*impl = */ 0, Particles>;
-// template<typename Particles>
-// class ParticleSorter<alloc_mode::GPU, /*impl = */ 0, Particles>;
 } // namespace plamn::core::detail
 #endif
 
 
-
 namespace plamn::core
 {
-
 
 
 template<typename Particles, std::size_t impl = 0>
@@ -79,8 +75,6 @@ struct ParticlesSorter
 } // namespace plamn::core
 
 
-
-
 namespace plamn::core
 {
 
@@ -112,7 +106,6 @@ auto& sort_particles(Particles_t&& ps, Box_t const& box)
 
     return ps;
 }
-
 
 
 } // namespace plamn::core

@@ -108,26 +108,6 @@ public:
 };
 
 
-// template<typename Particles>
-// class ParticlesPartitioner<AllocatorMode::CPU, Particles, /*impl = */ 1>
-// {
-// public:
-//     using box_t = Box<int, Particles::dimension>;
-
-//     auto operator()(box_t const& box)
-//     {
-//         static_assert(!Particles::is_mapped);
-
-//         return partitionner(array.begin() + start, array.begin() + end, box,
-//                             [&](auto const& part) { return part.norcell >= 0; });
-//     }
-
-//     Particles& array;
-//     std::size_t start = 0, end = array.size();
-// };
-
-
-
 } // namespace plamn::core
 
 #endif /*PLAMN_CORE_DATA_PARTICLES_PARTITIONING_PARTICLES_PARTITIONING_CPU_HPP*/

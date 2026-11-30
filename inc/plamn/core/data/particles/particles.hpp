@@ -15,9 +15,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
 
-// #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
-// #include "plamn/core/data/particles/particles_selector.hpp"
-// #include "plamn/core/data/particles/partitioning/particles_partitioning.hpp"
 
 #include <utility>
 #include <sstream>
@@ -46,7 +43,6 @@ public:
     auto static constexpr layout_mode  = opts.layout_mode;
     auto static constexpr storage_mode = opts.storage_mode;
     auto static constexpr type_id      = internals::type_id;
-    // auto static constexpr is_mapped    = internals::is_mapped; // torm
     auto static inline mon = damn::core::MemoryMonitor{std::string{type_id}};
 
     std::string static id() { return std::string{type_id}; }
@@ -102,7 +98,6 @@ public:
     {
         mon.create();
     }
-
 
 
     auto view() { return view_t{*this}; }
@@ -179,8 +174,6 @@ std::ostream& operator<<(std::ostream& out, Particles<opts> const& arr)
 }
 
 
-
-
 template<auto opts>
 void empty(Particles<opts>& array)
 {
@@ -247,7 +240,6 @@ mkn::kul::EqualityReport operator==(Particles<o> const& p0, std::vector<Particle
 {
     return particles_equals(p0, p1);
 }
-
 
 
 template<auto o>

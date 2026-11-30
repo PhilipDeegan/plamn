@@ -38,7 +38,6 @@ namespace plamn::core
 template<auto opts> // used by gtest
 void PrintTo(Particles<opts> const& arr, std::ostream* os)
 {
-    // assert(arr.size());
     *os << arr;
 }
 
@@ -179,7 +178,6 @@ auto make_ions(Layout_t const& layout)
 
     return ions_p;
 }
-
 
 
 template<typename Particles_t, typename Layout_t, typename Ions>
@@ -343,12 +341,7 @@ template<std::size_t dim, std::size_t interp>
 using DefaultIons_t = DefaultIons<UsableIons_t<ParticlesAoSMapped<dim>, interp>, dim, interp>;
 
 
-// static inline auto refs = std::tuple<DefaultIons_t<1, 1>, int, int>{}; // only 1d
-// static inline auto refs = std::tuple<int, DefaultIons_t<2, 1>, int>{};// only 2d
 static inline auto refs = std::tuple<int, int, DefaultIons_t<3, 1>>{}; // only 3d
-
-// static inline auto refs
-//     = std::tuple<DefaultIons_t<1, 1>, DefaultIons_t<2, 1>, DefaultIons_t<3, 1>>{}; // all d
 
 
 template<typename Param>
@@ -448,11 +441,6 @@ TYPED_TEST(ParticlesSynchronisedMoverPPTest, updater)
 
     auto cmp_ions = this->make_ions();
 
-    // if (do_cmp)
-    // {
-    //     DAMN_LOG_LINE_SS("Init check!")
-    //     compare(*this->layout, *this->ref.init, *cmp_ions);
-    // }
 
     compare(*this->layout,   //
             *this->ref.ions, //

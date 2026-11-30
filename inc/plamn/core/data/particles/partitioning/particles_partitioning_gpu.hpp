@@ -3,7 +3,6 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-// #include "damn/core/def/damn_config.hpp"
 
 #if DAMN_HAVE_THRUST
 
@@ -32,7 +31,6 @@ public:
         using enum LayoutMode;
         if constexpr (Particles::layout_mode == AoS)
         {
-            // static_assert(Particles::storage_mode == StorageMode::SPAN);
             auto view  = array.view();
             auto pivot = thrust::partition(
                 thrust::device, view.begin() + start, view.begin() + end,
@@ -49,7 +47,6 @@ public:
         using enum LayoutMode;
         if constexpr (Particles::layout_mode == AoS)
         {
-            // auto view  = array.view();
             auto pivot = thrust::partition(
                 thrust::device, array.begin() + start, array.begin() + end,
                 [=] DAMN_ALL(auto& part) { return !isIn(cellAsPoint(part.iCell()), box); });
@@ -83,7 +80,6 @@ public:
     Particles& array;
     std::size_t start = 0, end = array.size();
 };
-
 
 
 } // namespace plamn::core

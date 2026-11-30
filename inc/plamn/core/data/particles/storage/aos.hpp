@@ -257,10 +257,6 @@ struct AoSParticles : public Super_<opts>
 
     using Span_t = AoSParticles<AoSSpan, opts>;
 
-    // template<auto>
-    // friend struct AoSParticles; //<AoSSpan<dimension, alloc_mode>>;
-
-    // template<std::size_t size>
 
     using Super::particles_;
 
@@ -281,11 +277,6 @@ struct AoSParticles : public Super_<opts>
     template<typename T>
     struct iterator_impl;
 
-    // void erase(auto const& box)
-    //     requires(storage_mode == StorageMode::VECTOR)
-    // {
-    //     Super::erase(box);
-    // }
 
     template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
     auto erase(iterator_impl<This*> a, iterator_impl<This*> b)
@@ -296,8 +287,6 @@ struct AoSParticles : public Super_<opts>
     template<typename T, typename... Args>
     auto static it(T* t, Args&&... args) DAMN_ALL
     {
-        // static_assert(storage_mode == StorageMode::SPAN);
-
         if constexpr (storage_mode == StorageMode::SPAN)
             return iterator_impl<T>{*t, args...};
         else
@@ -356,10 +345,6 @@ struct AoSParticles : public Super_<opts>
     void assign(_Particles const& src, std::size_t const& idx, std::size_t const& dst) DAMN_ALL
     {
         particles_[dst] = src[idx];
-        // if constexpr (layout_mode == LayoutMode::AoSMapped)
-        // {
-        //     this->cellmap_assign();
-        // }
     }
 
     void assign(Particle_t const& src, std::size_t const& dst) DAMN_ALL { particles_[dst] = src; }
@@ -367,11 +352,6 @@ struct AoSParticles : public Super_<opts>
     void assign(std::size_t const& src, std::size_t const& dst) DAMN_ALL
     {
         particles_[dst] = particles_[src];
-        // assign(particles_[src], dst);
-        // if constexpr (layout_mode == LayoutMode::AoSMapped)
-        // {
-        //     //
-        // }
     }
 
     auto nbr_particles_in(damn::core::Box<int, dimension> const /*box*/) const
@@ -468,16 +448,8 @@ struct AoSParticles<Super, opts>::iterator_impl
     auto& v() DAMN_ALL { return mkn::kul::deref(particles)[curr_pos].v(); }
     auto& v() const DAMN_ALL { return mkn::kul::deref(particles)[curr_pos].v(); }
 
-    auto& operator*() DAMN_ALL
-    {
-        // DAMN_ASSERT(curr_pos < particles->size());
-        return mkn::kul::deref(particles)[curr_pos];
-    }
-    auto& operator*() const DAMN_ALL
-    {
-        // DAMN_ASSERT(curr_pos < particles->size());
-        return mkn::kul::deref(particles)[curr_pos];
-    }
+    auto& operator*() DAMN_ALL { return mkn::kul::deref(particles)[curr_pos]; }
+    auto& operator*() const DAMN_ALL { return mkn::kul::deref(particles)[curr_pos]; }
 
     auto& operator[](std::size_t const i) DAMN_ALL
     {
