@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_TILE_SET_HPP
 
 #include "damn/core/math/sort.hpp"
+#include "mkn/kul/span.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
 #include "damn/core/operators.hpp"
@@ -230,7 +231,7 @@ protected:
 
 
     damn::core::TileSetView<ParticlesTile<Particles>> particles_;
-    damn::core::NdArrayView<dim, damn::core::Span<std::size_t>> gaps_;
+    damn::core::NdArrayView<dim, mkn::kul::Span<std::size_t, damn::core::default_span_size_t>> gaps_;
     damn::core::NdArrayView<dim, SIZE_T> gap_idx_, add_into_, cell_size_, cap_, left_;
 
     std::size_t size_;
@@ -513,7 +514,7 @@ protected:
     damn::core::Box<int, dim> box_, ghost_box_;
 
     nd_array_t<size_t_vector> gaps_{local_box().shape()};
-    nd_array_t<damn::core::Span<std::size_t>> gap_views_{local_box().shape()};
+    nd_array_t<mkn::kul::Span<std::size_t, damn::core::default_span_size_t>> gap_views_{local_box().shape()};
 
     nd_array_t<SIZE_T> gap_idx_{local_box().shape()};
     nd_array_t<SIZE_T> add_into_{local_box().shape()};

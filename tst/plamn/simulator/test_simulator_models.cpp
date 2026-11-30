@@ -1,6 +1,7 @@
 // an MHD only build's simulator
 
 #include "plamn/core/def.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/initializer/data_provider.hpp"
@@ -46,8 +47,8 @@ namespace
     // f(x) at every point
     InitFunction function(double (*f)(double))
     {
-        return [f](damn::core::Span<double const> const& x) {
-            auto values = std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0.);
+        return [f](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
+            auto values = mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0.));
             for (std::size_t i = 0; i < x.size(); ++i)
                 (*values)[i] = f(x[i]);
             return values;
@@ -55,8 +56,8 @@ namespace
     }
     InitFunction constant(double const value)
     {
-        return [value](damn::core::Span<double const> const& x) {
-            return std::make_shared<damn::core::VectorSpan<double>>(x.size(), value);
+        return [value](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
+            return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), value));
         };
     }
 

@@ -6,6 +6,7 @@
 // C++ coordinates, their returned arrays copied into C++
 
 #include "plamn/initializer/data_provider.hpp"
+#include "mkn/kul/span.hpp"
 #include "damn/core/memory/span.hpp"
 
 #include <nanobind/nanobind.h>
@@ -27,7 +28,7 @@ using CArray  = nb::ndarray<nb::numpy, double const, nb::ndim<1>>;
 using InArray = nb::ndarray<double const, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
 
 // x as a numpy array over x's memory; x outlives the call
-inline CArray view(damn::core::Span<double const> const& x)
+inline CArray view(mkn::kul::Span<double const, damn::core::default_span_size_t> const& x)
 {
     nb::capsule owner(x.data(), [](void*) noexcept {});
     return CArray{x.data(), {static_cast<std::size_t>(x.size())}, owner};
@@ -41,9 +42,8 @@ InitFunction<dim> init_function(nb::callable fn)
         static_assert(sizeof...(xyz) == dim);
         nb::gil_scoped_acquire gil;
         auto const values = nb::cast<InArray>(fn(view(xyz)...));
-        return std::shared_ptr<damn::core::Span<double>>{
-            std::make_shared<damn::core::VectorSpan<double>>(
-                std::vector<double>(values.data(), values.data() + values.shape(0)))};
+        return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
+            std::vector<double>(values.data(), values.data() + values.shape(0)));
     };
 }
 
@@ -96,7 +96,7 @@ struct Dict
     std::vector<double> eval(std::string const& path, X const&... x) const
     {
         auto const fn  = get<InitFunction<dim>>(path);
-        auto const out = fn(damn::core::Span<double const>{x.data(), x.size()}...);
+        auto const out = fn(mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...);
         return {out->data(), out->data() + out->size()};
     }
 

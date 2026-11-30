@@ -2,6 +2,7 @@
 #define PLAMN_FLUID_PARTICLE_INITIALIZER_HPP
 
 #include "damn/core/math/random.hpp"
+#include "mkn/kul/span.hpp"
 #include "mkn/kul/for.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -200,13 +201,13 @@ public:
 
 private:
     MKN_KUL_FN_SIG_RET std::array<double const*, 3>
-    ptrs(std::array<std::shared_ptr<damn::core::Span<double>>, 3> const& v) const
+    ptrs(std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> const& v) const
     {
         return {v[0]->data(), v[1]->data(), v[2]->data()};
     }
 
-    std::shared_ptr<damn::core::Span<double>> const _n, _ppc;
-    std::array<std::shared_ptr<damn::core::Span<double>>, 3> _B, _V, _Vth;
+    std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>> const _n, _ppc;
+    std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V, _Vth;
 };
 
 

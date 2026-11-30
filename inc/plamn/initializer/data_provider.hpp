@@ -5,6 +5,7 @@
 // user functions it carries. Whoever builds the dict owns it; there is no global.
 
 #include "damn/core/memory/span.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "dict.hpp"
 
@@ -44,24 +45,24 @@ struct InitFunctionHelper
 template<>
 struct InitFunctionHelper<double, 1>
 {
-    using return_type = std::shared_ptr<damn::core::Span<double>>;
-    using param_type  = damn::core::Span<double const> const&;
+    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
+    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
     using type        = std::function<return_type(param_type)>;
 };
 
 template<>
 struct InitFunctionHelper<double, 2>
 {
-    using return_type = std::shared_ptr<damn::core::Span<double>>;
-    using param_type  = damn::core::Span<double const> const&;
+    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
+    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
     using type        = std::function<return_type(param_type, param_type)>;
 };
 
 template<>
 struct InitFunctionHelper<double, 3>
 {
-    using return_type = std::shared_ptr<damn::core::Span<double>>;
-    using param_type  = damn::core::Span<double const> const&;
+    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
+    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
     using type        = std::function<return_type(param_type, param_type, param_type)>;
 };
 

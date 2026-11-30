@@ -1,4 +1,5 @@
 #include "plamn/core/def.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "plamn/plamn_core.hpp"
 #include "plamn/simulator/simulator_def.hpp"
@@ -33,57 +34,57 @@
 namespace plamn::core
 {
 
-using Param  = damn::core::Span<double const> const&;
-using Return = std::shared_ptr<damn::core::Span<double>>;
+using Param  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
+using Return = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
 
 Return density(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 1);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 1));
 }
 
 Return vx(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 Return vy(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 Return vz(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 Return vthx(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), .1);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), .1));
 }
 
 Return vthy(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), .1);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), .1));
 }
 
 Return vthz(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), .1);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), .1));
 }
 
 Return bx(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 Return by(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 Return bz(Param x)
 {
-    return std::make_shared<damn::core::VectorSpan<double>>(x.size(), 0);
+    return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0));
 }
 
 

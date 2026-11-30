@@ -2,6 +2,7 @@
 #define PLAMN_CORE_GEOMETRY_INDEXER_HPP
 
 #include "damn/core/vector.hpp"
+#include "mkn/kul/span.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "plamn/core/def.hpp"
@@ -85,7 +86,7 @@ struct IndexerStorage<StorageMode::SPAN, opts>
     void clear() { /* noop — view does not own */ }
 
 protected:
-    damn::core::Span<std::size_t> indexes_;
+    mkn::kul::Span<std::size_t, damn::core::default_span_size_t> indexes_;
 };
 
 
