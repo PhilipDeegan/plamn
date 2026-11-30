@@ -6,7 +6,7 @@
 #include "plamn/core/data/grid/grid.hpp"
 #include "mkn/kul/equality.hpp"
 #include "plamn/core/data/grid/grid_tiles.hpp"
-#include "plamn/core/data/field/field_box.hpp"
+#include "tst/plamn/core/data/field/test_field_reduce.hpp"
 
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"
 
@@ -89,7 +89,14 @@ void zero_ghost_layer(FieldTileSet<Layout_t, Grid_t, Field_t>& ts, Layout_t cons
 {
     auto const pq = ts.physicalQuantity();
     for (auto const& ghost : ghost_box(layout, pq).remove(domain_box(layout, pq)))
-        FieldBox{ts, layout, ghost}.op(0);
+        for (auto& tile : ts())
+        {
+            auto const tile_gb = qty_ghost_box(tile.layout(), pq);
+            if (auto const overlap = to_amr(layout, ghost) * tile_gb)
+                damn::core::for_each_point(*overlap, [&](auto const& bix) {
+                    tile()((bix - tile_gb.lower).as_unsigned()) = 0;
+                });
+        }
 }
 
 } // namespace plamn::core

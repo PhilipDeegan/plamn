@@ -6,12 +6,17 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/data/tensorfield/tensorfield.hpp"
+#include "plamn/core/utilities/variants.hpp"
 #include "plamn/models/set_spec.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
+#include <cstddef>
 #include <string>
+#include <variant>
 #include <vector>
 #include <ranges>
+#include <array>
 
 namespace plamn::models::hybrid
 {
@@ -57,14 +62,36 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
                           .vector(pop + "_flux", HybridQ::V()));
 
     // the electrons: Ve from the ions and J each step; Pe the closure's state when its next step
-    //  reads it first (electron_restart_names), else set each step. The closure's own fields:
-    //  grids of each patch's for now
+    //  reads it first (electron_restart_names), else set each step
     auto const state = core::hybrid::electron_restart_names(closure);
     auto const moved
         = [&](std::string const& name) { return std::ranges::find(state, name) != state.end(); };
     out.push_back(Set{"electrons", OnRegrid::remap}.vector("Ve", HybridQ::V()));
     out.push_back(
         Set{"Pe", moved("Pe") ? OnRegrid::move : OnRegrid::remap}.scalar("Pe", Scalar::P));
+
+    // the closure's own fields (electron_fields: polytropic Se_old, Se, Se_tmp): from Pe each
+    //  step, remapped
+    if (auto const fields = core::hybrid::electron_fields(closure); !fields.empty())
+    {
+        Set set{"electron_closure", OnRegrid::remap};
+        for (auto const& field : fields)
+            std::visit(core::overloads{[&](core::hybrid::ScalarFieldDescriptor const& d) {
+                                           set.scalar(d.name, d.qty);
+                                       },
+                                       [&](core::hybrid::VectorFieldDescriptor const& d) {
+                                           set.vector(d.name, core::componentsQuantities(d.qty));
+                                       },
+                                       [&](core::hybrid::TensorFieldDescriptor const& d) {
+                                           auto const names
+                                               = core::detail::tensor_field_names<2>(d.name);
+                                           auto const qtys = core::componentsQuantities(d.qty);
+                                           for (std::size_t c = 0; c < names.size(); ++c)
+                                               set.scalar(names[c], qtys[c]);
+                                       }},
+                       field);
+        out.push_back(set);
+    }
 
     return out;
 }

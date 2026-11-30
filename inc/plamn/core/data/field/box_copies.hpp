@@ -9,7 +9,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/core/vector.hpp"
-#include "plamn/core/data/field/field_box.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "mkn/kul/std/array.hpp"
@@ -24,6 +23,32 @@
 
 namespace plamn::core
 {
+
+// a border tile's box grown out to the patch ghost box: the cells a tile owns
+template<typename Box_t>
+struct BoxExpander
+{
+    auto constexpr static dimension = Box_t::dimension;
+
+    auto operator()(auto const& inbox) const
+    {
+        auto box = inbox;
+        for (std::uint8_t i = 0; i < dimension; ++i)
+        {
+            if (inbox.lower[i] == patch_box.lower[i])
+                box.lower[i] = ghost_box.lower[i];
+            if (inbox.upper[i] == patch_box.upper[i])
+                box.upper[i] = ghost_box.upper[i];
+        }
+        return box;
+    }
+
+    Box_t ghost_box, patch_box;
+};
+
+template<typename Box_t>
+BoxExpander(Box_t, Box_t) -> BoxExpander<Box_t>;
+
 
 // dst[dst_lo + p] = (or +=) src[src_lo + p] for p in [0, extent), both C ordered
 template<std::size_t dim, typename T>

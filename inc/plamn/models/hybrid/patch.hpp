@@ -11,7 +11,6 @@
 #include "plamn/core/def.hpp"
 #include "plamn/plamn_core.hpp"
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/utilities/variants.hpp"
 #include "plamn/amr/untiled.hpp"
 #include "plamn/core/data/ions/ion_population/particle_pack.hpp"
@@ -27,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -135,17 +135,34 @@ struct HybridPatch
             tf[i].setBuffer(&stores[i]); // Grid overloads operator&: its view
     }
 
-    // a grid for a field view: same name and quantity, not filled (scratch, electron closure)
-    static Grid_t grid(auto const& field, Layout_t const& layout)
+    // a vector or symmetric tensor of the electrons' own fields: its view over its components'
+    //  slices (name_x ..., name_xx ...); not movable, the view points at the stores
+    template<typename View, std::size_t N>
+    struct ElectronComponents
     {
-        return Grid_t{field.name(), layout, field.physicalQuantity()};
-    }
+        ElectronComponents(HybridPatch& patch, std::string const& name, auto const qty)
+            : view{name, qty}
+            , stores{mkn::kul::for_N<N, mkn::kul::for_N_R_mode::make_array>([&](auto i) {
+                auto const component = view[i].name();
+                return patch.store_(component, component, view[i].physicalQuantity());
+            })}
+        {
+            bind(view, stores);
+        }
+        ElectronComponents(ElectronComponents const&)            = delete;
+        ElectronComponents(ElectronComponents&&)                 = delete;
+        ElectronComponents& operator=(ElectronComponents const&) = delete;
+        ElectronComponents& operator=(ElectronComponents&&)      = delete;
 
-    // the electrons' own fields (core::hybrid::electron_fields), owning their grids: a scalar, a
-    //  vector (name_x ...) or a symmetric tensor (name_xx ...)
-    using ElectronVector_t = core::TensorField<Grid_t, core::HybridQuantity, 1>;
-    using ElectronTensor_t = core::TensorField<Grid_t, core::HybridQuantity, 2>;
-    using ElectronField    = std::variant<Grid_t, ElectronVector_t, ElectronTensor_t>;
+        View view;
+        Stores<N> stores;
+    };
+
+    // the electrons' own fields (core::hybrid::electron_fields), over their slices of the
+    //  electron_closure set: a scalar, a vector or a symmetric tensor
+    using ElectronVector_t = ElectronComponents<VecField_t, 3>;
+    using ElectronTensor_t = ElectronComponents<typename Types::SymTensorField_t, 6>;
+    using ElectronField    = std::variant<Storage_t, ElectronVector_t, ElectronTensor_t>;
 
     // one population's data
     struct PopulationData
@@ -256,20 +273,19 @@ struct HybridPatch
         //  patch (a fixed grid order, grid_table)
         auto const fields = core::hybrid::electron_fields(
             core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]));
-        electron_fields.reserve(fields.size());
         for (auto const& f : fields)
             std::visit(core::overloads{
                            [&](core::hybrid::ScalarFieldDescriptor const& d) {
-                               electron_fields.emplace_back(std::in_place_type<Grid_t>, d.name,
-                                                            layout, d.qty);
+                               electron_fields.emplace_back(std::in_place_type<Storage_t>,
+                                                            store_(d.name, d.name, d.qty));
                            },
                            [&](core::hybrid::VectorFieldDescriptor const& d) {
                                electron_fields.emplace_back(std::in_place_type<ElectronVector_t>,
-                                                            d.name, d.qty, layout);
+                                                            *this, d.name, d.qty);
                            },
                            [&](core::hybrid::TensorFieldDescriptor const& d) {
                                electron_fields.emplace_back(std::in_place_type<ElectronTensor_t>,
-                                                            d.name, d.qty, layout);
+                                                            *this, d.name, d.qty);
                            }},
                        f);
 
@@ -345,31 +361,31 @@ struct HybridPatch
     std::vector<std::unique_ptr<PopulationData>> populations;
     std::optional<Stores<3>> electronVelocity;
     std::optional<Storage_t> electronPressure;
-    std::vector<ElectronField> electron_fields; // reserved once: never reallocated
+    std::deque<ElectronField> electron_fields; // emplaced in place, never moved
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
     void for_each_electron_grid(auto&& fn)
     {
         for (auto& field : electron_fields)
-            std::visit(core::overloads{[&](Grid_t& g) { fn(g.name(), g); },
-                                       [&](auto& tf) {
-                                           for (auto& g : tf)
+            std::visit(core::overloads{[&](Storage_t& g) { fn(g.name(), g); },
+                                       [&](auto& components) {
+                                           for (auto& g : components.stores)
                                                fn(g.name(), g);
                                        }},
                        field);
     }
     // an electron field by its index (the closure's Field enum: its declared order and type)
-    MKN_KUL_FN_SIG_RET Grid_t& electron_scalar(std::size_t const i)
+    MKN_KUL_FN_SIG_RET Storage_t& electron_scalar(std::size_t const i)
     {
-        return std::get<Grid_t>(electron_fields[i]);
+        return std::get<Storage_t>(electron_fields[i]);
     }
-    MKN_KUL_FN_SIG_RET ElectronVector_t& electron_vector(std::size_t const i)
+    MKN_KUL_FN_SIG_RET auto& electron_vector(std::size_t const i)
     {
-        return std::get<ElectronVector_t>(electron_fields[i]);
+        return std::get<ElectronVector_t>(electron_fields[i]).view;
     }
-    MKN_KUL_FN_SIG_RET ElectronTensor_t& electron_tensor(std::size_t const i)
+    MKN_KUL_FN_SIG_RET auto& electron_tensor(std::size_t const i)
     {
-        return std::get<ElectronTensor_t>(electron_fields[i]);
+        return std::get<ElectronTensor_t>(electron_fields[i]).view;
     }
 
     // tiled fields: their untiled temporaries while a whole patch operation (damn's schedules)
