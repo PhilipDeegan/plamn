@@ -119,7 +119,7 @@ def parse(argv):
     p.add_argument("--ppc", type=int, default=100)
     p.add_argument("--final-time", type=float, default=1.0)
     p.add_argument("--diag-every", type=float, default=0.1)
-    p.add_argument("--layout", default="SoAVXChunked")
+    p.add_argument("--layout", default="SoAChunked")
     p.add_argument("--allocator", default="CPU")
     p.add_argument("--cfl-wave", type=float, default=0.5)
     p.add_argument("--cfl-particles", type=float, default=0.5)

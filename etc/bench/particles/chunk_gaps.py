@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SoAVXChunked's gaps (particles_soavx_chunked.hpp) against a sort on every change of cell:
+"""SoAChunked's gaps (mutators/chunked/soa.hpp) against a sort on every change of cell:
 harris 2D or 3D (the comparison ladder's, etc/compare/phare/cases.py: tagging, 3 levels), no
 diagnostics, one process (one rank, one thread) per run, each slack (PLAMN_CHUNK_SLACK, 0: no
 gaps, the post push sync and the exchange sort each time) in turn, repeated. --vbulk: the
@@ -11,8 +11,8 @@ protons drift along x (about along B: little v x B), every particle's cell chang
 
 Per run: the steps' wall time and, from the scope timers (PHARE_SCOPE_TIMING=1), the time of
 the scopes the gaps change: the post push sync (resettle, or the sync then a sort), the
-exchange's arrivals (copy) and SoAVXChunked's sorts (and their number). Needs the SoAVXChunked
-module of the dimension (./mkn.py --dim 2 --layout SoAVXChunked).
+exchange's arrivals (copy) and SoAChunked's sorts (and their number). Needs the SoAChunked
+module of the dimension (./mkn.py --dim 2 --layout SoAChunked).
 """
 
 import argparse
@@ -30,8 +30,8 @@ ROOT = HERE.parents[2]
 SCOPES = {
     "sync": "FlatParallelParticlesSynchronisedMover::post_move_sync",
     "on_moved": "FlatParallelParticlesSynchronisedMover::on_moved",
-    "resettle": "SoAVXChunked::resettle",
-    "sort": "SoAVXChunked::sort",
+    "resettle": "SoAChunked::resettle",
+    "sort": "SoAChunked::sort",
 }
 
 
@@ -62,7 +62,7 @@ def child(case, vbulk, steps, ppc):
     startMPI()
     cases.CASES[case]["steps"] = steps
     sim = cases.simulation(case, out=os.getcwd())
-    sim.model_layout = "SoAVXChunked"
+    sim.model_layout = "SoAChunked"
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
     start = time.perf_counter()
     for _ in range(steps):

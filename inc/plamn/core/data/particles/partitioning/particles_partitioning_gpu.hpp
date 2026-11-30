@@ -3,7 +3,6 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-// #include "damn/core/def/damn_config.hpp"
 
 #if DAMN_HAVE_THRUST
 
@@ -32,7 +31,6 @@ public:
         using enum LayoutMode;
         if constexpr (Particles::layout_mode == AoS)
         {
-            // static_assert(Particles::storage_mode == StorageMode::SPAN);
             auto view  = array.view();
             auto pivot = thrust::partition(
                 thrust::device, view.begin() + start, view.begin() + end,
@@ -40,16 +38,8 @@ public:
             return range_t{box, array.begin() + start,
                            array.begin() + std::distance(view.begin(), pivot)};
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
+        else if constexpr (storage_of(Particles::layout_mode) == Storage::SoA)
             throw std::runtime_error("no impl");
-        else if constexpr (Particles::layout_mode == SoA)
-        {
-            auto it    = SoAIteratorAdaptor::make(array);
-            auto pivot = thrust::partition(
-                thrust::device, it + start, it + end,
-                [=] DAMN_ALL(auto& z) { return isIn(SoAIteratorAdaptor::iCell(z), box); });
-            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
-        }
     }
 
     auto notIn(box_t const& box)
@@ -57,23 +47,14 @@ public:
         using enum LayoutMode;
         if constexpr (Particles::layout_mode == AoS)
         {
-            // auto view  = array.view();
             auto pivot = thrust::partition(
                 thrust::device, array.begin() + start, array.begin() + end,
                 [=] DAMN_ALL(auto& part) { return !isIn(cellAsPoint(part.iCell()), box); });
             return range_t{box, array.begin() + start,
                            array.begin() + std::distance(array.begin(), pivot)};
         }
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAVX, SoAVXChunked, SoAVXTS))
+        else if constexpr (storage_of(Particles::layout_mode) == Storage::SoA)
             throw std::runtime_error("no impl");
-        else if constexpr (Particles::layout_mode == SoA)
-        {
-            auto it    = SoAIteratorAdaptor::make(array);
-            auto pivot = thrust::partition(
-                thrust::device, it + start, it + end,
-                [=] DAMN_ALL(auto& z) { return !isIn(SoAIteratorAdaptor::iCell(z), box); });
-            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
-        }
     }
 
 
@@ -99,7 +80,6 @@ public:
     Particles& array;
     std::size_t start = 0, end = array.size();
 };
-
 
 
 } // namespace plamn::core

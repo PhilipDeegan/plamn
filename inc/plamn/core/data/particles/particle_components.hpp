@@ -42,17 +42,16 @@ struct ParticleComponents
 };
 
 template<typename Particles>
-//  (host readable: host memory, or unified memory for the SoAVX columns, read between kernels)
+//  (host readable: host memory, or unified memory for the SoA columns, read between kernels)
 concept HasComponents
     = (std::decay_t<Particles>::options.alloc_mode == damn::AllocatorMode::CPU
        or (std::decay_t<Particles>::options.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-           and is_soavx(std::decay_t<Particles>::layout_mode)))
+           and is_soa(std::decay_t<Particles>::layout_mode)))
       and (std::decay_t<Particles>::layout_mode == LayoutMode::AoS
            or std::decay_t<Particles>::layout_mode == LayoutMode::AoSMapped
            or std::decay_t<Particles>::layout_mode == LayoutMode::SoA
-           or std::decay_t<Particles>::layout_mode == LayoutMode::SoAVX
-           or std::decay_t<Particles>::layout_mode == LayoutMode::SoAVXChunked
-           or std::decay_t<Particles>::layout_mode == LayoutMode::AoS4SoAVXChunked);
+           or std::decay_t<Particles>::layout_mode == LayoutMode::SoAChunked
+           or std::decay_t<Particles>::layout_mode == LayoutMode::AoS4SoAChunked);
 
 template<typename Particles>
     requires HasComponents<Particles>
@@ -70,7 +69,7 @@ MKN_KUL_FN_SIG_RET auto components(Particles& particles)
         return c;
 
     if constexpr (layout == LayoutMode::AoS or layout == LayoutMode::AoSMapped
-                  or layout == LayoutMode::AoS4SoAVXChunked)
+                  or layout == LayoutMode::AoS4SoAChunked)
     {
         auto* const p         = particles.data();
         auto constexpr stride = sizeof(*p);
@@ -83,20 +82,7 @@ MKN_KUL_FN_SIG_RET auto components(Particles& particles)
         for (std::size_t i = 0; i < 3; ++i)
             c.v[i] = strided_span(&p->v()[i], n, stride);
     }
-    else if constexpr (layout == LayoutMode::SoA)
-    {
-        c.weight = strided_span(particles.weight_.data(), n, sizeof(double));
-        for (std::size_t i = 0; i < dim; ++i)
-        {
-            c.iCell[i]
-                = strided_span(&particles.iCell_.data()[0][i], n, sizeof(particles.iCell_[0]));
-            c.delta[i]
-                = strided_span(&particles.delta_.data()[0][i], n, sizeof(particles.delta_[0]));
-        }
-        for (std::size_t i = 0; i < 3; ++i)
-            c.v[i] = strided_span(&particles.v_.data()[0][i], n, sizeof(particles.v_[0]));
-    }
-    else // SoAVX, SoAVXChunked: a column per component
+    else // SoA, SoAChunked: a column per component
     {
         c.weight = strided_span(particles.weight_.data(), n, sizeof(double));
         for (std::size_t i = 0; i < dim; ++i)

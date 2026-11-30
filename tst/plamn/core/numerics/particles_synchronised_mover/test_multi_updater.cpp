@@ -373,12 +373,10 @@ void compare(auto const& layout, auto& ref, C& cmp)
         cmp.populations[0].particles.level_ghost_particles, diff, "levelghost");
 
     {
-        // zero_ghost_layer(layout, ref.rhoC, cmp.rhoC);
         auto const rhoCport = compare_reduced_fields(ref.rhoC, cmp.rhoC, diff);
         DAMN_LOG_LINE_SS("results: ions rhoC" << rhoCport.why());
         EXPECT_TRUE(rhoCport);
 
-        // zero_ghost_layer(layout, ref.rhoM, cmp.rhoM);
         auto const rhoMport = compare_reduced_fields(ref.rhoM, cmp.rhoM, diff);
         DAMN_LOG_LINE_SS("results: ions rhoM" << rhoMport.why());
         EXPECT_TRUE(rhoMport);
@@ -416,7 +414,6 @@ struct TestParam
     auto constexpr static opts
         = SimOpts{.dimension = _dim, .layout_mode = _layout_mode, .alloc_mode = _alloc_mode};
 };
-
 
 
 template<typename Param>
@@ -478,7 +475,6 @@ struct MultiPatchParticlesSynchronisedMoverTest : public ::testing::Test
     }
 
 
-
     using RefPatch = test::HybridPatch<RefIons_t, RefEM_t>;
     using CmpPatch = test::HybridPatch<CmpIons_t, CmpEM_t>;
 
@@ -508,21 +504,21 @@ using Permutations_t = testing::Types< // ! notice commas !
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::all>
 
-DAMN_WITH_THRUST( // SoAVX* iteration needs thrust; SoAVX (unsorted) off: not a priority, its
+DAMN_WITH_THRUST( // SoA* iteration needs thrust; SoA (unsorted) off: not a priority, its
                   //  GPU_UNIFIED mkn_parallel cases fail intermittently (moments/particles race)
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::domain_only>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
 
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
 )
 
    ,TestParam<1, LayoutMode::AoSTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
@@ -559,20 +555,20 @@ DAMN_WITH_GPU(
    ,TestParam<3, LayoutMode::AoSTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
 // ,TestParam<3, LayoutMode::AoSTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 
-DAMN_WITH_THRUST( // SoAVX* GPU needs thrust (rocThrust on ROCm)
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<1, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<2, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-//   ,TestParam<3, LayoutMode::SoAVX, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+DAMN_WITH_THRUST( // SoA* GPU needs thrust (rocThrust on ROCm)
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+//   ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<1, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<2, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
-   ,TestParam<3, LayoutMode::SoAVXChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<1, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 )
 )
 

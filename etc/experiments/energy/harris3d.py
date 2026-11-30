@@ -105,7 +105,7 @@ def parse(argv):
     p.add_argument("--final-time", type=float, default=0.2)
     p.add_argument("--diag-every", type=float, default=0.025)
     p.add_argument("--time-step", type=float, default=1e-3)
-    p.add_argument("--layout", default="SoAVXChunked")
+    p.add_argument("--layout", default="SoAChunked")
     p.add_argument("--resistivity", type=float, default=1e-3)
     p.add_argument("--hyper-resistivity", type=float, default=1e-3)
     p.add_argument("--out", default="phare_outputs/harris3d_energy")

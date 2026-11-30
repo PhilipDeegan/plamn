@@ -9,7 +9,7 @@
 #include "plamn/core/data/particles/appending/detail/def_appending.hpp"
 #include "plamn/core/data/particles/appending/detail/aos_appending.hpp"
 #include "plamn/core/data/particles/appending/detail/soa_appending.hpp"
-#include "plamn/core/data/particles/appending/detail/soavx_chunked_appending.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/appending/detail/soa_chunked_appending.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include <cassert>
@@ -43,7 +43,7 @@ void reserve(Dst& dst, Box_t const& box, std::size_t const& ppc)
                 damn::core::for_each_point(tile().local_box(*overlap),
                                [&](auto const& bix) { tile()(bix).reserve(ppc); });
     }
-    else if constexpr (Dst::layout_mode == AoSTS or Dst::layout_mode == AoSCMTS)
+    else if constexpr (is_tiled(Dst::layout_mode))
     {
         // box * tile misses the clamp-owned ghost cells outside a tile's box: reserve is a hint
         for (auto& tile : dst())

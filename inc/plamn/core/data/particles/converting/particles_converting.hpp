@@ -4,18 +4,15 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 #include "mkn/kul/string.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/converting/detail/def_converting.hpp"
 #include "plamn/core/data/particles/converting/detail/aos_converting.hpp"
 #include "plamn/core/data/particles/converting/detail/soa_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/soavx_chunked_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/soa_chunked_converting.hpp"
 #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
-
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <iterator>
 #include <string_view>
 #include <type_traits>
@@ -38,11 +35,7 @@ Dst ParticlesConverter<src_layout_mde, src_alloc_mde, dst_layout_mde, dst_alloc_
 
     // not optimized but *should work*
     dst.reserve(dst.size() + src.size());
-    if constexpr (src_layout_mde == LayoutMode::SoA) // no iteration, see Particles::begin
-        for (std::size_t i = 0; i < src.size(); ++i)
-            dst.push_back(src.copy(i));
-    else
-        std::copy(src.begin(), src.end(), std::back_inserter(dst));
+    std::copy(src.begin(), src.end(), std::back_inserter(dst));
 
     return dst;
 }

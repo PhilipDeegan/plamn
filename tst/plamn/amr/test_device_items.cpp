@@ -1,4 +1,4 @@
-// SoAVXChunked particles in unified memory leaving their patches: damn's device gather (as
+// SoAChunked particles in unified memory leaving their patches: damn's device gather (as
 //  columns, through plamn's device item hooks) gives what the host's gives
 
 #include "damn/amr/copy.hpp"
@@ -35,7 +35,7 @@ namespace
     std::uint32_t constexpr gw = 1;
     template<damn::AllocatorMode alloc>
     using Particles_t = core::Particles<core::ParticlesOptions{
-        .dim = 2, .layout_mode = core::LayoutMode::SoAVXChunked, .alloc_mode = alloc}>;
+        .dim = 2, .layout_mode = core::LayoutMode::SoAChunked, .alloc_mode = alloc}>;
     using Device_t    = Particles_t<damn::AllocatorMode::GPU_UNIFIED>;
     using Host_t      = Particles_t<damn::AllocatorMode::CPU>;
 

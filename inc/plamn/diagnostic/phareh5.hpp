@@ -152,7 +152,7 @@ MKN_KUL_FN_SIG_RET auto particle_columns(auto const& particles)
     out.v.reserve(particles.size() * 3);
     for (std::size_t j = 0; j < particles.size(); ++j)
     {
-        if (c.weight[j] == 0) // SoAVXChunked's gaps
+        if (c.weight[j] == 0) // SoAChunked's gaps
             continue;
         out.weight.push_back(c.weight[j]);
         for (std::size_t i = 0; i < dim; ++i)

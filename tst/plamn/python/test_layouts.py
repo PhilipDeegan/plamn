@@ -15,8 +15,8 @@ cells, particles per cell, boxes and tolerances. Fields (B, E, every moment) on 
 after initialization and after every step, within atol; the level's domain particles too,
 sorted (layouts keep particles in their own order).
 
-plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSCMTS SoAVXChunked
-AoS4SoAVXChunked; GPU: --layout SoAVXChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSTS AoSCMTS
+AoSPCTS SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -39,11 +39,16 @@ DL = 0.2
 TIME_STEP = 0.001
 REF = ("AoSMapped", "CPU")
 LAYOUTS = [
+    ("AoSTS", "CPU"),
     ("AoSCMTS", "CPU"),
-    ("SoAVXChunked", "CPU"),
-    ("AoS4SoAVXChunked", "CPU"),
-    ("SoAVXChunked", "GPU_UNIFIED"),
+    ("AoSPCTS", "CPU"),
+    ("SoAChunked", "CPU"),
+    ("AoS4SoAChunked", "CPU"),
+    ("SoAChunked", "GPU_UNIFIED"),
 ]
+
+# a tile's components() are copies, not views: per cell tiles have no contiguous columns
+COPIED_COMPONENTS = {"AoSPCTS"}
 
 L0_BOX = (1, 12)
 L1_BOX = (4, 21)
@@ -157,7 +162,7 @@ def setup_model(ph, sim):
     ph.ElectronModel(closure="isothermal", Te=0.12)
 
 
-def state(simulator, ndim, np):
+def state(simulator, ndim, layout, np):
     """per level: the fields, and the domain particles sorted by every column"""
     cpp = simulator.cpp_sim
     out = {}
@@ -168,7 +173,8 @@ def state(simulator, ndim, np):
                 out[f"{q}@{ln}"] = np.asarray(cpp.level_values(q, ln))
         cols = particle_columns(ndim)
         columns = {c: [] for c in cols}
-        live_particles(dw.getPatchLevel(ln).getParticles("protons"), np)
+        if layout not in COPIED_COMPONENTS:
+            live_particles(dw.getPatchLevel(ln).getParticles("protons"), np)
         for pd in dw.getPatchLevel(ln).getParticles("protons"):
             components = pd.data.components()
             for c in cols:
@@ -176,7 +182,7 @@ def state(simulator, ndim, np):
         rows = np.stack([np.concatenate(columns[c]) for c in cols], axis=1)
         rows = rows[
             rows[:, cols.index("weight")] != 0
-        ]  # SoAVXChunked's gaps
+        ]  # SoAChunked's gaps
         out[f"particles@{ln}"] = rows[np.lexsort(rows.T[::-1])]
         for c in "xyz":  # B through the wrangler (tiled layouts: a patch data per tile)
             values, dup = wrangler_nodes(dw.getPatchLevel(ln).getB(c), c, ndim, np)
@@ -251,10 +257,10 @@ def run(case, ndim, layout, allocator, out):
     )
     setup_model(ph, sim)
     simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
-    arrays = {f"0:{k}": v for k, v in state(simulator, ndim, np).items()}
+    arrays = {f"0:{k}": v for k, v in state(simulator, ndim, layout, np).items()}
     for step in range(1, c["steps"] + 1):
         simulator.advance()
-        arrays.update({f"{step}:{k}": v for k, v in state(simulator, ndim, np).items()})
+        arrays.update({f"{step}:{k}": v for k, v in state(simulator, ndim, layout, np).items()})
     simulator.reset()
     np.savez(out, **arrays)
 
@@ -299,7 +305,7 @@ class Layouts:
             self.skipTest(f"no {REF} module (./mkn.py --dim {ndim} --layout {REF[0]})")
         layouts = [l for l in LAYOUTS if module_built(ndim, *l)]
         if not layouts:
-            self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAVXChunked)")
+            self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAChunked)")
         import numpy as np
 
         atol = CASES[case]["atol"]

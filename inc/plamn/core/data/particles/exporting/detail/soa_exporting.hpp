@@ -1,11 +1,11 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING
-#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING
+#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING
+#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING
 
-// SoAVX: untiled and untracked, particles leaving a box are partitioned column by column (keep
+// SoA: untiled and untracked, particles leaving a box are partitioned column by column (keep
 //  flags, their scan for the slots, every column scattered), then moved to dst / dropped from the
 //  tail. GPU_UNIFIED partitions and moves on the device (kernels, device copies)
 
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
@@ -40,9 +40,9 @@ template<auto layout_mde, auto alloc_mde>
 struct ParticlesExporter;
 
 template<auto alloc_mde>
-struct ParticlesExporter<LayoutMode::SoAVX, alloc_mde>
+struct ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
-    auto constexpr static layout_mode = LayoutMode::SoAVX;
+    auto constexpr static layout_mode = LayoutMode::SoA;
     auto constexpr static alloc_mode  = alloc_mde;
 
     template<typename Src, std::size_t dim>
@@ -147,7 +147,7 @@ private:
     {
         auto constexpr static dim = Src::dimension;
         auto constexpr static gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-        using Columns_t           = SoAVXVector<dim, alloc_mode>;
+        using Columns_t           = SoAVector<dim, alloc_mode>;
         using Slots_t = damn::Vector<std::uint32_t, damn::AllocationSpec{alloc_mode, false}>;
 
         std::size_t const n = src.size();
@@ -260,15 +260,15 @@ private:
     }
 };
 
-// SoAVXChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
+// SoAChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
 //  are rebuilt by the following on_moved / on_appended
 template<auto alloc_mde>
-struct ParticlesExporter<LayoutMode::SoAVXChunked, alloc_mde>
-    : public ParticlesExporter<LayoutMode::SoAVX, alloc_mde>
+struct ParticlesExporter<LayoutMode::SoAChunked, alloc_mde>
+    : public ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
-    auto constexpr static layout_mode = LayoutMode::SoAVXChunked;
+    auto constexpr static layout_mode = LayoutMode::SoAChunked;
 };
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOAVX_EXPORTING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING */

@@ -8,10 +8,8 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
 
-// #include <format>
 
 #include <cstddef>
-#include <stdexcept>
 #include <string>
 #include <optional>
 
@@ -34,13 +32,13 @@ mkn::kul::EqualityReport ParticlesComparator<AoS, CPU, AoS, CPU>::operator()(PS0
     for (std::size_t i = 0; i < ps0.size(); ++i)
     {
         std::string const idx = std::to_string(i);
-        if (ps0.iCell(i) != ps1.iCell(i))
+        if (ps0[i].iCell() != ps1[i].iCell())
             return mkn::kul::EqualityReport{false, "icell mismatch at index: " + idx, i};
 
-        if (!mkn::kul::float_equals(ps0.v(i), ps1.v(i), atol))
+        if (!mkn::kul::float_equals(ps0[i].v(), ps1[i].v(), atol))
             return mkn::kul::EqualityReport{false, "v mismatch at index: " + idx, i};
 
-        if (!mkn::kul::float_equals(ps0.delta(i), ps1.delta(i), atol))
+        if (!mkn::kul::float_equals(ps0[i].delta(), ps1[i].delta(), atol))
             return mkn::kul::EqualityReport{false, "delta mismatch at index: " + idx, i};
     }
 
@@ -60,18 +58,8 @@ ParticlesComparator<AoSMapped, CPU, AoS, CPU>::operator()(PS0 const& ps0, PS1 co
 template<>
 template<typename PS0, typename PS1>
 mkn::kul::EqualityReport
-ParticlesComparator<AoSMapped, CPU, SoA, CPU>::operator()(PS0 const& /*ps0*/, PS1 const& /*ps1*/,
-                                                          double const /*atol*/)
-{
-    throw std::runtime_error("finish");
-}
-
-
-template<>
-template<typename PS0, typename PS1>
-mkn::kul::EqualityReport
-ParticlesComparator<AoSMapped, CPU, SoAVX, CPU>::operator()(PS0 const& ps0, PS1 const& ps1,
-                                                            double const atol)
+ParticlesComparator<AoSMapped, CPU, SoA, CPU>::operator()(PS0 const& ps0, PS1 const& ps1,
+                                                          double const atol)
 {
     static_assert(PS0::dimension == PS1::dimension);
 
@@ -82,15 +70,15 @@ ParticlesComparator<AoSMapped, CPU, SoAVX, CPU>::operator()(PS0 const& ps0, PS1 
     for (std::size_t i = 0; i < ps0.size(); ++i)
     {
         std::string idx = std::to_string(i);
-        if (ps0.iCell(i) != ps1.iCell(i))
+        if (ps0[i].iCell() != ps1.copy(i).iCell())
             return mkn::kul::EqualityReport{false, "icell mismatch at index: " + idx, i};
 
         for (std::size_t d = 0; d < 3; ++d)
-            if (!mkn::kul::float_equals(ps0.v(i)[d], ps1.v()[d][i], atol))
+            if (!mkn::kul::float_equals(ps0[i].v()[d], ps1.v()[d][i], atol))
                 return mkn::kul::EqualityReport{false, "v mismatch at index: " + idx, i};
 
         for (std::size_t d = 0; d < PS0::dimension; ++d)
-            if (!mkn::kul::float_equals(ps0.delta(i)[d], ps1.delta()[d][i], atol))
+            if (!mkn::kul::float_equals(ps0[i].delta()[d], ps1.delta()[d][i], atol))
                 return mkn::kul::EqualityReport{false, "delta mismatch at index: " + idx + ", dim "
                                                            + std::to_string(d)};
     }

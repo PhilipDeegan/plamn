@@ -38,7 +38,6 @@ namespace plamn::core
 template<auto opts> // used by gtest
 void PrintTo(Particles<opts> const& arr, std::ostream* os)
 {
-    // assert(arr.size());
     *os << arr;
 }
 
@@ -181,7 +180,6 @@ auto make_ions(Layout_t const& layout)
 }
 
 
-
 template<typename Particles_t, typename Layout_t, typename Ions>
 auto from_ions(Layout_t const& layout, Ions const& from)
 {
@@ -287,7 +285,7 @@ void compare(auto const& layout, auto& ref, C& cmp)
         diff *= 1e2; // atomics: no order guaranteed
     // else if constexpr (any_in(Particles_t::layout_mode, AoSTS, SoATS))
     //     diff *= 1e1; // p2m op order diff
-    // else if constexpr (any_in(Particles_t::layout_mode, SoAVX))
+    // else if constexpr (any_in(Particles_t::layout_mode, SoA))
     //     diff *= 1e1; // not sure really
 
 
@@ -343,12 +341,7 @@ template<std::size_t dim, std::size_t interp>
 using DefaultIons_t = DefaultIons<UsableIons_t<ParticlesAoSMapped<dim>, interp>, dim, interp>;
 
 
-// static inline auto refs = std::tuple<DefaultIons_t<1, 1>, int, int>{}; // only 1d
-// static inline auto refs = std::tuple<int, DefaultIons_t<2, 1>, int>{};// only 2d
 static inline auto refs = std::tuple<int, int, DefaultIons_t<3, 1>>{}; // only 3d
-
-// static inline auto refs
-//     = std::tuple<DefaultIons_t<1, 1>, DefaultIons_t<2, 1>, DefaultIons_t<3, 1>>{}; // all d
 
 
 template<typename Param>
@@ -384,27 +377,24 @@ using Permutations_t = testing::Types< // ! notice commas !
 
 // DAMN_WITH_THRUST(
 //     ,TestParam<1, LayoutMode::SoA>
-//     ,TestParam<1, LayoutMode::SoAVX>
 // )
 
 //     ,TestParam<2, LayoutMode::AoS>
 
 // DAMN_WITH_THRUST(
 //     ,TestParam<2, LayoutMode::SoA>
-//     ,TestParam<2, LayoutMode::SoAVX>
 // )
 
      TestParam<3, LayoutMode::AoS>
     ,TestParam<3, LayoutMode::AoSMapped>
 
 DAMN_WITH_MKN_AVX(
-    // ,TestParam<3, LayoutMode::SoAVX>
+    // ,TestParam<3, LayoutMode::SoA>
 )
 
 
 DAMN_WITH_THRUST(
     // ,TestParam<3, LayoutMode::SoA>
-    // ,TestParam<3, LayoutMode::SoAVX>
 )
 
 
@@ -413,22 +403,18 @@ DAMN_WITH_MKN_GPU(
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED> // 4
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED,  /*impl=*/1> // 5
     // ,TestParam<1, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED,  /*impl=*/2>
-    // ,TestParam<1, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 )
     // ,TestParam<2, LayoutMode::AoS>
     // ,TestParam<2, LayoutMode::AoSPC>
 DAMN_WITH_MKN_GPU(
-    // ,TestParam<2, LayoutMode::SoA>
     // ,TestParam<2, LayoutMode::AoS, AllocatorMode::GPU_UNIFIED>
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED>
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/1> // 13
     // ,TestParam<2, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/2> // 14
-    // ,TestParam<2, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 )
     // /*,*/TestParam<3, LayoutMode::AoS>
     // ,TestParam<3, LayoutMode::AoSPC>
 DAMN_WITH_THRUST(
-    // ,TestParam<3, LayoutMode::SoA>
 )
 
 DAMN_WITH_MKN_GPU(
@@ -438,7 +424,6 @@ DAMN_WITH_MKN_GPU(
 //     // ,TestParam<3, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/1> //
 //     // ,TestParam<3, LayoutMode::AoSPC, AllocatorMode::GPU_UNIFIED, /*impl=*/2> // 22
 // DAMN_WITH_THRUST(
-//     ,TestParam<3, LayoutMode::SoA, AllocatorMode::GPU_UNIFIED>
 // )
 )
 
@@ -456,11 +441,6 @@ TYPED_TEST(ParticlesSynchronisedMoverPPTest, updater)
 
     auto cmp_ions = this->make_ions();
 
-    // if (do_cmp)
-    // {
-    //     DAMN_LOG_LINE_SS("Init check!")
-    //     compare(*this->layout, *this->ref.init, *cmp_ions);
-    // }
 
     compare(*this->layout,   //
             *this->ref.ions, //

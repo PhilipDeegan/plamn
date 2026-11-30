@@ -2,19 +2,14 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DETAIL_HPP
 
 #include "mkn/kul/string.hpp"
-#include "mkn/kul/for.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/arrays/particles_pc.hpp"
-#include "plamn/core/data/particles/arrays/particles_ts.hpp"
-#include "plamn/core/data/particles/arrays/particles_pc_ts.hpp"
-#include "plamn/core/data/particles/arrays/particles_cm_ts.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx_chunked.hpp"
-#include "plamn/core/data/particles/arrays/particles_aos4soavx_chunked.hpp"
-
+#include "plamn/core/data/particles/mutators/per_cell.hpp"
+#include "plamn/core/data/particles/mutators/tiled.hpp"
+#include "plamn/core/data/particles/storage/aos.hpp"
+#include "plamn/core/data/particles/mutators/mapped.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked/soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked/aos4soa.hpp"
 #include "magic_enum/magic_enum.hpp"
 #include "magic_enum/magic_enum_switch.hpp"  // IWYU pragma: keep
 #include "magic_enum/magic_enum_utility.hpp" // IWYU pragma: keep
@@ -63,48 +58,49 @@ namespace detail
     template<typename T>
     auto constexpr static id = std::type_identity<T>{};
 
+    // one array: its storage and index mutator (mapped / chunked / none)
+    template<auto opts, auto o>
+    consteval auto resolve_flat()
+    {
+        auto constexpr parts = parts_of(opts.layout_mode);
+        auto constexpr d     = opts.dim;
+        auto constexpr am    = opts.alloc_mode;
+        using enum Mutator;
+
+        if constexpr (parts.storage == Storage::AoS and parts.mutators.has(mapped))
+            return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
+                                 AoSMappedParticles<AoSMappedSpan, o>>>;
+        else if constexpr (parts.storage == Storage::AoS and parts.mutators.has(chunked))
+            return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
+                                 AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
+        else if constexpr (parts.storage == Storage::AoS)
+            return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
+        else if constexpr (parts.mutators.has(chunked))
+            return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am>>,
+                                 SoAChunkedParticles<SoAChunkedSpan<d, am>>>>;
+        else
+            return id<
+                by_storage<opts, SoAParticles<SoAVector<d, am>>, SoAParticles<SoASpan<d, am>>>>;
+    }
+
+    // the outermost mutator first: containers (tiled, per_cell) hold Particles of the layout
+    //  without it
     template<auto opts, auto o>
     consteval auto resolve()
     {
-        using enum LayoutMode;
         auto constexpr lm = opts.layout_mode;
-        auto constexpr d  = opts.dim;
-        auto constexpr am = opts.alloc_mode;
+        using enum Mutator;
 
-        if constexpr (lm == AoS)
-            return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
-        else if constexpr (lm == AoSMapped)
-            return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
-                                 AoSMappedParticles<AoSMappedSpan, o>>>;
-        else if constexpr (lm == SoA)
-            return id<by_storage<opts, SoAParticles<SoAVector<d, am>>,
-                                 SoAParticles<SoASpan<d, am, opts._const_>>>>;
-        else if constexpr (lm == SoAVX)
-            return id<by_storage<opts, SoAVXParticles<SoAVXVector<d, am>>,
-                                 SoAVXParticles<SoAVXSpan<d, am>>>>;
-        else if constexpr (lm == SoAVXChunked)
-            return id<by_storage<opts, SoAVXChunkedParticles<SoAVXChunkedVector<d, am>>,
-                                 SoAVXChunkedParticles<SoAVXChunkedSpan<d, am>>>>;
-        else if constexpr (lm == AoS4SoAVXChunked)
-            return id<by_storage<opts, AoS4SoAVXChunkedParticles<AoS4SoAVXChunkedVector, o>,
-                                 AoS4SoAVXChunkedParticles<AoS4SoAVXChunkedSpan, o>>>;
-        else if constexpr (lm == AoSPC)
-            return id<nested<opts, AoS, PerCellParticles, PerCellVector, PerCellSpan>>;
-        else if constexpr (lm == SoAPC)
-            return id<nested<opts, SoA, PerCellParticles, PerCellVector, PerCellSpan>>;
-        else if constexpr (lm == AoSTS)
-            return id<nested<opts, AoS, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == SoATS)
-            return id<nested<opts, SoA, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == SoAVXTS)
-            return id<nested<opts, SoAVX, TileSetParticles, TileSetVector, TileSetSpan>>;
-        else if constexpr (lm == AoSCMTS)
-            return id<nested<opts, AoSMapped, MappedTileSetParticles, MappedTileSetVector,
-                             MappedTileSetSpan>>;
-        else if constexpr (lm == AoSPCTS)
-            return id<nested<opts, AoSPC, PCTileSetParticles, PCTileSetVector, PCTileSetSpan>>;
+        if constexpr (is_tiled(lm))
+        {
+            auto constexpr inner = without(lm, tiled);
+            return id<nested<opts, inner, TileSetParticles, TileSetVector, TileSetSpan>>;
+        }
+        else if constexpr (is_per_cell(lm))
+            return id<
+                nested<opts, without(lm, per_cell), PerCellParticles, PerCellVector, PerCellSpan>>;
         else
-            return id<void>;
+            return resolve_flat<opts, o>();
     }
 
 } // namespace detail
@@ -150,7 +146,7 @@ void per_particle(Particles_t& particles, auto const& fn)
     if constexpr (is_tiled(Particles_t::layout_mode))
         for (auto& tile : particles())
             per_particle(tile(), fn);
-    else if constexpr (mkn::kul::any_in(Particles_t::layout_mode, AoSPC, SoAPC))
+    else if constexpr (is_per_cell(Particles_t::layout_mode))
         for (auto& cell : particles())
             per_particle(cell, fn);
     else

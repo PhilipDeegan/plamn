@@ -1,0 +1,218 @@
+#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
+#define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
+
+#include "damn/core/def/damn_config.hpp"
+
+#if DAMN_HAVE_THRUST
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+
+#include "mkn/kul/for.hpp"
+
+#include <cstddef>
+#include <stdexcept>
+#include <type_traits>
+
+#include <thrust/partition.h>
+#include <thrust/execution_policy.h>
+#include <thrust/device_vector.h>
+#include <thrust/universal_vector.h>
+#include <thrust/tuple.h>
+#include <thrust/iterator/zip_iterator.h>
+#endif // DAMN_HAVE_THRUST
+
+
+namespace plamn::core
+{
+
+#if DAMN_HAVE_THRUST
+
+struct SoAIteratorAdaptor
+{
+    template<typename Particles>
+    static auto soa_tuple_as_thrust_tuple(Particles& v, std::size_t const idx)
+    {
+        auto constexpr static dim = Particles::dimension;
+
+        // weight, iCell[dim], delta[dim], v[3]: as soa_as_tuple
+        if constexpr (dim == 1)
+            return thrust::make_tuple(&v.weight_[idx],   // 0
+                                      &v.iCell_[0][idx], // 1
+                                      &v.delta_[0][idx], // 2
+                                      &v.v_[0][idx],     // 3
+                                      &v.v_[1][idx],     // 4
+                                      &v.v_[2][idx]      // 5
+            );
+
+        if constexpr (dim == 2)
+            return thrust::make_tuple(&v.weight_[idx],   // 0
+                                      &v.iCell_[0][idx], // 1
+                                      &v.iCell_[1][idx], // 2
+                                      &v.delta_[0][idx], // 3
+                                      &v.delta_[1][idx], // 4
+                                      &v.v_[0][idx],     // 5
+                                      &v.v_[1][idx],     // 6
+                                      &v.v_[2][idx]      // 7
+            );
+
+        if constexpr (dim == 3)
+            return thrust::make_tuple(&v.weight_[idx],   // 0
+                                      &v.iCell_[0][idx], // 1
+                                      &v.iCell_[1][idx], // 2
+                                      &v.iCell_[2][idx], // 3
+                                      &v.delta_[0][idx], // 4
+                                      &v.delta_[1][idx], // 5
+                                      &v.delta_[2][idx], // 6
+                                      &v.v_[0][idx],     // 7
+                                      &v.v_[1][idx],     // 8
+                                      &v.v_[2][idx]      // 9
+            );
+    }
+
+    template<typename Particles>
+    auto static make(Particles& particles, std::size_t const idx = 0) DAMN_ALL
+    {
+        return thrust::make_zip_iterator(soa_tuple_as_thrust_tuple(particles, idx));
+    }
+
+
+    template<typename T>
+    static auto& weight(T&& it) DAMN_ALL
+    {
+        return thrust::get<0>(it);
+    }
+    // the cell of a zipped particle, per component columns: a copy, const so writing through it
+    //  doesn't compile, writers use the columns
+    template<typename T>
+    static decltype(auto) iCell(T&& it) DAMN_ALL // decltype(auto) keeps the const
+    {
+        // 1 + 2 * dim + 3 columns
+        auto constexpr dim = (thrust::tuple_size<std::decay_t<T>>::value - 4) / 2;
+        using Cell_t       = std::array<int, dim> const;
+        return Cell_t{mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
+            [&](auto d) -> int { return thrust::get<1 + d>(it); })};
+    }
+    template<std::uint8_t dim, std::uint8_t idx = 0, typename T>
+    static auto& delta(T&& it) DAMN_ALL
+    {
+        return thrust::get<1 + dim + idx>(it);
+    }
+
+    template<std::uint8_t dim, typename T>
+    static auto fdelta(T&& it) DAMN_ALL
+    {
+        return mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
+            [&](auto d) { return SoAIteratorAdaptor::template delta<dim, d>(it); });
+    }
+
+    template<std::uint8_t dim, std::uint8_t idx = 0, typename T>
+    static auto& v(T&& it) DAMN_ALL
+    {
+        // 1d start = 3  // 1 + 2 * 1 == 3
+        // 3d start = 7  // 1 + 2 * 3 == 7
+
+        return thrust::get<1 + 2 * dim + idx>(it);
+    }
+
+    template<std::uint8_t dim, typename T>
+    static auto fv(T&& it) DAMN_ALL
+    {
+        return mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>(
+            [&](auto d) { return SoAIteratorAdaptor::template v<dim, d>(it); });
+    }
+};
+
+
+template<typename SoAParticles_t>
+struct SoAZipParticle
+{
+    auto constexpr static dim = SoAParticles_t::dimension;
+    using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
+        std::declval<SoAParticles_t&>()))>;
+
+    SoAZipParticle(SoAParticles_t& ps, std::size_t const& i) DAMN_ALL
+        : it{SoAIteratorAdaptor::make(ps, i)}
+    {
+    }
+
+    void set(auto that) { it = that.it; }
+
+    auto& weight() DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
+    // auto& delta() DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& v() DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
+    auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
+
+    Iterator it;
+};
+
+
+
+template<typename SoAParticles_t>
+struct SoAZipConstParticle
+{
+    auto constexpr static dim = SoAParticles_t::dimension;
+    using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
+        std::declval<SoAParticles_t&>()))>;
+
+    SoAZipConstParticle(SoAParticles_t& ps, std::size_t const& i) DAMN_ALL
+        : it{SoAIteratorAdaptor::make(ps, i)}
+    {
+    }
+    void set(auto that) { it = that.it; }
+
+    auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
+    decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
+    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
+    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+
+    auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
+    auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
+
+    auto copy() const DAMN_ALL
+    {
+        return Particle<dim>{
+            weight(), iCell(),
+            mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
+                [&](auto d) { return SoAIteratorAdaptor::template delta<dim, d>(*it); }),
+            mkn::kul::for_N<3, mkn::kul::for_N_R_mode::make_array>(
+                [&](auto d) -> auto& { return SoAIteratorAdaptor::template v<dim, d>(*it); })};
+    }
+
+    Iterator it;
+};
+
+
+
+
+template<typename SoAParticles_t, bool _is_const = false>
+struct SoAZipParticle_t
+{
+    bool static constexpr is_const
+        = _is_const || std::is_const_v<std::remove_reference_t<SoAParticles_t>>;
+
+    using value_type = std::conditional_t<is_const, SoAZipConstParticle<SoAParticles_t const>,
+                                          SoAZipParticle<SoAParticles_t>>;
+};
+
+
+template<typename Particles>
+auto particle_zip_iterator(Particles& ps, std::size_t const i)
+{
+    using enum LayoutMode;
+    if constexpr (is_soa(Particles::layout_mode))
+        return typename SoAZipParticle_t<Particles>::value_type{ps, i};
+    else
+        throw std::runtime_error("no impl");
+}
+
+#endif //  DAMN_HAVE_THRUST
+
+} // namespace plamn::core
+
+
+#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP */

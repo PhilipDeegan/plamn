@@ -216,10 +216,10 @@ int main()
     run_case<dim, AoSTS, CPU>("AoSTS");
     run_case<dim, AoSCMTS, CPU>("AoSCMTS");
     run_case<dim, AoSPCTS, CPU>("AoSPCTS");
-    DAMN_WITH_THRUST(run_case<dim, SoAVXChunked, CPU>("SoAVXChunked");)
+    DAMN_WITH_THRUST(run_case<dim, SoAChunked, CPU>("SoAChunked");)
     // untiled: a kernel per array, global atomics (the reference for the tile deposits below)
     DAMN_WITH_GPU(
-        DAMN_WITH_THRUST(run_case<dim, SoAVXChunked, GPU_UNIFIED>("SoAVXChunked GPU_UNIFIED");))
+        DAMN_WITH_THRUST(run_case<dim, SoAChunked, GPU_UNIFIED>("SoAChunked GPU_UNIFIED");))
     DAMN_WITH_GPU(run_case<dim, AoSTS, GPU_UNIFIED>("AoSTS GPU_UNIFIED");)
     DAMN_WITH_GPU(run_case<dim, AoSTS, GPU_UNIFIED, 2>("AoSTS GPU_UNIFIED i2");)
     return 0;

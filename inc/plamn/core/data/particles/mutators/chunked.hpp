@@ -1,7 +1,7 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP
 
-// particles in per cell chunks: doc/core/data/particles/arrays/particles_chunked.md
+// particles in per cell chunks: doc/core/data/particles/mutators/chunked.md
 // stale (sorted() false) after any change but resettle / insert / remove, until sort();
 //  GPU_UNIFIED sorts: the order within a cell is not deterministic
 
@@ -383,7 +383,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::remove(std::size_t const c, std::size
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::take_crossers_(std::vector<Particle_t>& moved)
 {
-    DAMN_LOG_SCOPE(3, "SoAVXChunked::take_crossers");
+    DAMN_LOG_SCOPE(3, "SoAChunked::take_crossers");
     self().crossers_valid_ = false;
     moved.reserve(self().crossers_.size());
     for (auto const& [slot, c] : self().crossers_)
@@ -421,7 +421,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
         else
             return keep(cell);
     };
-    DAMN_LOG_SCOPE(2, "SoAVXChunked::resettle");
+    DAMN_LOG_SCOPE(2, "SoAChunked::resettle");
     DAMN_ASSERT(self().sorted());
     // the thread's (patches resettle concurrently): moved, then overflow, used up here
     static thread_local std::vector<Particle_t> moved;    // the particles that changed cell
@@ -466,7 +466,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::sort()
 {
-    DAMN_LOG_SCOPE(2, "SoAVXChunked::sort");
+    DAMN_LOG_SCOPE(2, "SoAChunked::sort");
     self().crossers_valid_     = false; // the slots change
     auto static constexpr gpu  = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     using Op                   = damn::core::Operators<chunk_offset_t, /*atomic=*/gpu, /*GPU=*/gpu>;
@@ -583,4 +583,4 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_HPP */

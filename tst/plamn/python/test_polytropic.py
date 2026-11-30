@@ -251,8 +251,8 @@ class PolytropicClosureTest(unittest.TestCase):
         compared = 0
         for layout, allocator in [
             ("AoSCMTS", "CPU"),
-            ("SoAVXChunked", "CPU"),
-            ("SoAVXChunked", "GPU_UNIFIED"),
+            ("SoAChunked", "CPU"),
+            ("SoAChunked", "GPU_UNIFIED"),
         ]:
             if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_{allocator}") is None:
                 print(f"no 1D {layout} {allocator} module: skipped")
@@ -271,7 +271,7 @@ class PolytropicClosureTest(unittest.TestCase):
                 self.assertLess(v, 1e-12, f"{layout} {allocator} {k}")
             compared += 1
         if compared == 0:
-            self.skipTest("no other 1D layout built (./mkn.py --layout AoSCMTS SoAVXChunked)")
+            self.skipTest("no other 1D layout built (./mkn.py --layout AoSCMTS SoAChunked)")
 
 
 if __name__ == "__main__":

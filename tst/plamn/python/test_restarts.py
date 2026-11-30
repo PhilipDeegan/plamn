@@ -247,8 +247,8 @@ class RestartsTest(unittest.TestCase):
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
     # the chunked layouts: their domains' gaps not written, laid out again after writing as when
-    #  loading (./mkn.py --layout SoAVXChunked AoS4SoAVXChunked, else skipped)
-    def chunked(self, layout="SoAVXChunked"):
+    #  loading (./mkn.py --layout SoAChunked AoS4SoAChunked, else skipped)
+    def chunked(self, layout="SoAChunked"):
         import importlib.util
 
         if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_CPU") is None:
@@ -264,11 +264,11 @@ class RestartsTest(unittest.TestCase):
         )
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
-    def test_one_level_aos4soavx_chunked(self):
-        self.run_both(steps=8, refinement_boxes={}, **self.chunked("AoS4SoAVXChunked"))
+    def test_one_level_aos4soa_chunked(self):
+        self.run_both(steps=8, refinement_boxes={}, **self.chunked("AoS4SoAChunked"))
 
-    def test_tagging_aos4soavx_chunked(self):
-        chunked = self.chunked("AoS4SoAVXChunked")
+    def test_tagging_aos4soa_chunked(self):
+        chunked = self.chunked("AoS4SoAChunked")
         first = self.run_both(steps=10, refinement="tagging", max_nbr_levels=3, **chunked)
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 

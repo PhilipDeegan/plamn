@@ -7,7 +7,7 @@
 //   dt <= cfl_particles * cell_jump * dx_d / max |v_d|    over the array's particles, per direction
 //
 // (cell_jump: core::particle_allowed_cell_jump, what the ghost widths are made for; a domain
-//  particle moving further throws, the cell jump limit). Gap slots (weight 0, SoAVXChunked) are
+//  particle moving further throws, the cell jump limit). Gap slots (weight 0, SoAChunked) are
 //  not particles: skipped. No particle, or at rest: no bound, max()
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"

@@ -1,7 +1,7 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOAVX_CHUNKED_EXPORTING
-#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOAVX_CHUNKED_EXPORTING
+#ifndef PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOA_CHUNKED_EXPORTING
+#define PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOA_CHUNKED_EXPORTING
 
-// AoS4SoAVXChunked (host): one pass over the particle structures, those staying compacted in
+// AoS4SoAChunked (host): one pass over the particle structures, those staying compacted in
 //  order, those moving appended to dst; the chunks' gaps (weight 0) never move, they are dropped
 //  with the rest of src's tail. Every operation ends in a resize, which unsorts: the offsets are
 //  rebuilt by the following on_moved / on_appended
@@ -18,9 +18,9 @@ namespace plamn::core
 {
 
 template<>
-struct ParticlesExporter<LayoutMode::AoS4SoAVXChunked, damn::AllocatorMode::CPU>
+struct ParticlesExporter<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::CPU>
 {
-    auto constexpr static layout_mode = LayoutMode::AoS4SoAVXChunked;
+    auto constexpr static layout_mode = LayoutMode::AoS4SoAChunked;
     auto constexpr static alloc_mode  = damn::AllocatorMode::CPU;
 
     template<typename Src, std::size_t dim>
@@ -112,4 +112,4 @@ private:
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOAVX_CHUNKED_EXPORTING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_AOS4SOA_CHUNKED_EXPORTING */

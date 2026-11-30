@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_AOS_TRANSPOSE_HPP
 #define PLAMN_CORE_DATA_PARTICLES_AOS_TRANSPOSE_HPP
 
-// 8 particles to and from SoAVX columns, an 8 x 8 transpose in AVX-512 registers, else per
+// 8 particles to and from SoA columns, an 8 x 8 transpose in AVX-512 registers, else per
 //  particle and field: doc/core/data/particles/aos_transpose.md
 
 #include "plamn/core/data/particles/particle.hpp"

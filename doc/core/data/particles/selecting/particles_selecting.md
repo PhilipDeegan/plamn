@@ -14,13 +14,13 @@ Each layout selects by what it knows of its cells (`ParticlesSelector<layout, al
 
 | Layout | Ranges |
 |---|---|
-| `SoAVXChunked`, `AoS4SoAVXChunked` | their per cell ranges (sorted arrays only: the offsets are stale once appended to, until the next sort) |
+| `SoAChunked`, `AoS4SoAChunked` | their per cell ranges (sorted arrays only: the offsets are stale once appended to, until the next sort) |
 | `AoSMapped` | its CellMap's per cell index lists, the box's cells only |
 
 Indexes that do not come as ranges (CellMap lists) are merged into runs of
 consecutive ones (`IndexRuns`), so callers copy whole ranges (a `memcpy` per range and column).
 
 Only the layouts that move particles between patches select (`amr/resources.hpp`, see
-[resources.md](../../../../amr/resources.md)): the sorted ones. Unsorted layouts (`AoS`, `SoAVX`),
+[resources.md](../../../../amr/resources.md)): the sorted ones. Unsorted layouts (`AoS`, `SoA`),
 used in tests and benchmarks, go through damn's default scan. Unified memory selects on the host,
 as the CPU does.

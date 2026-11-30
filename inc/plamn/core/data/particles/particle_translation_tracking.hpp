@@ -24,9 +24,7 @@ class Point;
 namespace plamn::core
 {
 
-// the move counters (gaps, arrivals, capacity) and local cell indexing common to PerCellVector,
-//  TileSetVector and PCTileSetVector. Not sync / move_check: they walk different index spaces
-//  per layout (per cell, per tile by a representative slot, wall cells over nested per cells)
+// the per cell move counters (gaps, arrivals, capacity) and local cell indexing of PerCellVector
 template<std::size_t dim, auto alloc_mode>
 class ParticleTranslationTracker
 {
@@ -99,7 +97,7 @@ protected:
 };
 
 
-// the spans' side: the views common to PerCellSpan, TileSetSpan and PCTileSetSpan. Not
+// the spans' side: PerCellSpan's views. Not
 //  cell_size_: PerCellSpan sizes through each cell's own vector
 template<std::size_t dim>
 class ParticleTranslationTrackerSpan
@@ -140,6 +138,8 @@ protected:
         lobox_t local_ghost_box;
     };
 
+    ParticleTranslationTrackerSpan() = default;
+
     ParticleTranslationTrackerSpan(Init const& init)
         : gaps_{init.gaps}
         , gap_idx_{init.gap_idx}
@@ -156,7 +156,7 @@ protected:
     damn::core::NdArrayView<dim, mkn::kul::Span<std::size_t, damn::core::default_span_size_t>>
         gaps_;
     damn::core::NdArrayView<dim, SIZE_T> gap_idx_, add_into_, cap_, left_;
-    std::size_t size_;
+    std::size_t size_ = 0;
 
     damn::core::Box<int, dim> box_, ghost_box_;
     lobox_t local_ghost_box_;

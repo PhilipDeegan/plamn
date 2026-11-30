@@ -151,10 +151,10 @@ void append(ParticleResource<Particles, gw>& r, typename Particles::value_type p
     r.particles->emplace_back(particle);
 }
 
-// SoAVX, SoAVXChunked (host memory): moved column by column, the bytes: doc/amr/resources.md
+// SoA, SoAChunked (host memory): moved column by column, the bytes: doc/amr/resources.md
 template<typename Particles>
 concept ParticleColumns = core::HasComponents<std::remove_const_t<Particles>>
-                          and Particles::layout_mode == core::LayoutMode::SoAVXChunked;
+                          and Particles::layout_mode == core::LayoutMode::SoAChunked;
 
 namespace detail
 {
@@ -237,7 +237,7 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
     at += sizeof(n);
     if (n == 0)
         return;
-    if constexpr (Particles::layout_mode == core::LayoutMode::SoAVXChunked)
+    if constexpr (Particles::layout_mode == core::LayoutMode::SoAChunked)
         if (particles.sorted() and particles.has_slack())
         { // into their chunks' gaps, one at a time: a particle from each component's stream
             auto constexpr dim      = Particles::dimension;
@@ -288,7 +288,7 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
                        damn::core::Point<int, Particles::dimension> const& shift)
 {
     bool const same = static_cast<void const*>(src.particles) == dst.particles;
-    if constexpr (Particles::layout_mode == core::LayoutMode::SoAVXChunked)
+    if constexpr (Particles::layout_mode == core::LayoutMode::SoAChunked)
         if (!same and dst.particles->sorted() and dst.particles->has_slack())
         { // into their chunks' gaps
             detail::for_each_selected(
@@ -365,12 +365,12 @@ std::vector<typename Particles::value_type> read_items(ParticleResource<Particle
     return out;
 }
 
-// AoSMapped, AoS4SoAVXChunked (host memory): moved as whole structures, the bytes:
+// AoSMapped, AoS4SoAChunked (host memory): moved as whole structures, the bytes:
 //  doc/amr/resources.md
 template<typename Particles>
 concept ParticleStructs
     = mkn::kul::any_in(std::remove_const_t<Particles>::layout_mode, core::LayoutMode::AoSMapped,
-                       core::LayoutMode::AoS4SoAVXChunked);
+                       core::LayoutMode::AoS4SoAChunked);
 
 namespace detail
 {

@@ -26,7 +26,7 @@ within the summation order.
 E and B are uniform: the push is the same whichever patch holds a particle, within rounding (the
 interpolation weights come from patch local indexes). Every layout picks its updater
 (`ParticlesSynchronisedMoverFor_t`): AoSMapped serial, AoS flat parallel, AoSCMTS tiled parallel;
-on a GPU also AoSPCTS and SoAVX in unified memory, updated on the device.
+on a GPU also AoSPCTS and SoA in unified memory, updated on the device.
 
 Crossing particles (`CrossingTest`): every cell's 3^dim - 1 particles (2, 8, 26) at its centre,
 each moving to a different neighbour cell's centre in one push, no E or B. Each patch's domain,

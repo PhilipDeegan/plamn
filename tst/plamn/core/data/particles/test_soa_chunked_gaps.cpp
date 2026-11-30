@@ -1,5 +1,5 @@
 // chunks per cell with free slots between them, so particles change cells without a full sort
-// (PLAMN_GAPS_LAYOUT: the layout, default SoAVXChunked). Cells are changed by hand, as a push
+// (PLAMN_GAPS_LAYOUT: the layout, default SoAChunked). Cells are changed by hand, as a push
 // would, then resettle() puts the particles back in their cells' chunks
 //
 // every particle's weight is its id (1, 2, ...): after each operation, each chunk must hold the
@@ -28,30 +28,30 @@
 #include <vector>
 
 #ifndef PLAMN_GAPS_LAYOUT
-#define PLAMN_GAPS_LAYOUT SoAVXChunked
+#define PLAMN_GAPS_LAYOUT SoAChunked
 #endif
 
 namespace plamn::core
 {
-// slot i's cell, writable: a column's (SoAVX) or the particle's (AoS)
+// slot i's cell, writable: a column's (SoA) or the particle's (AoS)
 template<typename Particles_t>
-    requires(is_soavx(Particles_t::layout_mode))
+    requires(is_soa(Particles_t::layout_mode))
 int& cell_ref(Particles_t& ps, std::size_t const i, std::size_t const d)
 {
     return components(ps).iCell[d][i];
 }
 template<typename Particles_t>
-    requires(!is_soavx(Particles_t::layout_mode))
+    requires(!is_soa(Particles_t::layout_mode))
 int& cell_ref(Particles_t& ps, std::size_t const i, std::size_t const d)
 {
-    return ps.iCell(i)[d];
+    return ps[i].iCell()[d];
 }
 
 template<std::size_t dim_>
 struct GapsTest : public ::testing::Test
 {
     auto constexpr static dim  = dim_;
-    auto constexpr static opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAVXChunked};
+    auto constexpr static opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAChunked};
     using Layout_t             = PLAMN_Types<opts>::Hybrid::Layout_t;
     using Chunked_t            = Particles<ParticlesOptions{dim, LayoutMode::PLAMN_GAPS_LAYOUT}>;
     using Box_t                = damn::core::Box<int, dim>;
@@ -113,10 +113,11 @@ struct GapsTest : public ::testing::Test
             for (std::size_t i = start; i < start + size; ++i)
             {
                 in_chunk[i] = true;
-                EXPECT_GT(ps.weight(i), 0) << when << ": a gap in a chunk";
-                ids.insert(ps.weight(i));
+                EXPECT_GT(ps.copy(i).weight(), 0) << when << ": a gap in a chunk";
+                ids.insert(ps.copy(i).weight());
                 for (std::size_t d = 0; d < dim; ++d)
-                    EXPECT_EQ(ps.iCell(i)[d], cell[d]) << when << ": a particle in another cell";
+                    EXPECT_EQ(ps.copy(i).iCell()[d], cell[d])
+                        << when << ": a particle in another cell";
             }
             EXPECT_EQ(ids, expected) << when << ": cell " << cell[0];
             particles += size;
@@ -126,7 +127,8 @@ struct GapsTest : public ::testing::Test
         {
             if (!in_chunk[i])
             {
-                EXPECT_EQ(ps.weight(i), 0) << when << ": a particle outside the chunks, slot " << i;
+                EXPECT_EQ(ps.copy(i).weight(), 0)
+                    << when << ": a particle outside the chunks, slot " << i;
             }
         }
     }
@@ -139,15 +141,15 @@ struct GapsTest : public ::testing::Test
         std::uniform_int_distribution<int> step(0, 1);
         std::set<std::size_t> slots;
         while (slots.size() < n)
-            if (auto const i = any(rng); ps.weight(i) != 0)
+            if (auto const i = any(rng); ps.copy(i).weight() != 0)
                 slots.insert(i);
         ps.begin_crossers();
         for (auto const i : slots)
         {
-            auto const from = ps.iCell(i);
+            auto const from = ps.copy(i).iCell();
             auto const d    = std::uniform_int_distribution<std::size_t>(0, dim - 1)(rng);
             cell_ref(ps, i, d) += step(rng) ? 1 : -1;
-            where[ps.weight(i)] = ps.iCell(i);
+            where[ps.copy(i).weight()] = ps.copy(i).iCell();
             ps.add_crosser(i, from);
         }
     }
@@ -160,17 +162,17 @@ struct GapsTest : public ::testing::Test
         for (std::size_t k = 0; k < n;)
         {
             auto const i = any(rng);
-            if (ps.weight(i) == 0)
+            if (ps.copy(i).weight() == 0)
                 continue;
             auto const d = std::uniform_int_distribution<std::size_t>(0, dim - 1)(rng);
             cell_ref(ps, i, d) += step(rng) ? 1 : -1;
-            where[ps.weight(i)] = ps.iCell(i);
+            where[ps.copy(i).weight()] = ps.copy(i).iCell();
             ++k;
         }
     }
 };
 
-// a recorded resettle (SoAVXChunked::resettle from the push's crossings): the same particles
+// a recorded resettle (SoAChunked::resettle from the push's crossings): the same particles
 //  in the same chunks as the scan, rounds of moves with the slots recorded as the push does
 template<typename Test>
 void recorded_rounds(Test& t, std::size_t const rounds, std::size_t const moves)
@@ -362,7 +364,7 @@ TEST_F(Gaps2D, aMoveAlongXUsesTheGapsOfAChunkARowAway)
     for (std::size_t i = start; i < start + room; ++i)
     {
         cell_ref(ps, i, 0)         = 5;
-        where[ps.weight(i)]        = ps.iCell(i);
+        where[ps.copy(i).weight()] = ps.copy(i).iCell();
     }
     EXPECT_FALSE(ps.resettle(box, [](auto const&) { FAIL() << "nothing leaves the box"; }));
     expect_consistent(ps, "moved along x");
@@ -374,7 +376,7 @@ TEST_F(Gaps2D, aMoveAlongXUsesTheGapsOfAChunkARowAway)
     {
         auto const [s2, n2]         = ps.cell_range(Cell_t{4, 4});
         cell_ref(ps, s2, 0)         = 5;
-        where[ps.weight(s2)]        = ps.iCell(s2);
+        where[ps.copy(s2).weight()] = ps.copy(s2).iCell();
         sorts += ps.resettle(box, [](auto const&) {});
         expect_consistent(ps, "move " + std::to_string(++slid));
     }
@@ -434,7 +436,8 @@ TEST_P(Gaps2DWeights, borderArrivalsSortLessWithBorderWeight)
         // as many leave: border cells' particles out of the box
         std::size_t left = 0;
         for (std::size_t i = 0; i < ps.size() and left < 20; ++i)
-            if (ps.weight(i) != 0 and ps.iCell(i)[0] == (left % 2 ? box.lower[0] : box.upper[0]))
+            if (ps.copy(i).weight() != 0
+                and ps.copy(i).iCell()[0] == (left % 2 ? box.lower[0] : box.upper[0]))
             {
                 cell_ref(ps, i, 0) += left % 2 ? -1 : 1;
                 ++left;
@@ -535,12 +538,12 @@ TEST_P(Gaps3DMotion, bulkMotion)
         std::uniform_int_distribution<std::size_t> any(0, ps.size() - 1);
         std::set<std::size_t> chosen;
         while (chosen.size() < 1000)
-            if (auto const i = any(rng); ps.weight(i) != 0)
+            if (auto const i = any(rng); ps.copy(i).weight() != 0)
                 chosen.insert(i);
         for (auto const i : chosen)
         {
             cell_ref(ps, i, dir) += 1;
-            where[ps.weight(i)] = ps.iCell(i);
+            where[ps.copy(i).weight()] = ps.copy(i).iCell();
         }
         std::vector<Particle<3>> out;
         sorts += ps.resettle(box, [&](auto const& p) { out.push_back(p); });

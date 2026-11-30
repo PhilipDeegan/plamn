@@ -16,7 +16,6 @@
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 
 
-
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 #include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
 #include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
@@ -96,7 +95,6 @@ Return bz(Param x)
     return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
         std::vector<double>(x.size(), 0));
 }
-
 
 
 std::size_t nbrPartPerCell = 1000;
@@ -183,8 +181,6 @@ plamn::initializer::Dict createDict()
 static auto init_dict = createDict();
 
 
-
-
 template<auto opts_>
 struct TestParam
 {
@@ -245,7 +241,6 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
             auto particleInitializer = ParticleInitializerFactory::create(info, pop.name());
             particleInitializer->loadParticles(pop.domainParticles(), layout);
             EXPECT_GT(pop.domainParticles().size(), 0ull);
-            // particles_domain_is_valid(pop.domainParticles(), layout.cells);
         }
         assert(no_nans(ions.velocity()(Component::X)));
 
@@ -272,7 +267,6 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
                 auto& levelGhostPartNew = pop.levelGhostParticlesNew();
                 auto& levelGhostPart    = pop.levelGhostParticles();
                 auto& patchGhostPart    = pop.patchGhostParticles();
-
 
 
                 // the first particle_ghost_width domain cells, copied into the as many ghost
@@ -312,7 +306,6 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         ions.computeBulkVelocity();
         assert(no_nans(ions.velocity()(Component::X)));
     } // end Ctor
-
 
 
     using Patch = test::HybridPatch<Ions, UsableElectromag_t>;
@@ -382,7 +375,6 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     }
 
 
-
     void checkMomentsHaveEvolved(auto const& ionsBufferCpy)
     {
         auto& populations = this->ions.getRunTimeResourcesViewList();
@@ -416,11 +408,9 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         };
 
         auto check = [&](auto const& newField, auto const& og) {
-            // assert(no_nans(newField));
             assert(no_nans(og));
             auto const& originalField = reduce_single(og);
             nonZero(newField, newField.name() + ":new");
-            // nonZero(originalField, "originalField");
             for (auto ix = ix0; ix <= ix1; ++ix)
             {
                 auto evolution = std::abs(newField(ix) - originalField(ix));
@@ -451,7 +441,6 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         check(reduce_single(ions.velocity()(Component::Y)), ionsBufferCpy.velocity()(Component::Y));
         check(reduce_single(ions.velocity()(Component::Z)), ionsBufferCpy.velocity()(Component::Z));
     }
-
 
 
     void checkDensityIsAsPrescribed()
@@ -515,15 +504,11 @@ using Permutations = ::testing::Types<
 TYPED_TEST_SUITE(ParticlesSynchronisedMoverTest, Permutations, );
 
 
-
-
 TYPED_TEST(ParticlesSynchronisedMoverTest, ionUpdaterTakesPusherParamsFromDictAtConstruction)
 {
     EXPECT_NO_THROW(
         (typename ParticlesSynchronisedMoverTest<TypeParam>::ParticlesSynchronisedMover_t{}));
 }
-
-
 
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, loadsDomainPatchAndLevelGhostParticles)
@@ -546,8 +531,6 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, loadsDomainPatchAndLevelGhostParticle
         }
     }
 }
-
-
 
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, loadsLevelGhostParticlesOnLeftGhostArea)
@@ -577,8 +560,6 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, loadsLevelGhostParticlesOnLeftGhostAr
 }
 
 
-
-
 TYPED_TEST(ParticlesSynchronisedMoverTest, particlesUntouchedInMomentOnlyMode)
 {
     auto ionsBufferCpy = this->ions;
@@ -599,12 +580,12 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, particlesUntouchedInMomentOnlyMode)
         EXPECT_EQ(cpy.size(), original.size());
         for (std::size_t iPart = 0; iPart < original.size(); ++iPart)
         {
-            EXPECT_EQ(cpy.iCell(iPart)[0], original.iCell(iPart)[0]);
+            EXPECT_EQ(cpy[iPart].iCell()[0], original[iPart].iCell()[0]);
 
-            EXPECT_DOUBLE_EQ(cpy.delta(iPart)[0], original.delta(iPart)[0]);
+            EXPECT_DOUBLE_EQ(cpy[iPart].delta()[0], original[iPart].delta()[0]);
             for (std::size_t iDir = 0; iDir < 3; ++iDir)
             {
-                EXPECT_DOUBLE_EQ(cpy.v(iPart)[iDir], original.v(iPart)[iDir]);
+                EXPECT_DOUBLE_EQ(cpy[iPart].v()[iDir], original[iPart].v()[iDir]);
             }
         }
     };
@@ -619,33 +600,6 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, particlesUntouchedInMomentOnlyMode)
     checkIsUnTouched(populations[1].levelGhostParticlesOld(), cpy_pops[1].levelGhostParticlesOld());
     checkIsUnTouched(populations[1].levelGhostParticlesNew(), cpy_pops[1].levelGhostParticlesNew());
 }
-
-
-
-
-// TYPED_TEST(ParticlesSynchronisedMoverTest, particlesAreChangedInParticlesAndMomentsMode)
-//{
-//    typename ParticlesSynchronisedMoverTest<TypeParam>::ParticlesSynchronisedMover_t
-//    ionUpdater{init_dict["simulation"]["pusher"]};
-//
-//    IonsBuffers ionsBufferCpy{this->ionsBuffers, this->layout};
-//
-//    ionUpdater.updatePopulations(this->ions, this->EM, this->boxing, this->dt,
-//                                 UpdaterMode::particles_and_moments);
-//
-//    this->fillIonsMomentsGhosts();
-//
-//    this->ions.update();
-//
-//    auto& populations = this->ions.getRunTimeResourcesViewList();
-//
-//    EXPECT_NE(ionsBufferCpy.protonDomain.size(), populations[0].domainParticles().size());
-//    EXPECT_NE(ionsBufferCpy.alphaDomain.size(), populations[1].domainParticles().size());
-//
-//    // cannot think of anything else to check than checking that the number of particles
-//    // in the domain have changed after them having been pushed.
-//}
-
 
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInParticlesAndMomentsMode)
@@ -666,13 +620,10 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInParticlesAndMoment
 
     this->ions.update();
 
-    // assert(no_nans(this->ions.velocity()(Component::X)));
 
     this->checkMomentsHaveEvolved(ionsBufferCpy);
     this->checkDensityIsAsPrescribed();
 }
-
-
 
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInMomentsOnlyMode)
@@ -690,7 +641,6 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInMomentsOnlyMode)
     this->checkMomentsHaveEvolved(ionsBufferCpy);
     this->checkDensityIsAsPrescribed();
 }
-
 
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, thatNoNaNsExistOnPhysicalNodesMoments)
@@ -787,8 +737,6 @@ void populate_particles(auto& ions, Layout& layout)
         pop.levelGhostParticles().check();
     }
 }
-
-
 
 
 // Ownership: a patch owns its domain's cells, level ghosts entering them become its domain.
@@ -953,7 +901,6 @@ using OwnershipPermutations = ::testing::Types<
 TYPED_TEST_SUITE(ParticlesSynchronisedMoverOwnershipTest, OwnershipPermutations, );
 
 
-
 TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostEnteringOwnedCellIsExported)
 {
     this->checkLevelGhostExport();
@@ -974,101 +921,6 @@ TYPED_TEST(ParticlesSynchronisedMoverOwnershipTest, levelGhostsPushedPastTheGhos
 {
     this->checkLevelGhostsPastTheGhostBoxAreDropped(2.0); // the most Boris allows
 }
-
-
-
-// TYPED_TEST(ParticlesSynchronisedMoverTest, hardCodedRegressionTest0)
-// {
-//     using ParticlesSynchronisedMover      = TestFixture::ParticlesSynchronisedMover;
-//     auto constexpr dim    = TestFixture::dim;
-//     auto constexpr interp = TestFixture::interp_order;
-
-//     std::array<double, 3> expectations
-//         = {199.99999999999889, 199.99999999999659, 199.99999999999673};
-
-//     populate_particles(this->ions, this->layout);
-
-//     for (auto& pop : this->ions)
-//     {
-//         EXPECT_EQ(pop.domainParticles().size(), 100 * nbrPartPerCell);
-//         EXPECT_EQ(pop.levelGhostParticles().size(), 2 * nbrPartPerCell);
-//         EXPECT_EQ(pop.patchGhostParticles().size(), 0);
-//     }
-
-//     ParticlesSynchronisedMover ionUpdater{};
-//     this->update(ionUpdater, UpdaterMode::domain_only);
-
-//     std::int64_t icellSum = 0;
-//     double densitySum = 0, fluxXSum = 0, fluxYSum = 0, fluxZSum = 0;
-//     for (auto& pop : this->ions)
-//     {
-//         densitySum += plamn::core::sum(reduce(pop.density()));
-//         fluxXSum += plamn::core::sum(reduce(pop.flux()[0]));
-//         fluxYSum += plamn::core::sum(reduce(pop.flux()[1]));
-//         fluxZSum += plamn::core::sum(reduce(pop.flux()[2]));
-//         per_particle(pop.domainParticles(),
-//                      [&](Particle<dim>& p) { icellSum += plamn::core::sum(p.iCell()); });
-//     }
-
-//     EXPECT_EQ(icellSum, 9900000);
-//     EXPECT_DOUBLE_EQ(densitySum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxXSum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxYSum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxZSum, expectations[interp - 1]);
-// }
-
-
-
-// TYPED_TEST(ParticlesSynchronisedMoverTest, hardCodedRegressionTest1)
-// {
-//     using ParticlesSynchronisedMover      = TestFixture::ParticlesSynchronisedMover;
-//     auto constexpr dim    = TestFixture::dim;
-//     auto constexpr interp = TestFixture::interp_order;
-
-//     std::array<double, 3> expectations
-//         = {199.99999999999889, 199.99999999999659, 199.99999999999673};
-
-//     populate_particles(this->ions, this->layout);
-
-//     double deltaSum = 0;
-//     for (auto& pop : this->ions)
-//     {
-//         EXPECT_EQ(pop.domainParticles().size(), 100 * nbrPartPerCell);
-//         EXPECT_EQ(pop.levelGhostParticles().size(), 2 * nbrPartPerCell);
-//         EXPECT_EQ(pop.patchGhostParticles().size(), 0);
-//         per_particle(pop.domainParticles(),
-//                      [&](Particle<dim>& p) { deltaSum += plamn::core::sum(p.delta()); });
-//     }
-//     EXPECT_DOUBLE_EQ(deltaSum, 103333.29999993632);
-
-//     ParticlesSynchronisedMover ionUpdater{};
-//     this->update(ionUpdater, UpdaterMode::all);
-
-//     std::size_t icellSum = 0, pCount = 0;
-//     deltaSum          = 0;
-//     double densitySum = 0, fluxXSum = 0, fluxYSum = 0, fluxZSum = 0;
-//     for (auto& pop : this->ions)
-//     {
-//         densitySum += plamn::core::sum(reduce(pop.density()));
-//         fluxXSum += plamn::core::sum(reduce(pop.flux()[0]));
-//         fluxYSum += plamn::core::sum(reduce(pop.flux()[1]));
-//         fluxZSum += plamn::core::sum(reduce(pop.flux()[2]));
-//         per_particle(pop.domainParticles(),
-//                      [&](Particle<dim>& p) { deltaSum += plamn::core::sum(p.delta()); });
-//         per_particle(pop.domainParticles(),
-//                      [&](Particle<dim>& p) { icellSum += plamn::core::sum(p.iCell()); });
-//         pCount += pop.domainParticles().size();
-//     }
-
-//     EXPECT_EQ(pCount, 200000);
-//     EXPECT_EQ(icellSum, 9900000);
-//     EXPECT_DOUBLE_EQ(deltaSum, 123333.30000002828);
-//     EXPECT_DOUBLE_EQ(densitySum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxXSum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxYSum, expectations[interp - 1]);
-//     EXPECT_DOUBLE_EQ(fluxZSum, expectations[interp - 1]);
-// }
-
 
 
 } // namespace plamn::core

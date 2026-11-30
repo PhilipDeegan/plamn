@@ -164,10 +164,9 @@ struct MoveParticles<LayoutMode::AoSCMTS>
     {
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
-        for (auto& tile : particles())
+        for (std::uint32_t tile_idx = 0; tile_idx < particles().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
-            auto const tile_cell = particles.local_cell(tile.lower);
+            auto& tile_particles = particles()[tile_idx]();
             auto const n         = tile_particles.size();
             for (std::size_t i = 0; i < n; ++i)
             {
@@ -176,7 +175,7 @@ struct MoveParticles<LayoutMode::AoSCMTS>
                 auto const newcell = add_icell(oldcell, offsets[counter % offsets.size()]);
                 ++counter;
                 p.iCell() = newcell;
-                TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                 particles.template move_check<ParticleType::Domain>(pt, i, p);
             }
         }
@@ -200,7 +199,7 @@ struct MoveParticles<LayoutMode::AoSTS>
             {
                 auto& p              = tile_particles[i];
                 auto const oldcell   = p.iCell();
-                auto const tile_cell = particles.local_tile_cell(oldcell);
+                auto const tile_idx  = particles.tile_of(oldcell);
                 auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
                 ++counter;
                 p.iCell() = newcell;
@@ -208,7 +207,7 @@ struct MoveParticles<LayoutMode::AoSTS>
                 // leavers stay put in their tile with a ghost iCell
                 if (isIn(newcell, particles.box()))
                 {
-                    TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                    TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                     particles.template move_check<ParticleType::Domain>(pt, i, p);
                 }
             }
@@ -220,7 +219,7 @@ struct MoveParticles<LayoutMode::AoSTS>
 template<>
 struct MoveParticles<LayoutMode::AoSPCTS>
 {
-    // registration goes through the span (move_check lives on PCTileSetSpan); the view's
+    // registration goes through the span (move_check lives on TileSetSpan); the view's
     // gap arrays alias the vector's, so on_moved() on the vector sees every registration
     template<typename Particles, typename Offsets>
     static void apply(Particles& particles, Offsets const& offsets)
@@ -228,9 +227,9 @@ struct MoveParticles<LayoutMode::AoSPCTS>
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
         auto view           = particles.view();
-        for (auto& tile : view())
+        for (std::uint32_t tile_idx = 0; tile_idx < view().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
+            auto& tile_particles = view()[tile_idx]();
             for_each_point(tile_particles.local_box(), [&](auto const& bix) {
                 auto& cell_particles = tile_particles(bix);
                 auto const n         = cell_particles.size();
@@ -238,11 +237,10 @@ struct MoveParticles<LayoutMode::AoSPCTS>
                 {
                     auto& p              = cell_particles[i];
                     auto const oldcell   = p.iCell();
-                    auto const tile_cell = view.local_tile_cell(oldcell);
                     auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     p.iCell() = newcell;
-                    TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                    TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                     view.template move_check<ParticleType::Domain>(pt, i, p);
                 }
             });
@@ -291,10 +289,9 @@ struct MoveLevelGhostParticles<LayoutMode::AoSCMTS>
     {
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
-        for (auto& tile : particles())
+        for (std::uint32_t tile_idx = 0; tile_idx < particles().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
-            auto const tile_cell = particles.local_cell(tile.lower);
+            auto& tile_particles = particles()[tile_idx]();
             auto const n         = tile_particles.size();
             for (std::size_t i = 0; i < n; ++i)
             {
@@ -304,7 +301,7 @@ struct MoveLevelGhostParticles<LayoutMode::AoSCMTS>
                 ++counter;
                 auto const pt
                     = make_particle_tracker<LayoutMode::AoSCMTS, ParticleType::LevelGhost, dim>(
-                        oldcell, tile_cell);
+                        oldcell, tile_idx);
                 particles.template move_check<ParticleType::LevelGhost>(pt, i, p);
             }
         }
@@ -347,9 +344,9 @@ struct MoveLevelGhostParticles<LayoutMode::AoSPCTS>
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
         auto view           = particles.view();
-        for (auto& tile : view())
+        for (std::uint32_t tile_idx = 0; tile_idx < view().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
+            auto& tile_particles = view()[tile_idx]();
             for_each_point(tile_particles.local_box(), [&](auto const& bix) {
                 auto& cell_particles = tile_particles(bix);
                 auto const n         = cell_particles.size();
@@ -357,12 +354,11 @@ struct MoveLevelGhostParticles<LayoutMode::AoSPCTS>
                 {
                     auto& p              = cell_particles[i];
                     auto const oldcell   = p.iCell();
-                    auto const tile_cell = view.local_tile_cell(oldcell);
                     p.iCell()            = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     auto const pt
                         = make_particle_tracker<LayoutMode::AoSPCTS, ParticleType::LevelGhost, dim>(
-                            oldcell, tile_cell);
+                            oldcell, tile_idx);
                     view.template move_check<ParticleType::LevelGhost>(pt, i, p);
                 }
             });
@@ -548,24 +544,24 @@ TYPED_TEST(LevelGhostSyncTest, test_level_ghost_move_sync_works)
 
 
 
-// SoAVXChunked's converters (it has no element iteration): AoS -> SoAVXChunked sorts, its
+// SoAChunked's converters (it has no element iteration): AoS -> SoAChunked sorts, its
 //  offsets give each cell's particles; back to AoS, cell by cell through them, the same particles
 template<typename Dim>
-struct SoAVXChunkedConvertingTest : public ::testing::Test
+struct SoAChunkedConvertingTest : public ::testing::Test
 {
 };
 using ChunkedDims_t
     = testing::Types<std::integral_constant<std::size_t, 1>, std::integral_constant<std::size_t, 2>,
                      std::integral_constant<std::size_t, 3>>;
-TYPED_TEST_SUITE(SoAVXChunkedConvertingTest, ChunkedDims_t, );
+TYPED_TEST_SUITE(SoAChunkedConvertingTest, ChunkedDims_t, );
 
-TYPED_TEST(SoAVXChunkedConvertingTest, roundTripKeepsParticlesAndOffsetsCountCells)
+TYPED_TEST(SoAChunkedConvertingTest, roundTripKeepsParticlesAndOffsetsCountCells)
 {
     auto constexpr dim  = TypeParam::value;
-    auto constexpr opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAVXChunked};
+    auto constexpr opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAChunked};
     using Layout_t      = PLAMN_Types<opts>::Hybrid::Layout_t;
     using AoS_t         = ParticlesAoS<dim>;
-    using Chunked_t     = Particles<ParticlesOptions{dim, LayoutMode::SoAVXChunked}>;
+    using Chunked_t     = Particles<ParticlesOptions{dim, LayoutMode::SoAChunked}>;
 
     Layout_t const layout = *TestLayout<Layout_t>{std::uint32_t{6}};
     auto aos              = make_particles<AoS_t>(layout);
@@ -595,11 +591,11 @@ TYPED_TEST(SoAVXChunkedConvertingTest, roundTripKeepsParticlesAndOffsetsCountCel
 }
 
 
-// SoAVX's exporting partitions column by column, stable: move_in_domain gives dst the domain's
+// SoA's exporting partitions column by column, stable: move_in_domain gives dst the domain's
 //  particles and leaves src the others, delete_particles_not_in keeps the domain's, each in their
 //  order (std::stable_partition's), every column moved with its particle (weight: the id)
 template<typename Param>
-struct SoAVXExportingTest : public ::testing::Test
+struct SoAExportingTest : public ::testing::Test
 {
 };
 template<std::size_t dim_, auto alloc_mode_>
@@ -617,16 +613,16 @@ using ExportParams_t = testing::Types<ExportParam<1, damn::AllocatorMode::CPU>,
                                       ExportParam<3, damn::AllocatorMode::GPU_UNIFIED>
 #endif
                                       >;
-TYPED_TEST_SUITE(SoAVXExportingTest, ExportParams_t, );
+TYPED_TEST_SUITE(SoAExportingTest, ExportParams_t, );
 
-TYPED_TEST(SoAVXExportingTest, partitionsAreStableAndMoveWholeParticles)
+TYPED_TEST(SoAExportingTest, partitionsAreStableAndMoveWholeParticles)
 {
     auto constexpr dim  = TypeParam::dim;
     auto constexpr opts = SimOpts{.dimension = dim};
     using Layout_t      = PLAMN_Types<opts>::Hybrid::Layout_t;
     using AoS_t         = ParticlesAoS<dim>;
-    using SoAVX_t       = Particles<ParticlesOptions{
-        .dim = dim, .layout_mode = LayoutMode::SoAVX, .alloc_mode = TypeParam::alloc_mode}>;
+    using SoA_t         = Particles<ParticlesOptions{
+        .dim = dim, .layout_mode = LayoutMode::SoA, .alloc_mode = TypeParam::alloc_mode}>;
 
     Layout_t const layout = *TestLayout<Layout_t>{std::uint32_t{5}};
     auto aos              = make_particles<AoS_t>(layout);
@@ -637,7 +633,7 @@ TYPED_TEST(SoAVXExportingTest, partitionsAreStableAndMoveWholeParticles)
 
     std::size_t const n = aos.size();
     ASSERT_GT(n, 0u);
-    SoAVX_t src = make_particles<SoAVX_t>(layout);
+    SoA_t src = make_particles<SoA_t>(layout);
     src.resize(n);
     std::vector<std::size_t> in, out; // ids, in order
     for (std::size_t i = 0; i < n; ++i)
@@ -668,13 +664,13 @@ TYPED_TEST(SoAVXExportingTest, partitionsAreStableAndMoveWholeParticles)
         }
     };
 
-    SoAVX_t kept = src;
-    SoAVX_t dst  = make_particles<SoAVX_t>(layout);
+    SoA_t kept = src;
+    SoA_t dst  = make_particles<SoA_t>(layout);
     move_in_domain(dst, kept, layout.cells);
     check(dst, in, "move_in_domain dst");
     check(kept, out, "move_in_domain src");
 
-    SoAVX_t domain = src;
+    SoA_t domain = src;
     delete_particles_not_in(domain, layout.cells);
     check(domain, in, "delete_particles_not_in");
 }

@@ -1,7 +1,7 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_CHUNKED_APPENDING
-#define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_CHUNKED_APPENDING
+#ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_CHUNKED_APPENDING
+#define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_CHUNKED_APPENDING
 
-// SoAVXChunked from / to AoS (pack and refine staging) and itself, one particle at a time,
+// SoAChunked from / to AoS (pack and refine staging) and itself, one particle at a time,
 //  GPU_UNIFIED on the host. The destination's offsets are rebuilt by the caller's on_appended
 
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -15,8 +15,7 @@ template<auto src_layout_mde, auto src_alloc_mde, auto dst_layout_mde, auto dst_
 struct ParticlesAppender;
 
 template<typename Src, typename Dst>
-void append_soavx_chunked(Src const& src, Dst& dst, std::size_t const start,
-                          std::size_t const end)
+void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::size_t const end)
 {
     // refine streams in small chunks on top of reserve_flat's average case estimate: an exact
     //  reserve per chunk reallocates and copies every column each time (quadratic, and on
@@ -25,19 +24,19 @@ void append_soavx_chunked(Src const& src, Dst& dst, std::size_t const start,
     if (auto const needed = dst.size() + end - start; needed > dst.capacity())
         dst.reserve(static_cast<std::size_t>(needed * over_alloc));
     for (std::size_t i = start; i < end; ++i)
-        if constexpr (is_soavx(Src::layout_mode)) // columns: a copy, no particle reference
+        if constexpr (is_soa(Src::layout_mode)) // columns: a copy, no particle reference
             dst.emplace_back(src.copy(i));
         else
             dst.emplace_back(src[i]);
 }
 
 template<auto src_alloc_mde, auto dst_alloc_mde>
-struct ParticlesAppender<LayoutMode::AoS, src_alloc_mde, LayoutMode::SoAVXChunked, dst_alloc_mde>
+struct ParticlesAppender<LayoutMode::AoS, src_alloc_mde, LayoutMode::SoAChunked, dst_alloc_mde>
 {
     template<auto type, typename Src, typename Dst>
     void operator()(Src const& src, Dst& dst)
     {
-        append_soavx_chunked(src, dst, start, end);
+        append_soa_chunked(src, dst, start, end);
     }
 
     std::size_t const start;
@@ -45,13 +44,13 @@ struct ParticlesAppender<LayoutMode::AoS, src_alloc_mde, LayoutMode::SoAVXChunke
 };
 
 template<auto src_alloc_mde, auto dst_alloc_mde> // AoSMapped is AoS + CellMap: same per particle
-struct ParticlesAppender<LayoutMode::AoSMapped, src_alloc_mde, LayoutMode::SoAVXChunked,
+struct ParticlesAppender<LayoutMode::AoSMapped, src_alloc_mde, LayoutMode::SoAChunked,
                          dst_alloc_mde>
 {
     template<auto type, typename Src, typename Dst>
     void operator()(Src const& src, Dst& dst)
     {
-        append_soavx_chunked(src, dst, start, end);
+        append_soa_chunked(src, dst, start, end);
     }
 
     std::size_t const start;
@@ -59,13 +58,13 @@ struct ParticlesAppender<LayoutMode::AoSMapped, src_alloc_mde, LayoutMode::SoAVX
 };
 
 template<auto src_alloc_mde, auto dst_alloc_mde>
-struct ParticlesAppender<LayoutMode::SoAVXChunked, src_alloc_mde, LayoutMode::SoAVXChunked,
+struct ParticlesAppender<LayoutMode::SoAChunked, src_alloc_mde, LayoutMode::SoAChunked,
                          dst_alloc_mde>
 {
     template<auto type, typename Src, typename Dst>
     void operator()(Src const& src, Dst& dst)
     {
-        append_soavx_chunked(src, dst, start, end);
+        append_soa_chunked(src, dst, start, end);
     }
 
     std::size_t const start;
@@ -73,12 +72,12 @@ struct ParticlesAppender<LayoutMode::SoAVXChunked, src_alloc_mde, LayoutMode::So
 };
 
 template<auto src_alloc_mde, auto dst_alloc_mde>
-struct ParticlesAppender<LayoutMode::SoAVXChunked, src_alloc_mde, LayoutMode::AoS, dst_alloc_mde>
+struct ParticlesAppender<LayoutMode::SoAChunked, src_alloc_mde, LayoutMode::AoS, dst_alloc_mde>
 {
     template<auto type, typename Src, typename Dst>
     void operator()(Src const& src, Dst& dst)
     {
-        append_soavx_chunked(src, dst, start, end);
+        append_soa_chunked(src, dst, start, end);
     }
 
     std::size_t const start;
@@ -87,4 +86,4 @@ struct ParticlesAppender<LayoutMode::SoAVXChunked, src_alloc_mde, LayoutMode::Ao
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOAVX_CHUNKED_APPENDING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_SOA_CHUNKED_APPENDING */

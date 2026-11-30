@@ -31,12 +31,10 @@ constexpr int nbrPointsSupport(int const interpOrder)
 }
 
 
-
 template<std::size_t interpOrder>
 class Weighter
 {
 };
-
 
 
 template<>
@@ -50,7 +48,6 @@ public:
         weights[0] = 1. - weights[1];
     }
 
-    // template<typename... Args>
     inline void compute(auto&&... args) const DAMN_ALL
     {
         auto&& [pos, starts, weights] = std::forward_as_tuple(args...);
@@ -93,7 +90,6 @@ public:
 };
 
 
-
 template<>
 class Weighter<3>
 {
@@ -130,7 +126,6 @@ public:
 
         auto const& [index, coeff, weights] = std::forward_as_tuple(args...);
 
-        // auto const index = static_cast<double>(startIndex) - normalizedPos;
         auto const coef1 = 1. + 0.5 * index;
         auto const coef2 = index + 1;
         auto const coef3 = index + 2;
@@ -150,8 +145,6 @@ public:
 
     static constexpr int interp_order = 3;
 };
-
-
 
 
 // a field at a particle from precomputed start indices and weights
@@ -227,11 +220,9 @@ public:
             }
             fieldAtParticle += Yinterp * xWeights[ix];
         }
-        // assert(!std::isnan(fieldAtParticle));
         return fieldAtParticle;
     }
 };
-
 
 
 template<>
@@ -350,8 +341,6 @@ private:
 };
 
 
-
-
 template<typename Op>
 class ParticleToMesh<2, Op>
 {
@@ -415,8 +404,6 @@ private:
         }
     }
 };
-
-
 
 
 template<typename Op>
@@ -501,8 +488,6 @@ private:
 };
 
 
-
-
 /** \brief Interpolator is used to perform particle-mesh interpolations using
  * 1st, 2nd or 3rd order interpolation in 1D, 2D or 3D, on a given layout.
  */
@@ -535,7 +520,6 @@ protected:
         return centered_index_and_weights<centering>( //
             dual_startIndex_, dual_weights_, primal_startIndex_, primal_weights_);
     }
-
 
 
     template<auto centering>
@@ -591,7 +575,6 @@ public:
     //  primal, not per component
     DAMN_ALWAYS_INLINE auto m2p(auto const& particle, auto const& Em, auto const& layout) DAMN_ALL
     {
-        // using E_B_tuple = std::array<std::array<double, 3>, 2>;
         using E_B_tuple = std::tuple<std::array<double, 3>, std::array<double, 3>>;
         using Scalar    = HybridQuantity::Scalar;
 
@@ -618,53 +601,6 @@ public:
 
         return particle_EB;
     }
-
-
-
-
-    inline auto m2p(auto const& particles, auto const& Em, auto const& layout,
-                    std::size_t idx) DAMN_ALL
-    {
-        using E_B_tuple = std::tuple<std::array<double, 3>, std::array<double, 3>>;
-        using Scalar    = HybridQuantity::Scalar;
-
-        auto& iCell = particles.iCell(idx);
-        auto& delta = particles.delta(idx);
-        indexAndWeights_<QtyCentering::dual>(layout, iCell, delta);
-        indexAndWeights_<QtyCentering::primal>(layout, iCell, delta);
-
-        auto indexWeights = std::forward_as_tuple(dual_startIndex_, dual_weights_,
-                                                  primal_startIndex_, primal_weights_);
-
-        E_B_tuple particle_EB;
-        auto& [pE, pB]        = particle_EB;
-        auto& [pEx, pEy, pEz] = pE;
-        auto& [pBx, pBy, pBz] = pB;
-
-        auto& [Ex, Ey, Ez] = Em.E();
-        auto& [Bx, By, Bz] = Em.B();
-
-        pEx = meshToParticle<Scalar::Ex>(Ex, layout, indexWeights);
-        pEy = meshToParticle<Scalar::Ey>(Ey, layout, indexWeights);
-        pEz = meshToParticle<Scalar::Ez>(Ez, layout, indexWeights);
-        pBx = meshToParticle<Scalar::Bx>(Bx, layout, indexWeights);
-        pBy = meshToParticle<Scalar::By>(By, layout, indexWeights);
-        pBz = meshToParticle<Scalar::Bz>(Bz, layout, indexWeights);
-
-        // DAMN_LOG_LINE_SS(to_string_with_precision(pEx, 22)
-        //                   << " " << to_string_with_precision(pEz, 22) << " "
-        //                   << to_string_with_precision(pBx, 22) << " "
-        //                   << to_string_with_precision(pBz, 22));
-        return particle_EB;
-    }
-
-    inline auto operator()(auto& particles, auto const& Em, auto const& layout,
-                           std::size_t idx) DAMN_ALL
-    {
-        return m2p(particles, Em, layout, idx);
-    }
-
-
 
 
     template<typename VecField, typename Field>
@@ -736,7 +672,6 @@ public:
     }
 
 
-
     template<typename Particles, typename VecField, typename Layout, typename Field>
     inline void operator()(Particles const& particles, Field& particleDensity, VecField& flux,
                            Layout const& layout, double coef = 1.)
@@ -744,7 +679,7 @@ public:
     {
         DAMN_LOG_START(3, "ParticleToMesh::operator()");
 
-        // the SoA family's iterators are thrust's zip iterators (thrust on the host too, see
+        // SoA's iterators are thrust's zip iterators (thrust on the host too, see
         //  damn/core/def/detail/thrust.hpp)
         auto begin = particles.begin();
         auto end   = particles.end();
@@ -755,7 +690,6 @@ public:
 
         DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
     }
-
 
 
     /**

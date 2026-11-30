@@ -1,8 +1,8 @@
 // IWYU pragma: private, include "plamn/core/data/particles/converting/particles_converting.hpp"
-#ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CHUNKED_CONVERTING
-#define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CHUNKED_CONVERTING
+#ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING
+#define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING
 
-// SoAVXChunked (SoAVX sorted by cell, per cell offsets, see particles_soavx_chunked.hpp), CPU:
+// SoAChunked (SoA sorted by cell, per cell offsets, see mutators/chunked/soa.hpp), CPU:
 //
 //   from it   cell by cell through its offsets (the layout's order), a range at a time; while
 //             its offsets are stale (a change since the last sort()) in memory order instead
@@ -27,13 +27,13 @@ using enum damn::AllocatorMode;
 namespace detail
 {
     template<typename Dst, typename Src>
-    void soavx_chunked_into(Src const& src, Dst& out)
+    void soa_chunked_into(Src const& src, Dst& out)
     {
         out.reserve(out.size() + src.size());
         if (!src.sorted())
         {
             for (std::size_t i = 0; i < src.size(); ++i)
-                if (src.weight(i) != 0) // not a gap
+                if (src.weight()[i] != 0) // not a gap
                     out.emplace_back(src.copy(i));
             return;
         }
@@ -44,7 +44,7 @@ namespace detail
     }
 
     template<typename Dst, typename Src, typename Layout>
-    Dst into_soavx_chunked(Src const& src, Layout const& layout)
+    Dst into_soa_chunked(Src const& src, Layout const& layout)
     {
         auto out = make_particles<Dst>(layout);
         out.reserve(src.size());
@@ -58,31 +58,31 @@ namespace detail
 
 template<>
 template<typename Dst, typename Src, typename Layout>
-Dst ParticlesConverter<SoAVXChunked, CPU, AoS, CPU>::operator()( //
+Dst ParticlesConverter<SoAChunked, CPU, AoS, CPU>::operator()( //
     Src const& src, Layout const& layout)
 {
     auto out = make_particles<Dst>(layout);
-    detail::soavx_chunked_into(src, out);
+    detail::soa_chunked_into(src, out);
     assert(!src.sorted() or src.nbr_particles() == out.size()); // all in the chunks' shell
     return out;
 }
 
 template<>
 template<typename Dst, typename Src, typename Layout>
-Dst ParticlesConverter<AoS, CPU, SoAVXChunked, CPU>::operator()( //
+Dst ParticlesConverter<AoS, CPU, SoAChunked, CPU>::operator()( //
     Src const& src, Layout const& layout)
 {
-    return detail::into_soavx_chunked<Dst>(src, layout);
+    return detail::into_soa_chunked<Dst>(src, layout);
 }
 
 template<>
 template<typename Dst, typename Src, typename Layout>
-Dst ParticlesConverter<AoSMapped, CPU, SoAVXChunked, CPU>::operator()( //
+Dst ParticlesConverter<AoSMapped, CPU, SoAChunked, CPU>::operator()( //
     Src const& src, Layout const& layout)
 {
-    return detail::into_soavx_chunked<Dst>(src, layout);
+    return detail::into_soa_chunked<Dst>(src, layout);
 }
 
 } // namespace plamn::core
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOAVX_CHUNKED_CONVERTING */
+#endif /* PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING */

@@ -1,6 +1,6 @@
 # Device deposit bench
 
-`etc/bench/particles/bench_deposit_windows.cpp` times the deposit of one SoAVXChunked GPU_UNIFIED
+`etc/bench/particles/bench_deposit_windows.cpp` times the deposit of one SoAChunked GPU_UNIFIED
 patch's domain particles (density and the 3 flux components) in several ways, each checked
 against the simulator's deposit (max relative difference).
 
@@ -22,7 +22,7 @@ block's dynamic shared memory (`extern __shared__`, sized by the launch's `ds`).
 | `warp_win` | a warp per window of w^dim cells, its cells in turn | interp 1: registers, then the warp's own slice of shared memory (w > 1) or the fields (w = 1); interp > 1: the warp's slice | interp 1: plain adds into the slice, global per node; interp > 1: block among the warp's lanes, then global per node |
 | `blk_rs` | a block per window, a warp per cell | registers, then the window's nodes in shared memory | block per (cell, node, field), then global per node |
 
-A window is a box of cells. SoAVXChunked is sorted by cell (per cell `starts` / `sizes`), so a
+A window is a box of cells. SoAChunked is sorted by cell (per cell `starts` / `sizes`), so a
 window's particles are a set of cell ranges of the untiled array: every variant reads the same
 untiled particles and writes the same untiled patch fields (no tiled layout, no tile fields, no
 inner ghosts, no particle exchange between windows); a window only decides which block or warp

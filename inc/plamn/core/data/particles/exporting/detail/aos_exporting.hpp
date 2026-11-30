@@ -462,7 +462,7 @@ void ParticlesExporter<AoSTS, CPU>::delete_particles_in(Src& src, Boxes const& b
 
 
 
-// AoSCMTS: one flat cell-mapped array per tile, see MappedTileSetVector::erase_if
+// AoSCMTS: one flat cell-mapped array per tile, see TileSetVector::erase_if
 template<>
 template<typename Src, std::size_t dim>
 void ParticlesExporter<AoSCMTS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
@@ -665,7 +665,7 @@ void ParticlesExporter<AoSPCTS, CPU>::move_in_domain(Dst& dst, Src& src,
             auto& cell_parts = cps(bix);
             for (std::size_t i = cell_parts.size(); i-- > 0;)
             {
-                if (isIn(cell_parts.iCell(i), domain_box))
+                if (isIn(cell_parts[i].iCell(), domain_box))
                 {
                     dst.push_back(cell_parts[i]);
                     cell_parts.assign(cell_parts.size() - 1, i);
@@ -695,7 +695,7 @@ void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
             auto& cell_parts = cps(bix);
             for (std::size_t i = cell_parts.size(); i-- > 0;)
             {
-                auto const& icell = cell_parts.iCell(i);
+                auto const& icell = cell_parts[i].iCell();
                 for (auto const& ghost_layer : ghost_layer_boxes)
                 {
                     if (isIn(icell, ghost_layer))

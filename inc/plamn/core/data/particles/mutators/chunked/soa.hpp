@@ -1,12 +1,12 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_CHUNKED_HPP
-#define PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_CHUNKED_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP
 
-// SoAVXChunked: SoAVX sorted by cell, with per cell chunks (particles_chunked.hpp: the chunks'
+// SoAChunked: SoA sorted by cell, with per cell chunks (mutators/chunked.hpp: the chunks'
 //  bookkeeping), as AoSMapped is AoS + CellMap. The columns' part: slots moved and written column
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
-#include "plamn/core/data/particles/arrays/particles_soavx.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -31,20 +31,20 @@ namespace plamn::core
 {
 
 template<std::size_t dim>
-using SoAVXChunks = Chunks<dim>;
+using SoAChunks = Chunks<dim>;
 
 
 template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
-struct SoAVXChunkedSpan : public SoAVXSpan<dim, alloc_mode_, _const_>
+struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_>
 {
-    using Super = SoAVXSpan<dim, alloc_mode_, _const_>;
+    using Super = SoASpan<dim, alloc_mode_, _const_>;
     using box_t = damn::core::Box<int, dim>;
 
-    SoAVXChunkedSpan() = default;
+    SoAChunkedSpan() = default;
 
     template<typename Particles_t>
-    SoAVXChunkedSpan(Particles_t& particles)
-        requires(!std::is_same_v<std::remove_const_t<Particles_t>, SoAVXChunkedSpan>) // not copies
+    SoAChunkedSpan(Particles_t& particles)
+        requires(!std::is_same_v<std::remove_const_t<Particles_t>, SoAChunkedSpan>) // not copies
         : Super{particles, 0, particles.size()}
         , box_{particles.box()}
         , starts_{particles.starts_data()}
@@ -66,18 +66,17 @@ struct SoAVXChunkedSpan : public SoAVXSpan<dim, alloc_mode_, _const_>
 
 
 template<std::size_t dim, auto alloc_mode_>
-struct SoAVXChunkedVector
-    : public SoAVXVector<dim, alloc_mode_>,
-      public ChunkState<dim, SoAVXVector<dim, alloc_mode_>::template container_t>
+struct SoAChunkedVector : public SoAVector<dim, alloc_mode_>,
+                          public ChunkState<dim, SoAVector<dim, alloc_mode_>::template container_t>
 {
-    using Super  = SoAVXVector<dim, alloc_mode_>;
+    using Super  = SoAVector<dim, alloc_mode_>;
     using Chunks = ChunkState<dim, Super::template container_t>;
     using box_t  = damn::core::Box<int, dim>;
 
     template<typename T>
     using container_t = Super::template container_t<T>;
 
-    SoAVXChunkedVector(box_t const& box = {}, std::size_t const size = 0)
+    SoAChunkedVector(box_t const& box = {}, std::size_t const size = 0)
         : Super(size)
         , Chunks{box}
     {
@@ -90,19 +89,19 @@ struct SoAVXChunkedVector
 
 
 template<typename Super_>
-class SoAVXChunkedParticles
-    : public SoAVXParticles<Super_>,
-      public ChunkedOps<SoAVXChunkedParticles<Super_>, SoAVXParticles<Super_>::dimension,
-                        SoAVXParticles<Super_>::alloc_mode>
+class SoAChunkedParticles
+    : public SoAParticles<Super_>,
+      public ChunkedOps<SoAChunkedParticles<Super_>, SoAParticles<Super_>::dimension,
+                        SoAParticles<Super_>::alloc_mode>
 {
-    using Super = SoAVXParticles<Super_>;
-    using Ops   = ChunkedOps<SoAVXChunkedParticles<Super_>, Super::dimension, Super::alloc_mode>;
+    using Super = SoAParticles<Super_>;
+    using Ops   = ChunkedOps<SoAChunkedParticles<Super_>, Super::dimension, Super::alloc_mode>;
     friend Ops;
 
 public:
     auto static constexpr dimension    = Super::dimension;
     auto static constexpr alloc_mode   = Super::alloc_mode;
-    auto static constexpr layout_mode  = LayoutMode::SoAVXChunked;
+    auto static constexpr layout_mode  = LayoutMode::SoAChunked;
     auto static constexpr storage_mode = Super::storage_mode;
 
     using box_t = damn::core::Box<int, dimension>;
@@ -110,16 +109,16 @@ public:
     using Super::size;
 
     template<typename... Args>
-    SoAVXChunkedParticles(Args&&... args)
+    SoAChunkedParticles(Args&&... args)
         requires std::is_constructible_v<Super, Args&&...>
         : Super{std::forward<Args>(args)...}
     {
     }
 
-    SoAVXChunkedParticles(SoAVXChunkedParticles const&)            = default;
-    SoAVXChunkedParticles(SoAVXChunkedParticles&&)                 = default;
-    SoAVXChunkedParticles& operator=(SoAVXChunkedParticles const&) = default;
-    SoAVXChunkedParticles& operator=(SoAVXChunkedParticles&&)      = default;
+    SoAChunkedParticles(SoAChunkedParticles const&)            = default;
+    SoAChunkedParticles(SoAChunkedParticles&&)                 = default;
+    SoAChunkedParticles& operator=(SoAChunkedParticles const&) = default;
+    SoAChunkedParticles& operator=(SoAChunkedParticles&&)      = default;
 
     void resize(std::size_t const s)
         requires(storage_mode == StorageMode::VECTOR)
@@ -201,7 +200,7 @@ public:
 private:
     using Particle_t = Particle<dimension>;
 
-    // ChunkedOps' storage hooks (particles_chunked.hpp): the columns
+    // ChunkedOps' storage hooks (mutators/chunked.hpp): the columns
     double weight_at_(std::size_t const i) const { return this->weight_[i]; }
     void set_weight_(std::size_t const i, double const w) { this->weight_[i] = w; }
     std::array<int, dimension> cell_at_(std::size_t const i) const
@@ -330,10 +329,10 @@ private:
 
 
 template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVXChunkedVectorParticles = SoAVXChunkedParticles<SoAVXChunkedVector<dim, alloc_mode>>;
+using SoAChunkedVectorParticles = SoAChunkedParticles<SoAChunkedVector<dim, alloc_mode>>;
 
 
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_SOAVX_CHUNKED_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_CHUNKED_SOA_HPP */

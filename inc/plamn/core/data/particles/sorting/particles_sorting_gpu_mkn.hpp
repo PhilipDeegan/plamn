@@ -41,15 +41,6 @@ public:
                              return cf(a.iCell()) < cf(b.iCell());
                          });
         }
-        else if constexpr (Particles::layout_mode == LayoutMode::SoA)
-        {
-            auto it = SoAIteratorAdaptor::make(particles);
-            thrust::sort(thrust::device, it + l, it + r,
-                         [cf = cell_flattener] DAMN_ALL(auto const& a, auto const& b) {
-                             return cf(SoAIteratorAdaptor::iCell(a))
-                                    < cf(SoAIteratorAdaptor::iCell(b));
-                         });
-        }
         else if constexpr (Particles::layout_mode == LayoutMode::AoSTS)
         {
             // each tile on its own, l/r don't apply to tiles
@@ -94,14 +85,6 @@ public:
             auto ps = particles.view();
             thrust::sort(thrust::device, ps.begin() + l, ps.begin() + r, by_deltas());
         }
-        else if constexpr (Particles::layout_mode == LayoutMode::SoA)
-        {
-            auto it = SoAIteratorAdaptor::make(particles);
-            thrust::sort(thrust::device, it + l, it + r, [](auto const& a, auto const& b) -> bool {
-                return as_tuple(SoAIteratorAdaptor::delta(a))
-                       < as_tuple(SoAIteratorAdaptor::delta(b));
-            });
-        }
         else
             throw std::runtime_error("no impl");
     }
@@ -120,16 +103,6 @@ public:
                 auto& ps = particles(bix);
                 thrust::sort(thrust::device, ps.data(), ps.data() + ps.size(), by_deltas());
             });
-        else if constexpr (mkn::kul::any_in(Particles::layout_mode, SoAPC))
-            damn::core::for_each_point(particles.local_box(), [&](auto const& bix) {
-                auto& ps = particles(bix);
-                auto it  = SoAIteratorAdaptor::make(ps);
-                thrust::sort(thrust::device, it, it + ps.size(),
-                             [](auto const& a, auto const& b) -> bool {
-                                 return as_tuple(SoAIteratorAdaptor::delta(a))
-                                        < as_tuple(SoAIteratorAdaptor::delta(b));
-                             });
-            });
         else if constexpr (Particles::layout_mode == AoSTS)
             // tiles mix cells: one sort by (cell, delta) per tile keeps the cell order
             for (auto& tile : particles())
@@ -138,10 +111,6 @@ public:
                 thrust::sort(thrust::device, ps.data(), ps.data() + ps.size(),
                              by_cell_deltas(cell_flattener));
             }
-        else if constexpr (Particles::layout_mode == SoATS)
-        {
-            throw std::runtime_error("no impl");
-        }
         else
         {
             auto const end = particles.end();
@@ -168,7 +137,7 @@ public:
         auto fv = flats.data();
         damn::kernel::launch(flats.size(), [=, cf = cell_flattener] DAMN_ALL() {
             auto idx          = damn::kernel::idx() + l;
-            fv[damn::kernel::idx()] = cf(ps.iCell(idx));
+            fv[damn::kernel::idx()] = cf(ps[idx].iCell());
         });
         thrust::device_vector<int> indices(flats.size());
         thrust::sequence(indices.begin(), indices.end());
@@ -183,17 +152,6 @@ public:
     CellFlattener<box_t> cell_flattener{domain_box};
 };
 
-
-// template<typename Particles>
-// class ParticleSorter<AllocatorMode::GPU, /*impl = */ 0, Particles>
-// {
-// public:
-//     void operator()(std::int64_t /*l*/, std::int64_t /*r*/) { std::abort(); }
-
-//     void operator()() { (*this)(0, particles.size() - 1); }
-
-//     Particles& particles;
-// };
 
 } // namespace plamn::core::detail
 

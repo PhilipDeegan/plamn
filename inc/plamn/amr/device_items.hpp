@@ -1,7 +1,7 @@
 #ifndef PLAMN_AMR_DEVICE_ITEMS_HPP
 #define PLAMN_AMR_DEVICE_ITEMS_HPP
 
-// damn's device item hooks for unified memory SoAVXChunked particles: their columns, the cells
+// damn's device item hooks for unified memory SoAChunked particles: their columns, the cells
 //  their chunks: doc/amr/device_items.md
 
 #include "damn/core/def/damn_config.hpp"
@@ -10,7 +10,7 @@
 
 #include "damn/amr/copy.hpp" // damn::amr::DeviceItems (device_items.hpp, after copy.hpp)
 #include "plamn/amr/resources.hpp"
-#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/def.hpp"
 
@@ -24,7 +24,7 @@ namespace plamn::amr
 namespace detail
 {
     template<typename P>
-    bool constexpr is_device_chunked = P::layout_mode == core::LayoutMode::SoAVXChunked
+    bool constexpr is_device_chunked = P::layout_mode == core::LayoutMode::SoAChunked
                                        and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
 
     // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell)

@@ -214,7 +214,7 @@ public:
         return n;
     }
 
-    // an array's particles: SoAVXChunked's without its gaps (weight 0)
+    // an array's particles: SoAChunked's without its gaps (weight 0)
     MKN_KUL_FN_SIG_RET static std::size_t real_particles_(auto const& particles)
     {
         if constexpr (requires { particles.nbr_particles(); })
@@ -223,7 +223,7 @@ public:
                 return particles.nbr_particles();
             std::size_t n = 0;
             for (std::size_t i = 0; i < particles.size(); ++i)
-                n += particles.weight(i) != 0;
+                n += particles.copy(i).weight() != 0;
             return n;
         }
         else

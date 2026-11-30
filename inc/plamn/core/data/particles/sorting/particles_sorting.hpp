@@ -6,7 +6,7 @@
 #include "damn/core/logger.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/arrays/particles_soa_thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "phlop/timing/scope.hpp"
 
@@ -30,16 +30,12 @@ namespace plamn::core::detail
 {
 template<typename Particles>
 class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, /*impl = */ 0, Particles>;
-// template<typename Particles>
-// class ParticleSorter<alloc_mode::GPU, /*impl = */ 0, Particles>;
 } // namespace plamn::core::detail
 #endif
 
 
-
 namespace plamn::core
 {
-
 
 
 template<typename Particles, std::size_t impl = 0>
@@ -54,10 +50,7 @@ struct ParticlesSorter
         return true; //! any_in(Particles::layout_mode, AoSTS, SoATS);
     }
 
-    bool constexpr static is_cell_sortable()
-    {
-        return !mkn::kul::any_in(Particles::layout_mode, LM::AoSPC, LM::SoAPC, LM::AoSPCTS);
-    }
+    bool constexpr static is_cell_sortable() { return !is_per_cell(Particles::layout_mode); }
 
     auto constexpr static sortable      = is_sortable();
     auto constexpr static cell_sortable = is_cell_sortable();
@@ -80,8 +73,6 @@ struct ParticlesSorter
 };
 
 } // namespace plamn::core
-
-
 
 
 namespace plamn::core
@@ -110,12 +101,11 @@ auto& sort_particles(Particles_t&& ps, Box_t const& box)
         sorter.by_delta();
 
     using enum LayoutMode;
-    if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSPC, SoAPC))
+    if constexpr (mkn::kul::any_in(Particles::layout_mode, AoSPC))
         ps.reset_index_wrapper_map();
 
     return ps;
 }
-
 
 
 } // namespace plamn::core

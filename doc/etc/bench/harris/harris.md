@@ -8,7 +8,7 @@ setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMIN
 ```
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                            [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
-                           [--plamn-layouts AoSMapped SoAVXChunked] [--np N]
+                           [--plamn-layouts AoSMapped SoAChunked] [--np N]
 ```
 
 ## The runs
@@ -16,7 +16,7 @@ etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3
 One rank (or `--np N` under mpirun, a rank per core, rank 0 reports; no particle counts then),
 the pyphare threading defaults. PHARE codes: the AoSMapped layout. plamn: once per
 `--plamn-layouts` layout (default AoSMapped), as the code `plamn_<layout>` (needs that layout's
-module of the dimension, `./mkn.py --dim 2 --layout SoAVXChunked`).
+module of the dimension, `./mkn.py --dim 2 --layout SoAChunked`).
 
 The input is tiling_gpu's `config()` itself, loaded from its file: its module settings
 (time_step, ppc) are kept but final_time (steps), max_nbr_levels (levels) and nppc (`--ppc`) are

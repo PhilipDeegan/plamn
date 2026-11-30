@@ -6,7 +6,6 @@
 #include "damn/core/logger.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "mkn/kul/float.hpp"
-#include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "mkn/kul/equality.hpp"
@@ -16,9 +15,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
 
-// #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
-// #include "plamn/core/data/particles/particles_selector.hpp"
-// #include "plamn/core/data/particles/partitioning/particles_partitioning.hpp"
 
 #include <utility>
 #include <sstream>
@@ -47,7 +43,6 @@ public:
     auto static constexpr layout_mode  = opts.layout_mode;
     auto static constexpr storage_mode = opts.storage_mode;
     auto static constexpr type_id      = internals::type_id;
-    // auto static constexpr is_mapped    = internals::is_mapped; // torm
     auto static inline mon = damn::core::MemoryMonitor{std::string{type_id}};
 
     std::string static id() { return std::string{type_id}; }
@@ -103,7 +98,6 @@ public:
     {
         mon.create();
     }
-
 
 
     auto view() { return view_t{*this}; }
@@ -171,23 +165,13 @@ using ParticlesAoS = Particles<ParticlesOptions{dim, LayoutMode::AoS}>;
 template<std::size_t dim>
 using ParticlesAoSMapped = Particles<ParticlesOptions{dim, LayoutMode::AoSMapped}>;
 
-template<std::size_t dim>
-using ParticlesSoA = Particles<ParticlesOptions{dim, LayoutMode::SoA}>;
-
-
 template<auto opts>
 std::ostream& operator<<(std::ostream& out, Particles<opts> const& arr)
 {
-    if constexpr (Particles<opts>::layout_mode == LayoutMode::SoAPC)
-    {
-    }
-    else
-        for (auto const& p : arr)
-            out << p.copy();
+    for (auto const& p : arr)
+        out << p.copy();
     return out;
 }
-
-
 
 
 template<auto opts>
@@ -256,21 +240,6 @@ mkn::kul::EqualityReport operator==(Particles<o> const& p0, std::vector<Particle
 {
     return particles_equals(p0, p1);
 }
-
-
-
-template<typename Particles_t>
-auto constexpr base_layout_type()
-{
-    using enum LayoutMode;
-    auto constexpr layout_mode = Particles_t::layout_mode;
-    // SoAVX: AoS staging (pack buffers, refine buffers), SoA has no ARRAY storage
-    if constexpr (mkn::kul::any_in(layout_mode, AoS, AoSMapped, AoSPC, AoSTS, AoSCMTS, AoSPCTS,
-                                   SoAVX, SoAVXChunked))
-        return AoS;
-    return SoA;
-}
-
 
 
 template<auto o>

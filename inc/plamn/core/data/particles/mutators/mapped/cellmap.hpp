@@ -1,5 +1,5 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_CELLMAP_HPP
-#define PLAMN_CORE_DATA_PARTICLES_CELLMAP_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
+#define PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
 
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -36,7 +36,7 @@ struct CellMapOptions
 
     std::size_t dimension;
     damn::AllocatorMode alloc_mode = damn::AllocatorMode::CPU;
-    StorageMode storage_mode = StorageMode::VECTOR;
+    StorageMode storage_mode       = StorageMode::VECTOR;
 
     CellMapOptions static FROM(auto opts)
     {
@@ -164,7 +164,6 @@ public:
     }
 
 
-
     MKN_KUL_FN_SIG_RET auto nbr_cells() const { return cellIndexes_.size(); }
 
 
@@ -208,16 +207,13 @@ public:
     void add(Array const& items, std::size_t itemIndex, CellExtractor extract = default_extractor);
 
 
-
     template<mkn::kul::Iterable Array, typename CellExtractor = DefaultExtractor>
     void add(Array const& items, CellExtractor extract = default_extractor);
-
 
 
     template<mkn::kul::Iterable Array, typename CellExtractor = DefaultExtractor>
     void add(Array const& items, std::size_t first, std::size_t last,
              CellExtractor extract = default_extractor);
-
 
 
     MKN_KUL_FN_SIG_RET std::size_t size(cell_t cell) const
@@ -260,8 +256,6 @@ public:
 
     template<typename Src, typename Dst, typename Predicate>
     void export_if(Src const& from, Dst& dest, Predicate&& pred) const;
-
-
 
 
     // itemIndex registered at oldCell, its item now in another cell (extracted from the item)
@@ -338,11 +332,6 @@ private:
     {
         return (damn::core::Point{cell} - box_.lower).as_unsigned();
     }
-
-
-    // Box<cell_index_t, dim> box_;
-    // bool constexpr static c_order = true;
-    // NdArrayVector<dim, Indexer, c_order, default_allocator_mode()> cellIndexes_;
 };
 
 
@@ -396,7 +385,6 @@ inline void CellMap<opts>::add(Array const& items, std::size_t itemIndex, CellEx
 }
 
 
-
 template<auto opts>
 template<mkn::kul::Iterable Array, typename CellExtractor>
 inline void CellMap<opts>::erase(Array const& items, std::size_t itemIndex, CellExtractor extract)
@@ -442,7 +430,6 @@ inline auto CellMap<opts>::size(box_t const& box) const
     });
     return s;
 }
-
 
 
 template<auto opts>
@@ -501,13 +488,12 @@ inline void CellMap<opts>::export_if(Src const& from, Dst& dest, Predicate&& pre
 }
 
 
-
-
 template<auto opts>
 inline auto CellMap<opts>::capacity() const
 {
     std::size_t tot = 0;
-    damn::core::for_each_point(box_, [&](auto const& cell) { tot += cellIndexes_(local_(cell)).capacity(); });
+    damn::core::for_each_point(
+        box_, [&](auto const& cell) { tot += cellIndexes_(local_(cell)).capacity(); });
     return tot;
 }
 
@@ -521,7 +507,6 @@ inline void CellMap<opts>::empty()
 }
 
 
-
 template<auto opts>
 template<typename Array, typename CellIndex, typename CellExtractor>
 inline void CellMap<opts>::update(Array& items, std::size_t itemIndex, CellIndex const& oldCell,
@@ -533,8 +518,6 @@ inline void CellMap<opts>::update(Array& items, std::size_t itemIndex, CellIndex
         oldList.remove(itemIndex);
     add(items, itemIndex);
 }
-
-
 
 
 template<auto opts>
@@ -619,8 +602,6 @@ inline void CellMap<opts>::erase(Range range)
     }
     items.erase(range.begin(), range.end());
 }
-
-
 
 
 template<auto opts>

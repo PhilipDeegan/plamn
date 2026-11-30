@@ -46,7 +46,7 @@ concept PatchBoxings = requires(B const& b, std::string const& id) { b.at(id); }
 template<MoveSpec spec, LayoutMode layout>
 bool constexpr is_synced_on_move()
 {
-    return spec.sync and layout == LayoutMode::SoAVXChunked;
+    return spec.sync and layout == LayoutMode::SoAChunked;
 }
 
 // how the device deposit after an in place push runs (Interpolating::on_tiles): a block per tile

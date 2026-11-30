@@ -25,12 +25,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAVX, SoAVXChunked))
+        if constexpr (is_soa(layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = std::conditional_t < layout_mode == SoA, SoAIteratorAdaptor,
-                SoAVXIteratorAdaptor > ;
-                auto it = Iterator_t::make(array);
+                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return isIn(Iterator_t::iCell(z), box); });
@@ -38,7 +36,7 @@ public:
                                array.begin() + std::distance(it, pivot)}; //
             )
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
         else if constexpr (mkn::kul::any_in(layout_mode, AoSMapped))
         {
@@ -47,7 +45,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, SoAPC, AoSPCTS),
+            static_assert(!is_per_cell(layout_mode),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box);
         }
@@ -58,12 +56,10 @@ public:
     {
         auto constexpr static layout_mode = Particles::layout_mode;
         using enum LayoutMode;
-        if constexpr (mkn::kul::any_in(layout_mode, SoA, SoAVX, SoAVXChunked))
+        if constexpr (is_soa(layout_mode))
         {
             DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = std::conditional_t < layout_mode == SoA, SoAIteratorAdaptor,
-                SoAVXIteratorAdaptor > ;
-                auto it = Iterator_t::make(array);
+                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
                 auto pivot
                 = thrust::partition(thrust::host, it + start, it + end,
                                     [=](auto& z) { return !isIn(Iterator_t::iCell(z), box); });
@@ -71,7 +67,7 @@ public:
                                array.begin() + std::distance(it, pivot)}; //
             )
         }
-        else if constexpr (mkn::kul::any_in(layout_mode, SoAVXTS))
+        else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
         else if constexpr (mkn::kul::any_in(layout_mode, AoSMapped))
         {
@@ -80,7 +76,7 @@ public:
         }
         else
         {
-            static_assert(!mkn::kul::any_in(layout_mode, AoSPC, SoAPC, AoSPCTS),
+            static_assert(!is_per_cell(layout_mode),
                           "partitioning not implemented for this layout (no flat iteration)");
             return partitionner(array.begin() + start, array.begin() + end, box,
                                 [=](auto& part) { return !isIn(cellAsPoint(part.iCell()), box); });
@@ -110,26 +106,6 @@ public:
     Particles& array;
     std::size_t start = 0, end = array.size();
 };
-
-
-// template<typename Particles>
-// class ParticlesPartitioner<AllocatorMode::CPU, Particles, /*impl = */ 1>
-// {
-// public:
-//     using box_t = Box<int, Particles::dimension>;
-
-//     auto operator()(box_t const& box)
-//     {
-//         static_assert(!Particles::is_mapped);
-
-//         return partitionner(array.begin() + start, array.begin() + end, box,
-//                             [&](auto const& part) { return part.norcell >= 0; });
-//     }
-
-//     Particles& array;
-//     std::size_t start = 0, end = array.size();
-// };
-
 
 
 } // namespace plamn::core

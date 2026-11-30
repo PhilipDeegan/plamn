@@ -179,8 +179,6 @@ public:
         : _n{density(coords...)}
 
     {
-        // std::unique_lock<std::mutex> lock(ThreadPool::mutex(0)); // PYTHON == DEADLOCK
-
         static_assert(sizeof...(coords) <= 3, "can only provide up to 3 coordinates");
         for (std::uint32_t i = 0; i < 3; i++)
         {
@@ -211,8 +209,6 @@ private:
     std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V,
         _Vth;
 };
-
-
 
 
 template<typename Particles_t, typename Layout>
@@ -258,9 +254,9 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
         n = with_background.data();
     }
 
-    // GPU_UNIFIED SoAVXChunked: filled on the host in a CPU array, then one bulk copy per
+    // GPU_UNIFIED SoAChunked: filled on the host in a CPU array, then one bulk copy per
     //  column (append_columns), instead of a host write into managed memory per particle
-    bool constexpr static staged = Particles_t::layout_mode == LayoutMode::SoAVXChunked
+    bool constexpr static staged = Particles_t::layout_mode == LayoutMode::SoAChunked
                                    and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     using Staging_t = std::conditional_t<
         staged, Particles<Particles_t::options.with_alloc(damn::AllocatorMode::CPU)>, Particles_t>;

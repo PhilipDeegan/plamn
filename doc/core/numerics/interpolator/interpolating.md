@@ -56,7 +56,7 @@ end. With `shared_one`, the push runs once per staged field.
 `blockDim.x - 1`, and if every thread of the batch qualifies it reaches `2 * blockDim.x - 1`,
 still within bounds.
 
-## Sorted SoAVXChunked on the device: a warp per cell
+## Sorted SoAChunked on the device: a warp per cell
 
 `warp_cell_deposit` (interp 1, GPU_UNIFIED). A thread per particle issues 4 x 2^dim global
 atomics per particle. Particles sorted by cell put threads adding into the same nodes next to
