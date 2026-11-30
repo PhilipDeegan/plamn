@@ -1,8 +1,8 @@
 # MHD patch
 
-`inc/plamn/simulator/mhd_patch.hpp`: `MHDPatch` is one patch of an MHD level, holding what the
-time integration schemes (`core/numerics/time_integrator`) use, under the member names they
-expect.
+`inc/plamn/models/mhd/patch.hpp` (its resources: `resources.hpp`): `MHDPatch` is one patch of an MHD
+level, holding what the time integration schemes (`core/numerics/time_integrator`) use, under the
+member names they expect.
 
 ## Members
 

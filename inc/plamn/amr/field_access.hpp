@@ -23,12 +23,23 @@
 
 namespace plamn::amr
 {
+// a patch's grid as its grid table holds them: the grid, or its view (a Grid's operator&)
+template<typename Patch>
+auto table_entry(Patch& patch, auto& grid)
+{
+    using Entry = std::decay_t<decltype(patch.grid_table_)>::value_type;
+    if constexpr (std::is_same_v<Entry, std::remove_reference_t<decltype(grid)>*>)
+        return std::addressof(grid);
+    else
+        return static_cast<Entry>(&grid);
+}
+
 template<typename Patch>
 auto& grid_table(Patch& patch)
 {
     if (patch.grid_table_.empty())
         for_each_fixed_field_grid(patch, [&](auto const&, auto& grid) {
-            patch.grid_table_.push_back(std::addressof(grid)); // Grid overloads operator&
+            patch.grid_table_.push_back(table_entry(patch, grid));
         });
     return patch.grid_table_;
 }
@@ -47,7 +58,8 @@ struct FieldAccess
     static auto& grid_of(auto& patch, GridAt const& at)
         requires requires { patch.scratch; }
     {
-        return at.scratch.empty() ? *grid_table(patch)[at.index] : patch.scratch.at(at.scratch);
+        return at.scratch.empty() ? *grid_table(patch)[at.index]
+                                  : *table_entry(patch, patch.scratch.at(at.scratch));
     }
     static auto& grid_of(auto& patch, GridAt const& at)
         requires(!requires { patch.scratch; })

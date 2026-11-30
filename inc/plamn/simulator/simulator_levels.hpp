@@ -111,9 +111,28 @@ void Simulator<opts>::allocate_level_(int const ln)
 {
     resize_levels_(static_cast<std::size_t>(ln) + 1);
     models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
-        model.levels[ln] = damn::amr::allocate(hierarchy_.levels[ln], rank_, [&](auto const& p) {
-            return make_patch_(model, ln, p.box);
-        });
+        auto const& level = hierarchy_.levels[ln];
+        if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+        { // one allocation per set for the level: its local patches laid out, each bound by its
+          //  place (allocate makes them in the same order)
+            using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
+            using Layout  = Patch_t::Layout_t;
+            using Binding = Patch_t::Binding;
+            std::vector<Layout> layouts;
+            for (auto const& p : damn::amr::local_patches(level, rank_))
+                layouts.push_back(layout_of_(ln, p.box));
+            auto const sets
+                = Patch_t::owns_fields ? nullptr : Patch_t::make_sets(dict_["simulation"], layouts);
+            std::size_t index = 0;
+            model.levels[ln]  = damn::amr::allocate(level, rank_, [&](auto const& p) {
+                // no local patch: allocate's prototype (Patch{}), with sets of its own
+                return make_patch_(model, ln, p.box,
+                                   layouts.empty() ? Binding{} : Binding{sets, index++});
+            });
+        }
+        else
+            model.levels[ln] = damn::amr::allocate(
+                level, rank_, [&](auto const& p) { return make_patch_(model, ln, p.box); });
     });
     link_level_(ln);
 }
@@ -127,7 +146,8 @@ auto Simulator<opts>::layout_of_(int const ln, Box_t const& box) const
 }
 
 template<auto opts>
-auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& box) const
+auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& box,
+                                  auto&&... binding) const
 {
     using Model_t = std::remove_cvref_t<decltype(model)>;
     if constexpr (solver::is_mhd_model_v<Model_t>)
@@ -141,12 +161,40 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
         // the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
         if constexpr (Models_t::hybrid_on)
             if (ln + 1 < static_cast<int>(hierarchy_.max_levels) and !models_.is_mhd(ln + 1))
-                simulator::make_under_hybrid(*patch);
+                models::make_under_hybrid(*patch);
         return patch;
     }
     else
         return solver::hybrid::make_patch(model, layout_of_(ln, box), dict_["simulation"],
-                                          solver::hybrid::surroundings(model, hierarchy_, ln, box));
+                                          solver::hybrid::surroundings(model, hierarchy_, ln, box),
+                                          std::forward<decltype(binding)>(binding)...);
+}
+
+template<auto opts>
+auto Simulator<opts>::hybrid_regrid_make_(int const ln, auto const& map) const
+{
+    using Patch_t = solver::HybridModel<opts>::Patch_t;
+    using Layout  = Patch_t::Layout_t;
+    using Binding = Patch_t::Binding;
+
+    auto constexpr none = damn::amr::not_local;
+    std::vector<Layout> layouts;
+    std::vector<std::size_t> place(map.new_local.size(), none); // its index in the new sets
+    for (std::size_t d = 0; d < map.new_local.size(); ++d)
+        if (map.kept[d] == none)
+        {
+            place[d] = layouts.size();
+            layouts.push_back(layout_of_(ln, map.new_local[d].box));
+        }
+    auto const sets = Patch_t::owns_fields or layouts.empty()
+                          ? nullptr
+                          : Patch_t::make_sets(dict_["simulation"], layouts);
+    return [this, ln, &map, place = std::move(place), sets](auto const& p) {
+        for (std::size_t d = 0; d < map.new_local.size(); ++d)
+            if (place[d] != none and map.new_local[d].box == p.box)
+                return make_patch_(models_.hybrid, ln, p.box, Binding{sets, place[d]});
+        return make_patch_(models_.hybrid, ln, p.box, Binding{});
+    };
 }
 
 template<auto opts>

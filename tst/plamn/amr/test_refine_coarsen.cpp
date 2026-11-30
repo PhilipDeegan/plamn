@@ -15,7 +15,7 @@
 #include "plamn/amr/split/split.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/simulator/hybrid_patch.hpp"
+#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "gtest/gtest.h"
@@ -32,7 +32,7 @@ namespace plamn::amr
 namespace
 {
     auto constexpr opts = SimOpts{2, 1, 4};
-    using Types         = simulator::HybridPatch<opts>::Types;
+    using Types         = models::HybridPatch<opts>::Types;
     using Layout_t      = Types::Layout_t;
     using Grid_t        = Types::Grid_t;
     using Particles_t   = Types::Particles_t;
@@ -43,8 +43,8 @@ namespace
         = Splitter<damn::core::DimConst<2>, damn::core::InterpConst<1>, RefinedParticlesConst<4>>;
     using S = core::HybridQuantity::Scalar;
 
-    auto constexpr gw  = simulator::HybridPatch<opts>::field_ghost_width;
-    auto constexpr pgw = simulator::HybridPatch<opts>::particle_ghost_width;
+    auto constexpr gw  = models::HybridPatch<opts>::field_ghost_width;
+    auto constexpr pgw = models::HybridPatch<opts>::particle_ghost_width;
 
     std::vector<std::pair<std::string, S>> const qties{{"Bx", S::Bx},  {"By", S::By}, {"Bz", S::Bz},
                                                        {"Ex", S::Ex},  {"Ey", S::Ey}, {"Ez", S::Ez},

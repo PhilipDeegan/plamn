@@ -7,7 +7,7 @@
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/simulator/hybrid_patch.hpp"
+#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "gtest/gtest.h"
@@ -24,13 +24,13 @@ namespace plamn::amr
 namespace
 {
     auto constexpr opts = SimOpts{2, 1, 4};
-    using Types         = simulator::HybridPatch<opts>::Types;
+    using Types         = models::HybridPatch<opts>::Types;
     using Layout_t      = Types::Layout_t;
     using Grid_t        = Types::Grid_t;
     using Box2          = damn::core::Box<int, 2>;
     using Point2        = damn::core::Point<int, 2>;
     using S             = core::HybridQuantity::Scalar;
-    auto constexpr gw   = simulator::HybridPatch<opts>::field_ghost_width;
+    auto constexpr gw   = models::HybridPatch<opts>::field_ghost_width;
     using Resource      = FieldResource<Grid_t, gw>;
 
     Box2 const cells{std::array{0, 0}, std::array{19, 19}};

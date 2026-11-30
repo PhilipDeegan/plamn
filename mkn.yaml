@@ -87,7 +87,8 @@ profile:
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
         tst/plamn/solver/test_mhd_advance.cpp
         tst/plamn/solver/test_models.cpp
-        tst/plamn/simulator/test_mhd_patch.cpp
+        tst/plamn/models/mhd/test_patch.cpp
+        tst/plamn/models/test_level_arena.cpp
         tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
         tst/plamn/amr/test_refine_coarsen.cpp
         tst/plamn/amr/test_device_items.cpp

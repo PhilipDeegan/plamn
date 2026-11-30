@@ -28,7 +28,7 @@
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/range.hpp"
 #include "plamn/diagnostic/vtkhdf.hpp"
-#include "plamn/simulator/hybrid_patch_view.hpp"
+#include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/hybrid/diagnostics.hpp"
@@ -47,7 +47,7 @@
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/hybrid_patch.hpp"
+#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/amr/field_access.hpp"
 #include "plamn/amr/particle_access.hpp"
@@ -481,7 +481,7 @@ private:
     {
         auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
         for (auto& patch : ld.data)
-            simulator::for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
+            models::for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
                 if (std::find(names.begin(), names.end(), name) != names.end())
                     patch->untiled.lease(name, grid, patch->layout, how, copies);
             });
@@ -499,16 +499,23 @@ private:
     // every tiled field of a patch leased (a regrid moves them all)
     static void lease_all_(TiledFieldsPatch auto& patch, amr::Lease const how)
     {
-        simulator::for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
+        models::for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
             patch.untiled.lease(name, grid, patch.layout, how);
         });
     }
     static void lease_all_(auto&, amr::Lease) {}
-    // the field type a patch's field resources hold: a tiled patch's leased untiled temporaries
+    // the field type a patch's field resources hold: its grids, its storage (an untiled hybrid
+    //  patch's views of its level's sets), a tiled patch's leased untiled temporaries
     template<typename Patch>
     struct resource_field_
     {
         using type = Patch::Grid_t;
+    };
+    template<typename Patch>
+        requires(requires { typename Patch::Storage_t; } and !TiledFieldsPatch<Patch>)
+    struct resource_field_<Patch>
+    {
+        using type = Patch::Storage_t;
     };
     template<TiledFieldsPatch Patch>
     struct resource_field_<Patch>
@@ -898,7 +905,13 @@ private:
     void link_geometry_(int ln, int reach, int coarser_reach, int gw);
     // a patch of level ln (its cells): its particle ghost box among the level's other patches
     MKN_KUL_FN_SIG_RET auto layout_of_(int ln, Box_t const& box) const;
-    MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box) const;
+    // binding: a hybrid patch's place in its level's sets (Patch_t::Binding), else its own sets
+    MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
+                                        auto&&... binding) const;
+    // a regrid's make of hybrid patches (map: damn's regrid map of level ln): the new patches not
+    //  kept from the old level laid out in one LevelSets, each bound by its place; kept patches
+    //  keep their sets, a prototype has its own
+    MKN_KUL_FN_SIG_RET auto hybrid_regrid_make_(int ln, auto const& map) const;
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
     // level ln's tagged cells on this rank's patches (level ln's index space), clustered into
     //  level ln + 1's boxes (every rank's)

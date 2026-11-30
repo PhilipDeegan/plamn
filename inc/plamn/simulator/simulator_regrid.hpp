@@ -346,9 +346,7 @@ void Simulator<opts>::rebalance_(double const t)
         auto const map = damn::amr::make_regrid_map(old0, hierarchy_.levels[0], rank_,
                                                     damn::amr::periodic_shifts(hierarchy_, 0));
         auto& ld       = data_(0);
-        ld             = regrid_leased_(
-            map, std::move(ld),
-            [&](auto const& p) { return make_patch_(models_.hybrid, 0, p.box); }, /*mpi=*/true);
+        ld = regrid_leased_(map, std::move(ld), hybrid_regrid_make_(0, map), /*mpi=*/true);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             ld.data[i]->rebox(
@@ -482,7 +480,7 @@ damn::amr::RegridGhosts Simulator<opts>::moved_ghosts_(int const ln)
                                  static_cast<int>(Patch_t::particle_ghost_width));
         auto& ld      = data_(static_cast<std::size_t>(ln));
         if (damn::amr::size(ld) > 0)
-            simulator::for_each_field_grid(
+            models::for_each_field_grid(
                 *ld.data[0], [&](std::string const& name, auto&) { out.fields.push_back(name); });
         for (auto const& name : models_.hybrid.population_names)
             out.items.push_back(name + "_level_ghost_old");
@@ -500,7 +498,7 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
     using damn::amr::LevelRegion;
     auto const fine   = static_cast<std::size_t>(ln);
     auto constexpr gw = Patch_t::field_ghost_width;
-    auto const make   = [&](auto const& p) { return make_patch_(models_.hybrid, ln, p.box); };
+    auto const make   = hybrid_regrid_make_(ln, map);
     auto& l           = levels_[fine];
     auto& ld          = data_(fine);
     ld                = regrid_leased_(map, std::move(ld), make);

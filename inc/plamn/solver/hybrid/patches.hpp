@@ -108,10 +108,11 @@ MKN_KUL_FN_SIG_RET auto surroundings(HybridModel<opts> const&, damn::amr::Hierar
 // sim: the input's "simulation"
 template<auto opts>
 MKN_KUL_FN_SIG_RET auto make_patch(HybridModel<opts> const& model, auto const& layout,
-                                   auto const& sim, auto const& surroundings)
+                                   auto const& sim, auto const& surroundings,
+                                   typename HybridModel<opts>::Patch_t::Binding binding = {})
 {
     using Patch_t = HybridModel<opts>::Patch_t;
-    auto patch    = std::make_unique<Patch_t>(layout, sim, surroundings);
+    auto patch    = std::make_unique<Patch_t>(layout, sim, surroundings, std::move(binding));
     // the requested computed quantities' scratch grids from the start: every patch then holds
     //  the same resources, whatever was computed where (a level moved between ranks, regrid or
     //  rebalance, packs and unpacks every resource of a patch in order); none for the others

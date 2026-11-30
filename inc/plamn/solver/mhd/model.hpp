@@ -20,9 +20,10 @@
 #include "plamn/core/numerics/reconstructions/weno3.hpp"
 #include "plamn/core/numerics/reconstructions/wenoz.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/mhd_patch.hpp"
 #include "plamn/solver/model_def.hpp"
 #include "dict.hpp"
+#include "plamn/models/mhd/patch.hpp"
+#include "plamn/models/mhd/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
 #include <cstddef>
 #include <map>
@@ -113,7 +114,7 @@ struct MHDModel<opts, true>
     using Reconstruction = mhd::Reconstruction_t<opts>;
     using Riemann        = mhd::Riemann_t<opts>;
     using Quantity       = core::MHDQuantity;
-    using Patch_t        = simulator::MHDPatch<opts>;
+    using Patch_t        = models::MHDPatch<opts>;
     using LevelData_t    = damn::amr::LevelData<opts.dimension, std::unique_ptr<Patch_t>>;
 
     std::map<int, LevelData_t> levels; // the levels the model is active on
