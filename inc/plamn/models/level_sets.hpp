@@ -44,10 +44,18 @@ public:
                                              + " in two sets");
     }
 
-    // every set on the level's local patches (their layouts, in the level's order); the sets
-    //  that grew keep their previous memory until release_previous (LevelArena)
+    // every set on the level's local patches (their layouts, in the level's order), a field's
+    //  slice values(layout, qty) long (a tiled field's: its tiles'); the sets that grew keep
+    //  their previous memory until release_previous (LevelArena)
     template<typename Layout>
-    void layout(std::vector<Layout> const& layouts)
+    void layout(std::vector<Layout> const& layouts, auto&& values)
+    {
+        for (std::size_t s = 0; s < specs_.size(); ++s)
+            std::ignore = arenas_[s].layout(specs_[s], layouts, values);
+    }
+
+    template<typename Layout>
+    void layout(std::vector<Layout> const& layouts) // a field's slice its alloc_shape (untiled)
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
             std::ignore = arenas_[s].layout(specs_[s], layouts);

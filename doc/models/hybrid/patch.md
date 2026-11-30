@@ -6,7 +6,7 @@ a hybrid level, its data and the core views over it, as a SAMRAI patch's data wo
 | Part | What |
 |---|---|
 | views | `em`, `J`, `ions` (a runtime list of populations), the electrons; the PPC solver's predicted and averaged electromag (`emPred`, `emAvg`) |
-| storage | the fields and particle arrays the views point at, named as the views: the fields views of the patch's slices of its level's sets (`LevelSets`, doc/models/level_sets.md), grids of its own for tiled layouts |
+| storage | the fields and particle arrays the views point at, named as the views: the fields over the patch's slices of its level's sets (`LevelSets`, doc/models/level_sets.md): a `Field` view (untiled), a `GridTileSet` over the slice (tiled: its tiles one after another, doc/core/data/grid/grid_tiles.md) |
 
 The storage is not filled at construction: the simulator writes everything before reading it.
 In debug builds every value starts NaN, so a point nothing filled is found (`check_set_`) rather

@@ -2,8 +2,7 @@
 #define PLAMN_MODELS_HYBRID_PATCH_HPP
 
 // one patch of a hybrid level, its views and the storage under them (its slices of the level's
-// sets, LevelSets; tiled layouts: grids of its own); the resources damn's schedules may move:
-// doc/models/hybrid/patch.md
+// sets, LevelSets); the resources damn's schedules may move: doc/models/hybrid/patch.md
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
 #include "mkn/kul/for.hpp"
@@ -24,6 +23,7 @@
 #include "plamn/models/level_sets.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "dict.hpp"
+#include "mkn/kul/math.hpp"
 
 #include <array>
 #include <map>
@@ -71,11 +71,11 @@ struct HybridPatch
     template<std::size_t N>
     using Grids = std::array<Grid_t, N>;
 
-    // a field's storage: its slice of the level's sets, a view (untiled); a grid of its own
-    //  (tiled: a grid per tile, not in the sets yet)
-    static constexpr bool owns_fields = core::is_tiled(opts.layout_mode);
-    using Field_t                     = Types::Field_t;
-    using Storage_t                   = std::conditional_t<owns_fields, Grid_t, Field_t>;
+    // a field's storage, over its slice of the level's sets: a view (untiled), a tile set over
+    //  it (tiled: its tiles one after another in the slice)
+    static constexpr bool tiled = core::is_tiled(opts.layout_mode);
+    using Field_t               = Types::Field_t;
+    using Storage_t             = std::conditional_t<tiled, Grid_t, Field_t>;
     template<std::size_t N>
     using Stores = std::array<Storage_t, N>;
     using Qty    = core::HybridQuantity::Scalar;
@@ -101,25 +101,39 @@ struct HybridPatch
                                              dict["electrons"]["pressure_closure"]));
     }
 
+    // the values of a field's slice on a patch of layout
+    static std::size_t slice_values(Layout_t const& layout, Qty const qty)
+        requires(tiled)
+    {
+        return Grid_t::values(layout, qty);
+    }
+    static std::size_t slice_values(Layout_t const& layout, Qty const qty)
+        requires(!tiled)
+    {
+        return mkn::kul::math::product(alloc_shape(layout, qty), std::size_t{1});
+    }
+
     // sets laid out on these patches' layouts (a level's local patches, in its order)
     static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
                                              std::vector<Layout_t> const& layouts)
     {
         auto sets = std::make_shared<Sets_t>(set_specs(dict));
-        sets->layout(layouts);
+        sets->layout(layouts, [](auto const& l, auto const q) { return slice_values(l, q); });
         return sets;
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
     Storage_t store_(std::string const& set_name, std::string const& view_name, Qty const qty)
+        requires(tiled)
     {
-        if constexpr (owns_fields)
-            return Grid_t{view_name, layout, qty};
-        else
-        {
-            auto const slice = binding_.sets->slice(set_name, binding_.index);
-            return Storage_t{view_name, qty, slice.data, alloc_shape(layout, qty)};
-        }
+        auto const slice = binding_.sets->slice(set_name, binding_.index);
+        return Storage_t{view_name, layout, qty, typename Grid_t::Memory{slice.data, slice.size}};
+    }
+    Storage_t store_(std::string const& set_name, std::string const& view_name, Qty const qty)
+        requires(!tiled)
+    {
+        auto const slice = binding_.sets->slice(set_name, binding_.index);
+        return Storage_t{view_name, qty, slice.data, alloc_shape(layout, qty)};
     }
     Storage_t store_(auto const& view, std::string const& set_name)
     {
@@ -214,8 +228,7 @@ struct HybridPatch
     HybridPatch(Layout_t const& layout_, initializer::Dict const& dict,
                 Surroundings const& surroundings, Binding binding = {})
         : layout{layout_}
-        , binding_{owns_fields or binding.sets ? std::move(binding)
-                                               : Binding{make_sets(dict, {layout_}), 0}}
+        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(dict, {layout_}), 0}}
         , em{dict["electromag"]}
         , emPred{"EMPred"}
         , emAvg{"EMAvg"}
@@ -391,8 +404,8 @@ struct HybridPatch
     using Untiled_t = amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
-    //  their views (untiled), the grids (tiled)
-    std::vector<std::conditional_t<owns_fields, Grid_t, Field_t>*> grid_table_;
+    //  their storage (views untiled, tile sets tiled)
+    std::vector<Storage_t*> grid_table_;
 
 private:
     std::optional<Electrons_t> electrons_;

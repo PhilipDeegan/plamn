@@ -7,10 +7,13 @@
 #include "mkn/kul/std/array.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "plamn/core/def.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "mkn/gpu.hpp"
 
 #include <tuple>
 #include <utility>
@@ -102,8 +105,21 @@ void operate_on_spans(Dst& dst, damn::core::Box<std::uint32_t, dim> const& dst_l
                       });
 }
 
-template<typename Layout_t, typename Grid_t, typename Field_t>
-struct GridTile;
+// the device's queued work (FieldTileSet::zero / fill's async fills, a device vector's async
+// copies)
+//  done before the host reads or writes that memory
+template<auto alloc_mode>
+void host_waits_for_device()
+    requires(alloc_mode != damn::AllocatorMode::GPU_UNIFIED)
+{
+}
+template<auto alloc_mode>
+void host_waits_for_device()
+    requires(alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+{
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+}
+
 
 template<typename Layout_t, typename Field_t>
 class FieldTile : public damn::core::Box<std::int32_t, Layout_t::dimension>
@@ -116,11 +132,20 @@ public:
     using value_type                 = Field_t;
     using type                       = Field_t::type;
 
+    // trivially copyable: a device vector of tiles regrows on the device, constructing first
+    FieldTile() = default;
+
     template<typename... Args>
     FieldTile(Layout_t const& layout, Field_t const& field)
         : Super{layout.cells}
         , field_{field}
         , layout_{layout}
+    {
+    }
+
+    // a tile of a patch (the tiler's): its sub layout, its field not pointed at memory yet
+    FieldTile(Super const& box, Layout_t const& patch_layout, auto const qty)
+        : FieldTile{sub_layout(patch_layout, box), Field_t{qty}}
     {
     }
 
@@ -187,8 +212,8 @@ private:
 template<typename Layout_t, typename Grid_t, typename Field_t>
 struct FieldTileSetTypes
 {
-    using Tile_t     = GridTile<Layout_t, Grid_t, Field_t>;
     using Tile_vt    = FieldTile<Layout_t, Field_t>;
+    using Tile_t     = Tile_vt; // the tiles hold views, a GridTileSet the memory under them
     using Span_t     = damn::core::ViewSpan<Tile_vt, Tile_t>;
     using Span_pt    = damn::core::ViewSpan<Tile_vt*, Tile_t*>;
     using value_type = damn::core::TileSetView<Tile_vt, Span_t, Span_pt>;
@@ -239,9 +264,7 @@ public:
                 auto&& [box, tiles_data, n_tiles, cells_data, cells_shape]
                     = std::forward_as_tuple(args...);
                 assert(cells_data);
-                return Super{box, &*tiles_data[0], n_tiles,
-                             reinterpret_cast<FieldTile<Layout_t, Field_t>**>(cells_data),
-                             cells_shape};
+                return Super{box, tiles_data, n_tiles, cells_data, cells_shape};
             });
             ghost_box_     = qty_ghost_box(field->layout(), qty_);
             max_tile_size_ = field->max_tile_size();

@@ -28,13 +28,17 @@ only when the new level does not fit its capacity. Then, per set:
 | `Pe` | `Pe` | move when the closure's next step reads it first (`electron_restart_names`: polytropic), else remap | |
 
 Not sets yet, grids of each patch's: the electron closure's own fields (polytropic: `Se_old`,
-`Se`, `Se_tmp`), the computed quantities' scratch (made on first use), the untiled temporaries,
-tiled layouts' fields (a grid per tile).
+`Se`, `Se_tmp`), the computed quantities' scratch (made on first use), the untiled temporaries.
+
+A tiled field's slice holds its tiles one after another (`GridTileSet::values`): a tile's ghosts
+overlap its neighbours', so a tiled patch's slice is larger than an untiled one's, and the size
+per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
+`slice_values`).
 
 ## A patch's fields
 
 `LevelSets` (`inc/plamn/models/level_sets.hpp`) is a level's sets: an arena per set, laid out
-together on the level's local patches, a field found by its name. An untiled hybrid patch is made
+together on the level's local patches, a field found by its name. A hybrid patch is made
 with a `Binding` (its level's sets, its place there): each of its fields is a view of its slice
 (`HybridPatch::Storage_t`, a `Field`), named as the core view it backs. A level allocated whole
 (`allocate_level_`: initialization, restarts) is one allocation per set. A patch made without a

@@ -52,7 +52,7 @@ auto constexpr opts = plamn::SimOpts{.dimension     = dim,
                                      .alloc_mode    = damn::AllocatorMode::CPU};
 using Simulator     = plamn::Simulator<opts>;
 using Patch         = plamn::solver::HybridModel<opts>::Patch_t;
-using Grid          = plamn::solver::HybridModel<opts>::Grid_t;
+using Grid          = Patch::Field_t; // the views: the patch's storage, the computed grids'
 using Box           = damn::core::Box<int, dim>;
 using Point         = damn::core::Point<int, dim>;
 
@@ -101,7 +101,10 @@ std::vector<Grid*> grids_of(Simulator& sim, Patch& patch, std::string const& qua
         if (quantity == pop + "flux")
             return all(patch.populations[i]->flux);
     }
-    return sim.computed(patch, quantity); // momentum tensors
+    std::vector<Grid*> out; // momentum tensors: their scratch grids' views
+    for (auto* const g : sim.computed(patch, quantity))
+        out.push_back(&**g);
+    return out;
 }
 
 std::vector<std::string> quantities()
