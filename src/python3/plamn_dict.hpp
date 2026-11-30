@@ -96,7 +96,8 @@ struct Dict
     std::vector<double> eval(std::string const& path, X const&... x) const
     {
         auto const fn  = get<InitFunction<dim>>(path);
-        auto const out = fn(mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...);
+        auto const out = fn(
+            mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...);
         return {out->data(), out->data() + out->size()};
     }
 

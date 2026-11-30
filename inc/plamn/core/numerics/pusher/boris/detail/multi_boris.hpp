@@ -361,7 +361,7 @@ void prepare_gpu_copy_boxes(auto& in, auto const& boxings)
 {
     DAMN_LOG_SCOPE(3, "MultiBoris::prepare_gpu_copy");
 
-    using Box_t = std::remove_cvref_t<decltype(*in.gpu_nlgb)>::value_type;
+    using Box_t   = std::remove_cvref_t<decltype(*in.gpu_nlgb)>::value_type;
     using size_t_ = damn::core::default_span_size_t;
 
     auto const to_gpu = [&](auto const& patch_boxes) {

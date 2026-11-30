@@ -201,13 +201,15 @@ public:
 
 private:
     MKN_KUL_FN_SIG_RET std::array<double const*, 3>
-    ptrs(std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> const& v) const
+    ptrs(std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>,
+                    3> const& v) const
     {
         return {v[0]->data(), v[1]->data(), v[2]->data()};
     }
 
     std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>> const _n, _ppc;
-    std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V, _Vth;
+    std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V,
+        _Vth;
 };
 
 

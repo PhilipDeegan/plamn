@@ -48,7 +48,8 @@ namespace
     InitFunction function(double (*f)(double))
     {
         return [f](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
-            auto values = mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), 0.));
+            auto values = mkn::kul::owned_span<double, damn::core::default_span_size_t>(
+                std::vector<double>(x.size(), 0.));
             for (std::size_t i = 0; i < x.size(); ++i)
                 (*values)[i] = f(x[i]);
             return values;
@@ -57,7 +58,8 @@ namespace
     InitFunction constant(double const value)
     {
         return [value](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
-            return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::vector<double>(x.size(), value));
+            return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
+                std::vector<double>(x.size(), value));
         };
     }
 
