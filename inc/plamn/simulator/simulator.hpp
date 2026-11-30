@@ -908,6 +908,10 @@ private:
     // binding: a hybrid patch's place in its level's sets (Patch_t::Binding), else its own sets
     MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
                                         auto&&... binding) const;
+    // a regrid's make of hybrid patches (map: damn's regrid map of level ln): the new patches not
+    //  kept from the old level laid out in one LevelSets, each bound by its place; kept patches
+    //  keep their sets, a prototype has its own
+    MKN_KUL_FN_SIG_RET auto hybrid_regrid_make_(int ln, auto const& map) const;
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
     MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln);
     MKN_KUL_FN_SIG_RET std::vector<std::vector<Box_t>> pretag_();

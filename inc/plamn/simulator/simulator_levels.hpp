@@ -171,6 +171,33 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
 }
 
 template<auto opts>
+auto Simulator<opts>::hybrid_regrid_make_(int const ln, auto const& map) const
+{
+    using Patch_t = solver::HybridModel<opts>::Patch_t;
+    using Layout  = Patch_t::Layout_t;
+    using Binding = Patch_t::Binding;
+
+    auto constexpr none = damn::amr::not_local;
+    std::vector<Layout> layouts;
+    std::vector<std::size_t> place(map.new_local.size(), none); // its index in the new sets
+    for (std::size_t d = 0; d < map.new_local.size(); ++d)
+        if (map.kept[d] == none)
+        {
+            place[d] = layouts.size();
+            layouts.push_back(layout_of_(ln, map.new_local[d].box));
+        }
+    auto const sets = Patch_t::owns_fields or layouts.empty()
+                          ? nullptr
+                          : Patch_t::make_sets(dict_["simulation"], layouts);
+    return [this, ln, &map, place = std::move(place), sets](auto const& p) {
+        for (std::size_t d = 0; d < map.new_local.size(); ++d)
+            if (place[d] != none and map.new_local[d].box == p.box)
+                return make_patch_(models_.hybrid, ln, p.box, Binding{sets, place[d]});
+        return make_patch_(models_.hybrid, ln, p.box, Binding{});
+    };
+}
+
+template<auto opts>
 void Simulator<opts>::link_level_(int const ln)
 {
     if constexpr (Models_t::mhd_on)
