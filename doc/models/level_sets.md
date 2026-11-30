@@ -35,12 +35,30 @@ overlap its neighbours', so a tiled patch's slice is larger than an untiled one'
 per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 `slice_values`).
 
+## MHD
+
+`inc/plamn/models/mhd/sets.hpp`: what a regrid moves as the patch's resources do
+(`models/mhd/resources.hpp`), a step's own remapped.
+
+| Set | Fields | On regrid |
+|---|---|---|
+| `mhd_state_<s>` | state `s`'s `rho`, `rhoV`, `B`, `Etot`, `V`, `P` (`_s<s>` after `s > 0`) | move |
+| `mhd_old` | `rho_old`, `rhoV_old`, `B_old`, `Etot_old`, `V_old`, `P_old` | move |
+| `mhd_E` | `E`, `butcherE` | move |
+| `mhd_butcher`, `mhd_flux_sum` | the butcher fluxes, the summed fluxes per face direction, `E_sum` | move |
+| `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
+
+The coupling's `E_old` (MHD under hybrid) is not in the sets: only the boundary level's patches
+have one.
+
 ## A patch's fields
 
 `LevelSets` (`inc/plamn/models/level_sets.hpp`) is a level's sets: an arena per set, laid out
-together on the level's local patches, a field found by its name. A hybrid patch is made
-with a `Binding` (its level's sets, its place there): each of its fields is a view of its slice
-(`HybridPatch::Storage_t`, a `Field`), named as the core view it backs. A level allocated whole
-(`allocate_level_`: initialization, restarts) is one allocation per set. A patch made without a
-binding (a regrid's new patches, for now) has sets of its own; the sets live while a patch bound
-to them does (a `shared_ptr` in its binding).
+together on the level's local patches, a field found by its name. A patch, hybrid or MHD, is
+made with a `Binding` (its level's sets, its place there, `models/patch_storage.hpp`): each of
+its fields is over its slice (`Storage_t`: a `Field` view, or a `GridTileSet` over it when
+tiled), named as the core view it backs. A level allocated whole (`allocate_level_`:
+initialization, restarts) is one allocation per set; a regrid lays its new patches out in one
+(`regrid_make_`), the kept patches keeping theirs. A patch made without a binding (a prototype)
+has sets of its own; the sets live while a patch bound to them does (a `shared_ptr` in its
+binding).

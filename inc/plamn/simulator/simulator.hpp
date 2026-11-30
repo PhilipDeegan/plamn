@@ -904,14 +904,17 @@ private:
     //  cells of each local patch (gw: its field ghosts)
     void link_geometry_(int ln, int reach, int coarser_reach, int gw);
     // a patch of level ln (its cells): its particle ghost box among the level's other patches
-    MKN_KUL_FN_SIG_RET auto layout_of_(int ln, Box_t const& box) const;
-    // binding: a hybrid patch's place in its level's sets (Patch_t::Binding), else its own sets
+    template<typename Layout_t>
+    MKN_KUL_FN_SIG_RET Layout_t layout_of_(int ln, Box_t const& box) const;
+    // binding: a patch's place in its level's sets (Patch_t::Binding), else its own sets
     MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
                                         auto&&... binding) const;
-    // a regrid's make of hybrid patches (map: damn's regrid map of level ln): the new patches not
-    //  kept from the old level laid out in one LevelSets, each bound by its place; kept patches
-    //  keep their sets, a prototype has its own
-    MKN_KUL_FN_SIG_RET auto hybrid_regrid_make_(int ln, auto const& map) const;
+    // a model's sets laid out on a level's local patches (their layouts, in its order)
+    MKN_KUL_FN_SIG_RET auto make_sets_(auto const& model, auto const& layouts) const;
+    // a regrid's make of a model's patches (map: damn's regrid map of level ln): the new patches
+    //  not kept from the old level laid out in one LevelSets, each bound by its place; kept
+    //  patches keep their sets, a prototype has its own
+    MKN_KUL_FN_SIG_RET auto regrid_make_(auto const& model, int ln, auto const& map) const;
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
     // level ln's tagged cells on this rank's patches (level ln's index space), clustered into
     //  level ln + 1's boxes (every rank's)
