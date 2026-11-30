@@ -175,7 +175,14 @@ struct Tagging
 {
     std::variant<DefaultCriterion, LohnerCriterion> criterion;
     std::vector<TaggedQuantity> quantities;
+    // a tag kept only if at least this many tags are in its 3^dim block (itself included): lone
+    //  tags (noise) dropped; 0: every tag kept
+    int denoise = 0;
 };
+
+// denoise's default on hybrid levels: a band's tip kept (2, 4, 7 of the block's 3, 9, 27)
+template<std::size_t dim>
+inline constexpr int default_denoise = std::array{2, 4, 7}[dim - 1];
 
 // B, Bx, By, Bz: the components' names, model free (B_x...: an MHD level's resources; a hybrid
 //  level's are EM_B_x...)
@@ -217,6 +224,9 @@ MKN_KUL_FN_SIG_RET inline Tagging tagging_from(auto const& tagging,
         throw std::runtime_error("plamn tagging: no method " + method
                                  + " (default, lohner-per-direction)");
 
+    if (tagging.contains("denoise"))
+        t.denoise = tagging["denoise"].template to<int>();
+
     auto const threshold
         = tagging.contains("threshold") ? tagging["threshold"].template to<double>() : 0.1;
     if (!tagging.contains("nbr_quantities"))
@@ -231,12 +241,13 @@ MKN_KUL_FN_SIG_RET inline Tagging tagging_from(auto const& tagging,
     return t;
 }
 
-// the cells of a patch to refine (level index space): resource(name) gives the patch's field
-// resource called name
+// the cells of box to refine (level index space; box: the patch's cells, or with a ring of
+//  its ghost cells): resource(name) gives the patch's field resource called name
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
 tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
-             std::array<double, dim> const& dx, auto&& resource)
+             damn::core::Box<int, dim> const& box, std::array<double, dim> const& dx,
+             auto&& resource)
 {
     std::vector<damn::core::Point<int, dim>> out;
     std::visit(
@@ -249,7 +260,7 @@ tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
                 for (auto const& name : q.components)
                     components.push_back(resource(name));
             }
-            damn::core::for_each_point(cells, [&](auto const& c) {
+            damn::core::for_each_point(box, [&](auto const& c) {
                 for (std::size_t i = 0; i < quantities.size(); ++i)
                     if (criterion.indicator(quantities[i], cells, c, dx)
                         > tagging.quantities[i].threshold)
@@ -260,6 +271,52 @@ tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
             });
         },
         tagging.criterion);
+    return out;
+}
+
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
+tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
+             std::array<double, dim> const& dx, auto&& resource)
+{
+    return tagged_cells(tagging, cells, cells, dx, resource);
+}
+
+// tags, of cells and a ring around them (around: cells grown by one, clipped to the level where
+//  not periodic), filtered: the tags in cells with at least min tags in their 3^dim block. The
+//  ring's tags are the neighbours' (their fields' values in the ghosts): the same on every patch
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
+denoised(std::vector<damn::core::Point<int, dim>> const& tags,
+         damn::core::Box<int, dim> const& cells, damn::core::Box<int, dim> const& around,
+         int const min)
+{
+    auto const shape = around.shape();
+    auto const index = [&](auto const& p) {
+        std::size_t i = 0;
+        for (std::size_t d = 0; d < dim; ++d)
+            i = i * static_cast<std::size_t>(shape[d])
+                + static_cast<std::size_t>(p[d] - around.lower[d]);
+        return i;
+    };
+    std::vector<char> tagged(around.size(), 0);
+    for (auto const& t : tags)
+        tagged[index(t)] = 1;
+
+    std::vector<damn::core::Point<int, dim>> out;
+    for (auto const& t : tags)
+    {
+        if (!isIn(t, cells))
+            continue;
+        int n = 0;
+        damn::core::for_each_point(damn::core::grow(damn::core::Box<int, dim>{t, t}, 1),
+                                   [&](auto const& p) {
+                                       if (isIn(p, around) and tagged[index(p)])
+                                           ++n;
+                                   });
+        if (n >= min)
+            out.push_back(t);
+    }
     return out;
 }
 

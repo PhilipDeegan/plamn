@@ -37,6 +37,15 @@ indicator = sqrt(sum_d n^2 / sum_d D^2)
 | `nbr_quantities`, `Q<i>/name`, `Q<i>/threshold` | the quantities to tag on: `B`, `Bx`, `By` or `Bz` |
 | `threshold` | without `nbr_quantities`: B at this threshold (default 0.1) |
 | `params/reltol`, `params/abstol` | Lohner's tolerances (default 0.01, 1e-8) |
+| `denoise` | a tag kept only if at least this many tags are in its 3^dim block (itself included), 0: every tag kept. Hybrid levels' default 2, 4, 7 (1D, 2D, 3D: a band's tip kept), MHD levels' 0 |
 
 Quantity names are model free: they map to `B_x`.. resource names (an MHD level's); a hybrid
 level's resources are `EM_B_x`.., which the caller's resource lookup resolves.
+
+## Denoise
+
+Isolated tags (noise, in hybrid runs) open small patches far from what needs refining. With
+`denoise`, a patch's cells and a ring of its ghost cells around them are tagged (clipped to the
+level where not periodic), and a tag of the patch's cells is kept only if enough of its 3^dim block
+is tagged (`denoised`). The ring's tags are computed from the ghosts, which hold the neighbours'
+values: a tag on a patch border is judged the same on both patches, with no exchange of tags.

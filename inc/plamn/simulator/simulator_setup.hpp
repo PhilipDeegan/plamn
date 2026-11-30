@@ -153,6 +153,8 @@ void Simulator<opts>::setup_()
         and amr["refinement"]["tagging"].contains("threshold"))
     {
         tagging_.emplace(amr::tagging_from(amr["refinement"]["tagging"]));
+        if (!amr["refinement"]["tagging"].contains("denoise")) // hybrid levels: on by default
+            tagging_->denoise = amr::default_denoise<dimension>;
         if constexpr (Models_t::mhd_on)
             mhd_tagging_.emplace(amr::tagging_from(amr["refinement"]["tagging"], "mhd_method"));
         clustering_.tag_buffer = cppdict::get_value(dict_, "simulation/AMR/tag_buffer", 1);
