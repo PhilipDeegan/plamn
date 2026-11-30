@@ -1,5 +1,5 @@
-#ifndef PLAMN_SIMULATOR_HYBRID_PATCH_VIEW_HPP
-#define PLAMN_SIMULATOR_HYBRID_PATCH_VIEW_HPP
+#ifndef PLAMN_MODELS_HYBRID_PATCH_VIEW_HPP
+#define PLAMN_MODELS_HYBRID_PATCH_VIEW_HPP
 
 // a hybrid patch's state as views, apart from the grids that hold it (HybridPatch): what code
 // outside the solver reads (diagnostics, python); valid while the patch is there
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace plamn::simulator
+namespace plamn::models
 {
 template<typename VecField>
 struct HybridPatchView
@@ -42,6 +42,6 @@ MKN_KUL_FN_SIG_RET auto view(Patch& patch)
             {pop.name(), pop.particleDensity(), pop.chargeDensity(), pop.flux()});
     return v;
 }
-} // namespace plamn::simulator
+} // namespace plamn::models
 
-#endif // PLAMN_SIMULATOR_HYBRID_PATCH_VIEW_HPP
+#endif // PLAMN_MODELS_HYBRID_PATCH_VIEW_HPP

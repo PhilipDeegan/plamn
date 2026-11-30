@@ -15,7 +15,7 @@
 
 namespace plamn::diagnostic
 {
-// a quantity's fields in a patch's view (simulator::HybridPatchView), components in file order
+// a quantity's fields in a patch's view (models::HybridPatchView), components in file order
 //  (x y z; xx xy xz yy yz zz); the pointers into the view
 template<typename View>
 using Accessor = std::function<std::vector<typename View::field_type const*>(View const&)>;
@@ -45,7 +45,7 @@ hybrid_quantities(std::vector<std::string> const& population_names)
     return q;
 }
 
-// quantity -> its grids on an MHD patch (simulator::MHDPatch), its advanced state's (/mhd/...,
+// quantity -> its grids on an MHD patch (models::MHDPatch), its advanced state's (/mhd/...,
 //  B and E as the electromag's). V and P: as the patch has them, the writer converts the
 //  conservative state to them first. The quantities a hybrid level has too, under its names, so one
 //  diagnostic spans a coupled hierarchy: B, E, the ions' mass density (rho) and bulk velocity (V)

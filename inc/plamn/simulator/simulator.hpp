@@ -28,7 +28,7 @@
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/range.hpp"
 #include "plamn/diagnostic/vtkhdf.hpp"
-#include "plamn/simulator/hybrid_patch_view.hpp"
+#include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/hybrid/diagnostics.hpp"
@@ -47,7 +47,7 @@
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/hybrid_patch.hpp"
+#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/amr/field_access.hpp"
 #include "plamn/amr/particle_access.hpp"
@@ -481,7 +481,7 @@ private:
     {
         auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
         for (auto& patch : ld.data)
-            simulator::for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
+            models::for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
                 if (std::find(names.begin(), names.end(), name) != names.end())
                     patch->untiled.lease(name, grid, patch->layout, how, copies);
             });
@@ -499,7 +499,7 @@ private:
     // every tiled field of a patch leased (a regrid moves them all)
     static void lease_all_(TiledFieldsPatch auto& patch, amr::Lease const how)
     {
-        simulator::for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
+        models::for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
             patch.untiled.lease(name, grid, patch.layout, how);
         });
     }

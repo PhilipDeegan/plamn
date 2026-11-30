@@ -348,7 +348,7 @@ damn::amr::RegridGhosts Simulator<opts>::moved_ghosts_(int const ln)
                                  static_cast<int>(Patch_t::particle_ghost_width));
         auto& ld      = data_(static_cast<std::size_t>(ln));
         if (damn::amr::size(ld) > 0)
-            simulator::for_each_field_grid(
+            models::for_each_field_grid(
                 *ld.data[0], [&](std::string const& name, auto&) { out.fields.push_back(name); });
         for (auto const& name : models_.hybrid.population_names)
             out.items.push_back(name + "_level_ghost_old");

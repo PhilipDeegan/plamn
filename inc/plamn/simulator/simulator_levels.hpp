@@ -141,7 +141,7 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
         // the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
         if constexpr (Models_t::hybrid_on)
             if (ln + 1 < static_cast<int>(hierarchy_.max_levels) and !models_.is_mhd(ln + 1))
-                simulator::make_under_hybrid(*patch);
+                models::make_under_hybrid(*patch);
         return patch;
     }
     else

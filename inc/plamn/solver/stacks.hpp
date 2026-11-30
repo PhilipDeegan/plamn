@@ -4,7 +4,7 @@
 // the types of each model a build enables: empty when the model
 //  is not, so a build never names a disabled model's types
 
-#include "plamn/simulator/hybrid_patch.hpp"
+#include "plamn/models/hybrid/resources.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/model_def.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -19,7 +19,7 @@ struct HybridStack
 template<auto opts>
 struct HybridStack<opts, true>
 {
-    using Patch_t     = simulator::HybridPatch<opts>;
+    using Patch_t     = models::HybridPatch<opts>;
     using Model_t     = HybridModel<opts>;
     using LevelData_t = Model_t::LevelData_t;
     using Splitter_t  = Model_t::Splitter_t;

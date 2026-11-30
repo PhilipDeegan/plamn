@@ -4,7 +4,7 @@
 // the simulator's MHD patch, with the states any time integration scheme uses
 
 #include "plamn/core/models/options/mhd_options_def.hpp"
-#include "plamn/simulator/mhd_patch.hpp"
+#include "plamn/models/mhd/resources.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
 #include <cstddef>
@@ -20,9 +20,9 @@ auto constexpr integrator_opts
               .riemann_solver_type = MHDOpts::RiemannSolverType::Rusanov};
 
 template<std::size_t dim_>
-struct IntegratorPatch : simulator::MHDPatch<integrator_opts<dim_>>
+struct IntegratorPatch : models::MHDPatch<integrator_opts<dim_>>
 {
-    using Super                           = simulator::MHDPatch<integrator_opts<dim_>>;
+    using Super                           = models::MHDPatch<integrator_opts<dim_>>;
     auto constexpr static dim             = dim_;
     auto constexpr static opts            = integrator_opts<dim_>;
     static constexpr std::size_t n_states = 5; // the most any integrator needs

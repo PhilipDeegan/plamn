@@ -78,7 +78,7 @@ namespace detail
         if (model.computed.contains(quantity))
             fn(computed(patch, quantity));
         else
-            fn(diagnostic::quantity_for(model.quantities, quantity)(simulator::view(patch)));
+            fn(diagnostic::quantity_for(model.quantities, quantity)(models::view(patch)));
     }
 } // namespace detail
 

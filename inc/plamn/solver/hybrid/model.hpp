@@ -15,8 +15,8 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/diagnostic/quantities.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/simulator/hybrid_patch.hpp"
-#include "plamn/simulator/hybrid_patch_view.hpp"
+#include "plamn/models/hybrid/resources.hpp"
+#include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/solver/computed.hpp"
 #include "plamn/solver/hybrid/level_boxings.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/solver/model_def.hpp"
@@ -42,7 +42,7 @@ struct HybridModel
 template<auto opts>
 struct HybridModel<opts, true>
 {
-    using Patch_t     = simulator::HybridPatch<opts>;
+    using Patch_t     = models::HybridPatch<opts>;
     using LevelData_t = damn::amr::LevelData<opts.dimension, std::unique_ptr<Patch_t>>;
     using Mover_t     = Patch_t::ParticlesSynchronisedMover_t;
     using Splitter_t  = amr::Splitter<damn::core::DimConst<opts.dimension>,
@@ -66,7 +66,7 @@ struct HybridModel<opts, true>
     // the computed quantities asked for so far: their scratch grids on every patch, the others
     //  on none. The diagnostics' at setup, any other at its first compute (collective)
     std::set<std::string> requested{};
-    using View_t = decltype(simulator::view(std::declval<Patch_t&>())); // what diagnostics read
+    using View_t = decltype(models::view(std::declval<Patch_t&>()));    // what diagnostics read
     std::map<std::string, diagnostic::Accessor<View_t>> quantities{};   // diagnostics' fields
     Mover_t mover{};
 

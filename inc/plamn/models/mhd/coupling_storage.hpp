@@ -1,5 +1,5 @@
-#ifndef PLAMN_SIMULATOR_COUPLING_STORAGE_HPP
-#define PLAMN_SIMULATOR_COUPLING_STORAGE_HPP
+#ifndef PLAMN_MODELS_MHD_COUPLING_STORAGE_HPP
+#define PLAMN_MODELS_MHD_COUPLING_STORAGE_HPP
 
 // what a level's patches hold for a neighbouring level of another model: `under` for a finer
 //  one above (MHD under hybrid: E at the step's start), `over` for a coarser one below (hybrid
@@ -9,7 +9,7 @@
 #include <optional>
 #include <type_traits>
 
-namespace plamn::simulator
+namespace plamn::models
 {
 struct NoCoupling
 {
@@ -28,6 +28,6 @@ struct CouplingStorage
     [[no_unique_address]] CouplingSlot<Over> over{};
 };
 
-} // namespace plamn::simulator
+} // namespace plamn::models
 
-#endif // PLAMN_SIMULATOR_COUPLING_STORAGE_HPP
+#endif // PLAMN_MODELS_MHD_COUPLING_STORAGE_HPP

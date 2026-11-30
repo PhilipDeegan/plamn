@@ -1,0 +1,103 @@
+#ifndef PLAMN_MODELS_HYBRID_RESOURCES_HPP
+#define PLAMN_MODELS_HYBRID_RESOURCES_HPP
+
+// a hybrid patch's resources as damn's schedules see them, by name, in a fixed order: the same on
+//  every patch of the model (grid_table): doc/models/hybrid/patch.md
+
+#include "plamn/amr/resources.hpp"
+#include "plamn/models/hybrid/patch.hpp"
+
+#include <array>
+#include <cstddef>
+#include <memory>
+#include <string>
+
+namespace plamn::models
+{
+namespace detail
+{
+    std::array<char const*, 3> constexpr inline xyz{"_x", "_y", "_z"};
+
+    void vector_grids(std::string const& name, auto& grids, auto&& fn)
+    {
+        for (std::size_t i = 0; i < 3; ++i)
+            fn(name + xyz[i], grids[i]);
+    }
+} // namespace detail
+
+// fn(name, grid) for each of the patch's own field grids (scratch grids apart), in a fixed
+//  order: the same on every patch of the model (grid_table)
+template<auto opts>
+void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
+{
+    detail::vector_grids("EM_B", patch.emB, fn);
+    detail::vector_grids("EM_E", patch.emE, fn);
+    detail::vector_grids("EMPred_B", patch.predB, fn);
+    detail::vector_grids("EMPred_E", patch.predE, fn);
+    detail::vector_grids("EMAvg_B", patch.avgB, fn);
+    detail::vector_grids("EMAvg_E", patch.avgE, fn);
+    detail::vector_grids("EM_E_old", patch.oldE, fn);
+    detail::vector_grids("EM_B_old", patch.oldB, fn);
+    detail::vector_grids("EM_fluxSum_E", patch.fluxSumE, fn);
+
+    fn("ions_charge_density", patch.chargeDensity);
+    detail::vector_grids("ions_charge_flux", patch.chargeFlux, fn);
+
+    fn("Pe", *patch.electronPressure);
+    patch.for_each_electron_grid(fn);
+
+    for (auto& pop : patch.populations)
+    {
+        auto const& name = pop->pack._name;
+        fn(name + "_density", pop->density);
+        fn(name + "_charge_density", pop->charge_density);
+        detail::vector_grids(name + "_flux", pop->flux, fn);
+    }
+}
+
+// fn(name, grid) for each field grid damn's schedules may move, by the name they know it as
+template<auto opts>
+void for_each_field_grid(HybridPatch<opts>& patch, auto&& fn)
+{
+    for_each_fixed_field_grid(patch, fn);
+    for (auto& [name, grid] : patch.scratch)
+        fn(name, grid);
+}
+
+template<auto opts>
+void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
+{
+    using Patch    = HybridPatch<opts>;
+    auto const gw  = Patch::field_ghost_width;
+    auto const pgw = Patch::particle_ghost_width;
+
+    for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
+        amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
+    });
+
+    for (auto& pop : patch.populations)
+    {
+        auto const& name     = pop->pack._name;
+        auto domain          = amr::particle_resource<pgw>(pop->domain);
+        auto patch_ghost     = amr::particle_resource<pgw>(pop->patch_ghost);
+        auto level_ghost     = amr::particle_resource<pgw>(pop->level_ghost);
+        auto level_ghost_old = amr::particle_resource<pgw>(pop->level_ghost_old);
+        auto level_ghost_new = amr::particle_resource<pgw>(pop->level_ghost_new);
+        fn(name + "_domain", domain);
+        fn(name + "_patch_ghost", patch_ghost);
+        fn(name + "_level_ghost", level_ghost);
+        fn(name + "_level_ghost_old", level_ghost_old);
+        fn(name + "_level_ghost_new", level_ghost_new);
+    }
+}
+
+// LevelData holds patches by unique_ptr
+template<auto opts>
+void for_each_resource(std::unique_ptr<HybridPatch<opts>>& patch, auto&& fn)
+{
+    for_each_resource(*patch, fn);
+}
+
+} // namespace plamn::models
+
+#endif // PLAMN_MODELS_HYBRID_RESOURCES_HPP

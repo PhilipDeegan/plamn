@@ -1,7 +1,7 @@
 # Hybrid patch
 
-`inc/plamn/simulator/hybrid_patch.hpp`: `HybridPatch` is one patch of a hybrid level, its data
-and the core views over it, as a SAMRAI patch's data would be.
+`inc/plamn/models/hybrid/patch.hpp` (its resources: `resources.hpp`): `HybridPatch` is one patch of
+a hybrid level, its data and the core views over it, as a SAMRAI patch's data would be.
 
 | Part | What |
 |---|---|

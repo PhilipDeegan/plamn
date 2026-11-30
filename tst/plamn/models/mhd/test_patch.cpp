@@ -1,7 +1,7 @@
 #include "plamn/core/def.hpp"
 
 #include "plamn/core/models/options/mhd_options_def.hpp"
-#include "plamn/simulator/mhd_patch.hpp"
+#include "plamn/models/mhd/resources.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace plamn::simulator
+namespace plamn::models
 {
 namespace
 {
@@ -117,7 +117,7 @@ TEST(MHDPatch, underHybridHoldsEOldLast)
         EXPECT_EQ(under->E_old.grids[1].data()[0], 2.5);
 }
 
-} // namespace plamn::simulator
+} // namespace plamn::models
 
 int main(int argc, char** argv)
 {

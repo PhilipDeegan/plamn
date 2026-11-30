@@ -31,20 +31,20 @@ namespace damn::core
 template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
-namespace plamn::simulator
+namespace plamn::models
 {
 template<auto opts>
 struct HybridPatch;
 template<auto opts>
 struct MHDPatch;
-} // namespace plamn::simulator
+} // namespace plamn::models
 
 namespace plamn::simulator::coupling
 {
 template<typename>
 inline constexpr bool is_mhd_patch_v = false;
 template<auto opts>
-inline constexpr bool is_mhd_patch_v<MHDPatch<opts>> = true;
+inline constexpr bool is_mhd_patch_v<models::MHDPatch<opts>> = true;
 
 // a level's patch data type is MHD's (LevelData holds patches by unique_ptr)
 template<typename LevelData>
@@ -96,7 +96,7 @@ inline std::vector<damn::amr::LevelPair> const& prim_pairs()
 }
 
 template<auto opts>
-void make_prim_scratch(HybridPatch<opts>& patch)
+void make_prim_scratch(models::HybridPatch<opts>& patch)
 {
     for (auto const& n : prim_names)
         patch.scratch_grid(scratch_name(n), core::HybridQuantity::Scalar::AllDual);
@@ -126,8 +126,9 @@ inline std::uint64_t spawn_seed(auto const& pop, std::uint64_t const salt)
 //  patch's scratch ghost box) from the MHD primitives on the patch's scratch grids; Te: the
 //  isothermal electrons', level: the patch's level
 template<auto opts>
-void spawn(HybridPatch<opts>& patch, std::vector<damn::core::Box<int, opts.dimension>> const& cells,
-           auto&& out, double const Te, std::uint64_t const salt)
+void spawn(models::HybridPatch<opts>& patch,
+           std::vector<damn::core::Box<int, opts.dimension>> const& cells, auto&& out,
+           double const Te, std::uint64_t const salt)
 {
     if (patch.populations.size() != 1)
         throw std::runtime_error("plamn coupling: one ion population for now");

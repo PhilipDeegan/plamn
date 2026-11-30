@@ -315,7 +315,7 @@ void Simulator<opts>::prepare_step_(int const ln, double const t)
                     f.add(u.rhoV);
                     f.add(u.B);
                 });
-            simulator::keep_E_old<opts>(level); // under a hybrid level: its E ghosts in time
+            models::keep_E_old<opts>(level); // under a hybrid level: its E ghosts in time
         }
     });
 }
