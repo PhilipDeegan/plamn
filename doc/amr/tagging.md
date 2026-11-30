@@ -49,3 +49,5 @@ Isolated tags (noise, in hybrid runs) open small patches far from what needs ref
 level where not periodic), and a tag of the patch's cells is kept only if enough of its 3^dim block
 is tagged (`denoised`). The ring's tags are computed from the ghosts, which hold the neighbours'
 values: a tag on a patch border is judged the same on both patches, with no exchange of tags.
+The ring is tagged only where the fields' ghosts hold the criterion's stencil around it
+(`field_ghost_width >= reach + 1`); otherwise a patch denoises its own tags alone.
