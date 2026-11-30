@@ -89,9 +89,9 @@ ParticlesTileVector<Vector_t>::operator=(ParticlesTileVector&& that) noexcept
 
 template<typename Inner_t>
 template<auto particle_type>
-auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx,
-                                       auto& particle) DAMN_ALL
+auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx, auto& particle)
     requires(!per_cell)
+DAMN_ALL
 {
     using enum ParticleType;
     static_assert(mkn::kul::any_in(particle_type, Domain, LevelGhost));
@@ -131,9 +131,9 @@ std::uint32_t TileSetSpan<Inner_t>::dst_tile(std::array<int, dim> const& cell,
 
 template<typename Inner_t>
 template<auto particle_type>
-auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx,
-                                       auto& particle) DAMN_ALL
+auto& TileSetSpan<Inner_t>::move_check(auto const& pt, std::size_t const idx, auto& particle)
     requires(per_cell)
+DAMN_ALL
 {
     static_assert(mkn::kul::any_in(particle_type, ParticleType::Domain, ParticleType::LevelGhost));
     auto const& newcell = particle.iCell();
@@ -160,8 +160,9 @@ struct CrossTileCopyDAO
 
     // per cell tiles: the arrays' own passes, the destination array resolved per leaver
     template<auto type>
-    void copy_in() DAMN_ALL
+    void copy_in()
         requires(Span_t::per_cell)
+    DAMN_ALL
     {
         auto& src = ps.tiles_[tidx]();
         src.copy_out([&](auto const& cell) DAMN_ALL -> std::decay_t<decltype(src)>* {
@@ -170,15 +171,17 @@ struct CrossTileCopyDAO
         });
     }
     template<auto type>
-    void rm_left() DAMN_ALL
+    void rm_left()
         requires(Span_t::per_cell)
+    DAMN_ALL
     {
         ps.tiles_[tidx]().remove_registered();
     }
 
     template<auto type>
-    void copy_in() DAMN_ALL
+    void copy_in()
         requires(!Span_t::per_cell)
+    DAMN_ALL
     {
         auto& real         = ps.tiles_[tidx]();
         auto const& n_gaps = ps.gap_idx_[tidx];
@@ -200,8 +203,9 @@ struct CrossTileCopyDAO
 
     // descending swap-pop: the indexes still to remove stay valid
     template<auto type>
-    void rm_left() DAMN_ALL
+    void rm_left()
         requires(!Span_t::per_cell)
+    DAMN_ALL
     {
         auto& real       = ps.tiles_[tidx]();
         auto const& gaps = ps.gaps_[tidx];
