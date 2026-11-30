@@ -8,7 +8,7 @@
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/utilities/variants.hpp"
-#include "plamn/models/level_sets.hpp"
+#include "plamn/models/set_spec.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <algorithm>

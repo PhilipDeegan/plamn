@@ -5,7 +5,7 @@
 //  patch's slice of it in order: doc/models/level_sets.md
 
 #include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/models/level_sets.hpp"
+#include "plamn/models/set_spec.hpp"
 
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/vector.hpp"

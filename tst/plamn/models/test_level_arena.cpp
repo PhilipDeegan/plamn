@@ -2,6 +2,7 @@
 
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/level_arena.hpp"
+#include "plamn/models/level_sets.hpp"
 #include "plamn/plamn_core.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -99,6 +100,32 @@ TEST(LevelArena, a_larger_level_grows_keeping_the_old_memory_until_released)
     check(arena, em(), larger);
     arena.release_previous();
     EXPECT_THROW(std::ignore = arena.previous(0), std::runtime_error);
+}
+
+TEST(LevelSets, a_model_s_sets_by_field_name)
+{
+    using Sets = LevelSets<damn::AllocatorMode::CPU, core::HybridQuantity::Scalar>;
+    Sets sets{hybrid::sets({"protons", "alpha"}, core::hybrid::IsothermalClosure{})};
+    std::vector const layouts{layout(0, 0, 10), layout(10, 0, 10)};
+    sets.layout(layouts);
+
+    for (auto const* name : {"EM_B_x", "EM_E_z", "J_y", "protons_flux_x", "alpha_density", "Pe"})
+    {
+        ASSERT_TRUE(sets.has(name)) << name;
+        auto const w     = sets.where(name);
+        auto const& spec = sets.specs()[w.set].fields[w.field];
+        EXPECT_EQ(spec.name, name);
+        for (std::size_t p = 0; p < layouts.size(); ++p)
+        {
+            auto const s = sets.slice(name, p);
+            EXPECT_EQ(s.size,
+                      mkn::kul::math::product(alloc_shape(layouts[p], spec.qty), std::size_t{1}));
+        }
+    }
+    EXPECT_FALSE(sets.has("EM_B0_x"));
+    EXPECT_THROW(std::ignore = sets.where("nothing"), std::runtime_error);
+    // a field in two sets is refused
+    EXPECT_THROW((Sets{{em(), em()}}), std::runtime_error);
 }
 
 } // namespace plamn::models
