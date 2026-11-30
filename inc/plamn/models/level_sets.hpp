@@ -1,0 +1,49 @@
+#ifndef PLAMN_MODELS_LEVEL_SETS_HPP
+#define PLAMN_MODELS_LEVEL_SETS_HPP
+
+// a model's scalar fields in sets, each set one allocation per level, and what a regrid does with
+//  each set: doc/models/level_sets.md
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace plamn::models
+{
+// what a regrid does with a set's values on the new patches: move them (the next step reads
+//  them), or only lay the set out (they are set again before anything reads them)
+enum class OnRegrid : std::uint8_t { move, remap };
+
+template<typename Scalar>
+struct FieldSpec
+{
+    std::string name; // as damn's schedules know it (for_each_resource)
+    Scalar qty;
+};
+
+template<typename Scalar>
+struct SetSpec
+{
+    std::string name;
+    OnRegrid on_regrid;
+    std::vector<FieldSpec<Scalar>> fields{};
+
+    SetSpec& scalar(std::string const& field, Scalar const qty)
+    {
+        fields.push_back({field, qty});
+        return *this;
+    }
+    // name_x, name_y, name_z
+    SetSpec& vector(std::string const& field, std::array<Scalar, 3> const& qtys)
+    {
+        std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
+        for (std::size_t c = 0; c < 3; ++c)
+            fields.push_back({field + xyz[c], qtys[c]});
+        return *this;
+    }
+};
+
+} // namespace plamn::models
+
+#endif // PLAMN_MODELS_LEVEL_SETS_HPP
