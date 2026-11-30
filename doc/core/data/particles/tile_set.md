@@ -14,7 +14,8 @@ included: a ghost cell's particles are in one tile, even where tiles' halos over
 A tile is named by its index in the tile set. The pusher's tracker carries the index of the tile
 holding the particle (`TiledParticleTracker::tile`), not today's `tile_cell` (the local cell of
 the tile's lower corner, used to index ndarrays over the whole ghost box where only the corners
-were ever read). `tile_of(cell)` is the owner's index.
+were ever read). `tile_of(cell)` is the owner's index, which each tile holds (`idx()`): the cell
+to tile map gives the tile, the tile its index.
 
 ## Storage: the vector is a span
 
@@ -107,8 +108,10 @@ This also gives `per_cell` one leaver list per cell for both within-tile and cro
 3. **remove_registered**: each array removes its leavers, once per innermost array: sort the list,
    descending swap-pop (the last particle into the hole), so the indexes still to remove stay
    valid.
-4. **on_appended**: recount, gap vectors sized for the next push, views reset. Also what a raw
-   append calls.
+4. **on_appended**: recount, views reset. Also what a raw append calls.
+
+The gap vectors are grown to their arrays' sizes when the views are re-pointed before a push
+(`reset_views`), not in `on_appended`: refinement appends to the fine level without calling it.
 
 Every array's copies must land before any array removes its leavers (a swap-pop can move a just
 appended particle). CPU: two loops over the tiles. GPU: two launches on the stream;
@@ -153,7 +156,5 @@ thread of the block (descending order is sequential).
 
 ## Open
 
-- `tile_of(cell)`: the tile pointer from `GhostClampedTileSet::at` minus the first tile, or an
-  index ndarray beside it (device side: one load instead of a pointer chase).
 - Flat arrays under a container need the scalar counters; untiled flat arrays do not (they sort /
   partition): a wrapper owning them, or the counters in the array, unused when untiled.

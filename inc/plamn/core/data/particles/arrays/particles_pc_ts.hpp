@@ -500,7 +500,7 @@ auto& PCTileSetSpan<Particles>::move_check(auto const& pt, std::size_t const idx
 
     if constexpr (particle_type == Domain)
     {
-        auto& old_tile = *particles_.at(pt.tile_cell);
+        auto& old_tile = particles_[pt.tile];
         if (isIn(newcell, box()) and not isIn(newcell, old_tile))
         {
             leave();
@@ -510,7 +510,7 @@ auto& PCTileSetSpan<Particles>::move_check(auto const& pt, std::size_t const idx
     }
     else // LevelGhost
     {
-        auto& cur_tile = *particles_.at(pt.tile_cell);
+        auto& cur_tile = particles_[pt.tile];
         // level ghosts live only in their cell's clamp owner (TileSet::tag_cells_): handed off
         //  to the new cell's owner, even into another tile's domain, even within this ghost box
         if (isIn(newcell, ghost_box()) and particles_.at(local_cell(newcell)) != &cur_tile)
@@ -525,7 +525,7 @@ auto& PCTileSetSpan<Particles>::move_check(auto const& pt, std::size_t const idx
     }
 
     // Domain, still this tile's: inside it, or outside the domain (assumed in its ghost box)
-    (*particles_.at(pt.tile_cell))().template move_check<particle_type>(pt, idx, particle);
+    particles_[pt.tile]().template move_check<particle_type>(pt, idx, particle);
 
     return *this;
 }

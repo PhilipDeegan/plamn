@@ -23,9 +23,9 @@ class Point;
 namespace plamn::core
 {
 
-// the move counters (gaps, arrivals, capacity) and local cell indexing common to PerCellVector,
-//  TileSetVector and PCTileSetVector. Not sync / move_check: they walk different index spaces
-//  per layout (per cell, per tile by a representative slot, wall cells over nested per cells)
+// the move counters (gaps, arrivals, capacity) and local cell indexing common to PerCellVector
+//  and PCTileSetVector. Not sync / move_check: they walk different index spaces per layout (per
+//  cell, wall cells over nested per cells)
 template<std::size_t dim, auto alloc_mode>
 class ParticleTranslationTracker
 {
@@ -97,7 +97,7 @@ protected:
 };
 
 
-// the spans' side: the views common to PerCellSpan, TileSetSpan and PCTileSetSpan. Not
+// the spans' side: the views common to PerCellSpan and PCTileSetSpan. Not
 //  cell_size_: PerCellSpan sizes through each cell's own vector
 template<std::size_t dim>
 class ParticleTranslationTrackerSpan

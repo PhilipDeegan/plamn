@@ -164,10 +164,9 @@ struct MoveParticles<LayoutMode::AoSCMTS>
     {
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
-        for (auto& tile : particles())
+        for (std::uint32_t tile_idx = 0; tile_idx < particles().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
-            auto const tile_cell = particles.local_cell(tile.lower);
+            auto& tile_particles = particles()[tile_idx]();
             auto const n         = tile_particles.size();
             for (std::size_t i = 0; i < n; ++i)
             {
@@ -176,7 +175,7 @@ struct MoveParticles<LayoutMode::AoSCMTS>
                 auto const newcell = add_icell(oldcell, offsets[counter % offsets.size()]);
                 ++counter;
                 p.iCell() = newcell;
-                TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                 particles.template move_check<ParticleType::Domain>(pt, i, p);
             }
         }
@@ -200,7 +199,7 @@ struct MoveParticles<LayoutMode::AoSTS>
             {
                 auto& p              = tile_particles[i];
                 auto const oldcell   = p.iCell();
-                auto const tile_cell = particles.local_tile_cell(oldcell);
+                auto const tile_idx  = particles.tile_of(oldcell);
                 auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
                 ++counter;
                 p.iCell() = newcell;
@@ -208,7 +207,7 @@ struct MoveParticles<LayoutMode::AoSTS>
                 // leavers stay put in their tile with a ghost iCell
                 if (isIn(newcell, particles.box()))
                 {
-                    TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                    TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                     particles.template move_check<ParticleType::Domain>(pt, i, p);
                 }
             }
@@ -228,9 +227,9 @@ struct MoveParticles<LayoutMode::AoSPCTS>
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
         auto view           = particles.view();
-        for (auto& tile : view())
+        for (std::uint32_t tile_idx = 0; tile_idx < view().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
+            auto& tile_particles = view()[tile_idx]();
             for_each_point(tile_particles.local_box(), [&](auto const& bix) {
                 auto& cell_particles = tile_particles(bix);
                 auto const n         = cell_particles.size();
@@ -238,11 +237,10 @@ struct MoveParticles<LayoutMode::AoSPCTS>
                 {
                     auto& p              = cell_particles[i];
                     auto const oldcell   = p.iCell();
-                    auto const tile_cell = view.local_tile_cell(oldcell);
                     auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     p.iCell() = newcell;
-                    TiledParticleTracker<dim> const pt{oldcell, tile_cell};
+                    TiledParticleTracker<dim> const pt{oldcell, tile_idx};
                     view.template move_check<ParticleType::Domain>(pt, i, p);
                 }
             });
@@ -291,10 +289,9 @@ struct MoveLevelGhostParticles<LayoutMode::AoSCMTS>
     {
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
-        for (auto& tile : particles())
+        for (std::uint32_t tile_idx = 0; tile_idx < particles().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
-            auto const tile_cell = particles.local_cell(tile.lower);
+            auto& tile_particles = particles()[tile_idx]();
             auto const n         = tile_particles.size();
             for (std::size_t i = 0; i < n; ++i)
             {
@@ -304,7 +301,7 @@ struct MoveLevelGhostParticles<LayoutMode::AoSCMTS>
                 ++counter;
                 auto const pt
                     = make_particle_tracker<LayoutMode::AoSCMTS, ParticleType::LevelGhost, dim>(
-                        oldcell, tile_cell);
+                        oldcell, tile_idx);
                 particles.template move_check<ParticleType::LevelGhost>(pt, i, p);
             }
         }
@@ -347,9 +344,9 @@ struct MoveLevelGhostParticles<LayoutMode::AoSPCTS>
         auto constexpr dim  = Particles::dimension;
         std::size_t counter = 0;
         auto view           = particles.view();
-        for (auto& tile : view())
+        for (std::uint32_t tile_idx = 0; tile_idx < view().size(); ++tile_idx)
         {
-            auto& tile_particles = tile();
+            auto& tile_particles = view()[tile_idx]();
             for_each_point(tile_particles.local_box(), [&](auto const& bix) {
                 auto& cell_particles = tile_particles(bix);
                 auto const n         = cell_particles.size();
@@ -357,12 +354,11 @@ struct MoveLevelGhostParticles<LayoutMode::AoSPCTS>
                 {
                     auto& p              = cell_particles[i];
                     auto const oldcell   = p.iCell();
-                    auto const tile_cell = view.local_tile_cell(oldcell);
                     p.iCell()            = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     auto const pt
                         = make_particle_tracker<LayoutMode::AoSPCTS, ParticleType::LevelGhost, dim>(
-                            oldcell, tile_cell);
+                            oldcell, tile_idx);
                     view.template move_check<ParticleType::LevelGhost>(pt, i, p);
                 }
             });

@@ -4,7 +4,7 @@
 #include "mkn/kul/string.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/arrays/particles_pc.hpp"
-#include "plamn/core/data/particles/arrays/particles_ts.hpp"
+#include "plamn/core/data/particles/arrays/particles_tiled.hpp"
 #include "plamn/core/data/particles/arrays/particles_pc_ts.hpp"
 #include "plamn/core/data/particles/arrays/particles_cm_ts.hpp"
 #include "plamn/core/data/particles/arrays/particles_aos.hpp"

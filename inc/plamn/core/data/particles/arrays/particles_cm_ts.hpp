@@ -372,7 +372,7 @@ auto& MappedTileSetVector<Particles>::move_check(auto const& pt, std::size_t con
     if (mkn::kul::array_equals(newcell, pt.icell))
         return *this;
 
-    auto& tile = *particles_.at(pt.tile_cell);
+    auto& tile = particles_[pt.tile];
     auto& ps   = tile();
     ps.map(pt.icell).remove(idx);
 

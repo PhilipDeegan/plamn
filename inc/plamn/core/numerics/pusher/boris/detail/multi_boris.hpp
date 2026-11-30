@@ -1771,7 +1771,7 @@ struct MultiBorisFunctors
                     return;
                 auto const bix = damn::core::point_at(lobox, Launcher::cell_idx());
                 self.per_cell(parts.particles_(bix), self.electromag.E[0][tile_idx].layout(),
-                              self.em_tile(tile_idx), self.pps.local_cell(tile.lower),
+                              self.em_tile(tile_idx), static_cast<std::uint32_t>(tile_idx),
                               Launcher::thread_idx(), threads);
             });
 #endif
@@ -1813,7 +1813,7 @@ struct MultiBorisFunctors
         return make_particle_tracker<Particles_t::layout_mode, particle_type, dim>(args...);
     }
 
-    // tile_cell names the tile PHYSICALLY holding a particle (for level ghosts this is
+    // the tracker's tile is the one PHYSICALLY holding a particle (for level ghosts this is
     // also their cell's clamp owner)
 
     void per_tile(auto const& tile_picker)
@@ -1825,12 +1825,12 @@ struct MultiBorisFunctors
         auto const& layout                   = electromag.E[0][tile_idx].layout();
         auto const& em                       = em_tile(tile_idx);
         auto& parts                          = tile();
-        auto const tile_cell                 = pps.local_cell(tile.lower);
+        auto const tile_index                = static_cast<std::uint32_t>(tile_idx);
         check_electromag(em); // debug builds: once a tile, not a particle (a whole tile scan)
 
         // GPU uses on_gpu_tile_cells, one block per cell
         damn::core::for_each_point(parts.local_box(), [&](auto const& bix) {
-            per_cell(parts.particles_(bix), layout, em, tile_cell, tidx, ws);
+            per_cell(parts.particles_(bix), layout, em, tile_index, tidx, ws);
         });
     }
 
@@ -1844,13 +1844,13 @@ struct MultiBorisFunctors
         auto const& layout                   = electromag.E[0][tile_idx].layout();
         auto const& em                       = em_tile(tile_idx);
         auto& parts                          = tile();
-        auto const tile_cell                 = pps.local_cell(tile.lower);
+        auto const tile_index                = static_cast<std::uint32_t>(tile_idx);
         check_electromag(em); // debug builds: once a tile, not a particle (a whole tile scan)
 
         auto const each = pps()[tile_idx]().size() / ws;
 
         auto const one = [&] DAMN_ALL(std::size_t const pidx) {
-            per_any_particle(parts, layout, tracker(parts[pidx].iCell(), tile_cell), pidx, em);
+            per_any_particle(parts, layout, tracker(parts[pidx].iCell(), tile_index), pidx, em);
         };
 
         std::size_t pid = 0;
@@ -1895,12 +1895,13 @@ struct MultiBorisFunctors
     }
 
     // AoSPCTS: one cell of a tile, particles from tidx strided by ws (CPU: 0, 1)
-    void per_cell(auto& cell_particles, auto const& layout, auto const& em, auto const& tile_cell,
-                  std::size_t const tidx, std::size_t const ws) DAMN_ALL
+    void per_cell(auto& cell_particles, auto const& layout, auto const& em,
+                  std::uint32_t const tile_index, std::size_t const tidx,
+                  std::size_t const ws) DAMN_ALL
     {
         for (std::size_t pid = tidx; pid < cell_particles.size(); pid += ws)
             per_particle(cell_particles[pid], layout,
-                         tracker(cell_particles[pid].iCell(), tile_cell), pid, em);
+                         tracker(cell_particles[pid].iCell(), tile_index), pid, em);
     }
 
     void per_any_particle(auto& particles, auto&&... args) DAMN_ALL
@@ -2049,12 +2050,11 @@ struct MultiBorisFunctors
         auto F               = tile_at(pop.flux(), tile_idx);
         Interpolator_t interp;
 
-        auto const tile_cell = pps.local_cell(tile.lower);
-
         auto on_tile = [&]<bool border>() {
             for (auto p : tile())
             {
-                per_particle(p, layout, tile_cell, 0, tile_em);
+                per_particle(p, layout, tracker(p.iCell(), static_cast<std::uint32_t>(tile_idx)), 0,
+                             tile_em);
                 if constexpr (!border)
                     interp.particleToMesh(p, rhoP(), F, layout);
                 else

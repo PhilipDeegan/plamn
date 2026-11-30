@@ -123,12 +123,12 @@ struct ParticleTracker
     std::array<int, dim> icell{};
 };
 
-// tiled layouts additionally read tile_cell (old local tile cell)
+// tiled layouts additionally read the index of the tile holding the particle
 template<std::size_t dim>
 struct TiledParticleTracker
 {
     std::array<int, dim> icell{};
-    std::array<std::uint32_t, dim> tile_cell{};
+    std::uint32_t tile{};
 };
 
 // level ghost moves resolve differently: ghost cells are clamp-owned by border tiles,
@@ -137,7 +137,7 @@ template<std::size_t dim>
 struct TiledLevelGhostParticleTracker
 {
     std::array<int, dim> icell{};
-    std::array<std::uint32_t, dim> tile_cell{};
+    std::uint32_t tile{};
 };
 
 

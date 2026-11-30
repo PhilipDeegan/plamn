@@ -15,8 +15,8 @@ cells, particles per cell, boxes and tolerances. Fields (B, E, every moment) on 
 after initialization and after every step, within atol; the level's domain particles too,
 sorted (layouts keep particles in their own order).
 
-plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSCMTS SoAChunked
-AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSTS AoSCMTS
+SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -39,6 +39,7 @@ DL = 0.2
 TIME_STEP = 0.001
 REF = ("AoSMapped", "CPU")
 LAYOUTS = [
+    ("AoSTS", "CPU"),
     ("AoSCMTS", "CPU"),
     ("SoAChunked", "CPU"),
     ("AoS4SoAChunked", "CPU"),
