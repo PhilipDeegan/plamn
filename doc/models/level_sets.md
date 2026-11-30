@@ -26,9 +26,10 @@ only when the new level does not fit its capacity. Then, per set:
 | `pop_<name>` | `<name>_density`, `<name>_charge_density`, `<name>_flux` | remap | deposited again from the population's particles (`refined_moments`) |
 | `electrons` | `Ve` | remap | from the ions and J each step |
 | `Pe` | `Pe` | move when the closure's next step reads it first (`electron_restart_names`: polytropic), else remap | |
+| `electron_closure` | the closure's own fields (`electron_fields`, polytropic: `Se_old`, `Se`, `Se_tmp`) | remap | from `Pe` each step; no set for a closure without fields |
 
-Not sets yet, grids of each patch's: the electron closure's own fields (polytropic: `Se_old`,
-`Se`, `Se_tmp`), the computed quantities' scratch (made on first use), the untiled temporaries.
+Not sets yet, grids of each patch's: the computed quantities' scratch (made on first use), the
+untiled temporaries.
 
 A tiled field's slice holds its tiles one after another (`GridTileSet::values`): a tile's ghosts
 overlap its neighbours', so a tiled patch's slice is larger than an untiled one's, and the size
