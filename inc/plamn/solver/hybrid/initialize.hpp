@@ -17,11 +17,11 @@
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/models/hybrid/patch.hpp"
 
 #include <cstddef>
 #include <string>
@@ -51,8 +51,8 @@ void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
     level.check_set("EM_B", "root initialization"); // E: from Ohm's law below
 
     // moments from the particles, completed across patch borders
+    models::zero_domain_moments<opts>(level);
     level.per_patch([&](auto& patch) {
-        core::resetMoments(patch.ions);
         core::depositParticles(
             patch.ions, patch.layout,
             core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
@@ -107,12 +107,12 @@ void sort_refined_particles(HybridModel<opts> const&, auto&& level)
 template<auto opts>
 void refined_moments(HybridModel<opts> const&, auto&& level)
 {
+    models::zero_domain_moments<opts>(level);
     level.per_patch([&](auto& patch) {
-        core::deposit_domain<opts.dimension, opts.interp_order>(patch.ions, patch.layout);
-        core::depositParticles(
-            patch.ions, patch.layout,
-            core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
-            core::LevelGhostDeposit{});
+        using Deposit_t
+            = core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>;
+        core::depositParticles(patch.ions, patch.layout, Deposit_t{}, core::DomainDeposit{});
+        core::depositParticles(patch.ions, patch.layout, Deposit_t{}, core::LevelGhostDeposit{});
     });
     fill_ion_borders(level);
     compute_moments<opts>(level);

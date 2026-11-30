@@ -5,6 +5,7 @@
 //  patch's slice of it in order: doc/models/level_sets.md
 
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/vector.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/math.hpp"
@@ -35,11 +36,12 @@ public:
         std::size_t size;
     };
 
-    // the set laid out on the level's local patches (their layouts, in the level's order):
-    //  true if it grew, the old memory then kept (previous()) until release_previous(), for a
-    //  caller moving values from it; values in place are left as they were, not set
+    // the set laid out on the level's local patches (their layouts, in the level's order), a
+    //  field's slice values(layout, qty) long: true if it grew, the old memory then kept
+    //  (previous()) until release_previous(), for a caller moving values from it; values in place
+    //  are left as they were, not set
     template<typename Scalar, typename Layout>
-    bool layout(SetSpec<Scalar> const& set, std::vector<Layout> const& layouts)
+    bool layout(SetSpec<Scalar> const& set, std::vector<Layout> const& layouts, auto&& values)
     {
         n_fields_  = set.fields.size();
         n_patches_ = layouts.size();
@@ -52,8 +54,7 @@ public:
             std::size_t at = 0;
             for (std::size_t p = 0; p < n_patches_; ++p)
             {
-                auto const shape            = alloc_shape(layouts[p], set.fields[f].qty);
-                auto const size             = mkn::kul::math::product(shape, std::size_t{1});
+                std::size_t const size      = values(layouts[p], set.fields[f].qty);
                 offsets_[p * n_fields_ + f] = at;
                 sizes_[p * n_fields_ + f]   = size;
                 at += aligned_(size);
@@ -72,6 +73,18 @@ public:
         }
         return grows;
     }
+
+    // a field's slice its patch's alloc_shape (untiled)
+    template<typename Scalar, typename Layout>
+    bool layout(SetSpec<Scalar> const& set, std::vector<Layout> const& layouts)
+    {
+        return layout(set, layouts, [](auto const& l, auto const q) {
+            return mkn::kul::math::product(alloc_shape(l, q), std::size_t{1});
+        });
+    }
+
+    // every field's values (padding too) set to 0: one fill, asynchronous on the device
+    void zero() { damn::core::mem::fill_async<spec>(memory_.data(), memory_.size(), 0.); }
 
     // field f's slice on local patch p
     MKN_KUL_FN_SIG_RET Slice slice(std::size_t const f, std::size_t const p)

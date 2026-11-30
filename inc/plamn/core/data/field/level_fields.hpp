@@ -192,15 +192,6 @@ void level_copy(auto&& level, auto&& dst, auto&& src)
         .transform([] DAMN_ALL(T & d, T const s) { d = s; }, level_of<alloc_mode>(level, src));
 }
 
-// what the domain deposit sums into: every population's density and flux
-inline constexpr auto domain_moments = [](auto& patch, auto& fields) {
-    for (auto& pop : patch.ions)
-    {
-        fields.add(pop.particleDensity());
-        fields.add(pop.flux());
-    }
-};
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_FIELD_LEVEL_FIELDS_HPP */

@@ -10,7 +10,7 @@ namespace plamn
 {
 namespace core
 {
-    // whole fields, or only tile tile_idx of tiled fields
+    // whole fields, or only tile tile_idx of tiled fields; the fills done before a host deposit
     template<typename Ions>
     void resetMoments(Ions& ions, auto const&... tile_idx)
     {
@@ -19,6 +19,7 @@ namespace core
             maybe_tile_at(pop.particleDensity(), tile_idx...).zero();
             maybe_tile_at(pop.flux(), tile_idx...).zero();
         }
+        host_waits_for_device<Ions::particles_type::alloc_mode>();
     }
 
 
