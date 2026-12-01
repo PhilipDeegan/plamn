@@ -290,15 +290,14 @@ private:
         // the scratch columns with at least the live ones' capacity: swapped in, the sort keeps
         //  the headroom (the initializer's reserve, growth) instead of an exact fit
         auto const capacity = std::max(slots_total, this->weight_.capacity());
-        auto const had      = this->scratch_.weight_.capacity();
         std::apply([&](auto&... c) { (c.reserve(capacity, false), ...); },
                    this->scratch_.as_tuple());
         if constexpr (gpu)
-            if (this->scratch_.weight_.capacity() > had)
-            { // whole on the device: the headroom's pages are first touched there (a later resize
-              //  into them, e.g. the device sync's appends), not faulted in one by one
+            if (slots_total > 0)
+            { // every sort: the scratch is the last live columns, which appends grew without a
+              //  prefetch; else the scatter faults their pages in one by one
                 DAMN_WITH_MKN_GPU(std::apply(
-                    [](auto&... c) { (mkn::gpu::prefetch(c.data(), c.capacity()), ...); },
+                    [&](auto&... c) { (mkn::gpu::prefetch(c.data(), slots_total), ...); },
                     this->scratch_.as_tuple()));
             }
         this->scratch_.weight_.resize(slots_total, false);
