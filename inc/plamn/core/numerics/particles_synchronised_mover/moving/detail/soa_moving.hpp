@@ -5,7 +5,6 @@
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
 #include "plamn/core/data/particles/aos_transpose.hpp"

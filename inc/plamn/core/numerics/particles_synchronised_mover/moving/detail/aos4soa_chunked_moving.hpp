@@ -7,7 +7,6 @@
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 
 #include "damn/core/memory/allocators.hpp"
 
