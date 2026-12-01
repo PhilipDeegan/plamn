@@ -13,6 +13,8 @@
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/aos_moving.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp"
 
@@ -40,335 +42,177 @@
 namespace plamn::core
 {
 
-// the range push AoSMapped's mover uses (the old pusher interface)
-template<std::size_t dim>
-class BorisPusher
+// a mover of AoSMapped patches: an accessor's patches one after another, on the calling thread (the
+//  caller threads them: caller_threads_patches)
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+class ParticlesSynchronisedMover<spec, Accessor_t>
 {
-public:
-    BorisPusher() {} // default for shared_ptr usage
-    BorisPusher(std::array<double, dim> const& ms, double const ts) { setMeshAndTimeStep(ms, ts); }
-
-    // This move function should be considered when being used so that all particles are pushed
-    // twice
-#if 0
-    auto move(auto const& rangeIn, auto& rangeOut,
-                       auto const& emFields, double charge, double mass, auto& interpolator,
-                       auto const& particleIsNotLeaving, BoundaryCondition& bc,
-                       auto const& layout)
-    {
-            // push the particles of half a step
-            // rangeIn : t=n, rangeOut : t=n+1/Z
-            // get a pointer on the first particle of rangeOut that leaves the patch
-            auto firstLeaving
-                = pushStep_(rangeIn, rangeOut, particleIsNotLeaving, PushStep::PrePush);
-
-            // apply boundary condition on the particles in [firstLeaving, rangeOut.end[
-            // that actually leave through a physical boundary condition
-            // get a pointer on the new end of rangeOut. Particles passed newEnd
-            // are those that have left the patch through a non-physical boundary
-            // they should be discarded now
-            auto newEnd = bc.applyOutgoingParticleBC(firstLeaving, rangeOut.end());
-
-            rangeOut = damn::core::makeRange(rangeOut.begin(), std::move(newEnd));
-
-            // get electromagnetic fields interpolated on the particles of rangeOut
-            // stop at newEnd.
-            interpolator(rangeOut.begin(), rangeOut.end(), emFields, layout);
-
-            // get the particle velocity from t=n to t=n+1
-            accelerate_(rangeOut, rangeOut, charge, mass);
-
-            // now advance the particles from t=n+1/2 to t=n+1 using v_{n+1} just calculated
-            // and get a pointer to the first leaving particle
-            firstLeaving = pushStep_(rangeOut, rangeOut, particleIsNotLeaving, PushStep::PostPush);
-
-            // apply BC on the leaving particles that leave through physical BC
-            // and get pointer on new End, discarding particles leaving elsewhere
-            newEnd = bc.applyOutgoingParticleBC(firstLeaving, rangeOut.end());
-
-            rangeOut = damn::core::makeRange(rangeOut.begin(), std::move(newEnd));
-
-            return rangeOut.end();
-    }
-#endif
-
-
-    auto move(auto const& rangeIn, auto& rangeOut, auto const& emFields, double charge, double mass,
-              auto& interpolator, auto const& layout, auto firstSelector, auto secondSelector)
-    {
-        if (rangeIn.size() == 0)
-            return rangeOut;
-
-        DAMN_LOG_SCOPE(2, "Boris::move_no_bc");
-
-        // rangeIn : t=n, rangeOut : t=n+1/2
-        // no partition on this step: it keeps all domain and ghost particles consistent
-        prePushStep_(rangeIn, rangeOut);
-
-        rangeOut = firstSelector(rangeOut);
-
-        double const dto2m = 0.5 * dt_ / mass;
-        double const coef1 = charge * dto2m;
-
-        for (auto idx = rangeOut.ibegin(); idx < rangeOut.iend(); ++idx)
-        {
-            auto& particles = rangeOut.array();
-
-            auto const local_em = interpolator.m2p(particles[idx], emFields, layout);
-            accelerate_(particles, local_em, coef1, idx);
-
-            try
-            {
-                postPushStep_(rangeOut.array(), idx, halfDtOverDl_);
-            }
-            catch (plamn::core::DictionaryException const& bex)
-            {
-                auto ex            = bex;
-                auto const& [e, b] = local_em;
-                for (std::uint16_t i = 0; i < 3; ++i)
-                    ex("E_" + std::to_string(i), std::to_string(e[i]));
-                for (std::uint16_t i = 0; i < 3; ++i)
-                    ex("B_" + std::to_string(i), std::to_string(b[i]));
-                ex("level", std::to_string(layout.level));
-                throw ex;
-            }
-        }
-
-        return secondSelector(rangeOut);
-    }
-
-
-    void setMeshAndTimeStep(std::array<double, dim> const& ms, double const ts) DAMN_ALL
-    {
-        std::transform(std::begin(ms), std::end(ms), std::begin(halfDtOverDl_),
-                       [ts](double const& x) { return 0.5 * ts / x; });
-        dt_ = ts;
-    }
-
-
-private:
-    void prePushStep_(auto const& rangeIn, auto& rangeOut)
-    {
-        using Particles                  = std::decay_t<decltype(rangeIn.array())>;
-        static constexpr auto alloc_mode = Particles::alloc_mode;
-
-        auto& inParticles  = rangeIn.array();
-        auto& outParticles = rangeOut.array();
-        for (auto inIdx = rangeIn.ibegin(), outIdx = rangeOut.ibegin(); inIdx < rangeIn.iend();
-             ++inIdx, ++outIdx)
-        {
-            outParticles[outIdx] = inParticles[inIdx];
-
-            auto out = outParticles.begin() + outIdx;
-
-            std::array<int, dim> newCell;
-            try
-            {
-                newCell = boris::advance<alloc_mode>(mkn::kul::deref(out), halfDtOverDl_);
-            }
-            catch (boris::MoveTwoCellException const& e)
-            {
-                std::stringstream ss;
-                ss << "PrePush Particle moved 2 cells with delta/vel: ";
-                ss << e.delta << "/" << e.vel;
-                throw plamn::core::DictionaryException{}("cause", ss.str());
-            }
-
-            if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
-            {
-                if (newCell != inParticles[inIdx].iCell())
-                    outParticles.change_icell(newCell, outIdx);
-            }
-            else
-                outParticles[outIdx].iCell() = newCell;
-        }
-    }
-
-    template<typename Particles>
-    void static postPushStep_(Particles& particles, std::size_t idx,
-                              std::array<double, dim> halfDtOverDl)
-    {
-        static constexpr auto alloc_mode = Particles::alloc_mode;
-        auto particle                    = particles.begin() + idx;
-
-        std::array<int, dim> newCell;
-        try
-        {
-            newCell = boris::advance<alloc_mode>(mkn::kul::deref(particle), halfDtOverDl);
-        }
-        catch (boris::MoveTwoCellException const& e)
-        {
-            std::stringstream ss;
-            ss << "PostPush Particle moved 2 cells with delta/vel: ";
-            ss << e.delta << "/" << e.vel;
-            throw plamn::core::DictionaryException{}("cause", ss.str());
-        }
-
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
-        {
-            if (newCell != particles[idx].iCell())
-                particles.change_icell(newCell, idx);
-        }
-        else
-            particles[idx].iCell() = newCell;
-    }
-
-    void static accelerate_(auto& particles, auto const& particleEB, double const coef1,
-                            std::size_t const idx) DAMN_ALL
-    {
-        auto particle = particles.begin() + idx;
-        boris::accelerate(mkn::kul::deref(particle), particleEB, coef1);
-    }
-
-
-    std::array<double, dim> halfDtOverDl_;
-    double dt_;
-};
-
-
-/**
- * @brief ParticlesSynchronisedMover moves/deposits a single patch's ions/electromag, given
- * directly. Mode all moves only (deposit_domain after the exchange), domain_only deposits the
- * pushed copies.
- */
-template<typename Particles_t, typename Layout>
-class ParticlesSynchronisedMover
-{
-    static constexpr auto dimension    = Layout::dimension;
-    static constexpr auto interp_order = Layout::options.interp_order;
-    using ParticleRange                = damn::core::IndexRange<Particles_t>;
-    using Selector_t                   = std::function<ParticleRange(ParticleRange&)>;
-    using Interpolator                 = plamn::core::Interpolator<dimension, interp_order>;
-    using BoundaryCondition            = plamn::core::BoundaryCondition<dimension, interp_order>;
-    using Pusher                       = plamn::core::BorisPusher<dimension>;
+    using Layout_t                     = Accessor_t::Layout_t;
+    static constexpr auto dimension    = Layout_t::dimension;
+    static constexpr auto interp_order = Layout_t::options.interp_order;
+    using Interpolator_t               = Interpolator<dimension, interp_order, /*atomic=*/false>;
 
 public:
-    using Boxing_t = UpdaterCellMapSelectionBoxing<Selector_t, Layout>;
+    explicit ParticlesSynchronisedMover(Accessor_t& accessor_)
+        : accessor{accessor_}
+    {
+    }
 
-    MoveSpec constexpr static all_spec{}; // push and sync, the domain deposit after the exchange
+    // the predictor's: copies pushed and deposited, the particles stay at time n
+    void move_copy(PatchBoxings auto const& boxings, double const dt)
+    {
+        update<copy_spec>(boxings, dt);
+    }
 
-    void updatePopulations(auto& ions, auto const& em, Boxing_t const& boxing, double dt,
-                           UpdaterMode mode = UpdaterMode::all);
+    // the corrector's: pushed in place to n+1, placed in their arrays as they go; the domain
+    //  deposit after the exchange (deposit_domain)
+    void move(PatchBoxings auto const& boxings, double const dt)
+    {
+        update<MoveSpec{}>(boxings, dt);
+    }
 
-    // its in place push syncs as it goes (updateAll_): no spec without the sync
-    template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
-    void update(auto& ions, auto const& em, Boxing_t const& boxing, double dt);
+    // its in place push syncs as it goes: no spec without the sync
+    template<MoveSpec mspec, DepositSpec deposit_spec = DepositSpec{}>
+    void update(PatchBoxings auto const& boxings, double dt);
 
-    // mode all moves only: the domain deposit, after the exchange (deposit_domain)
     static void depositDomain(auto& ions, auto const& layout)
     {
         deposit_domain<dimension, interp_order>(ions, layout);
     }
 
-    void reset() { tmp_particles_ = Particles_t{}; }
-
 private:
-    void updateAndDepositDomain_(auto& ions, auto const& em, Boxing_t const& boxing);
-    void updateAll_(auto& ions, auto const& em, Boxing_t const& boxing);
+    // copies pushed in batches and deposited where they land: no copy of the arrays, the cell
+    //  maps untouched (as PHARE's IonUpdater)
+    static constexpr std::size_t copy_batch = 1024;
+    void move_copy_(auto& view, PatchBoxings auto const& boxings, double dt);
+    // in place
+    static void move_(auto& ions, auto const& em, auto const& boxing, double dt);
+    // half a step of every particle of the range (its array's cell map following)
+    static void advance_(auto& range, auto const& halfdt);
+    // the fields at every particle of the range, its acceleration, half a step
+    static void accelerate_advance_(auto& range, auto const& em, auto const& layout,
+                                    auto const& halfdt, double coef1);
 
-    Pusher pusher_;
-    Interpolator interpolator_;
-    std::optional<Particles_t> tmp_particles_;
+    Accessor_t& accessor;
 };
 
 
-template<typename Particles_t, typename Layout>
-void ParticlesSynchronisedMover<Particles_t, Layout>::updatePopulations(auto& ions, auto const& em,
-                                                                        Boxing_t const& boxing,
-                                                                        double dt, UpdaterMode mode)
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+template<MoveSpec mspec, DepositSpec deposit_spec>
+void ParticlesSynchronisedMover<spec, Accessor_t>::update(PatchBoxings auto const& boxings,
+                                                          double const dt)
 {
-    if (mode == UpdaterMode::domain_only)
-        update<copy_spec>(ions, em, boxing, dt);
-    else
-        update<all_spec>(ions, em, boxing, dt);
-}
-
-template<typename Particles_t, typename Layout>
-template<MoveSpec spec, DepositSpec deposit_spec>
-void ParticlesSynchronisedMover<Particles_t, Layout>::update(auto& ions, auto const& em,
-                                                             Boxing_t const& boxing, double dt)
-{
-    check_move_spec<spec>();
-    static_assert(spec.copy or spec.sync, "AoSMapped: its in place push syncs as it goes");
+    check_move_spec<mspec>();
+    static_assert(mspec.copy or mspec.sync, "AoSMapped: its in place push syncs as it goes");
     DAMN_LOG_SCOPE(3, "ParticlesSynchronisedMover::updatePopulations");
 
-    pusher_.setMeshAndTimeStep(boxing.layout.dx, dt);
-
-    if constexpr (spec.copy)
+    for (std::size_t i = 0; i < accessor.size(); ++i)
     {
-        resetMoments(ions);
-        updateAndDepositDomain_(ions, em, boxing);
-    }
-    else
-    {
-        updateAll_(ions, em, boxing);
-        if constexpr (spec.deposit)
-            depositDomain(ions, boxing.layout);
+        auto view          = accessor[i];
+        auto& [ions, em]   = view.args;
+        auto const& boxing = boxings.at(view.patchID());
+        if constexpr (mspec.copy)
+            move_copy_(view, boxings, dt);
+        else
+        {
+            move_(ions, em, boxing, dt);
+            if constexpr (mspec.deposit)
+                depositDomain(ions, boxing.layout);
+        }
     }
 }
 
 
-// moments from time n to n+1 without updating the particles, which stay at time n
-template<typename Particles_t, typename Layout>
-void ParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositDomain_(
-    auto& ions, auto const& em, Boxing_t const& boxing)
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+void ParticlesSynchronisedMover<spec, Accessor_t>::move_copy_(auto& view,
+                                                              PatchBoxings auto const& boxings,
+                                                              double const dt)
 {
-    DAMN_LOG_SCOPE(3, "ParticlesSynchronisedMover::updateAndDepositDomain_");
+    DAMN_LOG_SCOPE(3, "ParticlesSynchronisedMover::move_copy");
 
-    auto const& layout = boxing.layout;
+    auto& [ions, em]   = view.args;
+    auto const& layout = view.layout;
+    auto const& boxing = boxings.at(view.patchID());
+    resetMoments(ions);
+
+    std::array<double, dimension> halfdt;
+    for (std::size_t d = 0; d < dimension; ++d)
+        halfdt[d] = 0.5 * dt / layout.dx[d];
+    Interpolator_t interp;
 
     for (auto& pop : ions)
     {
-        tmp_particles_ = pop.domainParticles();
-        auto& domain   = *tmp_particles_;
+        double const coef1 = pop.charge() * 0.5 * dt / pop.mass();
+        auto& rho          = pop.particleDensity();
+        auto& flux         = pop.flux();
 
-        auto outRange = damn::core::makeIndexRange(domain);
-        auto allowed  = outRange
-            = pusher_.move(outRange, outRange, em, pop.charge(), pop.mass(), interpolator_, layout,
-                           boxing.noop, boxing.inNonLevelGhostBox);
-
-        interpolator_(allowed, pop.particleDensity(), pop.flux(), layout);
-
-        // level ghosts: pushed while in the ghost box, deposited where they land on the level,
-        //  as domain particles (each is held by one patch only)
-
-        auto pushAndAccumulateGhosts = [&](auto const& inputArray) {
-            tmp_particles_ = inputArray;
-
-            auto outRange = damn::core::makeIndexRange(*tmp_particles_);
-
-            auto enteredInDomain
-                = pusher_.move(outRange, outRange, em, pop.charge(), pop.mass(), interpolator_,
-                               layout, boxing.inGhostBox, boxing.inNonLevelGhostBox);
-
-            interpolator_(enteredInDomain, pop.particleDensity(), pop.flux(), layout);
+        // in batches (a thread's buffer, in cache), three passes each: the first half step, the
+        //  fields with the acceleration and the second half step (those kept to the front), the
+        //  deposit; first_kept: whether a copy is pushed on after its first half step
+        auto const batched = [&](auto const& particles, auto&& first_kept) {
+            using Particle_t = std::decay_t<decltype(particles[0])>;
+            static thread_local std::array<Particle_t, copy_batch> batch;
+            for (std::size_t base = 0; base < particles.size(); base += copy_batch)
+            {
+                std::size_t const n = (std::min)(copy_batch, particles.size() - base);
+                std::size_t m       = 0;
+                for (std::size_t j = 0; j < n; ++j)
+                {
+                    batch[m]         = particles[base + j];
+                    batch[m].iCell() = boris::advance<damn::AllocatorMode::CPU>(batch[m], halfdt);
+                    if (first_kept(batch[m].iCell()))
+                        ++m;
+                }
+                std::size_t k = 0;
+                for (std::size_t j = 0; j < m; ++j)
+                {
+                    boris::accelerate(batch[j], interp.m2p(batch[j], em, layout), coef1);
+                    batch[j].iCell() = boris::advance<damn::AllocatorMode::CPU>(batch[j], halfdt);
+                    // level ghosts as domain particles: each is held by one patch only
+                    if (isIn(batch[j].iCell(), boxing.nonLevelGhostBox))
+                        batch[k++] = batch[j];
+                }
+                for (std::size_t j = 0; j < k; ++j)
+                    interp.particleToMesh(batch[j], rho, flux, layout);
+            }
         };
 
-        // !TODO REVISE! patch ghosts entering the domain: doc/core/numerics/
-        //  particles_synchronised_mover/particles_synchronised_mover.md
-
-        if (pop.levelGhostParticles().size())
-            pushAndAccumulateGhosts(pop.levelGhostParticles());
+        batched(pop.domainParticles(), [](auto const&) { return true; });
+        // those out of the ghost box after the first half step: no fields there
+        batched(pop.levelGhostParticles(),
+                [&](auto const& cell) { return isIn(cell, boxing.ghostBox); });
     }
 }
 
 
-// moments and particles from time n to n+1
-template<typename Particles_t, typename Layout>
-void ParticlesSynchronisedMover<Particles_t, Layout>::updateAll_(auto& ions, auto const& em,
-                                                                 Boxing_t const& boxing)
+// moments and particles from time n to n+1: the domain's owned particles stay, those in the non
+//  level ghost boxes go to the patch ghosts; level ghosts out of the ghost box after the first half
+//  step are dropped before their fields are read, owned ones go to the domain, those in another
+//  patch's cell to the patch ghosts, those still in the level ghost layer stay
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+void ParticlesSynchronisedMover<spec, Accessor_t>::move_(auto& ions, auto const& em,
+                                                         auto const& boxing, double const dt)
 {
     DAMN_LOG_SCOPE(1, "ParticlesSynchronisedMover::updateAll_");
 
     auto const& layout = boxing.layout;
+    std::array<double, dimension> halfdt;
+    for (std::size_t d = 0; d < dimension; ++d)
+        halfdt[d] = 0.5 * dt / layout.dx[d];
 
     for (auto& pop : ions)
     {
+        double const coef1 = pop.charge() * 0.5 * dt / pop.mass();
+
         auto& domainParticles = pop.domainParticles();
         auto domainPartRange  = damn::core::makeIndexRange(domainParticles);
-
-        auto inDomain = pusher_.move(domainPartRange, domainPartRange, em, pop.charge(), pop.mass(),
-                                     interpolator_, layout, boxing.noop, boxing.inOwnedDomain);
+        advance_(domainPartRange, halfdt);
+        accelerate_advance_(domainPartRange, em, layout, halfdt, coef1);
+        auto inDomain = boxing.inOwnedDomain(domainPartRange);
 
         auto now_ghosts
             = damn::core::makeRange(domainParticles, inDomain.iend(), domainParticles.size());
@@ -400,9 +244,10 @@ void ParticlesSynchronisedMover<Particles_t, Layout>::updateAll_(auto& ions, aut
         if (pop.levelGhostParticles().size())
         {
             auto particleRange = damn::core::makeIndexRange(pop.levelGhostParticles());
-            auto inGhostLayerRange
-                = pusher_.move(particleRange, particleRange, em, pop.charge(), pop.mass(),
-                               interpolator_, layout, boxing.inGhostBox, boxing.inGhostLayer);
+            advance_(particleRange, halfdt);
+            auto inGhostBox = boxing.inGhostBox(particleRange);
+            accelerate_advance_(inGhostBox, em, layout, halfdt, coef1);
+            auto const inGhostLayerRange = boxing.inGhostLayer(inGhostBox);
 
             auto& particleArray = particleRange.array();
             particleArray.export_particles(domainParticles,
@@ -416,6 +261,63 @@ void ParticlesSynchronisedMover<Particles_t, Layout>::updateAll_(auto& ions, aut
 
             particleArray.erase(damn::core::makeRange(particleArray, inGhostLayerRange.iend(),
                                                       particleArray.size()));
+        }
+    }
+}
+
+
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+void ParticlesSynchronisedMover<spec, Accessor_t>::advance_(auto& range, auto const& halfdt)
+{
+    auto& particles = range.array();
+    for (auto idx = range.ibegin(); idx < range.iend(); ++idx)
+        try
+        {
+            auto const cell = boris::advance<damn::AllocatorMode::CPU>(particles[idx], halfdt);
+            if (cell != particles[idx].iCell())
+                particles.change_icell(cell, idx);
+        }
+        catch (boris::MoveTwoCellException const& e)
+        {
+            throw plamn::core::DictionaryException{}(
+                "cause", "PrePush Particle moved 2 cells with delta/vel: " + std::to_string(e.delta)
+                             + "/" + std::to_string(e.vel));
+        }
+}
+
+
+template<MoverSpec spec, typename Accessor_t>
+    requires(spec.layout == LayoutMode::AoSMapped and spec.alloc == damn::AllocatorMode::CPU)
+void ParticlesSynchronisedMover<spec, Accessor_t>::accelerate_advance_(auto& range, auto const& em,
+                                                                       auto const& layout,
+                                                                       auto const& halfdt,
+                                                                       double const coef1)
+{
+    Interpolator<dimension, interp_order> interpolator;
+    auto& particles = range.array();
+    for (auto idx = range.ibegin(); idx < range.iend(); ++idx)
+    {
+        auto const local_em = interpolator.m2p(particles[idx], em, layout);
+        boris::accelerate(particles[idx], local_em, coef1);
+        try
+        {
+            auto const cell = boris::advance<damn::AllocatorMode::CPU>(particles[idx], halfdt);
+            if (cell != particles[idx].iCell())
+                particles.change_icell(cell, idx);
+        }
+        catch (boris::MoveTwoCellException const& e)
+        {
+            auto ex = plamn::core::DictionaryException{}(
+                "cause", "PostPush Particle moved 2 cells with delta/vel: "
+                             + std::to_string(e.delta) + "/" + std::to_string(e.vel));
+            auto const& [E, B] = local_em;
+            for (std::uint16_t i = 0; i < 3; ++i)
+                ex("E_" + std::to_string(i), std::to_string(E[i]));
+            for (std::uint16_t i = 0; i < 3; ++i)
+                ex("B_" + std::to_string(i), std::to_string(B[i]));
+            ex("level", std::to_string(layout.level));
+            throw ex;
         }
     }
 }

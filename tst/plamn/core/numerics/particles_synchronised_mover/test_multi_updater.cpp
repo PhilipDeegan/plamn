@@ -74,27 +74,11 @@ bool static const premain = []() {
 auto& pool = *damn::core::ThreadPool::INSTANCE().thread_pools[0];
 
 
-// serial       = ParticlesSynchronisedMover, one patch at a time (always used for the ref patches)
-// parallel     = ParallelParticlesSynchronisedMover, all patches via BS thread pool
+// serial       = AoSMapped's mover, the patches one after another (always used for the ref patches)
+// parallel     = the layout's level mover on damn's pools (Parallel, FlatParallel: AoS)
 // mkn_parallel = mkn_xyz::ParallelParticlesSynchronisedMover, all patches via mkn.gpu
 // ThreadedStreamLauncher
 enum class UpdaterVersion : std::uint16_t { serial = 0, parallel, mkn_parallel };
-
-template<UpdaterVersion version, typename Particles_t, typename Layout_t>
-auto constexpr updater_impl()
-{
-    if constexpr (version == UpdaterVersion::serial)
-        return static_cast<ParticlesSynchronisedMover<Particles_t, Layout_t>*>(0);
-    else if constexpr (version == UpdaterVersion::parallel) // Parallel or FlatParallel (AoS)
-        return static_cast<ParticlesSynchronisedMoverFor_t<Particles_t, Layout_t>*>(0);
-#if DAMN_HAVE_MKN_GPU
-    else if constexpr (version == UpdaterVersion::mkn_parallel)
-        return static_cast<mkn_xyz::ParallelParticlesSynchronisedMover<Particles_t, Layout_t>*>(0);
-#endif
-}
-
-template<UpdaterVersion version, typename Particles_t, typename Layout_t>
-using Updater_t = std::decay_t<decltype(*updater_impl<version, Particles_t, Layout_t>())>;
 
 
 namespace detail::strings
@@ -105,29 +89,38 @@ namespace detail::strings
 } // namespace detail::strings
 
 
-template<typename ParticlesSynchronisedMover_t>
-void update_serial(UpdaterMode mode, auto& patches)
+// a push of every patch: serial and parallel through ParticlesSynchronisedMover<spec>,
+//  mkn_parallel the mkn.gpu mover
+template<UpdaterVersion version, typename Particles, typename Layout_t>
+void push(UpdaterMode const mode, auto& accessor, auto const& boxings)
 {
-    using Boxing_t = ParticlesSynchronisedMover_t::Boxing_t;
-
-    for (std::size_t i = 0; i < n_push; ++i)
-        for (auto& patch : patches)
-        {
-            auto& [layout, ions, em, electromag] = patch.model.state;
-
-            Boxing_t const boxing{layout, {layout.cells}};
-            ParticlesSynchronisedMover_t{}.updatePopulations(ions, electromag, boxing, dt, mode);
-            if (mode == UpdaterMode::all) // moves only, the domain deposit follows
-                ParticlesSynchronisedMover_t::depositDomain(ions, layout);
-            ions.computeChargeDensity();
-            ions.computeBulkVelocity();
-        }
+#if DAMN_HAVE_MKN_GPU
+    if constexpr (version == UpdaterVersion::mkn_parallel)
+    {
+        mkn_xyz::ParallelParticlesSynchronisedMover<Particles, Layout_t>{}.updatePopulations(
+            accessor, boxings, dt, mode);
+        return;
+    }
+#endif
+    ParticlesSynchronisedMover<mover_spec<Particles>(), std::remove_cvref_t<decltype(accessor)>>
+        mover{accessor};
+    if (mode == UpdaterMode::domain_only)
+        mover.move_copy(boxings, dt);
+    else
+        mover.move(boxings, dt);
 }
 
-template<typename ParticlesSynchronisedMover_t>
-void update_parallel(UpdaterMode mode, auto& patches)
+template<UpdaterVersion version, typename Patches>
+void update(UpdaterMode mode, Patches& patches)
 {
-    using Boxing_t = ParticlesSynchronisedMover_t::Boxing_t;
+    using Layout_t  = Patches::value_type::Layout_t;
+    using Particles = Patches::value_type::Model_t::particles_type;
+    using Boxing_t  = MoverBoxing_t<Particles, Layout_t>;
+    auto constexpr function_id
+        = mkn::kul::join_string_views_v<detail::strings::update, Particles::type_id,
+                                        detail::strings::cma>;
+    DAMN_LOG_LINE_STR(function_id);
+    DAMN_LOG_SCOPE(1, function_id);
 
     auto const& layout = patches[0].layout;
     std::unordered_map<std::string, Boxing_t> boxings;
@@ -154,13 +147,14 @@ void update_parallel(UpdaterMode mode, auto& patches)
     {
         for (std::size_t i = 0; i < n_push; ++i)
         {
-            ParticlesSynchronisedMover_t{}.updatePopulations(accessor, boxings, dt, mode);
+            push<version, Particles, Layout_t>(mode, accessor, boxings);
 
             for (auto& patch : patches)
             {
-                auto& [layout, ions, em, electromag] = patch.model.state;
+                auto& [layout_, ions, em, electromag] = patch.model.state;
                 if (mode == UpdaterMode::all) // moves only, the domain deposit follows
-                    ParticlesSynchronisedMover_t::depositDomain(ions, layout);
+                    deposit_domain<Layout_t::dimension, Layout_t::options.interp_order>(ions,
+                                                                                        layout_);
                 ions.computeChargeDensity();
                 ions.computeBulkVelocity();
             }
@@ -171,24 +165,6 @@ void update_parallel(UpdaterMode mode, auto& patches)
         DAMN_LOG_LINE_SS(e.what());
         std::abort();
     }
-}
-
-template<UpdaterVersion version, typename Patches>
-void update(UpdaterMode mode, Patches& patches)
-{
-    using Layout_t                     = Patches::value_type::Layout_t;
-    using Particles                    = Patches::value_type::Model_t::particles_type;
-    using ParticlesSynchronisedMover_t = Updater_t<version, Particles, Layout_t>;
-    auto constexpr function_id
-        = mkn::kul::join_string_views_v<detail::strings::update, Particles::type_id,
-                                        detail::strings::cma>;
-    DAMN_LOG_LINE_STR(function_id);
-    DAMN_LOG_SCOPE(1, function_id);
-
-    if constexpr (version == UpdaterVersion::serial)
-        update_serial<ParticlesSynchronisedMover_t>(mode, patches);
-    else
-        update_parallel<ParticlesSynchronisedMover_t>(mode, patches);
 }
 
 

@@ -365,11 +365,18 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
     DAMN_LOG_SCOPE(1, "Simulator::move_ions");
     {
         DAMN_LOG_SCOPE(1, "Simulator::move_ions::push"); // and deposit
+        auto const move = [&](auto& accessor, auto const& boxings) {
+            using Accessor_t = std::remove_cvref_t<decltype(accessor)>;
+            core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t> mover{accessor};
+            if (mode == core::UpdaterMode::domain_only)
+                mover.move_copy(boxings, dt);
+            else
+                mover.move(boxings, dt);
+        };
         if constexpr (Patch_t::per_patch_mover)
             level.per_patch_threaded([&](auto& patch) {
-                // the mover keeps push state (mesh, dt, a buffer): a copy a thread
-                thread_local auto mover = model.mover;
-                mover.updatePopulations(patch.ions, patch.emAvg, *patch.boxing, dt, mode);
+                simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
+                move(accessor, core::OnePatchBoxings{*patch.boxing});
             });
         else
         { // the level's patches at once, each with its boxing by patch id
@@ -380,7 +387,7 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             auto& boxings = model.level_boxings[static_cast<int>(level.number())];
             if (boxings.generation != level.generation())
                 boxings.rebuild(level.generation(), accessor, data);
-            model.mover.updatePopulations(accessor, boxings, dt, mode);
+            move(accessor, boxings);
         }
     }
     if (mode != core::UpdaterMode::domain_only)

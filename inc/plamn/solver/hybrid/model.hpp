@@ -50,7 +50,6 @@ struct HybridModel<opts, true>
 {
     using Patch_t     = models::HybridPatch<opts>;
     using LevelData_t = damn::amr::LevelData<opts.dimension, std::unique_ptr<Patch_t>>;
-    using Mover_t     = Patch_t::ParticlesSynchronisedMover_t;
     using Splitter_t  = amr::Splitter<damn::core::DimConst<opts.dimension>,
                                       damn::core::InterpConst<opts.interp_order>,
                                       amr::RefinedParticlesConst<opts.nbRefinedPart>>;
@@ -74,7 +73,6 @@ struct HybridModel<opts, true>
     std::set<std::string> requested{};
     using View_t = decltype(models::view(std::declval<Patch_t&>()));    // what diagnostics read
     std::map<std::string, diagnostic::Accessor<View_t>> quantities{};   // diagnostics' fields
-    Mover_t mover{};
 
     // the levels from n on gone
     void truncate(std::size_t const n)

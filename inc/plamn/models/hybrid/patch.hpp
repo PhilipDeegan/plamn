@@ -67,13 +67,11 @@ struct HybridPatch
     using VecField_t   = Types::VecField_t;
     using Ions_t       = Types::Ions_t;
     using Electrons_t  = Types::Electrons_t;
-    // AoSMapped: the serial per patch mover, else a level's (solver/hybrid/advance.hpp)
-    using ParticlesSynchronisedMover_t
-        = core::ParticlesSynchronisedMoverFor_t<Particles_t, Layout_t>;
-    static constexpr bool per_patch_mover
-        = std::is_same_v<ParticlesSynchronisedMover_t,
-                         core::ParticlesSynchronisedMover<Particles_t, Layout_t>>;
-    using Boxing_t = ParticlesSynchronisedMover_t::Boxing_t;
+    // the push's: its mover's spec, the caller threads the patches (AoSMapped) or the mover does
+    //  (solver/hybrid/advance.hpp)
+    static constexpr core::MoverSpec mover_spec = core::mover_spec<Particles_t>();
+    static constexpr bool per_patch_mover       = core::caller_threads_patches<mover_spec>;
+    using Boxing_t                              = core::MoverBoxing_t<Particles_t, Layout_t>;
     using Box_t    = damn::core::Box<int, dimension>;
 
     template<std::size_t N>
