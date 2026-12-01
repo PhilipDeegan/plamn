@@ -166,7 +166,7 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
     if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
         return Patch_t::make_sets(model.n_states(), layouts, under_hybrid_(ln));
     else
-        return Patch_t::make_sets(dict_["simulation"], layouts);
+        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln));
 }
 
 template<auto opts>
@@ -194,6 +194,21 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
     };
 }
 
+
+// a hybrid level over an MHD level (fixed by the index: max_mhd_level)
+template<auto opts>
+bool Simulator<opts>::over_mhd_(int const ln) const
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        if (ln == 0)
+            return false;
+        auto const l = static_cast<std::size_t>(ln);
+        return models_.is_mhd(l - 1) and !models_.is_mhd(l);
+    }
+    else
+        return false;
+}
 
 // the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
 template<auto opts>
@@ -389,8 +404,6 @@ void Simulator<opts>::mhd_prims_over_(std::size_t const ln, bool const interior)
             core::PrimitiveConservativeTransformer{models_.mhd.gamma}.to_primitive(
                 patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
         });
-        for (auto& patch : models_.hybrid.levels[static_cast<int>(ln)].data)
-            simulator::coupling::make_prim_scratch(*patch);
         if (interior)
             refine_(ln, amr::CellInjector{}, LevelRegion::Interior,
                     simulator::coupling::prim_pairs());

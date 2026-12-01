@@ -8,7 +8,6 @@
 #include "damn/core/math/random.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "mkn/kul/random.hpp"
 
 #include <algorithm>
@@ -95,13 +94,6 @@ inline std::vector<damn::amr::LevelPair> const& prim_pairs()
     return pairs;
 }
 
-template<auto opts>
-void make_prim_scratch(models::HybridPatch<opts>& patch)
-{
-    for (auto const& n : prim_names)
-        patch.scratch_grid(scratch_name(n), core::HybridQuantity::Scalar::AllDual);
-}
-
 // what a spawn's random streams are told apart by (spawn_seed): a coarse step's new level ghosts
 //  by its end time's bits
 struct Salt
@@ -135,7 +127,9 @@ void spawn(models::HybridPatch<opts>& patch,
 
     auto const& layout = patch.layout;
     auto const at      = [&](std::string const& prim, auto const& local) {
-        return (*patch.scratch.at(scratch_name(prim)))(local); // the grid's field view
+        auto const i = static_cast<std::size_t>(
+            std::find(prim_names.begin(), prim_names.end(), prim) - prim_names.begin());
+        return (*(*patch.over_mhd)[i])(local); // hybrid_coupling's (mhd_prim_names' order)
     };
     for (auto& pop : patch.ions)
     {
