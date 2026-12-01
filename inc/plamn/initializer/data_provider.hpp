@@ -69,10 +69,44 @@ struct InitFunctionHelper<double, 3>
 template<std::size_t dim>
 using InitFunction = InitFunctionHelper<double, dim>::type;
 
+// a function of space and time: an InitFunction's coordinates, then t
+template<std::size_t dim>
+struct SpaceTimeFunctionHelper
+{
+};
+
+template<>
+struct SpaceTimeFunctionHelper<1>
+{
+    using return_type = InitFunctionHelper<double, 1>::return_type;
+    using param_type  = InitFunctionHelper<double, 1>::param_type;
+    using type        = std::function<return_type(param_type, double)>;
+};
+
+template<>
+struct SpaceTimeFunctionHelper<2>
+{
+    using return_type = InitFunctionHelper<double, 2>::return_type;
+    using param_type  = InitFunctionHelper<double, 2>::param_type;
+    using type        = std::function<return_type(param_type, param_type, double)>;
+};
+
+template<>
+struct SpaceTimeFunctionHelper<3>
+{
+    using return_type = InitFunctionHelper<double, 3>::return_type;
+    using param_type  = InitFunctionHelper<double, 3>::param_type;
+    using type        = std::function<return_type(param_type, param_type, param_type, double)>;
+};
+
+template<std::size_t dim>
+using SpaceTimeFunction = SpaceTimeFunctionHelper<dim>::type;
+
 
 using Dict = cppdict::Dict<bool, int, std::vector<int>, double, std::vector<double>, std::size_t,
                            std::optional<std::size_t>, std::string, std::vector<std::string>,
-                           InitFunction<1>, InitFunction<2>, InitFunction<3>>;
+                           InitFunction<1>, InitFunction<2>, InitFunction<3>, SpaceTimeFunction<1>,
+                           SpaceTimeFunction<2>, SpaceTimeFunction<3>>;
 
 } // namespace plamn::initializer
 

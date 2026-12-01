@@ -7,6 +7,7 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/external_field.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
@@ -1150,6 +1151,11 @@ private:
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
     Timestepper timestepper_; // each step's dt, the time after it
+    // the input's external field, if any (core/models/external_field.hpp): set on a level's
+    //  patches at t whenever the level is made, moved or loaded, and after each of its steps
+    //  when it depends on time; nothing reads it yet
+    std::optional<core::ExternalField<dimension>> external_field_;
+    void set_external_field_(std::size_t ln, double t);
     // the adaptive dt: level 0's stable dt (each level steps at its own: next_dt_)
     double stable_dt_(Timestepper::CFL const& cfl);
     // level ln's stable dt at t (hybrid: whistler, MHD: fast + Hall, diffusive), all ranks; the

@@ -8,6 +8,7 @@
 
 #include "damn/core/def.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,17 +31,25 @@ struct HybridPatchView
     field_type mass_density, charge_density;
     VecField bulk_velocity, charge_flux;
     std::vector<Population> populations;
+    std::optional<VecField> external_B; // B0, with an external field
 };
 
 template<typename Patch>
 MKN_KUL_FN_SIG_RET auto view(Patch& patch)
 {
     using View = HybridPatchView<typename Patch::VecField_t>;
-    View v{{patch.em.E, patch.em.B}, patch.ions.massDensity(), patch.ions.chargeDensity(),
-           patch.ions.velocity(),    patch.ions.chargeFlux(),  {}};
+    View v{{patch.em.E, patch.em.B},
+           patch.ions.massDensity(),
+           patch.ions.chargeDensity(),
+           patch.ions.velocity(),
+           patch.ions.chargeFlux(),
+           {},
+           {}};
     for (auto& pop : patch.ions)
         v.populations.push_back(
             {pop.name(), pop.particleDensity(), pop.chargeDensity(), pop.flux()});
+    if (patch.external_B)
+        v.external_B.emplace(*patch.external_B);
     return v;
 }
 } // namespace plamn::models

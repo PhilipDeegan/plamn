@@ -47,6 +47,9 @@ void for_each_field_grid(MHDPatch<opts>& patch, auto&& fn)
         }
     vector(patch.butcherE);
     vector(patch.flux_sum_E);
+    for (auto* v : {&patch.external_B, &patch.external_dBdt}) // every patch or none: the input's
+        if (*v)
+            vector(**v);
     for_each_coupling_vector(patch, vector); // last: the other patches' indices unchanged
 }
 

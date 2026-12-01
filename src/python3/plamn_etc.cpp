@@ -8,6 +8,7 @@
 
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn_amr.hpp"
@@ -195,6 +196,18 @@ NB_MODULE(plamn_etc, m)
              [](Dict& self, std::string const& path, nb::callable fn) {
                  self.add(path, init_function<3>(std::move(fn)));
              })
+        .def("add_space_time_function_1d",
+             [](Dict& self, std::string const& path, nb::callable fn) {
+                 self.add(path, space_time_function<1>(std::move(fn)));
+             })
+        .def("add_space_time_function_2d",
+             [](Dict& self, std::string const& path, nb::callable fn) {
+                 self.add(path, space_time_function<2>(std::move(fn)));
+             })
+        .def("add_space_time_function_3d",
+             [](Dict& self, std::string const& path, nb::callable fn) {
+                 self.add(path, space_time_function<3>(std::move(fn)));
+             })
         .def("stop", &Dict::clear)
         .def("clear", &Dict::clear)
         // read back, for tests
@@ -210,7 +223,10 @@ NB_MODULE(plamn_etc, m)
         .def("get_vector_string", &Dict::get<std::vector<std::string>>)
         .def("eval_init_function_1d", &Dict::eval<1, V>)
         .def("eval_init_function_2d", &Dict::eval<2, V, V>)
-        .def("eval_init_function_3d", &Dict::eval<3, V, V, V>);
+        .def("eval_init_function_3d", &Dict::eval<3, V, V, V>)
+        .def("eval_space_time_function_1d", &Dict::eval_space_time<1, V>)
+        .def("eval_space_time_function_2d", &Dict::eval_space_time<2, V, V>)
+        .def("eval_space_time_function_3d", &Dict::eval_space_time<3, V, V, V>);
 
     nb::enum_<plamn::core::LayoutMode>(m, "LayoutMode", nb::is_arithmetic())
         .value("AoS", plamn::core::LayoutMode::AoS)
@@ -231,6 +247,10 @@ NB_MODULE(plamn_etc, m)
     nb::enum_<plamn::core::HyperMode>(m, "HyperMode", nb::is_arithmetic())
         .value("constant", plamn::core::HyperMode::constant)
         .value("spatial", plamn::core::HyperMode::spatial);
+
+    nb::enum_<plamn::core::ExternalFieldType>(m, "ExternalFieldUpdaterType", nb::is_arithmetic())
+        .value("dipole", plamn::core::ExternalFieldType::Dipole)
+        .value("user-defined", plamn::core::ExternalFieldType::UserDefined);
 
     nb::enum_<plamn::core::BoundaryType>(m, "BoundaryType", nb::is_arithmetic())
         .value("none", plamn::core::BoundaryType::None)

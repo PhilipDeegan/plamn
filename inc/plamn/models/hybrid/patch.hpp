@@ -12,6 +12,7 @@
 #include "plamn/core/data/ions/ion_population/particle_pack.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/external_field.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/utilities/variants.hpp"
@@ -100,6 +101,8 @@ struct HybridPatch
                 ions["pop" + std::to_string(i)]["name"].template to<std::string>());
         return hybrid::sets(
             populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
+            {core::has_external_field(dict),
+             core::has_external_field(dict) and core::external_field_depends_on_time(dict)},
             over_mhd);
     }
 
@@ -259,6 +262,17 @@ struct HybridPatch
         bind(emAvg.B, avgB);
         bind(J, Jxyz);
         bind(Bold, oldB);
+        if (binding_.sets->has("EM_B0_x"))
+        {
+            external_Bxyz.emplace(like_("EM_B0", core::HybridQuantity::B()));
+            bind(external_B.emplace("EM_B0", core::HybridQuantity::Vector::B), *external_Bxyz);
+        }
+        if (binding_.sets->has("EM_dB0dt_x"))
+        {
+            external_dBdtxyz.emplace(like_("EM_dB0dt", core::HybridQuantity::B()));
+            bind(external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B),
+                 *external_dBdtxyz);
+        }
 
         auto&& [bV, M, cd, md, cF] = ions.getCompileTimeResourcesViewList();
         bind(bV, bulkVelocity); // M: over scratch grids when computed
@@ -320,6 +334,10 @@ struct HybridPatch
                             &chargeFlux, &oldE, &oldB, &fluxSumE, &*electronVelocity})
             for (auto& g : *grids)
                 fn(g);
+        for (auto* grids : {&external_Bxyz, &external_dBdtxyz})
+            if (*grids)
+                for (auto& g : **grids)
+                    fn(g);
         fn(massDensity);
         fn(chargeDensity);
         fn(*electronPressure);
@@ -351,6 +369,9 @@ struct HybridPatch
     Electromag_t em, emPred, emAvg;
     VecField_t J;
     VecField_t Bold; // over oldB
+    // the input's external field (core/models/external_field.hpp): B0, and dB0/dt when it
+    //  depends on time, over external_Bxyz, external_dBdtxyz; none without one
+    std::optional<VecField_t> external_B, external_dBdt;
     Ions_t ions;
     std::optional<Boxing_t> boxing; // the mover's: rebox() when the level's patches change
     // the level ghost cells another patch owns: their level ghosts are its (Surroundings)
@@ -379,6 +400,8 @@ struct HybridPatch
     // AMR: E and B at the start of the level's step (prepare_step), for the finer level's time
     // interpolation and the reflux; the time average of E over a coarser step (reflux)
     Stores<3> oldE, oldB, fluxSumE;
+    // the external field's (external_field set), when the input has one
+    std::optional<Stores<3>> external_Bxyz, external_dBdtxyz;
     std::vector<std::unique_ptr<PopulationData>> populations;
     std::optional<Stores<3>> electronVelocity;
     std::optional<Storage_t> electronPressure;

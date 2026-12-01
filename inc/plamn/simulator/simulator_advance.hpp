@@ -272,6 +272,8 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
             decomposition_.timing = false;
         }
     });
+    if (external_field_ and external_field_->depends_on_time())
+        set_external_field_(ln, t + dt);
     DAMN_SUPER_DEBUG_DO(sums_(ln, "end", t);)
     if (ln + 1 == levels_.size()) // the finest; coarser ones after their synchronization
         fine_dump_(ln, t + dt);

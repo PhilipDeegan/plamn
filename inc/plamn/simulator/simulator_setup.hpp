@@ -88,6 +88,8 @@ void Simulator<opts>::setup_()
     }
 
     timestepper_ = Timestepper::FROM(dict_);
+    if (core::has_external_field(sim))
+        external_field_.emplace(sim);
     dt_          = timestepper_.dt();
     timeStepNbr_ = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
     finalTime_   = timestepper_.final_time();
