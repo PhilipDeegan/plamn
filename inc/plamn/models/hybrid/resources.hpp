@@ -8,6 +8,7 @@
 
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/amr/untiled.hpp"
+#include "plamn/models/hybrid/sets.hpp"
 
 #include <array>
 #include <cstddef>

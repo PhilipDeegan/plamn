@@ -8,8 +8,6 @@
 #include "damn/core/math/random.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/models/hybrid/sets.hpp"
 #include "mkn/kul/random.hpp"
 
 #include <algorithm>
