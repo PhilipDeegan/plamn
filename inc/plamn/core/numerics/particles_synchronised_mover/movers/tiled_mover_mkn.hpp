@@ -10,6 +10,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
