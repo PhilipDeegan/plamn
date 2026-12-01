@@ -1,0 +1,30 @@
+name: damn
+description: >-
+  damn (private: deploy key) at tpp/damn, where mkn looks for it, on the branch of the same name
+  (a plamn PR that needs a damn PR), else the PR's base
+
+inputs:
+  key:
+    description: "damn's read-only deploy key (secrets.DAMN_DEPLOY_KEY)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+  - uses: actions/checkout@v4
+    with:
+      repository: PhilipDeegan/damn
+      ssh-key: ${{ inputs.key }}
+      path: tpp/damn
+  - shell: bash
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      BASE: ${{ github.base_ref }}
+    run: |
+      cd tpp/damn && git config --global --add safe.directory "$PWD"
+      for b in "$BRANCH" "$BASE"; do
+        if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
+          git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
+        fi
+      done
+      echo "damn: $(git log --oneline -1)"

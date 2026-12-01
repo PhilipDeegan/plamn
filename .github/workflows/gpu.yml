@@ -23,11 +23,7 @@ permissions:
   contents: read
 
 env:
-  # mkn's latest release into /usr/local/bin: run with eval "$GET_MKN" (a bare $GET_MKN does not
-  #  run its &&); --retry-all-errors: a release download can fail with codes --retry skips (618)
-  GET_MKN: >-
-    curl -fL --retry 3 --retry-delay 2 --retry-all-errors -o /usr/local/bin/mkn
-    https://github.com/mkn/mkn/releases/latest/download/mkn_nix && chmod +x /usr/local/bin/mkn
+  CURL_GET: curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors
 
 jobs:
   # CUDA on a simulated NVIDIA H100, clang (the image's nvcc is not used). The simulator needs a
@@ -51,28 +47,15 @@ jobs:
         # clang 22 (apt.llvm.org): clang 21, Ubuntu 26.04's, cannot compile CUDA 13's headers
         apt-get update && apt-get install -y curl git openssh-client wget gnupg lsb-release \
           software-properties-common libnuma-dev
-        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o llvm.sh https://apt.llvm.org/llvm.sh && bash llvm.sh 22
+        $CURL_GET -o llvm.sh https://apt.llvm.org/llvm.sh && bash llvm.sh 22
         ln -sf /usr/bin/clang-22 /usr/local/bin/clang
         ln -sf /usr/bin/clang++-22 /usr/local/bin/clang++
         ln -sf /usr/bin/llvm-ar-22 /usr/local/bin/llvm-ar # the profiles' archiver
         clang++ --version
-    - uses: actions/checkout@v6
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
     - name: mkn profiles for this GPU
       run: |
         # not `command -v nvcc`: that is pantheonsim's drop-in, in its build dir
@@ -87,7 +70,6 @@ jobs:
         #  LD_LIBRARY_PATH for test runs, and the toolkit's cudart cannot run on the simulated driver
         sed -i "s|^path: .*|path: ${VGPU_SHIM_DIR}|" res/mkn/clang_cuda_ci.yaml
         grep -n "^path:\|cuda.arch" res/mkn/clang_cuda_ci.yaml
-        eval "$GET_MKN"
     - name: Build/Test core
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/clang_cuda_ci -t 4
@@ -112,29 +94,16 @@ jobs:
       run: |
         apt-get update && apt-get install -y curl git openssh-client wget gnupg lsb-release \
           software-properties-common libnuma-dev python3-dev python3-venv
-        curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o llvm.sh https://apt.llvm.org/llvm.sh && bash llvm.sh 22
+        $CURL_GET -o llvm.sh https://apt.llvm.org/llvm.sh && bash llvm.sh 22
         ln -sf /usr/bin/clang-22 /usr/local/bin/clang
         ln -sf /usr/bin/clang++-22 /usr/local/bin/clang++
         ln -sf /usr/bin/llvm-ar-22 /usr/local/bin/llvm-ar
         python3 -m venv /venv && echo /venv/bin >> $GITHUB_PATH
         /venv/bin/pip install numpy dill pyyaml scipy matplotlib h5py
-    - uses: actions/checkout@v6
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
     - name: mkn profiles for this image and GPU
       run: |
         CUDA_HOME=$(readlink -f /usr/local/cuda)
@@ -176,7 +145,6 @@ jobs:
         env: OMPI_CXX=clang++
         YAML
         cat res/mkn/clang_cuda_mpi_ci.yaml
-        eval "$GET_MKN"
     - name: CPU modules
       run: |
         KLOG=3 ./mkn.py --dim 1 2 3 --layout AoSMapped SoAChunked --jobs 4 -- -q \
@@ -211,23 +179,10 @@ jobs:
         apt-get update && apt-get install -y curl git openssh-client
         hipcc --version
         ls /opt/rocm/include/thrust/sort.h || echo "::warning::no rocThrust, building without thrust"
-    - uses: actions/checkout@v6
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
     - name: mkn profiles for this GPU
       run: |
         sed -e "s/-DMKN_GPU_CUDA=0/-DMKN_GPU_CUDA=0 --offload-arch=gfx942/" \
@@ -236,7 +191,6 @@ jobs:
         #  developer's: CI uses mkn's defaults (~/.maiken/repo, https)
         sed -i -e '/^local:/,+2d' -e '/^remote:/,+2d' res/mkn/hip_thrust_ci.yaml
         cat res/mkn/hip_thrust_ci.yaml
-        eval "$GET_MKN"
     - name: Build/Test core
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/hip_thrust_ci -t 4

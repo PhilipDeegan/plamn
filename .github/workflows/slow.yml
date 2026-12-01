@@ -22,11 +22,6 @@ permissions:
 env:
   # the MPI profiles compile through ccache for local builds; CI keeps no cache between runs
   CCACHE_DISABLE: 1
-  # mkn's latest release into /usr/local/bin: run with eval "$GET_MKN" (a bare $GET_MKN does not
-  #  run its &&); --retry-all-errors: a release download can fail with codes --retry skips (618)
-  GET_MKN: >-
-    curl -fL --retry 3 --retry-delay 2 --retry-all-errors -o /usr/local/bin/mkn
-    https://github.com/mkn/mkn/releases/latest/download/mkn_nix && chmod +x /usr/local/bin/mkn
 
 jobs:
   slow:
@@ -39,27 +34,13 @@ jobs:
 
     - run: apt update && apt install -y curl git openssh-client ccache
 
-    - uses: actions/checkout@v4
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
 
     - name: test_plamn_core_slow
       run: |
-        eval "$GET_MKN"
         KLOG=3 mkn clean build test -dKOqp test_plamn_core_slow -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing" -x res/mkn/mpi -t 4
 
   # PHARE master's 1D modules (and a 3D hybrid one) built as its CI builds them (cmake_ubuntu.yml: SAMRAI from the

@@ -34,31 +34,10 @@ runs:
       python3 -c "import dill, numpy, matplotlib; print('pyphare requirements from', __import__('sys').prefix)"
       python3 -m pip install "phlop[psutil]>=0.1.1"  # psutil: a stalled job's ranks killed
 
-  # damn is private: check it out where mkn looks for it (tpp/damn) instead of cloning
   - if: inputs.damn-key != ''
-    uses: actions/checkout@v4
+    uses: ./.github/actions/damn
     with:
-      repository: PhilipDeegan/damn
-      ssh-key: ${{ inputs.damn-key }}
-      path: tpp/damn
-  - if: inputs.damn-key != ''
-    name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-    shell: bash
-    env:
-      BRANCH: ${{ github.head_ref || github.ref_name }}
-      BASE: ${{ github.base_ref }}
-    run: |
-      cd tpp/damn && git config --global --add safe.directory "$PWD"
-      for b in "$BRANCH" "$BASE"; do
-        if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-          git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-        fi
-      done
-      echo "damn: $(git log --oneline -1)"
+      key: ${{ inputs.damn-key }}
 
   - if: inputs.mkn == 'true'
-    shell: bash
-    run: |
-      curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o mkn https://github.com/mkn/mkn/releases/latest/download/mkn_nix
-      chmod +x mkn && mkdir -p "$RUNNER_TEMP/mkn" && mv mkn "$RUNNER_TEMP/mkn/"
-      echo "$RUNNER_TEMP/mkn" >> $GITHUB_PATH
+    uses: ./.github/actions/mkn
