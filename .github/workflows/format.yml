@@ -15,8 +15,6 @@ concurrency:
 env:
   # the MPI profiles compile through ccache for local builds; CI keeps no cache between runs
   CCACHE_DISABLE: 1
-  CURL_GET: curl -fL --retry 3 --retry-delay 2
-  PATH_GET: https://github.com/mkn/mkn/releases/latest/download
 
 jobs:
   clang-format:
@@ -63,29 +61,13 @@ jobs:
 
     - uses: actions/checkout@v4
 
-    # damn is private: check it out where mkn looks for it (tpp/damn), as build_nix.yml
-    - uses: actions/checkout@v4
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
 
     - run: |
-        $CURL_GET -o mkn $PATH_GET/mkn_nix
-        chmod +x mkn
-        KLOG=3 ./mkn build -dKOqp iwyu_fix -Wx res/mkn/mpi -t 4 # build: the module must link
+        KLOG=3 mkn build -dKOqp iwyu_fix -Wx res/mkn/mpi -t 4 # build: the module must link
         git config --global --add safe.directory "$PWD"
         if ! git diff --exit-code -- inc src tst; then
           echo "run: mkn build -p iwyu_fix -x res/mkn/mpi, and commit the result"
@@ -112,30 +94,14 @@ jobs:
       with:
         fetch-depth: 0
 
-    # damn is private: check it out where mkn looks for it (tpp/damn), as build_nix.yml
-    - uses: actions/checkout@v4
+    - uses: ./.github/actions/damn
       with:
-        repository: PhilipDeegan/damn
-        ssh-key: ${{ secrets.DAMN_DEPLOY_KEY }}
-        path: tpp/damn
-    - name: damn's branch of the same name (a plamn PR that needs a damn PR), else the PR's base (next)
-      env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
-        BASE: ${{ github.base_ref }}
-      run: |
-        cd tpp/damn && git config --global --add safe.directory "$PWD"
-        for b in "$BRANCH" "$BASE"; do
-          if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-            git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
-          fi
-        done
-        echo "damn: $(git log --oneline -1)"
+        key: ${{ secrets.DAMN_DEPLOY_KEY }}
+    - uses: ./.github/actions/mkn
 
     - name: compile commands
       run: |
         git config --global --add safe.directory "$PWD"
-        $CURL_GET -o mkn $PATH_GET/mkn_nix
-        chmod +x mkn && mv mkn /usr/local/bin/mkn
         python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi
 
     - continue-on-error: true # warning only (step level: the job stays green)
