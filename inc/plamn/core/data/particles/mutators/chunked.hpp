@@ -90,6 +90,44 @@ struct Chunks
 };
 
 
+// a slot's move in its push, for the sync after it (kept in the array's slots_ until then): 0 the
+//  same cell, else 1 + its shifts (-1, 0, 1, each + 1) as base 3 digits, or far: more than a cell
+//  in some direction (the sync then sorts)
+struct ChunkMove
+{
+    chunk_offset_t constexpr static far = std::numeric_limits<chunk_offset_t>::max();
+
+    template<std::size_t dim>
+    static chunk_offset_t code(auto const& from, auto const& to) DAMN_ALL
+    {
+        chunk_offset_t c = 0, place = 1;
+        bool moved = false;
+        for (std::size_t d = 0; d < dim; ++d)
+        {
+            int const shift = to[d] - from[d];
+            if (shift < -1 or shift > 1)
+                return far;
+            moved = moved or shift != 0;
+            c += static_cast<chunk_offset_t>(shift + 1) * place;
+            place *= 3;
+        }
+        return moved ? c + 1 : 0;
+    }
+
+    // cell (the slot's cell now) back to the cell it left, for a code neither 0 nor far
+    template<std::size_t dim>
+    static void origin(auto& cell, chunk_offset_t code) DAMN_ALL
+    {
+        code -= 1;
+        for (std::size_t d = 0; d < dim; ++d)
+        {
+            cell[d] -= static_cast<int>(code % 3) - 1;
+            code /= 3;
+        }
+    }
+};
+
+
 // what a chunked vector holds beside its particles (container_t: its allocator's vector)
 template<std::size_t dim, template<typename> typename container_t>
 struct ChunkState
@@ -125,10 +163,13 @@ struct ChunkState
     box_t box_;
     container_t<chunk_offset_t> starts_; // per cell
     container_t<chunk_offset_t> sizes_;  // per cell
-    container_t<chunk_offset_t> gaps_;   // per cell, after its chunk, sort() scratch
+    container_t<chunk_offset_t> gaps_;   // per cell, after its chunk, sort() scratch; on the
+                                         //  device each chunk's capacity (particles + gap)
     container_t<chunk_offset_t> slots_;  // per particle slot in its cell, sort() scratch; the
                                          //  device sync's fates before it
     container_t<chunk_offset_t> counts_; // the device sync's counters (kept: no allocation)
+    container_t<chunk_offset_t> movers_; // the device resettle's slots of movers / leavers
+    container_t<chunk_offset_t> dirty_;  // per cell: the device resettle compacts its chunk
     double slack_            = 0;
     box_t slack_domain_      = {};
     double border_weight_    = 3;
@@ -532,26 +573,96 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     };
     auto* const starts = s.starts_.data();
     if constexpr (gpu)
-    { // on the device, no gaps (the slack serves the host's resettle): kernels queued on the
-      //  default stream, the scan's total back on the host (its one wait), the scatter, a sync:
-      //  sort() returns the array ready for the host too (host deposits, the messengers)
-        DAMN_ASSERT(s.slack_ == 0);
+    { // on the device: kernels queued on the default stream, the scan's total back on the host
+      //  (its one wait), the scatter, the gaps' fillers, a sync: sort() returns the array ready
+      //  for the host too (host deposits, the messengers). The gaps as the host's (2. below), each
+      //  cell's share rounded on its own (no running total: no serial pass)
         DAMN_WITH_MKN_GPU({
             using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+            auto* const capacity = s.gaps_.data(); // particles + gap per cell, scanned to starts
+            s.counts_.resize(1, /*copy=*/false);
+            auto* const border_n = s.counts_.data(); // the slack domain's border cells' particles
+            double const slack = s.slack_, border = s.border_weight_;
+            auto const box = s.slack_domain_;
+            // the box's cells' weights summed, on the host: border cells border, the others 1
+            double total_weight = 0;
+            if (slack > 0)
+            {
+                std::size_t all = 1, interior = 1;
+                for (std::size_t d = 0; d < dim; ++d)
+                {
+                    auto const e = static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1);
+                    all *= e;
+                    interior *= e > 2 ? e - 2 : 0;
+                }
+                total_weight
+                    = border * static_cast<double>(all - interior) + static_cast<double>(interior);
+            }
+            auto const cell_at = [=] DAMN_ALL(std::size_t c) {
+                std::array<int, dim> cell;
+                for (std::size_t d = dim; d-- > 0;)
+                {
+                    auto const e = static_cast<std::size_t>(shell.upper[d] - shell.lower[d] + 1);
+                    cell[d]      = shell.lower[d] + static_cast<int>(c % e);
+                    c /= e;
+                }
+                return cell;
+            };
+            auto const weight = [=] DAMN_ALL(auto const& cell) {
+                if (!isIn(damn::core::Point<int, dim>{cell}, box))
+                    return 0.;
+                for (std::size_t d = 0; d < dim; ++d)
+                    if (cell[d] == box.lower[d] or cell[d] == box.upper[d])
+                        return border;
+                return 1.;
+            };
             Launcher{cells}([=] DAMN_ALL() {
-                if (auto const c = damn::kernel::idx(); c < cells)
+                auto const c = damn::kernel::idx();
+                if (c < cells)
                     sizes[c] = 0;
+                if (c == 0)
+                    border_n[0] = 0;
             });
             Launcher{n}([=] DAMN_ALL() {
                 if (auto const i = damn::kernel::idx(); i < n)
                     count(i);
             });
-            std::size_t const slots_total = mkn::gpu::exclusive_scan(sizes, starts, cells);
+            if (slack > 0)
+                Launcher{cells}([=] DAMN_ALL() {
+                    auto const c = damn::kernel::idx();
+                    if (c < cells and sizes[c] and weight(cell_at(c)) == border)
+                        Op{border_n[0]} += sizes[c];
+                });
+            Launcher{cells}([=] DAMN_ALL() {
+                auto const c = damn::kernel::idx();
+                if (c >= cells)
+                    return;
+                chunk_offset_t gap = 0;
+                if (slack > 0)
+                    gap = static_cast<chunk_offset_t>(slack * static_cast<double>(border_n[0])
+                                                          * weight(cell_at(c)) / total_weight
+                                                      + .5);
+                capacity[c] = sizes[c] + gap;
+            });
+            std::size_t const slots_total = mkn::gpu::exclusive_scan(capacity, starts, cells);
             auto const to                 = [=] DAMN_ALL(std::size_t const i) -> std::size_t {
                 return slots[i] == none ? std::numeric_limits<std::size_t>::max()
                                         : starts[cell_idx(i)] + slots[i];
             };
             s.scatter_sorted_(to, n, slots_total);
+            if (slack > 0)
+            { // the gaps' slots: weight 0, the chunk's cell (the push and the fates run over every
+              //  slot), after the scatter swapped the columns in
+                auto const fill = s.slot_fillers_();
+                Launcher{cells}([=] DAMN_ALL() {
+                    auto const c = damn::kernel::idx();
+                    if (c >= cells)
+                        return;
+                    auto const cell = cell_at(c);
+                    for (std::size_t j = starts[c] + sizes[c]; j < starts[c] + capacity[c]; ++j)
+                        fill(j, cell);
+                });
+            }
             mkn::gpu::sync();
             s.sorted_      = true;
             s.sorted_size_ = slots_total;

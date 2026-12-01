@@ -256,6 +256,33 @@ private:
         };
     }
 
+    // a kernel's write_filler_: slot i a gap of cell's chunk, through the columns' pointers (the
+    //  current ones: taken after a scatter swapped its columns in)
+    auto slot_fillers_()
+    {
+        std::array<int*, dimension> cells;
+        std::array<double*, dimension> deltas;
+        std::array<double*, 3> vs;
+        for (std::size_t d = 0; d < dimension; ++d)
+        {
+            cells[d]  = this->iCell_[d].data();
+            deltas[d] = this->delta_[d].data();
+        }
+        for (std::size_t d = 0; d < 3; ++d)
+            vs[d] = this->v_[d].data();
+        auto* const weights = this->weight_.data();
+        return [=] DAMN_ALL(std::size_t const i, std::array<int, dimension> const& cell) {
+            weights[i] = 0;
+            for (std::size_t d = 0; d < dimension; ++d)
+            {
+                cells[d][i]  = cell[d];
+                deltas[d][i] = 0;
+            }
+            for (std::size_t d = 0; d < 3; ++d)
+                vs[d][i] = 0;
+        };
+    }
+
     // every column scattered into the scratch columns' slots to(i), swapped in
     void scatter_sorted_(auto const& to, std::size_t const n, std::size_t const slots_total)
     {

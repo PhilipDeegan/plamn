@@ -189,10 +189,10 @@ struct HybridPatch
                    &level_ghost, &level_ghost_old, &level_ghost_new}
         {
             auto&& [F, M, pd, cd, particles] = pop.getCompileTimeResourcesViewList();
-            if constexpr (core::is_chunked(Particles_t::layout_mode)
-                          and Particles_t::alloc_mode == damn::AllocatorMode::CPU)
+            if constexpr (core::is_chunked(Particles_t::layout_mode))
             { // the domain's chunks with gaps between them (mutators/chunked.hpp): changes
-              //  of cell without a sort, the gaps the arrival room (core::over_alloc_fraction,
+              //  of cell without a sort (on the device: the push's ChunkMove codes, the device
+              //  resettle), the gaps the arrival room (core::over_alloc_fraction,
               //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
                 static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
                 domain.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),

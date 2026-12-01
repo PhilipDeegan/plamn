@@ -120,8 +120,9 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::post_move_sync_(au
         core::post_push_sync<spec>(pop.domainParticles(), pop.patchGhostParticles(),
                                    pop.levelGhostParticles(), patch_boxings);
         if constexpr (Particles_t::layout_mode == LayoutMode::SoAChunked)
-        { // offsets stale after the push and the sync
-            pop.domainParticles().template on_moved<ParticleType::Domain>();
+        { // chunks stale after the push and the sync, but a resettled domain's
+            if (!pop.domainParticles().sorted())
+                pop.domainParticles().template on_moved<ParticleType::Domain>();
             pop.patchGhostParticles().template on_moved<ParticleType::PatchGhost>();
             pop.levelGhostParticles().template on_moved<ParticleType::LevelGhost>();
         }
