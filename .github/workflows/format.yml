@@ -15,8 +15,11 @@ concurrency:
 env:
   # the MPI profiles compile through ccache for local builds; CI keeps no cache between runs
   CCACHE_DISABLE: 1
-  CURL_GET: curl -fL --retry 3 --retry-delay 2
-  PATH_GET: https://github.com/mkn/mkn/releases/latest/download
+  # mkn's latest release into /usr/local/bin: run with eval "$GET_MKN" (a bare $GET_MKN does not
+  #  run its &&); --retry-all-errors: a release download can fail with codes --retry skips (618)
+  GET_MKN: >-
+    curl -fL --retry 3 --retry-delay 2 --retry-all-errors -o /usr/local/bin/mkn
+    https://github.com/mkn/mkn/releases/latest/download/mkn_nix && chmod +x /usr/local/bin/mkn
 
 jobs:
   clang-format:
@@ -83,9 +86,8 @@ jobs:
         echo "damn: $(git log --oneline -1)"
 
     - run: |
-        $CURL_GET -o mkn $PATH_GET/mkn_nix
-        chmod +x mkn
-        KLOG=3 ./mkn build -dKOqp iwyu_fix -Wx res/mkn/mpi -t 4 # build: the module must link
+        eval "$GET_MKN"
+        KLOG=3 mkn build -dKOqp iwyu_fix -Wx res/mkn/mpi -t 4 # build: the module must link
         git config --global --add safe.directory "$PWD"
         if ! git diff --exit-code -- inc src tst; then
           echo "run: mkn build -p iwyu_fix -x res/mkn/mpi, and commit the result"
@@ -134,8 +136,7 @@ jobs:
     - name: compile commands
       run: |
         git config --global --add safe.directory "$PWD"
-        $CURL_GET -o mkn $PATH_GET/mkn_nix
-        chmod +x mkn && mv mkn /usr/local/bin/mkn
+        eval "$GET_MKN"
         python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi
 
     - continue-on-error: true # warning only (step level: the job stays green)
