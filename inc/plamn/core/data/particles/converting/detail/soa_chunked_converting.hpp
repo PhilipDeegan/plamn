@@ -40,8 +40,10 @@ namespace detail
         auto out = make_particles<Dst>(layout);
         out.reserve(src.size());
         for (auto const& p : src)
-            out.emplace_back(p);
-        out.sort();
+            out.expect_arrival(p.iCell());
+        out.reserve_arrivals();
+        for (auto const& p : src)
+            out.append_reserved(p);
         return out;
     }
 } // namespace detail

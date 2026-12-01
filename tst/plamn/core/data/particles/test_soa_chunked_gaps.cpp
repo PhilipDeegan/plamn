@@ -70,6 +70,7 @@ struct GapsTest : public ::testing::Test
         double const all       = static_cast<double>(box.size() * ppc);
         double const on_border = static_cast<double>(border_cells(box) * ppc);
         auto ps = make_particles<Chunked_t>(layout);
+        std::vector<Particle<dim>> made;
         damn::core::for_each_point(box, [&](auto const& point) {
             for (std::size_t k = 0; k < ppc; ++k)
             {
@@ -82,9 +83,20 @@ struct GapsTest : public ::testing::Test
                 }
                 p.v()             = {.1, .2, .3};
                 where[p.weight()] = p.iCell();
-                ps.push_back(p);
+                made.push_back(p);
             }
         });
+        if constexpr (Chunked_t::cells_in_slots)
+            for (auto const& p : made)
+                ps.push_back(p);
+        else
+        { // arrivals reserved before they are written
+            for (auto const& p : made)
+                ps.expect_arrival(p.iCell());
+            ps.reserve_arrivals();
+            for (auto const& p : made)
+                ps.append_reserved(p);
+        }
         ps.set_slack(slack * all / on_border, box, border);
         ps.sort();
         return ps;
@@ -349,9 +361,16 @@ TEST_F(Gaps1D, noInsertOnceAppendedToUntilSorted)
     p.delta()  = {.5};
     p.v()      = {0, 0, 0};
     p.weight() = 1000;
-    if constexpr (!Chunked_t::cells_in_slots) // push_back inserts while there is room
+    if constexpr (!Chunked_t::cells_in_slots)
+    { // an arrival with no room reserves its own: the array laid out again, still sorted
         for (; ps.insert(p); ++p.weight())
             where[p.weight()] = p.iCell();
+        ps.push_back(p);
+        where[p.weight()] = p.iCell();
+        EXPECT_TRUE(ps.sorted());
+        expect_consistent(ps, "pushed without room");
+        return;
+    }
     ps.push_back(p);
     where[p.weight()] = p.iCell();
     ++p.weight();

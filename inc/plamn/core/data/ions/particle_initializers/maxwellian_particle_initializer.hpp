@@ -274,6 +274,14 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
                         + arrival_room(layout.cells, nbrParticlePerCell_, over_alloc_factor_));
     }
 
+    if constexpr (Staging_t::layout_mode == LayoutMode::SoAChunked)
+    { // each cell's particles reserved first, then written in place
+        for (std::size_t c = 0; c < cells.size(); ++c)
+            if (n[c] >= densityCutOff_)
+                out.expect_arrivals(cells.points[c].toArray(), nbrParticlePerCell_);
+        out.reserve_arrivals();
+    }
+
     for (std::size_t flatCellIdx = 0; flatCellIdx < cells.size(); ++flatCellIdx)
     {
         if (n[flatCellIdx] < densityCutOff_)

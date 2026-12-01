@@ -70,23 +70,6 @@ struct Chunks
         return cell;
     }
 
-    // the chunk slot i is in: the last whose key is at or before it (keys: the chunks' starts, an
-    //  empty chunk's the next non empty one's: they never decrease)
-    static std::size_t chunk_of(chunk_offset_t const* starts, std::size_t const cells,
-                                std::size_t const i) DAMN_ALL
-    {
-        std::size_t lo = 0, hi = cells;
-        while (hi - lo > 1)
-        {
-            auto const mid = lo + (hi - lo) / 2;
-            if (starts[mid] <= i)
-                lo = mid;
-            else
-                hi = mid;
-        }
-        return lo;
-    }
-
     // calls fn(start, size) per contiguous particle range of the cells of box (clipped to
     //  shell), adjacent ranges merged (no gap between them), empty ones skipped
     static void for_each_range(box_t const& shell, chunk_offset_t const* starts,
@@ -218,10 +201,12 @@ struct ChunkState
     };
     std::vector<Crosser> crossers_;
     bool crossers_valid_ = false;
-    // particles whole (with their cell) until sort() places them: appended where their chunk had
-    //  no room, or moved out of their chunk
-    std::vector<Particle<dim>> pending_;
-    container_t<chunk_offset_t> old_starts_; // per cell, sort()'s copy of the starts it reads
+    // per cell: the arrivals expected (expect_arrival), then the slots reserved for them
+    //  (reserve_arrivals) before its chunk (head) and after it (tail)
+    container_t<chunk_offset_t> arrivals_;
+    container_t<chunk_offset_t> head_room_;
+    container_t<chunk_offset_t> tail_room_;
+    container_t<chunk_offset_t> old_starts_; // per cell, sort()'s: where each chunk was
 };
 
 
@@ -290,10 +275,43 @@ public:
     //  smaller gap next to it fills the hole, so the gaps either side even out
     void remove(std::size_t c, std::size_t i);
 
-    // after particles' cells changed (a push): each chunk's particles no longer in its cell taken
-    //  out; those keep(cell) (or in the box keep) inserted into their new chunk (else a full sort,
-    //  they appended), the others given to leave(particle). Returns whether it sorted
+    // after particles' cells changed (a push: its crossers, or every chunk scanned for layouts
+    //  with cells in their slots): those keep(cell) (or in the box keep) moved into their new
+    //  chunk, the others given to leave(particle), their slots filled from their chunks' tails.
+    //  Returns whether it laid the array out again (no room)
     bool resettle(auto const& keep, auto&& leave);
+
+    // arrivals, as AoSPCTS's: each expected in its cell first, then room reserved for them all,
+    //  then each appended into a reserved slot (it cannot fail)
+    void expect_arrival(auto const& cell) { expect_arrivals(cell, 1); }
+    void expect_arrivals(auto const& cell, std::size_t const k);
+    // room for the expected arrivals: each chunk's split between its head and tail gaps, the
+    //  larger side first, an empty chunk placed mid gap; else the array laid out again with them
+    //  in its gaps. Returns whether it laid out
+    bool reserve_arrivals();
+    // no reserved slots (a copied in layout's)
+    void empty_rooms_()
+    {
+        auto& s = self();
+        s.head_room_.resize(s.sizes_.size(), /*copy=*/false);
+        s.tail_room_.resize(s.sizes_.size(), /*copy=*/false);
+        damn::core::mem::fill<alloc_mode>(s.head_room_.data(), s.sizes_.size(), chunk_offset_t{0});
+        damn::core::mem::fill<alloc_mode>(s.tail_room_.data(), s.sizes_.size(), chunk_offset_t{0});
+    }
+
+    // whether cell's chunk (flat c) has a reserved slot left
+    MKN_KUL_FN_SIG_RET bool reserved_(std::size_t const c) const
+    {
+        return self().head_room_.size() == self().sizes_.size() and c < self().head_room_.size()
+               and self().head_room_[c] + self().tail_room_[c] > 0;
+    }
+    void append_reserved(auto const& particle)
+    {
+        damn::core::Point<int, dim> cell;
+        for (std::size_t d = 0; d < dim; ++d)
+            cell[d] = particle.iCell()[d];
+        self().write_slot_(claim_(Chunks<dim>::flat(shell(), cell)), particle);
+    }
 
     // counting sort by cell over shell(), the particles moved whole, chunks laid out with the
     //  slack's gaps between them (weight 0 slots, dropped: gaps)
@@ -333,23 +351,21 @@ public:
         self().crossers_.push_back({slot, Chunks<dim>::flat(shell(), from), cell});
     }
 
-    // the particles, sorted or not: the chunks' and the pending ones (not the gaps)
+    // the particles (not the gaps), sorted or not
     MKN_KUL_FN_SIG_RET std::size_t count_all() const
     {
         std::size_t n           = 0;
         std::size_t const cells = chunk_count_();
         for (std::size_t c = 0; c < cells; ++c)
             n += self().sizes_[c];
-        if constexpr (requires { self().pending_; })
-            n += self().pending_.size();
         return n;
     }
 
-    // fn(particle) per particle, whole: the chunks' (each slot its chunk's cell), then the pending
-    //  ones. Not between a push and its sync (the crossers' cells are not the chunks')
+    // fn(particle) per particle, whole (each slot its chunk's cell). Not between a push and its
+    //  sync (the crossers' cells are not the chunks')
     void for_each_particle(auto&& fn) const
     {
-        if constexpr (requires { self().pending_; })
+        if constexpr (requires { self().crossers_; })
             DAMN_ASSERT(!self().crossers_valid_ or self().crossers_.empty());
         std::size_t const cells = chunk_count_();
         for (std::size_t c = 0; c < cells; ++c)
@@ -361,14 +377,7 @@ public:
                 else
                     fn(self().copy(i, cell));
         }
-        if constexpr (requires { self().pending_; }) // a span's array is sorted, or not viewed
-            for (auto const& p : self().pending_)
-                fn(p);
     }
-
-    // every particle out, whole (the push's crossers with the cell they entered), the array
-    //  emptied: a small array (level ghosts) sorted out again by its caller
-    void drain(std::vector<Particle_t>& out);
 
     // a gap slot of chunk c (flat): weight 0, the chunk's cell
     void filler_(std::size_t const i, std::size_t const c) { self().write_filler_(i, cell_of_(c)); }
@@ -382,21 +391,32 @@ public:
             return self().cells_;
     }
 
-    // particle kept whole until the next sort places it
-    void pend_(auto const& particle)
-    {
-        self().pending_.push_back(Particle_t{particle});
-        self().unsort();
-    }
 
 protected:
     auto& self() { return static_cast<Derived&>(*this); }
     auto& self() const { return static_cast<Derived const&>(*this); }
 
 
-    // take the recorded crossers out of their chunks: their slots filled from the chunks' tails
-    //  (each chunk's crossers are consecutive and ascending: one pass per chunk)
-    void take_crossers_(std::vector<Particle_t>& moved);
+    // a reserved slot of chunk c (flat): its head's while reserved, else its tail's
+    std::size_t claim_(std::size_t const c)
+    {
+        auto& s     = self();
+        auto& start = s.starts_[c];
+        auto& n     = s.sizes_[c];
+        ++n;
+        if (s.head_room_[c] > 0)
+        {
+            --s.head_room_[c];
+            return --start;
+        }
+        DAMN_ASSERT(s.tail_room_[c] > 0);
+        --s.tail_room_[c];
+        return start + n - 1;
+    }
+
+    // the crossers' slots (holes, weight 0) filled from their chunks' tails (each chunk's
+    //  crossers are consecutive and ascending: one pass per chunk)
+    void fill_holes_();
 
     // the cell of flat index c in the shell
     std::array<int, dim> cell_of_(std::size_t c) const
@@ -472,6 +492,8 @@ protected:
 template<typename Derived, std::size_t dim, auto alloc_mode>
 bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
 {
+    self().head_room_.resize(0); // a one off: may take a reserved slot, the reservations go
+    self().tail_room_.resize(0);
     if (!self().sorted()) // appended to since: the chunks no longer bound the particles
         return false;
     auto const shell = this->shell();
@@ -538,19 +560,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::remove(std::size_t const c, std::size
 }
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
-void ChunkedOps<Derived, dim, alloc_mode>::take_crossers_(std::vector<Particle_t>& moved)
+void ChunkedOps<Derived, dim, alloc_mode>::fill_holes_()
 {
-    DAMN_LOG_SCOPE(3, "SoAChunked::take_crossers");
-    self().crossers_valid_ = false;
-    moved.reserve(self().crossers_.size());
-    for (auto const& x : self().crossers_)
-    {
-        if constexpr (Derived::cells_in_slots)
-            moved.push_back(self().copy(x.slot));
-        else
-            moved.push_back(self().copy(x.slot, x.to));
-        self().set_weight_(x.slot, 0); // a hole until filled
-    }
     for (std::size_t k = 0; k < self().crossers_.size();)
     {
         auto const c = self().crossers_[k].from;
@@ -568,7 +579,6 @@ void ChunkedOps<Derived, dim, alloc_mode>::take_crossers_(std::vector<Particle_t
         }
         n = static_cast<std::remove_reference_t<decltype(n)>>(end - self().starts_[c]);
     }
-    self().crossers_.clear();
 }
 
 
@@ -583,45 +593,160 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
     };
     DAMN_LOG_SCOPE(2, "SoAChunked::resettle");
     DAMN_ASSERT(self().sorted());
-    // the thread's (patches resettle concurrently): moved, then overflow, used up here
-    static thread_local std::vector<Particle_t> moved;    // the particles that changed cell
-    static thread_local std::vector<Particle_t> overflow; // no room in their chunk
-    moved.clear();
-    overflow.clear();
-    if (self().crossers_valid_)
-        take_crossers_(moved);
-    else if constexpr (!Derived::cells_in_slots)
-        DAMN_ASSERT(false); // only the push's record says which particles moved
-    else
-        for (std::size_t c = 0; c < self().sizes_.size(); ++c)
-        {
-            auto const cell = cell_of_(c);
-            for (std::size_t i = self().starts_[c]; i < self().starts_[c] + self().sizes_[c];)
+    auto& crossers = self().crossers_;
+    if constexpr (Derived::cells_in_slots)
+    {
+        if (self().crossers_valid_)
+            for (auto& x : crossers)
+                x.to = self().cell_at_(x.slot);
+        else
+        { // no record: every chunk scanned
+            crossers.clear();
+            for (std::size_t c = 0; c < self().sizes_.size(); ++c)
             {
-                if (self().cell_at_(i) == cell)
-                {
-                    ++i;
-                    continue;
-                }
-                moved.push_back(self().copy(i));
-                remove(c, i); // slot i holds another particle of the chunk now, or is its head gap
-                if (i < self().starts_[c])
-                    i = self().starts_[c];
+                auto const cell = cell_of_(c);
+                for (std::size_t i = self().starts_[c]; i < self().starts_[c] + self().sizes_[c];
+                     ++i)
+                    if (auto const at = self().cell_at_(i); at != cell)
+                        crossers.push_back({i, c, at});
             }
         }
-    for (auto const& p : moved)
-    {
-        if (!kept(p.iCell()))
-            leave(p);
-        else if (!insert(p))
-            overflow.push_back(p);
     }
-    if (overflow.empty())
+    else
+        DAMN_ASSERT(self().crossers_valid_ or crossers.empty()); // only the push's record tells
+    self().crossers_valid_ = false;
+
+    // 1. fates: the kept ones expected in their new chunk and copied out (the thread's scratch:
+    //  patches resettle concurrently), the others given away; every crosser's slot a hole
+    static thread_local std::vector<Particle_t> moved;
+    moved.clear();
+    for (auto const& x : crossers)
+    {
+        auto const p = [&]() {
+            if constexpr (Derived::cells_in_slots)
+                return self().copy(x.slot);
+            else
+                return self().copy(x.slot, x.to);
+        }();
+        if (kept(x.to))
+        {
+            expect_arrival(x.to);
+            moved.push_back(p);
+        }
+        else
+            leave(p);
+        self().set_weight_(x.slot, 0);
+    }
+    // 2. the holes filled from their chunks' tails: the room they leave is the arrivals' too
+    fill_holes_();
+    crossers.clear();
+    // 3. room for the kept ones, then each into a reserved slot
+    bool const laid_out = reserve_arrivals();
+    for (auto const& p : moved)
+        append_reserved(p);
+    return laid_out;
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::expect_arrivals(auto const& cell, std::size_t const k)
+{
+    auto& s          = self();
+    auto const shell = this->shell();
+    if (s.arrivals_.size() != shell.size())
+    {
+        s.arrivals_.resize(shell.size(), /*copy=*/false);
+        std::fill(s.arrivals_.data(), s.arrivals_.data() + shell.size(), chunk_offset_t{0});
+    }
+    damn::core::Point<int, dim> p;
+    for (std::size_t d = 0; d < dim; ++d)
+        p[d] = cell[d];
+    DAMN_ASSERT(isIn(p, shell));
+    s.arrivals_[Chunks<dim>::flat(shell, p)] += static_cast<chunk_offset_t>(k);
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
+{ // todo: on the device
+    DAMN_LOG_SCOPE(3, "SoAChunked::reserve_arrivals");
+    auto& s                 = self();
+    std::size_t const cells = this->shell().size();
+    if (s.arrivals_.size() != cells)
+        return false; // none expected
+    auto* const arrivals = s.arrivals_.data();
+    if (std::all_of(arrivals, arrivals + cells, [](auto const a) { return a == 0; }))
         return false;
-    for (auto const& p : overflow)
-        self().push_back(p);
-    sort();
-    return true;
+    s.head_room_.resize(cells, /*copy=*/false);
+    s.tail_room_.resize(cells, /*copy=*/false);
+    auto* const head_room = s.head_room_.data();
+    auto* const tail_room = s.tail_room_.data();
+    std::fill(head_room, head_room + cells, chunk_offset_t{0});
+    std::fill(tail_room, tail_room + cells, chunk_offset_t{0});
+
+    bool fits = s.sorted() and s.sizes_.size() == cells;
+    if (fits)
+    { // left to right: a chunk short of room has the chunks after it (not reserved yet) slide over
+      //  (cascading, as insert's), else the array is laid out again
+        auto* const starts = s.starts_.data();
+        auto* const sizes  = s.sizes_.data();
+        std::size_t pos    = 0; // the end of what the chunks before have taken
+        for (std::size_t c = 0; fits and c < cells; ++c)
+        {
+            std::size_t const a = arrivals[c], n = sizes[c];
+            if (n == 0 and a == 0)
+                continue;
+            auto room_after = [&]() { return next_start_(c) - (starts[c] + n); };
+            if (n > 0)
+            {
+                std::size_t const head = starts[c] - pos;
+                std::size_t tail       = room_after();
+                while (a > head + tail and slide_next_(c))
+                    ++tail;
+                if (a > head + tail)
+                {
+                    fits = false;
+                    break;
+                }
+                // the larger side first: both sides as even after as the room allows
+                auto const even
+                    = (static_cast<long>(a) + static_cast<long>(head) - static_cast<long>(tail) + 1)
+                      / 2;
+                std::size_t h = static_cast<std::size_t>(
+                    std::clamp(even, 0l, static_cast<long>(std::min(a, head))));
+                std::size_t t = a - h;
+                if (t > tail)
+                {
+                    t = tail;
+                    h = a - t;
+                }
+                head_room[c] = static_cast<chunk_offset_t>(h);
+                tail_room[c] = static_cast<chunk_offset_t>(t);
+                pos          = starts[c] + n + t;
+            }
+            else
+            {
+                std::size_t room = next_start_(c) - pos;
+                while (a > room and slide_next_(c))
+                    ++room;
+                if (a > room)
+                {
+                    fits = false;
+                    break;
+                }
+                starts[c]    = static_cast<chunk_offset_t>(pos + (room - a) / 2);
+                tail_room[c] = static_cast<chunk_offset_t>(a);
+                pos          = starts[c] + a;
+            }
+        }
+    }
+    if (!fits)
+    {
+        std::fill(head_room, head_room + cells, chunk_offset_t{0});
+        sort(); // the arrivals in each chunk's gap: its tail room
+    }
+    std::fill(arrivals, arrivals + cells, chunk_offset_t{0});
+    return !fits;
 }
 
 
@@ -632,23 +757,25 @@ void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
     std::size_t const cells = this->shell().size();
     s.starts_.resize(cells, /*copy=*/false);
     s.sizes_.resize(cells, /*copy=*/false);
+    s.head_room_.resize(cells, /*copy=*/false);
+    s.tail_room_.resize(cells, /*copy=*/false);
     auto* const starts = s.starts_.data();
     auto* const sizes  = s.sizes_.data();
+    auto* const head   = s.head_room_.data();
+    auto* const tail   = s.tail_room_.data();
     if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
         DAMN_WITH_MKN_GPU({
             using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/true>;
             Launcher{cells}([=] DAMN_ALL() {
                 if (auto const c = damn::kernel::idx(); c < cells)
-                    starts[c] = sizes[c] = 0;
+                    starts[c] = sizes[c] = head[c] = tail[c] = 0;
             });
         });
     }
     else
-    {
-        std::fill(starts, starts + cells, chunk_offset_t{0});
-        std::fill(sizes, sizes + cells, chunk_offset_t{0});
-    }
+        for (std::size_t c = 0; c < cells; ++c)
+            starts[c] = sizes[c] = head[c] = tail[c] = 0;
     s.crossers_valid_ = false;
     s.sorted_         = true;
     s.sorted_size_    = 0;
@@ -656,33 +783,13 @@ void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
 
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
-void ChunkedOps<Derived, dim, alloc_mode>::drain(std::vector<Particle_t>& out)
-{
-    out.clear();
-    if (self().crossers_valid_)
-        take_crossers_(out);
-    for (std::size_t c = 0; c < self().sizes_.size(); ++c)
-    {
-        auto const cell = cell_of_(c);
-        for (std::size_t i = self().starts_[c]; i < self().starts_[c] + self().sizes_[c]; ++i)
-            if constexpr (Derived::cells_in_slots)
-                out.push_back(self().copy(i));
-            else
-                out.push_back(self().copy(i, cell));
-    }
-    out.insert(out.end(), self().pending_.begin(), self().pending_.end());
-    self().clear();
-}
-
-
-template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::sort()
 {
     DAMN_LOG_SCOPE(2, "SoAChunked::sort");
-    self().crossers_valid_     = false; // the slots change
     auto static constexpr gpu  = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     using Op                   = damn::core::Operators<chunk_offset_t, /*atomic=*/gpu, /*GPU=*/gpu>;
-    auto static constexpr none = std::numeric_limits<chunk_offset_t>::max(); // a gap's slot
+    [[maybe_unused]] auto static constexpr none
+        = std::numeric_limits<chunk_offset_t>::max(); // a gap's slot
 
     auto& s                 = self();
     auto const shell        = this->shell();
@@ -690,46 +797,61 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     std::size_t const cells = shell.size();
 
     if constexpr (!Derived::cells_in_slots)
-    { // the push's crossers whole into pending; the live slots are then all in their own cell's
-      //  chunk, which the starts as they were tell (old_starts_: the count rewrites the starts)
-        if (!s.crossers_.empty())
-        {
-            static thread_local std::vector<Particle_t> moved;
-            moved.clear();
-            take_crossers_(moved);
-            s.pending_.insert(s.pending_.end(), moved.begin(), moved.end());
+    { // every live slot is in its own cell's chunk: the chunks' sizes stand, each chunk is copied
+      //  whole from where it starts now (old_starts_). Not between a push and its resettle
+        DAMN_ASSERT(!s.crossers_valid_ or s.crossers_.empty());
+        s.old_starts_.resize(cells, /*copy=*/false);
+        if (s.sizes_.size() == cells)
+            damn::core::mem::copy<alloc_mode>(s.old_starts_.data(), s.starts_.data(), cells);
+        else
+        { // never laid out: no particles yet
+            DAMN_ASSERT(n == 0);
+            s.sizes_.resize(cells, /*copy=*/false);
+            damn::core::mem::fill<alloc_mode>(s.sizes_.data(), cells, chunk_offset_t{0});
         }
-        DAMN_ASSERT(n == 0 or s.starts_.size() == cells);
-        // an empty chunk's start can lie past the next chunk's (it grew head first): it takes the
-        //  next non empty chunk's start, the keys then never decrease (todo: on the device)
-        auto const old_cells = s.starts_.size();
-        s.old_starts_.resize(old_cells, /*copy=*/false);
-        auto* const keys = s.old_starts_.data();
-        std::size_t next = n;
-        for (std::size_t c = old_cells; c-- > 0;)
-            next = keys[c] = s.sizes_[c] ? s.starts_[c] : static_cast<chunk_offset_t>(next);
     }
 
     s.starts_.resize(cells, /*copy=*/false);
     s.sizes_.resize(cells, /*copy=*/false);
     s.gaps_.resize(cells, /*copy=*/false);
     s.slots_.resize(n, /*copy=*/false);
+    // the expected arrivals (reserve_arrivals): each cell's gap that much larger, their room
+    auto const* const arrivals = s.arrivals_.size() == cells ? s.arrivals_.data() : nullptr;
+    s.head_room_.resize(cells, /*copy=*/false);
+    s.tail_room_.resize(cells, /*copy=*/false);
+    auto* const head_room = s.head_room_.data();
+    auto* const tail_room = s.tail_room_.data();
 
-    auto* const sizes   = s.sizes_.data();
-    auto* const slots   = s.slots_.data();
-    auto const weights  = s.slot_weights_();
-    auto const cells_of = s.slot_cells_();
-    auto const cell_idx = [=] DAMN_ALL(std::size_t const i) {
-        auto const cell = cells_of(i);
-        DAMN_ASSERT(isIn(damn::core::Point{cell}, shell));
-        return Chunks<dim>::flat(shell, cell);
-    };
-
-    // 1. each particle's slot in its cell, the cells' sizes (gaps: weight 0, dropped)
-    auto const count = [=] DAMN_ALL(std::size_t const i) {
-        slots[i] = weights(i) == 0 ? none : Op{sizes[cell_idx(i)]}.increment_return_old();
-    };
+    auto* const sizes  = s.sizes_.data();
+    auto* const slots  = s.slots_.data();
     auto* const starts = s.starts_.data();
+    // 1. layouts with cells in their slots: each particle's slot in its cell, the cells' sizes
+    //  (gaps: weight 0, dropped), then where it goes (to); else the chunks' sizes stand
+    auto const per_slot = [&]() {
+        if constexpr (Derived::cells_in_slots)
+        {
+            auto const weights  = s.slot_weights_();
+            auto const cells_of = s.slot_cells_();
+            auto const cell_idx = [=] DAMN_ALL(std::size_t const i) {
+                auto const cell = cells_of(i);
+                DAMN_ASSERT(isIn(damn::core::Point{cell}, shell));
+                return Chunks<dim>::flat(shell, cell);
+            };
+            auto const count = [=] DAMN_ALL(std::size_t const i) {
+                slots[i] = weights(i) == 0 ? none : Op{sizes[cell_idx(i)]}.increment_return_old();
+            };
+            auto const to = [=] DAMN_ALL(std::size_t const i) -> std::size_t {
+                return slots[i] == none ? std::numeric_limits<std::size_t>::max()
+                                        : starts[cell_idx(i)] + slots[i];
+            };
+            return std::make_tuple(count, to);
+        }
+        else
+            return std::make_tuple(0, 0);
+    }();
+    [[maybe_unused]] auto const count             = std::get<0>(per_slot);
+    [[maybe_unused]] auto const to                = std::get<1>(per_slot);
+    [[maybe_unused]] auto const* const old_starts = s.old_starts_.data();
     if constexpr (gpu)
     { // on the device: kernels queued on the default stream, the scan's total back on the host
       //  (its one wait), the scatter, the gaps' fillers, a sync: sort() returns the array ready
@@ -770,16 +892,16 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
             };
             Launcher{cells}([=] DAMN_ALL() {
                 auto const c = damn::kernel::idx();
-                if (c < cells)
+                if (c < cells and Derived::cells_in_slots)
                     sizes[c] = 0;
                 if (c == 0)
                     border_n[0] = 0;
             });
-            DAMN_ASSERT(s.pending_.empty()); // todo: pending particles placed on the device
-            Launcher{n}([=] DAMN_ALL() {
-                if (auto const i = damn::kernel::idx(); i < n)
-                    count(i);
-            });
+            if constexpr (Derived::cells_in_slots)
+                Launcher{n}([=] DAMN_ALL() {
+                    if (auto const i = damn::kernel::idx(); i < n)
+                        count(i);
+                });
             if (slack > 0)
                 Launcher{cells}([=] DAMN_ALL() {
                     auto const c = damn::kernel::idx();
@@ -808,14 +930,15 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                     gap = static_cast<chunk_offset_t>(upto(before[c] + weight(cell_at(c)))
                                                       - upto(before[c]));
                 }
-                capacity[c] = sizes[c] + gap;
+                capacity[c]  = sizes[c] + gap + (arrivals ? arrivals[c] : 0);
+                head_room[c] = 0;
+                tail_room[c] = arrivals ? arrivals[c] : 0;
             });
             std::size_t const slots_total = mkn::gpu::exclusive_scan(capacity, starts, cells);
-            auto const to                 = [=] DAMN_ALL(std::size_t const i) -> std::size_t {
-                return slots[i] == none ? std::numeric_limits<std::size_t>::max()
-                                        : starts[cell_idx(i)] + slots[i];
-            };
-            s.scatter_sorted_(to, n, slots_total);
+            if constexpr (Derived::cells_in_slots)
+                s.scatter_sorted_(to, n, slots_total);
+            else
+                s.copy_chunks_(old_starts, starts, sizes, cells, slots_total);
             if (slack > 0)
             { // the gaps' slots: weight 0, the chunk's cell (the push and the fates run over every
               //  slot), after the scatter swapped the columns in
@@ -835,19 +958,11 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
         });
         return;
     }
-    std::fill(sizes, sizes + cells, chunk_offset_t{0});
-    for (std::size_t i = 0; i < n; ++i)
-        count(i);
-    // the pending particles' slots in their cells, after the live slots'
-    static thread_local std::vector<std::size_t> pending_slots;
-    pending_slots.resize(s.pending_.size());
-    for (std::size_t j = 0; j < s.pending_.size(); ++j)
+    if constexpr (Derived::cells_in_slots)
     {
-        damn::core::Point<int, dim> cell;
-        for (std::size_t d = 0; d < dim; ++d)
-            cell[d] = s.pending_[j].iCell()[d];
-        DAMN_ASSERT(isIn(cell, shell));
-        pending_slots[j] = sizes[Chunks<dim>::flat(shell, cell)]++;
+        std::fill(sizes, sizes + cells, chunk_offset_t{0});
+        for (std::size_t i = 0; i < n; ++i)
+            count(i);
     }
 
     // 2. the gaps (the slack: a fraction of the domain's border cells' particles, over the box's
@@ -894,6 +1009,12 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
             allocated       = upto;
         }
     }
+    for (std::size_t c = 0; c < cells; ++c)
+    {
+        gaps[c] += arrivals ? arrivals[c] : 0;
+        head_room[c] = 0;
+        tail_room[c] = arrivals ? arrivals[c] : 0;
+    }
     std::size_t slots_total = 0;
     for (std::size_t c = 0; c < cells; ++c)
     {
@@ -902,17 +1023,10 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     }
 
     // 3. the particles into their slots of the scratch storage, swapped in, the gaps filled
-    auto const to = [=] DAMN_ALL(std::size_t const i) -> std::size_t {
-        return slots[i] == none ? std::numeric_limits<std::size_t>::max()
-                                : starts[cell_idx(i)] + slots[i];
-    };
-    s.scatter_sorted_(to, n, slots_total);
-    for (std::size_t j = 0; j < s.pending_.size(); ++j)
-    {
-        auto const& p = s.pending_[j];
-        s.write_slot_(starts[Chunks<dim>::flat(shell, p.iCell())] + pending_slots[j], p);
-    }
-    s.pending_.clear();
+    if constexpr (Derived::cells_in_slots)
+        s.scatter_sorted_(to, n, slots_total);
+    else
+        s.copy_chunks_(old_starts, starts, sizes, cells, slots_total);
     for (std::size_t c = 0; c < cells; ++c)
         for (std::size_t i = starts[c] + sizes[c]; i < starts[c] + sizes[c] + gaps[c]; ++i)
             filler_(i, c);

@@ -90,10 +90,7 @@ struct SoAChunkedVector
     {
     }
 
-    bool sorted() const
-    {
-        return this->sorted_ and this->sorted_size_ == this->size() and this->pending_.empty();
-    }
+    bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
 
     Super scratch_; // the columns sort() scatters into, then swaps in
 };
@@ -114,8 +111,8 @@ public:
     auto static constexpr alloc_mode   = Super::alloc_mode;
     auto static constexpr layout_mode  = LayoutMode::SoAChunked;
     auto static constexpr storage_mode = Super::storage_mode;
-    // a slot's cell is its chunk's (no iCell column): ChunkedOps keeps the moved and appended
-    //  particles whole (pending_) until a sort places them
+    // a slot's cell is its chunk's (no iCell column): arrivals are expected and reserved before
+    //  they are written (ChunkedOps::reserve_arrivals)
     auto static constexpr cells_in_slots = false;
 
     using box_t = damn::core::Box<int, dimension>;
@@ -141,13 +138,22 @@ public:
         Super_::resize(s);
     }
 
-    // into its chunk if there is room, else pending until the next sort
+    // into a slot reserved for its cell, or reserved now: one at a time is a lay out whenever
+    //  its chunk is full, bulk arrivals expect_arrivals then reserve_arrivals first
     template<typename Particle_t>
     void push_back(Particle_t const& particle)
         requires(storage_mode == StorageMode::VECTOR)
     {
-        if (!this->insert(particle))
-            this->pend_(particle);
+        auto const shell = this->shell();
+        damn::core::Point<int, dimension> cell;
+        for (std::size_t d = 0; d < dimension; ++d)
+            cell[d] = particle.iCell()[d];
+        if (!this->reserved_(Chunks<dimension>::flat(shell, cell)))
+        {
+            this->expect_arrival(cell);
+            this->reserve_arrivals();
+        }
+        this->append_reserved(particle);
     }
 
     // empty: every chunk empty, nothing to sort (selected from as any sorted array)
@@ -155,7 +161,6 @@ public:
         requires(storage_mode == StorageMode::VECTOR)
     {
         Super_::clear();
-        this->pending_.clear();
         this->empty_chunks();
     }
 
@@ -205,26 +210,36 @@ public:
         this->sort();
     }
 
-    // that's particles appended, column by column: one bulk copy per column whatever that's
-    //  allocator (e.g. a CPU staging array into GPU_UNIFIED). Unsorted until on_appended
+    // that's particles appended (e.g. a CPU staging array into GPU_UNIFIED): into an empty array
+    //  with the same box, that's columns and chunks copied whole (one bulk copy each); else each
+    //  expected, reserved, appended
     template<typename That>
     void append_columns(That const& that)
         requires(storage_mode == StorageMode::VECTOR)
     {
-        this->unsort();
-        std::size_t const offset = size();
-        std::size_t const n      = that.size();
-        if (n == 0)
+        if (that.count_all() == 0)
             return;
-
-        auto columns            = this->as_tuple();
-        auto const that_columns = that.as_tuple();
-        mkn::kul::for_N<std::tuple_size_v<decltype(columns)>>([&](auto c) {
-            auto& column = std::get<c>(columns);
-            column.resize(offset + n);
-            damn::core::mem::copy<alloc_mode>(column.data() + offset,
-                                              std::get<c>(that_columns).data(), n);
-        });
+        if (this->count_all() == 0 and that.sorted() and that.box() == this->box())
+        {
+            auto const copy = [](auto& dst, auto const& src) {
+                dst.resize(src.size());
+                damn::core::mem::copy<alloc_mode>(dst.data(), src.data(), src.size());
+            };
+            auto columns            = this->as_tuple();
+            auto const that_columns = that.as_tuple();
+            mkn::kul::for_N<std::tuple_size_v<decltype(columns)>>(
+                [&](auto c) { copy(std::get<c>(columns), std::get<c>(that_columns)); });
+            copy(this->starts_, that.starts_);
+            copy(this->sizes_, that.sizes_);
+            this->empty_rooms_();
+            this->crossers_valid_ = false;
+            this->sorted_         = true;
+            this->sorted_size_    = size();
+            return;
+        }
+        that.for_each_particle([&](auto const& p) { this->expect_arrival(p.iCell()); });
+        this->reserve_arrivals();
+        that.for_each_particle([&](auto const& p) { this->append_reserved(p); });
     }
 
 private:
@@ -255,22 +270,6 @@ private:
         mkn::kul::for_N<3>([&](auto d) { this->v_[d][i] = 0; });
     }
 
-    auto slot_weights_() const
-    {
-        auto const* weights = this->weight_.data();
-        return [=] DAMN_ALL(std::size_t const i) { return weights[i]; };
-    }
-    // a live slot's cell: the chunk it is in, by the chunks' keys before the sort (old_starts_)
-    auto slot_cells_() const
-    {
-        auto const* const starts = this->old_starts_.data();
-        std::size_t const cells  = this->old_starts_.size();
-        auto const shell         = this->shell();
-        return [=] DAMN_ALL(std::size_t const i) {
-            return Chunks<dimension>::cell(shell, Chunks<dimension>::chunk_of(starts, cells, i));
-        };
-    }
-
     // a kernel's write_filler_: slot i a gap of cell's chunk, through the columns' pointers (the
     //  current ones: taken after a scatter swapped its columns in)
     auto slot_fillers_()
@@ -291,8 +290,11 @@ private:
         };
     }
 
-    // every column scattered into the scratch columns' slots to(i), swapped in
-    void scatter_sorted_(auto const& to, std::size_t const n, std::size_t const slots_total)
+    // every chunk c copied whole, column by column, from slot from[c] to slot to[c] of the
+    //  scratch columns (slots_total of them), swapped in
+    void copy_chunks_(chunk_offset_t const* const from, chunk_offset_t const* const to,
+                      chunk_offset_t const* const sizes, std::size_t const cells,
+                      std::size_t const slots_total)
     {
         auto static constexpr gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
         // the scratch columns with at least the live ones' capacity: swapped in, the sort keeps
@@ -328,26 +330,25 @@ private:
                 c.reals[1 + dimension + d] = v.v_[d].data();
             return c;
         };
-        auto const src     = columns(*this);
-        auto const dst     = columns(this->scratch_);
-        auto const scatter = [=] DAMN_ALL(std::size_t const i) {
-            auto const slot = to(i);
-            if (slot == std::numeric_limits<std::size_t>::max())
-                return;
-            for (std::size_t c = 0; c < n_reals; ++c)
-                dst.reals[c][slot] = src.reals[c][i];
+        auto const src  = columns(*this);
+        auto const dst  = columns(this->scratch_);
+        auto const copy = [=] DAMN_ALL(std::size_t const c) {
+            for (std::size_t k = 0; k < n_reals; ++k)
+                for (std::size_t j = 0; j < sizes[c]; ++j)
+                    dst.reals[k][to[c] + j] = src.reals[k][from[c] + j];
         };
         if constexpr (gpu)
-        { // queued on the default stream: the caller (sort) syncs
-            DAMN_WITH_MKN_GPU(
-                damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>{n}([=] DAMN_ALL() {
-                    if (auto const i = damn::kernel::idx(); i < n)
-                        scatter(i);
-                }));
+        { // a thread per chunk (todo: a block per chunk), queued on the default stream: the
+          //  caller (sort) syncs
+            DAMN_WITH_MKN_GPU(damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>{
+                cells}([=] DAMN_ALL() {
+                if (auto const c = damn::kernel::idx(); c < cells)
+                    copy(c);
+            }));
         }
         else
-            for (std::size_t i = 0; i < n; ++i)
-                scatter(i);
+            for (std::size_t c = 0; c < cells; ++c)
+                copy(c);
 
         auto mine   = this->as_tuple();
         auto theirs = this->scratch_.as_tuple();

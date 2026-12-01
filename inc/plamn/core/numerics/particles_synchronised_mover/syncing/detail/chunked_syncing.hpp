@@ -11,7 +11,6 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
-#include <vector>
 
 namespace plamn::core
 {
@@ -38,24 +37,14 @@ void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
                         if (cells.to_patch_ghost(p.iCell()))
                             patchGhost.push_back(p);
                     });
-    if constexpr (!Particles_t::cells_in_slots)
-    { // the level ghosts out whole (their cells after the push), each to its fate, sorted again
-        static thread_local std::vector<Particle<Particles_t::dimension>> ghosts;
-        levelGhost.drain(ghosts);
-        for (auto const& p : ghosts)
-        {
-            auto const& cell = p.iCell();
-            if (cells.owned(cell))
-                domain.push_back(p);
-            else if (cells.keep_level_ghost(cell))
-                levelGhost.push_back(p);
-            else if (cells.to_patch_ghost(cell))
-                patchGhost.push_back(p);
-        }
-        levelGhost.sort();
-        if (!domain.sorted())
-            domain.sort();
-    }
+    if constexpr (!Particles_t::cells_in_slots) // the level ghosts' crossers as the domain's
+        levelGhost.resettle([&](auto const& cell) { return cells.keep_level_ghost(cell); },
+                            [&](auto const& p) {
+                                if (cells.owned(p.iCell()))
+                                    domain.push_back(p);
+                                else if (cells.to_patch_ghost(p.iCell()))
+                                    patchGhost.push_back(p);
+                            });
     else
         post_move_sync_level_ghosts_(domain, patchGhost, levelGhost, cells);
 }

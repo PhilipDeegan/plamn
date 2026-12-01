@@ -24,11 +24,17 @@ void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::
     double constexpr static headroom = 1.05;
     if (auto const needed = dst.size() + end - start; needed > dst.capacity())
         dst.reserve(static_cast<std::size_t>(static_cast<double>(needed) * headroom));
-    for (std::size_t i = start; i < end; ++i)
+    auto const at = [&](std::size_t const i) -> decltype(auto) {
         if constexpr (is_soa(Src::layout_mode)) // columns: a copy, no particle reference
-            dst.emplace_back(src.copy(i));
+            return src.copy(i);
         else
-            dst.emplace_back(src[i]);
+            return src[i];
+    };
+    for (std::size_t i = start; i < end; ++i)
+        dst.expect_arrival(at(i).iCell());
+    dst.reserve_arrivals();
+    for (std::size_t i = start; i < end; ++i)
+        dst.append_reserved(at(i));
 }
 
 template<auto src_alloc_mde, auto dst_alloc_mde>
