@@ -14,7 +14,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/utilities/variants.hpp"
 #include "plamn/plamn_core.hpp"
 
@@ -41,7 +41,6 @@
 #include <optional>
 #include <ranges>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>

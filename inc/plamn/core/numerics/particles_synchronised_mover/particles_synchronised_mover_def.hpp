@@ -10,7 +10,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/geometry/range.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/env.hpp"
 
@@ -22,6 +21,11 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+namespace damn
+{
+enum class AllocatorMode : std::uint16_t;
+} // namespace damn
 
 namespace plamn::core
 {
@@ -62,11 +66,6 @@ MoverSpec constexpr mover_spec(ExecSpec const exec = {})
     return {Particles_t::layout_mode, Particles_t::alloc_mode, exec};
 }
 
-// a mover over an accessor's patches (a level's, or one patch's):
-//  ParticlesSynchronisedMover<spec, Accessor_t>{accessor}.move_copy(boxings, dt) / .move(..):
-//  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
-template<MoverSpec spec, typename Accessor_t>
-class ParticlesSynchronisedMover;
 
 // AoSMapped's mover runs its patches on the calling thread: the caller threads the patches (a
 //  patch at a time, timed for the load balancing); the others thread them themselves

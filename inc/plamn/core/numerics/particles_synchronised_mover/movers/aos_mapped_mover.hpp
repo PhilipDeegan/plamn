@@ -9,38 +9,32 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/errors.hpp"
-#include "plamn/core/numerics/boundary_condition/boundary_condition.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/aos_moving.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp"
 
-#include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/geometry/range.hpp"
 #include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iterator>
-#include <optional>
-#include <sstream>
 #include <string>
 #include <type_traits>
 
 namespace plamn::core
 {
+template<MoverSpec spec, typename Accessor_t>
+class ParticlesSynchronisedMover;
 
 // a mover of AoSMapped patches: an accessor's patches one after another, on the calling thread (the
 //  caller threads them: caller_threads_patches)
