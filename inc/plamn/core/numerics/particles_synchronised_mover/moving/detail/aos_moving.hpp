@@ -5,6 +5,7 @@
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -220,11 +221,30 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_rest(
                 auto ps = particles.view();
                 if (ps.size() == 0)
                     return;
+                // a chunked domain with gaps: each slot's move (ChunkMove) for the sync, in its
+                //  slots_ (free until the sync's resettle or sort)
+                chunk_offset_t* codes = nullptr;
+                if constexpr (type == ParticleType::Domain
+                              and Particles_t::layout_mode == LayoutMode::SoAChunked)
+                    if (particles.has_slack())
+                    {
+                        particles.slots_.resize(ps.size(), /*copy=*/false);
+                        codes = particles.slots_.data();
+                    }
                 damn::kernel::launch(in.streamer.streams[i], ps.size(), [=] DAMN_ALL() mutable {
                     auto const pi = damn::kernel::idx();
                     auto particle = ps.copy(pi);
+                    if (particle.weight() == 0) // a chunk's gap: stays where it is
+                    {
+                        if (codes)
+                            codes[pi] = 0;
+                        return;
+                    }
+                    auto const before = particle.iCell();
                     push_particle<type>(particle, emv, layout, ghostBox, halfdt, coef1);
                     ps.assign(particle, pi);
+                    if (codes)
+                        codes[pi] = ChunkMove::code<dim>(before, particle.iCell());
                 });
             };
             push.template operator()<ParticleType::Domain>(pop.domainParticles());

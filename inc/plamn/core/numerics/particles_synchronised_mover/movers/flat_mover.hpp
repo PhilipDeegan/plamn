@@ -125,6 +125,8 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::update(
 
     if constexpr (spec.sync)
         sync_<spec>(accessor, boxings);
+    else
+        unsort_unsynced<Particles_t>(accessor);
 
     if constexpr (spec.deposit)
     {

@@ -10,6 +10,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
@@ -186,6 +187,8 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         else
             in.streamer.host(std::move(post_move_sync));
     }
+    else
+        unsort_unsynced<Particles_t>(accessor);
 
     if constexpr (not spec.deposit)
     {
