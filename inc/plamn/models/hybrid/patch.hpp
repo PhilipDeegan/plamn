@@ -450,14 +450,14 @@ namespace detail
     template<auto opts>
     void before_host_deposit()
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and core::is_tiled(opts.layout_mode))
+                 and core::tiles_fields(opts.layout_mode))
     {
         core::host_waits_for_device<opts.alloc_mode>();
     }
     template<auto opts>
     void before_host_deposit()
         requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                   and core::is_tiled(opts.layout_mode)))
+                   and core::tiles_fields(opts.layout_mode)))
     {
     }
 } // namespace detail
