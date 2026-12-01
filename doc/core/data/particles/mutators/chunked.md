@@ -24,9 +24,11 @@ cell of the chunk before them.
 2. an exclusive scan over each cell's particles and gap, giving the chunks' starts;
 3. one scatter of all particles into a second storage, which is swapped in.
 
-The gaps are the slack: the arrival room every particle array has (`over_alloc_fraction()` in
-`particles_def.hpp`, `PLAMN_OVER_ALLOC`, 5% by default, of the particles of the patch's border
-cells), spread over the patch's cells. Border cells are weighted (`border_weight_`, 3 by default):
+The gaps are the slack: the arrival room every particle array has (`over_alloc_fraction<layout>()`
+in `particles_def.hpp`, `PLAMN_OVER_ALLOC`), a fraction of the particles of the patch's border
+cells: 1 by default for the chunked layouts (5% for the others' capacity), whose gaps also take the
+moves inside the patch: harris 2D's steps level off from about 1 (`chunk_gaps.py`). They are
+spread over the patch's cells, border cells weighted (`border_weight_`, 3 by default):
 their particles leave to and arrive from other patches, while inside a cell about as many particles
 enter as leave. The shell outside the box gets no slack. Without slack (`set_slack` not called, or
 a fraction of 0) the chunks are contiguous.

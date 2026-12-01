@@ -195,7 +195,8 @@ struct HybridPatch
               //  of cell without a sort, the gaps the arrival room (core::over_alloc_fraction,
               //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
                 static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-                domain.set_slack(core::over_alloc_fraction(), layout.cells, border);
+                domain.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
+                                 layout.cells, border);
             }
             bind(F, flux); // M: over scratch grids when computed (simulator_computed.hpp)
             pd.setBuffer(&density);

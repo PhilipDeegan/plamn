@@ -51,7 +51,7 @@ MKN_KUL_FN_SIG_RET std::size_t arrival_room(auto const& box, std::size_t const p
 //  over-reserve the overlap; with each region's arrival room
 template<typename Dst, typename Box_t>
 void reserve(Dst& dst, Box_t const& box, std::size_t const& ppc,
-             double const over_alloc = over_alloc_fraction())
+             double const over_alloc = over_alloc_fraction<Dst::layout_mode>())
 {
     using enum LayoutMode;
     // a cell's storage: the cell its own border

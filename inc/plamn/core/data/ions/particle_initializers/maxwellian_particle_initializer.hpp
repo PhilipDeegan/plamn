@@ -102,7 +102,8 @@ public:
         Basis const basis                                 = Basis::Cartesian,
         std::array<InputFunction, 3> const& magneticField = {nullptr, nullptr, nullptr},
         double const densityCutOff = 1e-5, std::string const& populationName = "",
-        double const over_alloc_factor = over_alloc_fraction(), double const densityBackground = 0.)
+        double const over_alloc_factor = over_alloc_fraction<Particles::layout_mode>(),
+        double const densityBackground = 0.)
         : density_{density}
         , bulkVelocity_{bulkVelocity}
         , thermalVelocity_{thermalVelocity}
@@ -152,7 +153,7 @@ private:
     Basis basis_;
     std::optional<std::size_t> rngSeed_;
     std::uint64_t populationKey_;
-    double over_alloc_factor_ = default_over_alloc;
+    double over_alloc_factor_ = default_over_alloc<Particles::layout_mode>;
     // the constant part of the density, added to the density function (which then holds what
     //  varies, never taking the density below the cutoff where the background is above it): a
     //  background at least the cutoff populates every cell (declared last: initialized last)
