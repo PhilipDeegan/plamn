@@ -2,10 +2,11 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CONVERTING
 
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
+
+#include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
 #include <cstddef>

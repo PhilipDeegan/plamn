@@ -6,17 +6,19 @@
 // C++ coordinates, their returned arrays copied into C++
 
 #include "plamn/initializer/data_provider.hpp"
-#include "mkn/kul/span.hpp"
+
 #include "damn/core/memory/span.hpp"
+
+#include "mkn/kul/span.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 
+#include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
-#include <cstddef>
-#include <stdexcept>
 
 namespace nb = nanobind;
 

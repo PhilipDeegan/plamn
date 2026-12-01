@@ -2,11 +2,12 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_TS_SERIALIZING
 #define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_TS_SERIALIZING
 
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
-#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/serializing/detail/def_serializing.hpp"
+
+#include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
 #include <cstdint>

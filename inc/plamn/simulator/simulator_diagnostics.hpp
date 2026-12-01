@@ -7,32 +7,33 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
+
+#include "plamn/diagnostic/phareh5.hpp"
+#include "plamn/diagnostic/vtkhdf.hpp"
+
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
-
-#include "plamn/diagnostic/phareh5.hpp"
-#include "plamn/diagnostic/vtkhdf.hpp"
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/vtkhdf.hpp"
 #endif
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <cstddef>
-#include <utility>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <cstdint>
-#include <type_traits>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 

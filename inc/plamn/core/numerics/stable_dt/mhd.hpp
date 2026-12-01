@@ -13,21 +13,22 @@
 //  and stops every one: a throw here would leave the others in the reduction)
 
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/godunov/rusanov.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 #include "plamn/core/numerics/stable_dt/whistler.hpp"
+
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
-#include <algorithm>
 #include <type_traits>
-#include <cstdlib>
 
 namespace plamn::core
 {

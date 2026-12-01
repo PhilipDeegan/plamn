@@ -1,20 +1,21 @@
 #include "plamn/core/def.hpp"
 // B's update is the hybrid's FaradayTransformer, on the MHD layout
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/env.hpp"
-
+#include "BS_thread_pool.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/finite_volume/finite_volume_euler_transformer.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
-#include "gtest/gtest.h"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
 
-#include "BS_thread_pool.hpp"
+#include "mkn/kul/env.hpp"
+
+#include "gtest/gtest.h"
 
 #include <algorithm>
 #include <array>

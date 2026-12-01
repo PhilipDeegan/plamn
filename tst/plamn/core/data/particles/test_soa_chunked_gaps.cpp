@@ -6,15 +6,19 @@
 // ids of exactly the particles in its cell (a reference id -> cell), real particles only (weight
 // > 0) in chunks, gaps (weight 0) everywhere else, chunks in cell order without overlaps
 
+#include "plamn/core/data/particles/particle_components.hpp"
+#include "plamn/core/data/particles/particles.hpp"
+#include "plamn/plamn_core.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
+
+#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
+
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
+
 #include "mkn/kul/env.hpp"
-#include "plamn/plamn_core.hpp"
-#include "plamn/core/data/particles/particles.hpp"
-#include "plamn/core/data/particles/particle_components.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
 #include "gtest/gtest.h"
 

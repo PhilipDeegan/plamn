@@ -4,10 +4,12 @@
 // what crosses the model boundary from an MHD level to the hybrid level over it:
 // doc/simulator/coupling.md. One ion population for now: MHD's rho is that species' mass density
 
-#include "damn/amr/level_map.hpp"
-#include "damn/core/math/random.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
+
+#include "damn/amr/level_map.hpp"
+#include "damn/core/math/random.hpp"
+
 #include "mkn/kul/random.hpp"
 
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -23,7 +26,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace damn::core
 {

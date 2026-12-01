@@ -6,15 +6,17 @@
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
-#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
+
 #include "mkn/gpu.hpp"
 #include "mkn/kul/for.hpp"
 

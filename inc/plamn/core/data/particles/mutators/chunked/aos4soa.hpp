@@ -6,13 +6,14 @@
 //  into SoA blocks for the push. The particle structures' part: a slot moved or written whole,
 //  sort() scattering the particles into a second array, swapped in. Host memory only for now
 
-#include "damn/core/vector.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/def/damn_config.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/aos.hpp"
-#include "plamn/core/data/particles/mutators/chunked.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/vector.hpp"
 
 #include <array>
 #include <cstddef>

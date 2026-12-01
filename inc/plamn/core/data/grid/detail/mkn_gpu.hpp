@@ -1,10 +1,11 @@
 #ifndef PLAMN_CORE_GRID_DETAIL_MKN_GPU_HPP
 #define PLAMN_CORE_GRID_DETAIL_MKN_GPU_HPP
 
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/field/field_tiles.hpp" // untiled_view
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/kernels.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include <cstddef>
 

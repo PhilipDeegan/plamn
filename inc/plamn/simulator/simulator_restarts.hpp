@@ -5,15 +5,19 @@
 // doc/simulator/simulator_restarts.md. Loading needs the ranks that wrote it
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "damn/hdf5/damn_hdf5.hpp"
+#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
+
+#include "plamn/amr/refine.hpp"
+
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/level_map.hpp"
 #include "damn/core/logger.hpp"
+#include "damn/hdf5/damn_hdf5.hpp"
+
 #include "dict.hpp"
 #include "phlop/timing/scope.hpp"
-#include "plamn/amr/refine.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/checkpoint.hpp"
@@ -24,12 +28,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <cstdlib>
-#include <initializer_list>
 
 
 

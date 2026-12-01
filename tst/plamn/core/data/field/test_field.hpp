@@ -1,9 +1,8 @@
 #ifndef PLAMN_TEST_CORE_FIELD_TEST_HPP
 #define PLAMN_TEST_CORE_FIELD_TEST_HPP
 
-#include "plamn/core/def.hpp"
-
 #include "plamn/core/data/field/field.hpp"
+#include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"

@@ -5,24 +5,25 @@
 //  particles counted for load balancing, as the model's initial functions will put them (before
 //  any) or as the levels hold them (running)
 
+#include "plamn/core/data/particles/particle_iteration.hpp"
+
+#include "plamn/solver/hybrid/model.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 
-#include "plamn/core/data/particles/particle_iteration.hpp"
-#include "plamn/solver/hybrid/model.hpp"
-
 #include "mkn/kul/std/array.hpp"
 
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <string>
 #include <tuple>
-#include <vector>
-#include <format>
 #include <utility>
+#include <vector>
 
 namespace plamn::solver::hybrid::detail
 {

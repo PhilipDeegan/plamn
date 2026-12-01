@@ -6,25 +6,28 @@
 // doc/models/mhd/patch.md
 // not movable: the vector fields are views over members
 
-#include "damn/core/def.hpp"
-#include "plamn/amr/untiled.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/models/mhd/coupling_storage.hpp"
-#include "plamn/models/mhd/sets.hpp"
-#include "plamn/models/patch_storage.hpp"
 #include "plamn/core/models/mhd_state.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
 
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/models/mhd/coupling_storage.hpp"
+#include "plamn/models/mhd/sets.hpp"
+#include "plamn/models/patch_storage.hpp"
+
+#include "damn/core/def.hpp"
+
 #include <array>
 #include <cstddef>
+#include <format>
 #include <limits>
 #include <memory>
 #include <string>
 #include <type_traits>
-#include <vector>
 #include <utility>
-#include <format>
+#include <vector>
 
 namespace plamn::models
 {

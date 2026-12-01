@@ -6,18 +6,18 @@
 //  an interior value over its domain nodes and a sentinel on its ghosts. The field conditions are
 //  model agnostic: hybrid fields test them
 
-#include "plamn/core/def.hpp"
-
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
 

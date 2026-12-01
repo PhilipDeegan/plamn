@@ -3,20 +3,20 @@
 
 #if DAMN_HAVE_THRUST
 
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/def.hpp"
+
 #include "damn/core/exec/kernels.hpp"
-#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
 
-#include "plamn/core/def.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-
-#include <thrust/sort.h>
-#include <thrust/gather.h>
-#include <thrust/sequence.h>
-#include <thrust/functional.h>
 #include <thrust/device_vector.h>
 #include <thrust/execution_policy.h>
+#include <thrust/functional.h>
+#include <thrust/gather.h>
+#include <thrust/sequence.h>
+#include <thrust/sort.h>
 
 
 namespace plamn::core::detail

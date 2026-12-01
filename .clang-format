@@ -54,7 +54,39 @@ PenaltyReturnTypeOnItsOwnLine: 60
 PointerAlignment: Left
 QualifierAlignment: Right
 ReflowComments: true
-SortIncludes: false
+SortIncludes: CaseSensitive
+# grouped by plamn module, in dependency order, then tests' and benches' headers, damn, third party,
+#  gtest, system
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"dict\.hpp"'
+    Priority: 10
+  - Regex: '^"plamn/initializer/'
+    Priority: 1
+  - Regex: '^"(plamn/(core/|plamn_core\.hpp)|[a-z_0-9]+\.hpp")'
+    Priority: 2
+  - Regex: '^"plamn/amr/'
+    Priority: 3
+  - Regex: '^"plamn/models/'
+    Priority: 4
+  - Regex: '^"plamn/diagnostic/'
+    Priority: 5
+  - Regex: '^"plamn/solver/'
+    Priority: 6
+  - Regex: '^"plamn/simulator/'
+    Priority: 7
+  - Regex: '^"(tst|etc)/'
+    Priority: 8
+  - Regex: '^"damn/'
+    Priority: 9
+  - Regex: '^[<"](gtest|gmock|benchmark)/'
+    Priority: 13
+  - Regex: '^[<"](thrust|highfive|caliper|nanobind|pybind11)/'
+    Priority: 11
+  - Regex: '^"'
+    Priority: 10
+  - Regex: '^<'
+    Priority: 14
 SpaceAfterTemplateKeyword: false
 SpaceBeforeAssignmentOperators: true
 SpaceBeforeParens: ControlStatements

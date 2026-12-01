@@ -3,22 +3,24 @@
 
 // the tiled container's GPU_UNIFIED only operations: block per tile kernels
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
-#include "damn/core/operators.hpp"
-#include "damn/core/data/tiles/tile_set.hpp"
-#include "damn/core/memory/span.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/memory/allocators.hpp"
 #include "plamn/core/data/particles/mutators/tiled.hpp" // IWYU pragma: keep
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/def.hpp"
+
+#include "damn/core/data/tiles/tile_set.hpp"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
+#include "damn/core/exec/kernels.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+#include "damn/core/operators.hpp"
+
 #include "mkn/gpu.hpp"
 
 #include <cstddef>
-#include <vector>
 #include <format>
+#include <vector>
 
 namespace plamn::core
 {

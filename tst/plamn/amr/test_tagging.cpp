@@ -1,14 +1,17 @@
 // one 2D patch of each Yee centering's B component
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/geometry/point.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
 #include "plamn/models/hybrid/resources.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "gtest/gtest.h"
 

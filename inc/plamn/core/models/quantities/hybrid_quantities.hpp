@@ -1,17 +1,18 @@
 #ifndef PLAMN_CORE_HYBRID_HYBRID_QUANTITIES_HPP
 #define PLAMN_CORE_HYBRID_HYBRID_QUANTITIES_HPP
 
-#include "mkn/kul/enum.hpp"
-#include "mkn/kul/throw.hpp"
-#include "damn/core/def/damn_config.hpp"
-
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+
+#include "mkn/kul/enum.hpp"
+#include "mkn/kul/throw.hpp"
+
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
-#include <cstddef>
 #include <type_traits>
 #include <utility>
 

@@ -4,22 +4,28 @@
 // plamn::Simulator: ghost fills (patch and level ghosts), the debug check of unset points
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/boundary/physical_boundaries.hpp"
+
+#include "plamn/amr/level_pairs.hpp"
+#include "plamn/amr/refine.hpp"
+
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/copy.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/physical_boundary.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/refine.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <initializer_list>
 #include <optional>
 #include <sstream>
@@ -27,10 +33,6 @@
 #include <string>
 #include <type_traits>
 #include <vector>
-#include <cstdint>
-#include <deque>
-#include "damn/amr/physical_boundary.hpp"
-#include "plamn/core/boundary/physical_boundaries.hpp"
 
 namespace damn::core
 {

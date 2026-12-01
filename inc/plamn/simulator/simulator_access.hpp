@@ -4,14 +4,14 @@
 // plamn::Simulator: what tests and diagnostics read: domain values, particle counts, summary
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/mpi/scope_timing.hpp"
-
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "mpi.h"
 

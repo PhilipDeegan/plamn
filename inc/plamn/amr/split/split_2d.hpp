@@ -3,10 +3,10 @@
 #ifndef PLAMN_AMR_SPLIT_SPLIT_2D_HPP
 #define PLAMN_AMR_SPLIT_SPLIT_2D_HPP
 
+#include "plamn/amr/split/splitter.hpp"
+
 #include "damn/core/def/constants.hpp"
 #include "damn/core/geometry/point.hpp"
-
-#include "plamn/amr/split/splitter.hpp"
 
 #include <array>
 #include <cstddef>

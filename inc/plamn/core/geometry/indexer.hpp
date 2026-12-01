@@ -1,20 +1,22 @@
 #ifndef PLAMN_CORE_GEOMETRY_INDEXER_HPP
 #define PLAMN_CORE_GEOMETRY_INDEXER_HPP
 
-#include "damn/core/vector.hpp"
-#include "mkn/kul/span.hpp"
-#include "damn/core/memory/span.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/def.hpp"
 
-#include <vector>
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+#include "damn/core/vector.hpp"
+
+#include "mkn/kul/span.hpp"
+
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <algorithm>
 #include <initializer_list>
 #include <iterator>
+#include <vector>
 
 namespace plamn::core
 {

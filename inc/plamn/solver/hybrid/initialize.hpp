@@ -6,22 +6,26 @@
 //  split), and their moments; a level moved to other ranks (rebalance) keeps its moments
 // level: the simulator's services for one level: doc/solver/hybrid/level_steps.md
 
-#include "plamn/amr/untiled.hpp"
-#include "damn/amr/copy.hpp"
-#include "damn/amr/level_data.hpp"
-#include "damn/amr/level_map.hpp"
-#include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/refine.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/electromag_initializer.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
+
+#include "plamn/amr/level_pairs.hpp"
+#include "plamn/amr/refine.hpp"
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/models/hybrid/patch.hpp"
+
 #include "plamn/solver/hybrid/advance.hpp"
+#include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/electron/closures.hpp"
-#include "plamn/models/hybrid/patch.hpp"
+
+#include "damn/amr/copy.hpp"
+#include "damn/amr/level_data.hpp"
+#include "damn/amr/level_map.hpp"
 
 #include <cstddef>
 #include <string>

@@ -4,14 +4,14 @@
 // a field's ghosts past a physical boundary, filled from its domain values:
 //  doc/core/numerics/boundary_condition/field_boundary_condition.md
 
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/geometry/point.hpp"
-
-#include "plamn/core/def.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/def.hpp"
+
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include <array>
 #include <cstddef>

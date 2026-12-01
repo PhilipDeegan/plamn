@@ -2,15 +2,16 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_AOS_APPENDING
 #define PLAMN_CORE_DATA_PARTICLES_APPENDING_DETAIL_AOS_APPENDING
 
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/logger.hpp"
-#include "damn/core/memory/operators.hpp"
-#include "damn/core/exec/kernels.hpp"
-#include "damn/core/geometry/box_spans.hpp"
+#include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/appending/detail/def_appending.hpp" // IWYU pragma: keep
+
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include <cstdint>
 #include <iterator>

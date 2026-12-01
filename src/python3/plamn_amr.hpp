@@ -7,13 +7,13 @@
 #include "damn/amr/cost.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/estimate.hpp"
-#include "damn/amr/metrics.hpp"
-#include "damn/amr/topology.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/metrics.hpp"
 #include "damn/amr/partition.hpp"
+#include "damn/amr/topology.hpp"
+#include "damn/core/data/tiles/tile_set.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "damn/core/data/tiles/tile_set.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h>
@@ -24,8 +24,8 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <map>
 #include <optional>

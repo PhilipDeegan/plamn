@@ -3,12 +3,13 @@
 #define VECFIELD_INITIALIZER_HPP
 
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
-#include "plamn/core/data/field/initializers/field_user_initializer.hpp"
 
-#include <string>
+#include "plamn/core/data/field/initializers/field_user_initializer.hpp"
+#include "plamn/core/data/vecfield/vecfield_component.hpp"
+
 #include <cstddef>
 #include <stdexcept>
+#include <string>
 
 namespace plamn
 {

@@ -3,15 +3,17 @@
 
 // refine operators (ratio 2) over plamn's resources: doc/amr/refine.md
 
-#include "damn/core/def.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/memory/scratch.hpp"
-#include "plamn/amr/resources.hpp"
-#include "plamn/amr/split/splitter.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/resources.hpp"
+#include "plamn/amr/split/splitter.hpp"
+
+#include "damn/core/def.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/scratch.hpp"
 
 #include <array>
 #include <cstddef>

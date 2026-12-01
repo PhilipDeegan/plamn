@@ -7,12 +7,12 @@
 //  each field the condition of its quantity (none: left as is). Faces first: an edge or a corner
 //  mirrors along its face's direction into ghosts of the other faces
 
-#include "damn/core/def.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
+
+#include "damn/core/def.hpp"
 
 #include <algorithm>
 #include <array>

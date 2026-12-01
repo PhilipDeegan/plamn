@@ -4,13 +4,11 @@
 // the MHD model of a simulation: its patch data per level number, and what its levels' advance
 //  needs that is not the levels' data: doc/solver/mhd/model.md
 
-#include "plamn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
-#include "damn/amr/level_data.hpp"
-#include "damn/core/def.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/diagnostic/quantities.hpp"
 #include "plamn/core/numerics/godunov/hll.hpp"
 #include "plamn/core/numerics/godunov/hlld.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
@@ -19,19 +17,28 @@
 #include "plamn/core/numerics/reconstructions/mp5.hpp"
 #include "plamn/core/numerics/reconstructions/weno3.hpp"
 #include "plamn/core/numerics/reconstructions/wenoz.hpp"
-#include "plamn/initializer/data_provider.hpp"
-#include "plamn/solver/model_def.hpp"
-#include "dict.hpp"
+
+#include "plamn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
+
 #include "plamn/models/mhd/patch.hpp"
 #include "plamn/models/mhd/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
+#include "plamn/diagnostic/quantities.hpp"
+
+#include "plamn/solver/model_def.hpp"
+
+#include "damn/amr/level_data.hpp"
+#include "damn/core/def.hpp"
+
+#include "dict.hpp"
+
 #include <cstddef>
+#include <format>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <format>
 
 
 namespace plamn::solver

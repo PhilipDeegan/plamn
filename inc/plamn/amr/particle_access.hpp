@@ -5,6 +5,7 @@
 //  each array by role (a wrong one does not compile): doc/amr/particle_access.md
 
 #include "plamn/amr/resources.hpp"
+
 #include "damn/amr/copy.hpp"      // IWYU pragma: keep (ResourcePair: a member's element type)
 #include "damn/amr/level_map.hpp" // IWYU pragma: keep (LevelPair: a member's element type)
 

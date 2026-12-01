@@ -1,9 +1,11 @@
-#include "plamn/core/def.hpp"
-
-#include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/simulator_def.hpp"
+
+#include "plamn/core/def.hpp"
+#include "plamn/core/models/options/mhd_options_def.hpp"
+
 #include "plamn/solver/models.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
 
 #include "gtest/gtest.h"
 

@@ -1,20 +1,21 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_APPENDING_PARTICLES_APPENDING
 #define PLAMN_CORE_DATA_PARTICLES_APPENDING_PARTICLES_APPENDING
 
-#include "damn/core/logger.hpp"
-#include "mkn/kul/string.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-
-#include "plamn/core/def.hpp"
-#include "plamn/core/data/particles/appending/detail/def_appending.hpp"
 #include "plamn/core/data/particles/appending/detail/aos_appending.hpp"
+#include "plamn/core/data/particles/appending/detail/def_appending.hpp"
 #include "plamn/core/data/particles/appending/detail/soa_appending.hpp"
 #include "plamn/core/data/particles/appending/detail/soa_chunked_appending.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/def.hpp"
+
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/logger.hpp"
+
+#include "mkn/kul/string.hpp"
 
 #include <cassert>
-#include <string_view>
 #include <cstddef>
+#include <string_view>
 
 namespace plamn::core
 {

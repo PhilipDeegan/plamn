@@ -6,31 +6,31 @@
 
 // USE HIP_VISIBLE_DEVICES OR CUDA_VISIBLE_DEVICES env vars
 
-#include <stdexcept>
-#include "damn/core/logger.hpp"
-#include "damn/core/memory/allocators.hpp"
-
-#include "damn/core/sys/monitoring.hpp"
-#include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
+#include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp" // IWYU pragma: keep
-#include "plamn/core/data/particles/appending/particles_appending.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
-#include "tst/plamn/core/data/grid/test_grid_fixtures.hpp"
-#include "tst/plamn/core/data/particles/test_particles.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
-#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+#include "tst/plamn/core/data/grid/test_grid_fixtures.hpp"
+#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "tst/plamn/core/data/particles/test_particles.hpp"
+
+#include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/sys/monitoring.hpp"
 
 #include "gtest/gtest.h"
 
-#include <cmath>
-#include <tuple>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <stdexcept>
+#include <tuple>
 
 namespace plamn::core
 {

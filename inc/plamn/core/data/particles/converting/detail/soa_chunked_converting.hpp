@@ -11,10 +11,11 @@
 // the generic converter would read it in memory order (its thrust iterators), not the layout's,
 // and leave it unsorted when writing it
 
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
+
+#include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
 #include <cstddef>

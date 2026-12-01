@@ -7,11 +7,14 @@
 //  conservative one (the model's heat capacity ratio). Its ghosts past a neighbour or a physical
 //  boundary are the level's to fill after
 
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
 #include "plamn/core/data/vecfield/vecfield_initializer.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
-#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/solver/mhd/model.hpp"
+
 #include "dict.hpp"
 
 #include <string>

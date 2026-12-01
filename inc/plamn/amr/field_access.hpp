@@ -5,21 +5,22 @@
 //  compared per patch and piece: doc/amr/field_access.md
 // the grids' addresses are kept: patches are not movable, populations held by unique_ptr
 
+#include "plamn/amr/resources.hpp"
+
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/neighbours.hpp"
-#include "plamn/amr/resources.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <vector>
-#include <format>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace plamn::amr
 {

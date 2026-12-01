@@ -11,10 +11,10 @@ struct Box;
 
 // #include "plamn/core/data/particles/particle.hpp"
 
-#include <vector>
 #include <algorithm>
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 namespace plamn
 {

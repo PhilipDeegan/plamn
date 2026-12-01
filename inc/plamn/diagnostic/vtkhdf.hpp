@@ -4,18 +4,21 @@
 // pharevtkhdf diagnostics (the file: damn/hdf5/vtkhdf.hpp), and what both
 // formats share: the declared diagnostics, their schedule: doc/diagnostic/vtkhdf.md
 
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/grid/layout_defs.hpp"
+#include "plamn/core/data/grid/patch_layout.hpp"
+
+#include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
+
+#include "plamn/diagnostic/quantities.hpp" // IWYU pragma: export
+
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
-
-#include "plamn/amr/resources.hpp"
-#include "plamn/diagnostic/quantities.hpp" // IWYU pragma: export
-#include "plamn/initializer/data_provider.hpp"
-#include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 
 #include "dict.hpp"
 

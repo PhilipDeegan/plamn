@@ -4,26 +4,31 @@
 // a hybrid level's step, and the steps that initialize and regrid a level
 //  reuses: doc/solver/hybrid/advance.md
 
-#include "plamn/core/data/field/level_fields.hpp"
-#include "damn/amr/copy.hpp"
-#include "damn/core/logger.hpp"
 #include "plamn/core/data/field/field_algorithm.hpp"
+#include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
+#include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/simulator/level_accessor.hpp"
+
+#include "plamn/models/hybrid/patch.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "phlop/timing/scope.hpp"
+
+#include "plamn/simulator/level_accessor.hpp"
+
+#include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
 #include "damn/core/exec/kernels.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
-#include "plamn/models/hybrid/patch.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <cstddef>

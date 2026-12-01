@@ -1,15 +1,17 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_PARTICLES_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_PARTICLES_CONVERTING
 
+#include "plamn/core/data/particles/converting/detail/aos_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/def_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/soa_chunked_converting.hpp"
+#include "plamn/core/data/particles/converting/detail/soa_converting.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/sorting/particles_sorting.hpp"
+
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
+
 #include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/converting/detail/def_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/aos_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/soa_converting.hpp"
-#include "plamn/core/data/particles/converting/detail/soa_chunked_converting.hpp"
-#include "plamn/core/data/particles/sorting/particles_sorting.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>

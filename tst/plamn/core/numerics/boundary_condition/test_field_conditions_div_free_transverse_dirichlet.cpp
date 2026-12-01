@@ -3,12 +3,12 @@
 //  2 v - the interior value), its normal one keeps every ghost cell's discrete divergence zero
 //  (with a uniform B, the interior value)
 
-#include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "tst/plamn/core/numerics/boundary_condition/bc_test_fixtures.hpp"
+
+#include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
 

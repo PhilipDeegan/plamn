@@ -1,18 +1,19 @@
 #ifndef PLAMN_ION_POPULATION_HPP
 #define PLAMN_ION_POPULATION_HPP
 
-#include "plamn/core/def.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "particle_pack.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
 #include "dict.hpp"
 
 #include <cassert>
-#include <tuple>
-#include <string>
-#include <sstream>
 #include <cstddef>
+#include <sstream>
+#include <string>
+#include <tuple>
 
 namespace plamn
 {

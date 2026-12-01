@@ -4,38 +4,42 @@
 // plamn::Simulator: the input: hierarchy, refinement, tagging, load balancing, resources
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "damn/core/exec/thread_pool.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn/core/utilities/variants.hpp"
+
+#include "plamn/amr/load_balancing.hpp"
+#include "plamn/amr/tagging.hpp"
+
+#include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/models.hpp"
+
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/simulator_def.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
-#include "mkn/kul/env.hpp"
-
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/amr/load_balancing.hpp"
-#include "plamn/amr/tagging.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-#include "plamn/solver/models.hpp"
-#include "plamn/solver/hybrid/electron/closures.hpp"
-#include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/utilities/variants.hpp"
 
 #include "dict.hpp"
+#include "mkn/kul/env.hpp"
 #include "mpi.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <format>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <cstdlib>
 #include <type_traits>
 #include <variant>
 #include <vector>

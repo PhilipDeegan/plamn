@@ -1,7 +1,8 @@
 #include "plamn/core/def.hpp"
-
 #include "plamn/core/models/options/mhd_options_def.hpp"
+
 #include "plamn/models/mhd/resources.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
@@ -11,9 +12,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <set>
+#include <string>
 #include <type_traits>
 #include <utility>
-#include <string>
 #include <vector>
 
 namespace plamn::models

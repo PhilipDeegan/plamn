@@ -2,35 +2,38 @@
 // push after push: doc/tst/plamn/core/numerics/particles_synchronised_mover/test_level_updater.md
 // env: PLAMN_CELLS (level cells per direction), PLAMN_PPC, PLAMN_PUSHES, PLAMN_TIMESTEP, PLAMN_SEED
 
-#include "damn/amr/hierarchy.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/logger.hpp"
-#include "mkn/kul/meta.hpp"
-#include "mkn/kul/env.hpp"
-
-#include "plamn/amr/resources.hpp"
-#include "tst/plamn/core/data/field/test_field_reduce.hpp"
-#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/comparing/particles_comparing.hpp"
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
+#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp" // IWYU pragma: keep
+
+#include "plamn/amr/resources.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
 #include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+#include "tst/plamn/core/data/field/test_field_reduce.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/core/data/particles/test_particles.hpp"
 
+#include "damn/amr/hierarchy.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/meta.hpp"
+
 #include "gtest/gtest.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>

@@ -21,14 +21,16 @@
 //  printed), PLAMN_WINDOWS (4,6,8,12: block window sizes), PLAMN_SPLITS (1,2,4,8: blocks per
 //  window), PLAMN_BLOCK (256: threads per block, clamped to each kernel's limit)
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/exec/kernels.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "etc/bench/particles/bench_particles.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/kernels.hpp"
 
 #include <algorithm>
 #include <array>

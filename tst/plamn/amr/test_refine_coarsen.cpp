@@ -1,5 +1,17 @@
 // a periodic 2D coarse level of one patch and a fine patch inside it
 
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
+#include "plamn/amr/coarsen.hpp"
+#include "plamn/amr/refine.hpp"
+#include "plamn/amr/resources.hpp"
+#include "plamn/amr/split/split.hpp"
+
+#include "plamn/models/hybrid/resources.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
@@ -8,15 +20,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
-
-#include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
-#include "plamn/amr/split/split.hpp"
-#include "plamn/core/data/particles/particle.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/models/hybrid/resources.hpp"
-#include "plamn/simulator/simulator_def.hpp"
 
 #include "gtest/gtest.h"
 

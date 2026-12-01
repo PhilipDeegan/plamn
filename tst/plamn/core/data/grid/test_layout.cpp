@@ -1,12 +1,12 @@
 #include "plamn/core/def.hpp"
 // expected values worked out by hand from the Yee definitions
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
-
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "gtest/gtest.h"
 

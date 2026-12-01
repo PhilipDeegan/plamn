@@ -6,16 +6,17 @@
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/set_spec.hpp"
+
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <cstddef>
+#include <format>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <format>
-#include <tuple>
 
 namespace plamn::models
 {

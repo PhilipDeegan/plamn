@@ -1,10 +1,12 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_SOA_COMPARING
 #define PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_SOA_COMPARING
 
-#include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/equality.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/equality.hpp"
 
 namespace plamn::core
 {

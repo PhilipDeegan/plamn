@@ -5,8 +5,10 @@
 //  - env:      PLAMN_SCOPE_TIMING=1
 
 #include "plamn/core/data/particles/sorting/particles_sorting.hpp"
+
 #include "damn/core/def/detail/mkn_avx.hpp"
 #include "damn/core/memory/allocators.hpp"
+
 #include <memory>
 
 #define DAMN_UNDEF_ASSERT
@@ -14,21 +16,20 @@
 // #define DAMN_LOG_SCOPE_PRINT 1
 
 
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/string.hpp"
-#include "mkn/kul/env.hpp"
+#include "plamn/core/data/particles/appending/particles_appending.hpp"
+#include "plamn/core/data/particles/serializing/particles_serializing.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_pc.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_per_particle.hpp"
 
-#include "plamn/core/data/particles/appending/particles_appending.hpp"
-#include "plamn/core/data/particles/serializing/particles_serializing.hpp"
-
 #include "plamn/simulator/simulator_def.hpp"
-
 
 #include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/string.hpp"
 
 #include "gtest/gtest.h"
 

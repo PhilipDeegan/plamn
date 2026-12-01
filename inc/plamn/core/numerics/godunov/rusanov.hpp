@@ -1,10 +1,11 @@
 #ifndef PLAMN_CORE_NUMERICS_GODUNOV_RUSANOV_HPP
 #define PLAMN_CORE_NUMERICS_GODUNOV_RUSANOV_HPP
 
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/numerics/godunov/mhd_equations.hpp"
 #include "plamn/core/numerics/godunov/mhd_point_state.hpp"
+
 #include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
 
 #include <array>
 #include <cmath>

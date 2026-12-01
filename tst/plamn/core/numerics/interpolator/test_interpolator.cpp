@@ -5,8 +5,8 @@
 #include "gtest/gtest.h"
 
 #include <array>
-#include <random>
 #include <cstddef>
+#include <random>
 
 namespace
 {

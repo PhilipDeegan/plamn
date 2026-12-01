@@ -5,23 +5,25 @@
 //  DataWrangler (pyphare's hierarchy_from_sim unchanged): doc/src/python3/plamn_data_wrangler.md
 // data and particles are views, by reference: only valid while the simulator and its patches exist
 
-#include "plamn/core/data/particles/particle_iteration.hpp"
-#include "damn/mpi/damn_mpi.hpp"
-
 #include "plamn/core/data/particles/particle_components.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
+
 #include "plamn/solver/hybrid/model.hpp"
+
+#include "damn/mpi/damn_mpi.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
+
 #include <array>
-#include <map>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <cstddef>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <type_traits>

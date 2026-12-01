@@ -3,9 +3,11 @@
 
 // electron pressure closures: doc/core/data/electrons/closures.md
 
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/data/field/field_descriptor.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/initializer/data_provider.hpp"
+
 #include "dict.hpp"
 
 #include <array>

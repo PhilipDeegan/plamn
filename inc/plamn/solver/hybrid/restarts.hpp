@@ -3,19 +3,22 @@
 
 // what a restart holds of a hybrid level, and what the level rebuilds from it
 
-#include "damn/amr/level_map.hpp"
-#include "damn/core/def.hpp"
-#include "plamn/amr/refine.hpp"
+#include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
+
+#include "plamn/amr/refine.hpp"
+
+#include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/solver/hybrid/electron/closures.hpp"
 
+#include "damn/amr/level_map.hpp"
+#include "damn/core/def.hpp"
+
+#include <initializer_list>
 #include <string>
 #include <vector>
-#include <initializer_list>
 
 namespace plamn::solver::hybrid
 {

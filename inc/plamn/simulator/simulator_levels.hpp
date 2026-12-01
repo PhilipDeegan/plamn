@@ -4,30 +4,32 @@
 // plamn::Simulator: making and initializing levels
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "mkn/kul/env.hpp"
-#include "plamn/amr/untiled.hpp"
-#include "damn/amr/copy.hpp"
-#include "damn/amr/hierarchy.hpp"
-#include "damn/amr/level_data.hpp"
-#include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
-#include "damn/amr/decompose.hpp"
-#include "damn/amr/topology.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/logger.hpp"
-#include "mkn/kul/std/array.hpp"
+#include "plamn/core/models/electromag_initializer.hpp"
+#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
+#include "plamn/core/numerics/moments/moments.hpp"
 
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/split/splitter.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/core/models/electromag_initializer.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
+#include "damn/amr/copy.hpp"
+#include "damn/amr/decompose.hpp"
+#include "damn/amr/hierarchy.hpp"
+#include "damn/amr/level_data.hpp"
+#include "damn/amr/level_map.hpp"
+#include "damn/amr/neighbours.hpp"
+#include "damn/amr/topology.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/logger.hpp"
 
 #include "dict.hpp"
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>

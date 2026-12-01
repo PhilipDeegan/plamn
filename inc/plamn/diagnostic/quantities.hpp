@@ -10,8 +10,8 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-#include <vector>
 #include <utility>
+#include <vector>
 
 namespace plamn::diagnostic
 {

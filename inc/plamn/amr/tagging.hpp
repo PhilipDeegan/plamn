@@ -3,23 +3,25 @@
 
 // the cells of a level to refine, from its fields: doc/amr/tagging.md
 
-#include "damn/core/geometry/box_spans.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/resources.hpp"
+
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
-#include <variant>
-#include <vector>
 #include <cstdlib>
 #include <format>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
+#include <variant>
+#include <vector>
 
 namespace damn::core
 {

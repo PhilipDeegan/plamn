@@ -1,11 +1,11 @@
 #ifndef PLAMN_CORE_DATA_VECFIELD_VECFIELD_COMPONENT_HPP
 #define PLAMN_CORE_DATA_VECFIELD_VECFIELD_COMPONENT_HPP
 
-#include <unordered_map>
-#include <string>
-#include <stdexcept>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace plamn

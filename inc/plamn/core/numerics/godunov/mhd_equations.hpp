@@ -1,13 +1,14 @@
 #ifndef PLAMN_CORE_NUMERICS_GODUNOV_MHD_EQUATIONS_HPP
 #define PLAMN_CORE_NUMERICS_GODUNOV_MHD_EQUATIONS_HPP
 
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/numerics/godunov/mhd_point_state.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
-#include "damn/core/def.hpp"
 
-#include <cstddef>
+#include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
+
 #include <array>
+#include <cstddef>
 
 // MHD physical flux of a primitive state along direction dir: ideal_mhd_flux, and hall_mhd_flux
 //  (the Hall term added, with the current J at the same point)

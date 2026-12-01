@@ -1,18 +1,21 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_DEF_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_DEF_HPP
 
-#include "damn/core/memory/allocators.hpp"
-#include "plamn/core/models/options/mhd_options_def.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/models/options/mhd_options_def.hpp"
+
+#include "damn/core/memory/allocators.hpp"
+
 #include "dict.hpp"
 
 #include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <format>
+#include <string>
 
 namespace plamn
 {

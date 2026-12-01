@@ -8,6 +8,7 @@
 
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/plamn_core.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"

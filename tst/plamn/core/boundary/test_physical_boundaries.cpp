@@ -1,18 +1,22 @@
 #include "plamn/core/def.hpp"
 // a 2D patch covering a non periodic domain, open in x and reflective in y
 
-#include "damn/amr/hierarchy.hpp"
-#include "damn/amr/physical_boundary.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
+
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "damn/amr/hierarchy.hpp"
+#include "damn/amr/physical_boundary.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "gtest/gtest.h"
 

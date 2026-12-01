@@ -4,8 +4,9 @@
 // piecewise constant reconstruction: the left and right states at face i are the values of cells
 //  i-1 and i
 
-#include "damn/core/def.hpp"
 #include "plamn/core/numerics/reconstructions/stencil.hpp"
+
+#include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <array>

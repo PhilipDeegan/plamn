@@ -12,8 +12,8 @@
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
-#include <cmath>
 #include <cassert>
+#include <cmath>
 
 
 namespace plamn::core

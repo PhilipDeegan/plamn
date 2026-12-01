@@ -5,24 +5,26 @@
 //  doc/solver/hybrid/level_steps.md
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "damn/amr/copy.hpp"
-#include "damn/amr/level_map.hpp"
-#include "damn/core/logger.hpp"
+#include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/particles/exporting/particles_exporting.hpp"
+#include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/core/data/particles/exporting/particles_exporting.hpp"
-#include "plamn/core/numerics/faraday/faraday_transformer.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
+
+#include "damn/amr/copy.hpp"
+#include "damn/amr/level_map.hpp"
+#include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
 
 #include <cstddef>
-#include <utility>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace plamn::solver::hybrid

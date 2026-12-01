@@ -5,40 +5,45 @@
 // sets, LevelSets); the resources damn's schedules may move: doc/models/hybrid/patch.md
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
-#include "mkn/kul/for.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "mkn/kul/env.hpp"
-#include "plamn/core/def.hpp"
-#include "plamn/plamn_core.hpp"
-#include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/utilities/variants.hpp"
-#include "plamn/amr/untiled.hpp"
-#include "plamn/core/data/ions/ion_population/particle_pack.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/ions/ion_population/particle_pack.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
+#include "plamn/core/utilities/variants.hpp"
+#include "plamn/plamn_core.hpp"
+
+#include "plamn/amr/untiled.hpp"
+
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/patch_storage.hpp"
+
+#include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
+
 #include "dict.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/for.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <deque>
+#include <format>
+#include <limits>
 #include <map>
 #include <memory>
-#include <string>
-#include <vector>
-#include <cstddef>
-#include <limits>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
-#include <format>
-#include <ranges>
+#include <vector>
 
 namespace plamn::models
 {

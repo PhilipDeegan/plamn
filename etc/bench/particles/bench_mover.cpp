@@ -13,24 +13,24 @@
 //  tiles as a run: DAMN_TILING_MAX_TILE_SIZE / DAMN_TILING_MIN_TILE_SIZE, the device deposit
 //  PLAMN_GPU_TILE_DEPOSIT
 
-#include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
+#include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp" // IWYU pragma: keep
-#include "plamn/core/data/particles/appending/particles_appending.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "etc/bench/particles/bench_particles.hpp"
-
-#include "tst/plamn/core/data/grid/test_grid_fixtures.hpp"
-#include "tst/plamn/core/data/particles/test_particles.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
-#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+#include "tst/plamn/core/data/grid/test_grid_fixtures.hpp"
+#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "tst/plamn/core/data/particles/test_particles.hpp"
+
+#include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
 
 #include <algorithm>
-#include <cmath>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

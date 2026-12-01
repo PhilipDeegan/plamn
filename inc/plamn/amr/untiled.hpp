@@ -6,21 +6,23 @@
 // a lease sets every value of its temporary, nothing carries over from an earlier use (no NaN
 //  into a sum)
 
-#include "plamn/amr/resources.hpp"
 #include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+
+#include "plamn/amr/resources.hpp"
+
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <cstddef>
-#include <format>
 #include <vector>
 
 namespace plamn::amr

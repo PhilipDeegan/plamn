@@ -5,10 +5,10 @@
 #include "damn/core/def.hpp"
 
 #include <deque>
+#include <format>
+#include <initializer_list>
 #include <string>
 #include <vector>
-#include <initializer_list>
-#include <format>
 
 namespace plamn::amr
 {
