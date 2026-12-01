@@ -390,7 +390,7 @@ void Simulator<opts>::mhd_prims_over_(std::size_t const ln, bool const interior)
                 patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
         });
         for (auto& patch : models_.hybrid.levels[static_cast<int>(ln)].data)
-            simulator::coupling::make_prim_scratch(*patch);
+            simulator::coupling::lease_prims(*patch); // released by spawn_level_ghosts_
         if (interior)
             refine_(ln, amr::CellInjector{}, LevelRegion::Interior,
                     simulator::coupling::prim_pairs());
@@ -437,6 +437,9 @@ void Simulator<opts>::spawn_level_ghosts_(std::size_t const ln, bool const new_g
                 },
                 Te, salt);
         }
+        // the last spawn from the primitives (mhd_prims_over_'s)
+        for (auto& patch : ld.data)
+            simulator::coupling::release_prims(*patch);
         solver::hybrid::own_level_ghosts(level_services_(ln), new_ghosts);
     }
 }

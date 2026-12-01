@@ -392,6 +392,8 @@ struct HybridPatch
     //  works on them
     using Untiled_t = amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
+    // untiled temporaries of no field of its own, leased and released by their user
+    amr::Temporaries<amr::untiled_grid_t<Grid_t>> temporaries;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
     //  their storage (views untiled, tile sets tiled)
     std::vector<Storage_t*> grid_table_;

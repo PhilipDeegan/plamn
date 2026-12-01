@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 #include <format>
+#include <tuple>
 
 namespace damn::core
 {
@@ -95,11 +96,18 @@ inline std::vector<damn::amr::LevelPair> const& prim_pairs()
     return pairs;
 }
 
+// the primitives' temporaries on the patch, until release_prims (after the spawns)
 template<auto opts>
-void make_prim_scratch(models::HybridPatch<opts>& patch)
+void lease_prims(models::HybridPatch<opts>& patch)
 {
     for (auto const& n : prim_names)
-        patch.scratch_grid(scratch_name(n), core::HybridQuantity::Scalar::AllDual);
+        std::ignore = patch.temporaries.lease(scratch_name(n),
+                                              core::HybridQuantity::Scalar::AllDual, patch.layout);
+}
+template<auto opts>
+void release_prims(models::HybridPatch<opts>& patch)
+{
+    patch.temporaries.release();
 }
 
 // what a spawn's random streams are told apart by (spawn_seed): a coarse step's new level ghosts
@@ -135,7 +143,7 @@ void spawn(models::HybridPatch<opts>& patch,
 
     auto const& layout = patch.layout;
     auto const at      = [&](std::string const& prim, auto const& local) {
-        return (*patch.scratch.at(scratch_name(prim)))(local); // the grid's field view
+        return (*patch.temporaries.find(scratch_name(prim)))(local); // leased (lease_prims)
     };
     for (auto& pop : patch.ions)
     {

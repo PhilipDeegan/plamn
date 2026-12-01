@@ -6,6 +6,7 @@
 // a lease sets every value of its temporary, nothing carries over from an earlier use (no NaN
 //  into a sum)
 
+#include "damn/core/def.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
@@ -13,13 +14,14 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <cstddef>
 #include <format>
 #include <vector>
 
@@ -127,6 +129,85 @@ struct NotTiled
 template<typename Grid_t>
 using UntiledFor_t
     = std::conditional_t<core::is_field_tile_set_v<Grid_t>, Untiled<Grid_t>, NotTiled<Grid_t>>;
+
+// the untiled grid of Grid_t's values: a tile set's, else Grid_t itself
+template<typename Grid_t>
+struct untiled_grid
+{
+    using type = Grid_t;
+};
+template<typename Grid_t>
+    requires core::is_field_tile_set_v<Grid_t>
+struct untiled_grid<Grid_t>
+{
+    using type = Grid_t::grid_type;
+};
+template<typename Grid_t>
+using untiled_grid_t = untiled_grid<Grid_t>::type;
+
+// a patch's untiled temporaries of no field of its own (e.g. a coarser MHD level's primitives
+//  refined over a hybrid level), named while leased: damn's schedules find them by name, the
+//  patch's resources list them only then (never moved by a regrid). A lease's values are left
+//  as they were (NaN in debug builds): what reads them writes them first. Its own release: the
+//  tiled fields' leases (Untiled) come and go meanwhile
+template<typename Grid>
+class Temporaries
+{
+public:
+    using field_type = Grid::field_type;
+    using pq_type    = Grid::physical_quantity_type;
+
+    field_type& lease(std::string const& name, pq_type const pq, auto const& layout)
+    {
+        if (auto* const leased = find(name))
+            return *leased;
+        auto& pool = pools_[pq];
+        auto& used = used_[pq];
+        if (used == pool.size())
+            pool.push_back(std::make_unique<Grid>(name, layout, pq));
+        auto& tmp = **pool[used++]; // the grid's view, no reallocation
+        if constexpr (DAMN_DEBUG)
+            pool[used - 1]->fill(std::numeric_limits<double>::quiet_NaN());
+        if (n_active_ == active_.size())
+            active_.emplace_back();
+        active_[n_active_++] = {name, std::addressof(tmp)};
+        return tmp;
+    }
+
+    field_type* find(std::string const& name) const
+    {
+        for (std::size_t i = 0; i < n_active_; ++i)
+            if (active_[i].name == name)
+                return active_[i].tmp;
+        return nullptr;
+    }
+
+    // fn(name, field) for each leased temporary
+    void for_each(auto&& fn)
+    {
+        for (std::size_t i = 0; i < n_active_; ++i)
+            fn(active_[i].name, *active_[i].tmp);
+    }
+
+    void release()
+    {
+        n_active_ = 0;
+        for (auto& entry : used_) // the grids kept: leased again
+            entry.second = 0;
+    }
+
+private:
+    struct Active
+    {
+        std::string name;
+        field_type* tmp = nullptr;
+    };
+
+    std::map<pq_type, std::vector<std::unique_ptr<Grid>>> pools_;
+    std::map<pq_type, std::size_t> used_;
+    std::vector<Active> active_; // [0, n_active_): leased, the rest kept for reuse
+    std::size_t n_active_ = 0;
+};
 
 // fn(an untiled field of field's values): the field itself when it is not tiled, else a
 //  temporary of its tiles' values, for an occasional whole patch read (diagnostics)

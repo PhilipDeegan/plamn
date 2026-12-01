@@ -76,6 +76,10 @@ void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
     for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
         amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
     });
+    patch.temporaries.for_each([&](std::string const& name, auto& field) {
+        auto r = amr::field_resource<gw>(field);
+        fn(name, r);
+    });
 
     for (auto& pop : patch.populations)
     {
