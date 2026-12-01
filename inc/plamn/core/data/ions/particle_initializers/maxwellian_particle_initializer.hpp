@@ -102,7 +102,8 @@ public:
         Basis const basis                                 = Basis::Cartesian,
         std::array<InputFunction, 3> const& magneticField = {nullptr, nullptr, nullptr},
         double const densityCutOff = 1e-5, std::string const& populationName = "",
-        double const over_alloc_factor = .05, double const densityBackground = 0.)
+        double const over_alloc_factor = over_alloc_fraction<Particles::layout_mode>(),
+        double const densityBackground = 0.)
         : density_{density}
         , bulkVelocity_{bulkVelocity}
         , thermalVelocity_{thermalVelocity}
@@ -142,18 +143,6 @@ public:
     }
 
 private:
-    //! number of cells on the outer layer of the box, where incoming particles first land
-    //! a box 2 cells or less wide in some direction has no interior, all its cells count
-    MKN_KUL_FN_SIG_RET static std::size_t surface_cell_count_(auto const& box)
-    {
-        std::size_t all = 1, interior = 1;
-        for (auto const n : box.shape())
-        {
-            all *= n;
-            interior *= n > 2 ? n - 2 : 0;
-        }
-        return all - interior;
-    }
     InputFunction density_;
     std::array<InputFunction, 3> bulkVelocity_;
     std::array<InputFunction, 3> thermalVelocity_;
@@ -164,7 +153,7 @@ private:
     Basis basis_;
     std::optional<std::size_t> rngSeed_;
     std::uint64_t populationKey_;
-    double over_alloc_factor_ = .05;
+    double over_alloc_factor_ = default_over_alloc<Particles::layout_mode>;
     // the constant part of the density, added to the density function (which then holds what
     //  varies, never taking the density below the cutoff where the background is above it): a
     //  background at least the cutoff populates every cell (declared last: initialized last)
@@ -270,8 +259,8 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
     Staging_t& out = staging;
 
     if constexpr (is_tiled(Particles_t::layout_mode))
-    { // per tile storage: reserve where the particles will land
-        core::reserve(particles, layout.cells, nbrParticlePerCell_);
+    { // per tile storage: reserve where the particles will land, with room for arrivals
+        core::reserve(particles, layout.cells, nbrParticlePerCell_, over_alloc_factor_);
     }
     else
     { // flat storage: cells above the density cutoff, plus room for incoming particles
@@ -280,10 +269,9 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
                 return (density_value >= densityCutOff_) ? sum + nbrParticlePerCell_ : sum;
             });
 
-        auto const incoming_estimate
-            = (surface_cell_count_(layout.cells) * (nbrParticlePerCell_ * over_alloc_factor_));
         if constexpr (requires { out.reserve(expected_size); }) // not per cell (AoSPCTS)
-            out.reserve(expected_size + incoming_estimate);
+            out.reserve(expected_size
+                        + arrival_room(layout.cells, nbrParticlePerCell_, over_alloc_factor_));
     }
 
     for (std::size_t flatCellIdx = 0; flatCellIdx < cells.size(); ++flatCellIdx)
