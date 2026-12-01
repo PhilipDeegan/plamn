@@ -132,11 +132,12 @@ public:
         Super::resize(s);
     }
 
+    // empty: every chunk empty, nothing to sort
     void clear()
         requires(storage_mode == StorageMode::VECTOR)
     {
-        this->unsort();
         Super::clear();
+        this->empty_chunks();
     }
 
     template<typename P>

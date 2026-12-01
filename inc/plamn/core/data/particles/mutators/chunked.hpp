@@ -203,6 +203,9 @@ public:
     //  slack's gaps between them (weight 0 slots, dropped: gaps)
     void sort();
 
+    // every chunk empty and the array sorted, without a sort: an emptied array's (clear)
+    void empty_chunks();
+
     // sorted without gaps: the particles only, in cell order (e.g. to be written out); sort()
     //  lays the gaps out again
     void compact()
@@ -460,6 +463,36 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
         self().push_back(p);
     sort();
     return true;
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
+{
+    auto& s                 = self();
+    std::size_t const cells = this->shell().size();
+    s.starts_.resize(cells, /*copy=*/false);
+    s.sizes_.resize(cells, /*copy=*/false);
+    auto* const starts = s.starts_.data();
+    auto* const sizes  = s.sizes_.data();
+    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+    {
+        DAMN_WITH_MKN_GPU({
+            using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/true>;
+            Launcher{cells}([=] DAMN_ALL() {
+                if (auto const c = damn::kernel::idx(); c < cells)
+                    starts[c] = sizes[c] = 0;
+            });
+        });
+    }
+    else
+    {
+        std::fill(starts, starts + cells, chunk_offset_t{0});
+        std::fill(sizes, sizes + cells, chunk_offset_t{0});
+    }
+    s.crossers_valid_ = false;
+    s.sorted_         = true;
+    s.sorted_size_    = 0;
 }
 
 

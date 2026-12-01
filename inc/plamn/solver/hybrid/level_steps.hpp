@@ -7,6 +7,7 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 
 #include "plamn/amr/coarsen.hpp"
@@ -24,6 +25,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -54,9 +56,15 @@ void own_level_ghosts(auto&& level, bool const new_ghosts)
         if (patch.level_ghost_not_owned.empty())
             return;
         for (auto& pop : patch.ions)
-            core::delete_particles_in(new_ghosts ? pop.levelGhostParticlesNew()
-                                                 : pop.levelGhostParticlesOld(),
-                                      patch.level_ghost_not_owned);
+        {
+            auto& ghosts = new_ghosts ? pop.levelGhostParticlesNew() : pop.levelGhostParticlesOld();
+            core::delete_particles_in(ghosts, patch.level_ghost_not_owned);
+            // the chunks are the caller's to rebuild after a deletion: selected by them later
+            //  (the exchanges, a regrid)
+            using Particles_t = std::decay_t<decltype(ghosts)>;
+            if constexpr (core::is_chunked(Particles_t::layout_mode))
+                ghosts.template on_moved<core::ParticleType::LevelGhost>();
+        }
     });
 }
 
