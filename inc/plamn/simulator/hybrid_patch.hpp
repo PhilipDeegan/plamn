@@ -117,12 +117,15 @@ struct HybridPatch
                    &level_ghost, &level_ghost_old, &level_ghost_new}
         {
             auto&& [F, M, pd, cd, particles] = pop.getCompileTimeResourcesViewList();
-            if constexpr (core::is_chunked(Particles_t::layout_mode)
-                          and Particles_t::alloc_mode == damn::AllocatorMode::CPU)
+            if constexpr (core::is_chunked(Particles_t::layout_mode))
             { // the domain's chunks with gaps between them (particles_chunked.hpp): changes
-              //  of cell without a sort (PLAMN_CHUNK_SLACK, a fraction of the particles,
-              //  PLAMN_CHUNK_BORDER, the border cells' weight to 1 inside)
-                static double const slack  = mkn::kul::env::get_as("PLAMN_CHUNK_SLACK", .1);
+              //  of cell without a sort (PLAMN_CHUNK_SLACK, a fraction of the particles: CPU
+              //  .1, GPU_UNIFIED 0 until its sync inserts into the gaps; PLAMN_CHUNK_BORDER, the
+              //  border cells' weight to 1 inside)
+                double constexpr static default_slack
+                    = Particles_t::alloc_mode == damn::AllocatorMode::CPU ? .1 : 0.;
+                static double const slack
+                    = mkn::kul::env::get_as("PLAMN_CHUNK_SLACK", default_slack);
                 static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
                 domain.set_slack(slack, layout.cells, border);
             }

@@ -8,10 +8,10 @@
 //
 // env: PLAMN_CELLS (20 a side), PLAMN_PPC (100), PLAMN_PATCHES (1), PLAMN_THREADS (1, a pool's
 //  threads), PLAMN_REPEATS (3: the fastest and the median printed), PLAMN_SEED, PLAMN_TIMESTEP,
-//  PLAMN_WARM (1: each step once untimed first, on the same patches: without the first touches),
-//  PLAMN_ONLY (the layouts whose name has it, e.g. GPU);
-//  tiles as a run: DAMN_TILING_MAX_TILE_SIZE / DAMN_TILING_MIN_TILE_SIZE, the device deposit
-//  PLAMN_GPU_TILE_DEPOSIT
+//  PLAMN_WARM (N: each step N times untimed first, on the same patches: without the first touches),
+//  PLAMN_ONLY (the layouts whose name has it, e.g. GPU), PLAMN_CHUNK_SLACK / PLAMN_CHUNK_BORDER
+//  (the chunked layouts' domain gaps, 0 / 3: hybrid_patch.hpp's); tiles as a run:
+//  DAMN_TILING_MAX_TILE_SIZE / DAMN_TILING_MIN_TILE_SIZE, the device deposit PLAMN_GPU_TILE_DEPOSIT
 
 #include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
 #include "plamn/core/data/particles/particles.hpp"
@@ -52,6 +52,8 @@ auto static const seed      = mkn::kul::env::get_as("PLAMN_SEED", std::size_t{10
 auto static const dt        = mkn::kul::env::get_as("PLAMN_TIMESTEP", double{.001});
 auto static const warm      = mkn::kul::env::get_as("PLAMN_WARM", std::size_t{0});
 auto static const only      = mkn::kul::env::get_as("PLAMN_ONLY", std::string{});
+auto static const slack     = mkn::kul::env::get_as("PLAMN_CHUNK_SLACK", double{0});
+auto static const border    = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", double{3});
 
 bool static const premain = []() {
     DAMN_WITH_MKN_GPU({
@@ -132,6 +134,10 @@ struct Case
                 patches.emplace_back(layout, make_ions<opts>(layout));
             else
                 patches.emplace_back(layout, from_ions<opts>(layout, ref_ions));
+        if constexpr (is_chunked(layout_mode)) // the simulator's gaps (hybrid_patch.hpp)
+            for (auto& patch : patches)
+                patch.model.state.ions.populations[0].particles.domain_particles.set_slack(
+                    slack, layout.cells, border);
         return patches;
     }
 
@@ -173,8 +179,8 @@ struct Case
             for (std::size_t r = 0; r < repeats; ++r)
             {
                 auto patches = make_patches(); // not timed
-                if (warm) // once untimed on the same patches: first touches (managed memory)
-                    run<spec, deposit>(patches);
+                for (std::size_t w = 0; w < warm; ++w) // untimed on the same patches: first
+                    run<spec, deposit>(patches);           //  touches (managed memory)
                 auto const t0 = std::chrono::steady_clock::now();
                 run<spec, deposit>(patches);
                 auto const t1 = std::chrono::steady_clock::now();
@@ -244,6 +250,8 @@ int main()
     run_case<dim, AoSCMTS, CPU>("AoSCMTS");
     run_case<dim, AoSPCTS, CPU>("AoSPCTS");
     DAMN_WITH_THRUST(run_case<dim, SoAVXChunked, CPU>("SoAVXChunked");)
+    DAMN_WITH_GPU(
+        DAMN_WITH_THRUST(run_case<dim, SoAVXChunked, GPU_UNIFIED>("SoAVXChunked GPU_UNIFIED");))
     DAMN_WITH_GPU(run_case<dim, AoSTS, GPU_UNIFIED>("AoSTS GPU_UNIFIED");)
     DAMN_WITH_GPU(run_case<dim, AoSTS, GPU_UNIFIED, 2>("AoSTS GPU_UNIFIED i2");)
     return 0;

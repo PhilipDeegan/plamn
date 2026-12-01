@@ -1,6 +1,7 @@
 #ifndef PLAMN_CORE_PUSHER_BORIS_DETAIL_MULTI_BORIS_HPP
 #define PLAMN_CORE_PUSHER_BORIS_DETAIL_MULTI_BORIS_HPP
 
+#include "plamn/core/data/particles/arrays/particles_chunked.hpp"
 #include "mkn/kul/env.hpp"
 #include "damn/core/logger.hpp"
 #include "mkn/kul/throw.hpp"
@@ -1578,11 +1579,30 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_rest(
                 auto ps = particles.view();
                 if (ps.size() == 0)
                     return;
+                // a chunked domain with gaps: each slot's move for the sync (ChunkMove), in its
+                //  slots_ (free until the sync's sort or resettle)
+                chunk_offset_t* codes = nullptr;
+                if constexpr (type == ParticleType::Domain
+                              and Particles_t::layout_mode == LayoutMode::SoAVXChunked)
+                    if (particles.has_slack())
+                    {
+                        damn::resize(particles.slots_, ps.size(), /*copy=*/false);
+                        codes = particles.slots_.data();
+                    }
                 damn::kernel::launch(in.streamer.streams[i], ps.size(), [=] DAMN_ALL() mutable {
                     auto const pi = damn::kernel::idx();
                     auto particle = ps.copy(pi);
+                    if (particle.weight() == 0) // SoAVXChunked's gaps stay where they are
+                    {
+                        if (codes)
+                            codes[pi] = 0;
+                        return;
+                    }
+                    auto const before = particle.iCell();
                     push_particle<type>(particle, emv, layout, ghostBox, halfdt, coef1);
                     ps.assign(particle, pi);
+                    if (codes)
+                        codes[pi] = ChunkMove::code<dim>(before, particle.iCell());
                 });
             };
             push.template operator()<ParticleType::Domain>(pop.domainParticles());
