@@ -86,24 +86,30 @@ namespace field_transform
             return untiled_view(std::forward<F>(f));
     }
 
-    template<typename T, typename Layout, typename... F>
-    using item_t = decltype(std::declval<T const&>().item(std::declval<Layout const&>(),
-                                                          region_view(std::declval<F&>(), 0)...));
+    // the layout a region's item holds: a tiled field's tile layout, not the one passed in
+    template<typename T, typename Layout, typename F0, typename... F>
+    using item_t = decltype(std::declval<T const&>().item(
+        region_layout(std::declval<Layout const&>(), std::declval<F0&>(), 0),
+        region_view(std::declval<F0&>(), 0), region_view(std::declval<F&>(), 0)...));
 
     // item_t of a tuple of field references (on_level's fields_of)
     template<typename T, typename Layout, typename Tuple>
     struct tuple_item;
 
-    template<typename T, typename Layout, typename... F>
-    struct tuple_item<T, Layout, std::tuple<F...>>
+    template<typename T, typename Layout, typename F0, typename... F>
+    struct tuple_item<T, Layout, std::tuple<F0, F...>>
     {
-        using type = item_t<T, Layout, std::remove_reference_t<F>...>;
+        using type = item_t<T, Layout, std::remove_reference_t<F0>, std::remove_reference_t<F>...>;
     };
+
+    // GPU_UNIFIED without a device (mkn.gpu's CPU backend) is host memory: the host loops
+    template<auto alloc>
+    bool constexpr on_device_v = DAMN_HAVE_GPU and alloc == damn::AllocatorMode::GPU_UNIFIED;
 
 #if DAMN_HAVE_GPU
     template<auto alloc, typename Item>
-    using item_list_t = std::conditional_t<alloc == damn::AllocatorMode::GPU_UNIFIED,
-                                           damn::core::gpu::Vec_t<Item>, std::vector<Item>>;
+    using item_list_t
+        = std::conditional_t<on_device_v<alloc>, damn::core::gpu::Vec_t<Item>, std::vector<Item>>;
 #else
     template<auto, typename Item>
     using item_list_t = std::vector<Item>;
@@ -131,7 +137,7 @@ namespace field_transform
     void run(T const& t, auto& items)
     {
         t.kernel([&](auto const k) {
-            if constexpr (alloc == damn::AllocatorMode::GPU_UNIFIED)
+            if constexpr (on_device_v<alloc>)
                 damn::core::run_region_chunks(
                     items,
                     [=] DAMN_ALL(auto& item, auto const c, auto const& ijk) { k(item, c, ijk); });
@@ -169,14 +175,15 @@ namespace field_transform
     }
 
     // t over every patch of a level, fields_of(patch) its fields (a tuple of references): device
-    //  memory one launch for the level, host memory a patch per thread
+    //  memory one launch for the level, host memory a patch per thread. fields_of only selects:
+    //  a transform inside it would clear the thread's item list the level's launch is collecting
     template<typename Patch, typename T>
     void on_level(T const& t, auto& level, auto&& fields_of)
     {
         using Fields_t = decltype(fields_of(std::declval<Patch&>()));
         auto constexpr alloc
             = alloc_mode_of<std::tuple_element_t<0, std::remove_cvref_t<Fields_t>>>();
-        if constexpr (alloc == damn::AllocatorMode::GPU_UNIFIED)
+        if constexpr (on_device_v<alloc>)
         {
             using Item_t = typename tuple_item<T, typename Patch::Layout_t,
                                                std::remove_cvref_t<Fields_t>>::type;
