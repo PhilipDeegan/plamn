@@ -37,9 +37,9 @@ using SoAChunks = Chunks<dim>;
 
 
 template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
-struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_>
+struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/false>
 {
-    using Super = SoASpan<dim, alloc_mode_, _const_>;
+    using Super = SoASpan<dim, alloc_mode_, _const_, /*cells=*/false>;
     using box_t = damn::core::Box<int, dim>;
 
     SoAChunkedSpan() = default;
@@ -53,6 +53,10 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_>
         , sizes_{particles.sizes_data()}
         , sorted_{particles.sorted()}
     {
+        if constexpr (requires { particles.sizes_.size(); })
+            cells_ = particles.sizes_.size();
+        else
+            cells_ = particles.cells_;
     }
 
     auto& box() const DAMN_ALL { return box_; }
@@ -63,15 +67,17 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_>
     box_t box_;
     chunk_offset_t const* starts_ = nullptr;
     chunk_offset_t const* sizes_  = nullptr;
+    std::size_t cells_            = 0; // the chunks: none before the array's first sort
     bool sorted_                  = false;
 };
 
 
 template<std::size_t dim, auto alloc_mode_>
-struct SoAChunkedVector : public SoAVector<dim, alloc_mode_>,
-                          public ChunkState<dim, SoAVector<dim, alloc_mode_>::template container_t>
+struct SoAChunkedVector
+    : public SoAVector<dim, alloc_mode_, /*cells=*/false>,
+      public ChunkState<dim, SoAVector<dim, alloc_mode_, /*cells=*/false>::template container_t>
 {
-    using Super  = SoAVector<dim, alloc_mode_>;
+    using Super  = SoAVector<dim, alloc_mode_, /*cells=*/false>;
     using Chunks = ChunkState<dim, Super::template container_t>;
     using box_t  = damn::core::Box<int, dim>;
 
@@ -84,7 +90,10 @@ struct SoAChunkedVector : public SoAVector<dim, alloc_mode_>,
     {
     }
 
-    bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
+    bool sorted() const
+    {
+        return this->sorted_ and this->sorted_size_ == this->size() and this->pending_.empty();
+    }
 
     Super scratch_; // the columns sort() scatters into, then swaps in
 };
@@ -105,6 +114,9 @@ public:
     auto static constexpr alloc_mode   = Super::alloc_mode;
     auto static constexpr layout_mode  = LayoutMode::SoAChunked;
     auto static constexpr storage_mode = Super::storage_mode;
+    // a slot's cell is its chunk's (no iCell column): ChunkedOps keeps the moved and appended
+    //  particles whole (pending_) until a sort places them
+    auto static constexpr cells_in_slots = false;
 
     using box_t = damn::core::Box<int, dimension>;
     using Ops::nbr_particles_in;
@@ -129,12 +141,13 @@ public:
         Super_::resize(s);
     }
 
+    // into its chunk if there is room, else pending until the next sort
     template<typename Particle_t>
     void push_back(Particle_t const& particle)
         requires(storage_mode == StorageMode::VECTOR)
     {
-        this->unsort();
-        Super::push_back(particle);
+        if (!this->insert(particle))
+            this->pend_(particle);
     }
 
     // empty: every chunk empty, nothing to sort (selected from as any sorted array)
@@ -142,6 +155,7 @@ public:
         requires(storage_mode == StorageMode::VECTOR)
     {
         Super_::clear();
+        this->pending_.clear();
         this->empty_chunks();
     }
 
@@ -154,6 +168,19 @@ public:
             push_back(args...);
         else
             push_back(Particle_t{args...});
+    }
+
+    // slot i as a particle, its cell its chunk's (for_each_cell)
+    Particle<dimension> copy(std::size_t const i, std::array<int, dimension> const& cell) const
+    {
+        Particle<dimension> p;
+        p.weight() = this->weight_[i];
+        p.iCell()  = cell;
+        for (std::size_t d = 0; d < dimension; ++d)
+            p.delta()[d] = this->delta_[d][i];
+        for (std::size_t d = 0; d < 3; ++d)
+            p.v()[d] = this->v_[d][i];
+        return p;
     }
 
     void reserve(std::size_t const s)
@@ -206,13 +233,6 @@ private:
     // ChunkedOps' storage hooks (mutators/chunked.hpp): the columns
     double weight_at_(std::size_t const i) const { return this->weight_[i]; }
     void set_weight_(std::size_t const i, double const w) { this->weight_[i] = w; }
-    std::array<int, dimension> cell_at_(std::size_t const i) const
-    {
-        std::array<int, dimension> cell;
-        for (std::size_t d = 0; d < dimension; ++d)
-            cell[d] = this->iCell_[d][i];
-        return cell;
-    }
 
     void move_slot_(std::size_t const to, std::size_t const from)
     {
@@ -224,20 +244,14 @@ private:
     void write_slot_(std::size_t const i, auto const& p)
     {
         this->weight_[i] = p.weight();
-        mkn::kul::for_N<dimension>([&](auto d) {
-            this->iCell_[d][i] = p.iCell()[d];
-            this->delta_[d][i] = p.delta()[d];
-        });
+        mkn::kul::for_N<dimension>([&](auto d) { this->delta_[d][i] = p.delta()[d]; });
         mkn::kul::for_N<3>([&](auto d) { this->v_[d][i] = p.v()[d]; });
     }
 
-    void write_filler_(std::size_t const i, std::array<int, dimension> const& cell)
+    void write_filler_(std::size_t const i, std::array<int, dimension> const& /*cell*/)
     {
         this->weight_[i] = 0;
-        mkn::kul::for_N<dimension>([&](auto d) {
-            this->iCell_[d][i] = cell[d];
-            this->delta_[d][i] = 0;
-        });
+        mkn::kul::for_N<dimension>([&](auto d) { this->delta_[d][i] = 0; });
         mkn::kul::for_N<3>([&](auto d) { this->v_[d][i] = 0; });
     }
 
@@ -246,13 +260,14 @@ private:
         auto const* weights = this->weight_.data();
         return [=] DAMN_ALL(std::size_t const i) { return weights[i]; };
     }
+    // a live slot's cell: the chunk it is in, by the chunks' keys before the sort (old_starts_)
     auto slot_cells_() const
     {
-        auto cells_of = mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto d) -> int const* { return this->iCell_[d].data(); });
+        auto const* const starts = this->old_starts_.data();
+        std::size_t const cells  = this->old_starts_.size();
+        auto const shell         = this->shell();
         return [=] DAMN_ALL(std::size_t const i) {
-            return mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>(
-                [&](auto d) { return cells_of[d][i]; });
+            return Chunks<dimension>::cell(shell, Chunks<dimension>::chunk_of(starts, cells, i));
         };
     }
 
@@ -260,24 +275,17 @@ private:
     //  current ones: taken after a scatter swapped its columns in)
     auto slot_fillers_()
     {
-        std::array<int*, dimension> cells;
         std::array<double*, dimension> deltas;
         std::array<double*, 3> vs;
         for (std::size_t d = 0; d < dimension; ++d)
-        {
-            cells[d]  = this->iCell_[d].data();
             deltas[d] = this->delta_[d].data();
-        }
         for (std::size_t d = 0; d < 3; ++d)
             vs[d] = this->v_[d].data();
         auto* const weights = this->weight_.data();
-        return [=] DAMN_ALL(std::size_t const i, std::array<int, dimension> const& cell) {
+        return [=] DAMN_ALL(std::size_t const i, std::array<int, dimension> const& /*cell*/) {
             weights[i] = 0;
             for (std::size_t d = 0; d < dimension; ++d)
-            {
-                cells[d][i]  = cell[d];
                 deltas[d][i] = 0;
-            }
             for (std::size_t d = 0; d < 3; ++d)
                 vs[d][i] = 0;
         };
@@ -301,27 +309,21 @@ private:
                     this->scratch_.as_tuple()));
             }
         this->scratch_.weight_.resize(slots_total, false);
-        mkn::kul::for_N<dimension>([&](auto d) {
-            this->scratch_.iCell_[d].resize(slots_total, false);
-            this->scratch_.delta_[d].resize(slots_total, false);
-        });
+        mkn::kul::for_N<dimension>(
+            [&](auto d) { this->scratch_.delta_[d].resize(slots_total, false); });
         mkn::kul::for_N<3>([&](auto d) { this->scratch_.v_[d].resize(slots_total, false); });
         // the columns as plain pointer arrays (a kernel captures trivially copyable data only):
-        //  the doubles (weight, delta, v), the ints (iCell)
+        //  the doubles (weight, delta, v)
         std::size_t constexpr static n_reals = 1 + dimension + 3;
         struct Columns
         {
             std::array<double*, n_reals> reals;
-            std::array<int*, dimension> cells;
         };
         auto const columns = [](auto& v) {
             Columns c{};
             c.reals[0] = v.weight_.data();
             for (std::size_t d = 0; d < dimension; ++d)
-            {
                 c.reals[1 + d] = v.delta_[d].data();
-                c.cells[d]     = v.iCell_[d].data();
-            }
             for (std::size_t d = 0; d < 3; ++d)
                 c.reals[1 + dimension + d] = v.v_[d].data();
             return c;
@@ -334,8 +336,6 @@ private:
                 return;
             for (std::size_t c = 0; c < n_reals; ++c)
                 dst.reals[c][slot] = src.reals[c][i];
-            for (std::size_t c = 0; c < dimension; ++c)
-                dst.cells[c][slot] = src.cells[c][i];
         };
         if constexpr (gpu)
         { // queued on the default stream: the caller (sort) syncs

@@ -150,6 +150,8 @@ void per_particle(Particles_t& particles, auto const& fn)
     else if constexpr (is_per_cell(Particles_t::layout_mode))
         for (auto& cell : particles())
             per_particle(cell, fn);
+    else if constexpr (Particles_t::layout_mode == SoAChunked)
+        particles.for_each_particle([&](auto p) { fn(p); }); // copies: changes not written back
     else
         for (auto& p : particles)
             fn(p);

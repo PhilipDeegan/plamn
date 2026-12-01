@@ -321,7 +321,10 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
             ++not_in_domain_box;
     });
 
-    if (not(not_in_domain_box == 0 and in_domain_box == particles.size()))
+    std::size_t particles_n = particles.size();
+    if constexpr (o.layout_mode == LayoutMode::SoAChunked)
+        particles_n = particles.count_all(); // not the gaps' slots, sorted or not
+    if (not(not_in_domain_box == 0 and in_domain_box == particles_n))
         throw std::runtime_error("Invalid particles");
 
     // recurse once into the SPAN view so both storage sides are checked

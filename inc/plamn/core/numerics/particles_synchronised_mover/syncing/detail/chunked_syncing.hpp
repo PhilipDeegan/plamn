@@ -11,6 +11,7 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
+#include <vector>
 
 namespace plamn::core
 {
@@ -25,18 +26,44 @@ template<typename Particles_t>
 void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
                     auto const& boxing)
 {
-    if (!domain.sorted() or !domain.has_slack())
-    {
-        detail::post_move_sync_all(domain, patchGhost, levelGhost, boxing);
-        return;
-    }
+    if constexpr (Particles_t::cells_in_slots)
+        if (!domain.sorted() or !domain.has_slack())
+        {
+            detail::post_move_sync_all(domain, patchGhost, levelGhost, boxing);
+            return;
+        }
     PostMoveSyncCells const cells{boxing};
     domain.resettle([&](auto const& cell) { return cells.owned(cell); },
                     [&](auto const& p) {
                         if (cells.to_patch_ghost(p.iCell()))
                             patchGhost.push_back(p);
                     });
+    if constexpr (!Particles_t::cells_in_slots)
+    { // the level ghosts out whole (their cells after the push), each to its fate, sorted again
+        static thread_local std::vector<Particle<Particles_t::dimension>> ghosts;
+        levelGhost.drain(ghosts);
+        for (auto const& p : ghosts)
+        {
+            auto const& cell = p.iCell();
+            if (cells.owned(cell))
+                domain.push_back(p);
+            else if (cells.keep_level_ghost(cell))
+                levelGhost.push_back(p);
+            else if (cells.to_patch_ghost(cell))
+                patchGhost.push_back(p);
+        }
+        levelGhost.sort();
+        if (!domain.sorted())
+            domain.sort();
+    }
+    else
+        post_move_sync_level_ghosts_(domain, patchGhost, levelGhost, cells);
+}
 
+template<typename Particles_t>
+void post_move_sync_level_ghosts_(Particles_t& domain, Particles_t& patchGhost,
+                                  Particles_t& levelGhost, auto const& cells)
+{
     bool appended    = false;
     std::size_t kept = 0;
     for (std::size_t i = 0; i < levelGhost.size(); ++i)

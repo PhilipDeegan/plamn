@@ -30,6 +30,25 @@
 namespace plamn::core
 {
 
+// a chunked array's iCell_: the cell is its chunk's (doc/core/data/particles/mutators/chunked.md)
+struct NoCells
+{
+};
+
+template<std::size_t dim>
+static auto soa_as_tuple(auto& v)
+    requires(std::is_same_v<std::remove_cvref_t<decltype(v.iCell_)>, NoCells>)
+{
+    auto tup = std::tuple_cat(std::forward_as_tuple(v.weight_),
+                              mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::forward_tuple>(
+                                  [&](auto i) -> auto& { return v.delta_[i]; }),
+                              mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
+                                  [&](auto i) -> auto& { return v.v_[i]; }) //
+    );
+    static_assert(std::tuple_size_v<decltype(tup)> == 1 + dim + 3);
+    return tup;
+}
+
 template<std::size_t dim>
 static auto soa_as_tuple(auto& v)
 {
@@ -80,7 +99,7 @@ struct ArrayColumn
 };
 
 
-template<std::size_t dim, typename Column>
+template<std::size_t dim, typename Column, bool cells = true>
 struct SoAColumns
 {
     auto static constexpr dimension = dim;
@@ -95,7 +114,8 @@ struct SoAColumns
     auto as_tuple() const DAMN_ALL { return soa_as_tuple<dim>(*this); }
 
     alignas(align<column_t<double>>) column_t<double> weight_;
-    alignas(align<column_t<int>>) std::array<column_t<int>, dim> iCell_;
+    [[no_unique_address]] alignas(align<column_t<int>>)
+        std::conditional_t<cells, std::array<column_t<int>, dim>, NoCells> iCell_;
     alignas(align<column_t<double>>) std::array<column_t<double>, dim> delta_;
     alignas(align<column_t<double>>) std::array<column_t<double>, 3> v_;
 };
@@ -168,11 +188,11 @@ struct ColumnsVector : public Columns
 };
 
 
-template<std::size_t dim, auto alloc_mode, auto _const_ = 0>
-using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true>
+using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells>, alloc_mode>;
 
-template<std::size_t dim, auto alloc_mode>
-using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, bool cells = true>
+using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells>, alloc_mode>;
 
 
 template<std::size_t dim, std::size_t size_>

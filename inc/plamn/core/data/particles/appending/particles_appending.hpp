@@ -110,7 +110,13 @@ void append_particles(Src const& src, Dst& dst)
     using Appending
         = ParticlesAppender<Src::layout_mode, Src::alloc_mode, Dst::layout_mode, Dst::alloc_mode>;
 
-    DAMN_DEBUG_DO(int const old_size = dst.size();)
+    [[maybe_unused]] auto const count = [](Dst const& ps) -> std::size_t {
+        if constexpr (Dst::layout_mode == LayoutMode::SoAChunked)
+            return ps.count_all(); // inserted into the gaps or pending: not the slots
+        else
+            return ps.size();
+    };
+    DAMN_DEBUG_DO(std::size_t const old_size = count(dst);)
 
     std::string_view constexpr static FN_ID = "append_particles,";
     [[maybe_unused]] auto constexpr function_id
@@ -119,7 +125,7 @@ void append_particles(Src const& src, Dst& dst)
 
     Appending{0, src.size()}.template operator()<type>(src, dst);
 
-    assert(dst.size() == old_size + src.size());
+    assert(count(dst) == old_size + src.size());
 }
 
 

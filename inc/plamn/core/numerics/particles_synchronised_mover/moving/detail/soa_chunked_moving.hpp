@@ -128,8 +128,14 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         auto& rhoP = pop.particleDensity();
         auto& flux = pop.flux();
 
+        if (!particles.sorted()) // appended to since (pending): a slot's cell is its chunk's
+            particles.sort();
+        // the REF push records the particles that changed cell (the slots hold no cell): the sync
+        //  resettles them, a sort places them
+        if constexpr (!copy)
+            particles.begin_crossers();
+
         auto& W = particles.weight();
-        auto& C = particles.iCell();
         auto& D = particles.delta();
         auto& V = particles.v();
 
@@ -172,7 +178,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
             return p;
         };
 
-        // cell: the chunk's cell (AMR) with its stencils in g, for the per cell gather, or null
+        // cell: the chunk's cell (AMR), its stencils in g for the per cell gather, or g null
         auto const block
             = [&](std::size_t const i0, std::size_t const n, auto const* g, auto const& cell) {
                   // always `lanes` lanes (fixed trip counts, the loops vectorise alike): a partial
@@ -185,7 +191,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   for (std::size_t k = 0; k < dim; ++k)
                       for (std::size_t l = 0; l < lanes; ++l)
                       {
-                          c[k][l] = C[k][slot[l]];
+                          c[k][l] = cell[k];
                           d[k][l] = D[k][slot[l]];
                       }
                   for (std::size_t k = 0; k < 3; ++k)
@@ -209,7 +215,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   for (std::size_t l = 0; l < lanes; ++l)
                   {
                       in_cell[l] = g != nullptr;
-                      if (g)
+                      if (in_cell[l])
                           for (std::size_t k = 0; k < dim; ++k)
                               in_cell[l] = in_cell[l] and c[k][l] == cell[k];
                   }
@@ -281,13 +287,24 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   }
                   else
                   {
+                      for (std::size_t l = 0; l < n; ++l)
+                      {
+                          if (!live[l])
+                              continue;
+                          std::array<int, dim> to;
+                          bool moved = false;
+                          for (std::size_t k = 0; k < dim; ++k)
+                          {
+                              to[k] = c[k][l];
+                              moved = moved or to[k] != cell[k];
+                          }
+                          if (moved)
+                              particles.add_crosser(i0 + l, cell, to);
+                      }
                       for (std::size_t k = 0; k < dim; ++k)
                           for (std::size_t l = 0; l < n; ++l)
                               if (live[l])
-                              {
-                                  C[k][i0 + l] = c[k][l];
                                   D[k][i0 + l] = d[k][l];
-                              }
                       for (std::size_t k = 0; k < 3; ++k)
                           for (std::size_t l = 0; l < n; ++l)
                               if (live[l])
@@ -299,35 +316,34 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         static constexpr bool per_cell
             = type == ParticleType::Domain and Interpolator_t::interp_order == 1;
         Gather_t const* const none = nullptr;
-        std::array<int, dim> const no_cell{};
 
         if constexpr (per_cell)
-            if (particles.sorted())
-            {
-                Gather_t g;
-                damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
-                    auto const [b, size] = particles.cell_range(cell);
-                    if (size == 0)
-                        return;
-                    g.load(em, layout, cell);
-                    std::array<int, dim> amr;
-                    for (std::size_t k = 0; k < dim; ++k)
-                        amr[k] = cell[k];
-                    std::size_t i = b;
-                    for (; i + lanes <= b + size; i += lanes)
-                        block(i, lanes, &g, amr);
-                    if (i < b + size)
-                        block(i, b + size - i, &g, amr);
-                });
-                return;
-            }
+        {
+            Gather_t g;
+            damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
+                auto const [b, size] = particles.cell_range(cell);
+                if (size == 0)
+                    return;
+                g.load(em, layout, cell);
+                std::array<int, dim> amr;
+                for (std::size_t k = 0; k < dim; ++k)
+                    amr[k] = cell[k];
+                std::size_t i = b;
+                for (; i + lanes <= b + size; i += lanes)
+                    block(i, lanes, &g, amr);
+                if (i < b + size)
+                    block(i, b + size - i, &g, amr);
+            });
+            return;
+        }
 
-        auto const size = particles.size();
-        std::size_t i   = 0;
-        for (; i + lanes <= size; i += lanes)
-            block(i, lanes, none, no_cell);
-        if (i < size)
-            block(i, size - i, none, no_cell);
+        particles.for_each_cell([&](auto const& cell, std::size_t const b, std::size_t const size) {
+            std::size_t i = b;
+            for (; i + lanes <= b + size; i += lanes)
+                block(i, lanes, none, cell);
+            if (i < b + size)
+                block(i, b + size - i, none, cell);
+        });
     }
 
 #if defined(MKN_WITH_MKN_AVX)

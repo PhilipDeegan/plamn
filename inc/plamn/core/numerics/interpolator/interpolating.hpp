@@ -280,8 +280,12 @@ public:
                         return;
                     }
 #endif
-                for (auto const& it : particles)
-                    if (it.weight() != 0) // SoAChunked's gaps
+                if constexpr (Particles::layout_mode == LayoutMode::SoAChunked)
+                    per_particle(particles, [&](auto const& p) {
+                        interp_.particleToMesh(p, rhoP, flux, layout, coef);
+                    });
+                else
+                    for (auto const& it : particles)
                         interp_.particleToMesh(it, rhoP, flux, layout, coef);
             }
             else if constexpr (Particles::layout_mode == LayoutMode::AoS4SoAChunked)

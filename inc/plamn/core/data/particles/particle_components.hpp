@@ -52,7 +52,6 @@ concept HasComponents
       and (std::decay_t<Particles>::layout_mode == LayoutMode::AoS
            or std::decay_t<Particles>::layout_mode == LayoutMode::AoSMapped
            or std::decay_t<Particles>::layout_mode == LayoutMode::SoA
-           or std::decay_t<Particles>::layout_mode == LayoutMode::SoAChunked
            or std::decay_t<Particles>::layout_mode == LayoutMode::AoS4SoAChunked);
 
 template<typename Particles>

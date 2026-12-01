@@ -31,17 +31,7 @@ namespace detail
     void soa_chunked_into(Src const& src, Dst& out)
     {
         out.reserve(out.size() + src.size());
-        if (!src.sorted())
-        {
-            for (std::size_t i = 0; i < src.size(); ++i)
-                if (src.weight()[i] != 0) // not a gap
-                    out.emplace_back(src.copy(i));
-            return;
-        }
-        src.for_each_range(src.shell(), [&](auto const start, auto const size) {
-            for (std::size_t i = start; i < start + size; ++i)
-                out.emplace_back(src.copy(i));
-        });
+        src.for_each_particle([&](auto const& p) { out.emplace_back(p); });
     }
 
     template<typename Dst, typename Src, typename Layout>
