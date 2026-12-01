@@ -26,7 +26,7 @@ class FieldUserFunctionInitializer
 
         std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>
             gridPtr // keep grid data alive
-            = std::apply([&](auto const&... args) { return init(args...); }, coords.spans());
+            = init(coords.spans());
 
         mkn::kul::Span<double, damn::core::default_span_size_t>& grid = *gridPtr;
 

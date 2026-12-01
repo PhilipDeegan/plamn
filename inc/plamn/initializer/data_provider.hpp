@@ -13,8 +13,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace cppdict
@@ -37,76 +39,40 @@ Enum get_value(Dict<Types...> const& dict, std::string const& path, Enum const d
 
 namespace plamn::initializer
 {
-template<typename ReturnType, std::size_t dim>
-struct InitFunctionHelper
-{
-};
+// a coordinate's values, and what a user function returns for them
+using Coordinate     = mkn::kul::Span<double const, damn::core::default_span_size_t>;
+using FunctionResult = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
+// the coordinates a user function is called with: x[, y[, z]], one per dimension
+using Coordinates = std::span<Coordinate const>;
 
-template<>
-struct InitFunctionHelper<double, 1>
-{
-    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
-    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
-    using type        = std::function<return_type(param_type)>;
-};
+// a function of space, of space and time: the simulation's dimension is the coordinates' count
+using InitFunction      = std::function<FunctionResult(Coordinates)>;
+using SpaceTimeFunction = std::function<FunctionResult(Coordinates, double)>;
 
-template<>
-struct InitFunctionHelper<double, 2>
-{
-    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
-    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
-    using type        = std::function<return_type(param_type, param_type)>;
-};
-
-template<>
-struct InitFunctionHelper<double, 3>
-{
-    using return_type = std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>;
-    using param_type  = mkn::kul::Span<double const, damn::core::default_span_size_t> const&;
-    using type        = std::function<return_type(param_type, param_type, param_type)>;
-};
-
+// a C++ function of x[, y[, z]] (dim coordinates), of x[, y[, z]], t: as an InitFunction, a
+//  SpaceTimeFunction
 template<std::size_t dim>
-using InitFunction = InitFunctionHelper<double, dim>::type;
-
-// a function of space and time: an InitFunction's coordinates, then t
+InitFunction init_function(auto f)
+{
+    return [f = std::move(f)](Coordinates const xyz) {
+        return [&]<std::size_t... i>(std::index_sequence<i...>) {
+            return f(xyz[i]...);
+        }(std::make_index_sequence<dim>{});
+    };
+}
 template<std::size_t dim>
-struct SpaceTimeFunctionHelper
+SpaceTimeFunction space_time_function(auto f)
 {
-};
-
-template<>
-struct SpaceTimeFunctionHelper<1>
-{
-    using return_type = InitFunctionHelper<double, 1>::return_type;
-    using param_type  = InitFunctionHelper<double, 1>::param_type;
-    using type        = std::function<return_type(param_type, double)>;
-};
-
-template<>
-struct SpaceTimeFunctionHelper<2>
-{
-    using return_type = InitFunctionHelper<double, 2>::return_type;
-    using param_type  = InitFunctionHelper<double, 2>::param_type;
-    using type        = std::function<return_type(param_type, param_type, double)>;
-};
-
-template<>
-struct SpaceTimeFunctionHelper<3>
-{
-    using return_type = InitFunctionHelper<double, 3>::return_type;
-    using param_type  = InitFunctionHelper<double, 3>::param_type;
-    using type        = std::function<return_type(param_type, param_type, param_type, double)>;
-};
-
-template<std::size_t dim>
-using SpaceTimeFunction = SpaceTimeFunctionHelper<dim>::type;
-
+    return [f = std::move(f)](Coordinates const xyz, double const t) {
+        return [&]<std::size_t... i>(std::index_sequence<i...>) {
+            return f(xyz[i]..., t);
+        }(std::make_index_sequence<dim>{});
+    };
+}
 
 using Dict = cppdict::Dict<bool, int, std::vector<int>, double, std::vector<double>, std::size_t,
                            std::optional<std::size_t>, std::string, std::vector<std::string>,
-                           InitFunction<1>, InitFunction<2>, InitFunction<3>, SpaceTimeFunction<1>,
-                           SpaceTimeFunction<2>, SpaceTimeFunction<3>>;
+                           InitFunction, SpaceTimeFunction>;
 
 } // namespace plamn::initializer
 

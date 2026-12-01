@@ -65,14 +65,14 @@ class PyphareDictTest(unittest.TestCase):
         L = self.sim.simulation_domain()[0]
         x = np.linspace(0, L, 7)
 
-        by = d.eval_init_function_1d(
-            "simulation/electromag/magnetic/initializer/y_component", x
+        by = d.eval_init_function(
+            "simulation/electromag/magnetic/initializer/y_component", [x]
         )
         np.testing.assert_allclose(by, 0.01 * np.cos(2 * np.pi * x / L))
 
         # a user function returning a scalar comes back one value per point
-        density = d.eval_init_function_1d(
-            "simulation/ions/pop0/particle_initializer/density", x
+        density = d.eval_init_function(
+            "simulation/ions/pop0/particle_initializer/density", [x]
         )
         np.testing.assert_allclose(density, np.ones_like(x))
 

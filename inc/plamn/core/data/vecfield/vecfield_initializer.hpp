@@ -21,9 +21,9 @@ namespace core
         static bool validate_dict(plamn::initializer::Dict const& dict);
 
         VecFieldInitializer(plamn::initializer::Dict const& dict, bool)
-            : x_{dict["x_component"].template to<plamn::initializer::InitFunction<dimension>>()}
-            , y_{dict["y_component"].template to<plamn::initializer::InitFunction<dimension>>()}
-            , z_{dict["z_component"].template to<plamn::initializer::InitFunction<dimension>>()}
+            : x_{dict["x_component"].template to<plamn::initializer::InitFunction>()}
+            , y_{dict["y_component"].template to<plamn::initializer::InitFunction>()}
+            , z_{dict["z_component"].template to<plamn::initializer::InitFunction>()}
         {
         }
 
@@ -48,9 +48,9 @@ namespace core
         }
 
     private:
-        plamn::initializer::InitFunction<dimension> x_;
-        plamn::initializer::InitFunction<dimension> y_;
-        plamn::initializer::InitFunction<dimension> z_;
+        plamn::initializer::InitFunction x_;
+        plamn::initializer::InitFunction y_;
+        plamn::initializer::InitFunction z_;
     };
 
 } // namespace core

@@ -120,7 +120,7 @@ template<std::size_t dim>
 class ExternalField
 {
 public:
-    using Functions = std::array<initializer::SpaceTimeFunction<dim>, 3>;
+    using Functions = std::array<initializer::SpaceTimeFunction, 3>;
 
     // sim: the simulation node, with an external_field entry
     explicit ExternalField(initializer::Dict const& sim)
@@ -195,9 +195,9 @@ private:
     static Functions functions_(initializer::Dict const& ef, std::string const& name)
     {
         auto const& node = ef[name];
-        return {node["x"].template to<initializer::SpaceTimeFunction<dim>>(),
-                node["y"].template to<initializer::SpaceTimeFunction<dim>>(),
-                node["z"].template to<initializer::SpaceTimeFunction<dim>>()};
+        return {node["x"].template to<initializer::SpaceTimeFunction>(),
+                node["y"].template to<initializer::SpaceTimeFunction>(),
+                node["z"].template to<initializer::SpaceTimeFunction>()};
     }
 
     // A0 (or dA0/dt) at t on E's centering, over its ghost box: the user's functions
@@ -206,8 +206,8 @@ private:
                       double const t)
     {
         for (std::size_t c = 0; c < 3; ++c)
-            FieldUserFunctionInitializer::initialize(
-                A[c], layout, [&](auto const&... x) { return f[c](x..., t); });
+            FieldUserFunctionInitializer::initialize(A[c], layout,
+                                                     [&](auto const& xyz) { return f[c](xyz, t); });
     }
 
     // a dipole's, at every node

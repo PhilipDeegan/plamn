@@ -14,7 +14,7 @@ lands on a dual node, of which there is one fewer, so the stencil stays inside A
 | Type | A0 |
 |---|---|
 | dipole (2D, 3D) | 3D: m x r / (4 pi \|r\|^3); 2D (a line dipole): its z component (m x r)_z / (2 pi \|r\|^2); \|r\| taken at least the radius, so B0 is uniform within it (2 m / (4 pi R^3), m / (2 pi R^2)); a point dipole (radius 0) gives 0 at its own position |
-| user defined | the user's functions of space and time, one per component (`SpaceTimeFunction`, an `InitFunction`'s coordinates then t) |
+| user defined | the user's functions of space and time, one per component (`SpaceTimeFunction`: the coordinates, one per dimension, then t) |
 
 A user defined field depends on time when the input gives dA0/dt: dB0/dt = curl dA0/dt is then
 held too. A dipole does not.

@@ -34,9 +34,11 @@ struct CoordinateVectors
 
     auto size() const { return points.size(); }
 
+    // what user functions take (initializer::Coordinates): a span per direction
     auto spans() const
     {
-        return mkn::kul::for_N<dim>([&](auto i) { return damn::core::make_span(xyz[i]); });
+        return mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
+            [&](auto i) { return damn::core::make_span(xyz[i]); });
     }
 };
 

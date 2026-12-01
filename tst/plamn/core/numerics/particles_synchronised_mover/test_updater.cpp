@@ -98,8 +98,6 @@ Return bz(Param x)
 
 std::size_t nbrPartPerCell = 1000;
 
-using InitFunctionT = plamn::initializer::InitFunction<1>;
-
 plamn::initializer::Dict createDict()
 {
     plamn::initializer::Dict dict;
@@ -110,26 +108,27 @@ plamn::initializer::Dict createDict()
     dict["ions"]["pop0"]["name"]                            = std::string{"protons"};
     dict["ions"]["pop0"]["mass"]                            = 1.;
     dict["ions"]["pop0"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
-    dict["ions"]["pop0"]["particle_initializer"]["density"] = static_cast<InitFunctionT>(density);
+    dict["ions"]["pop0"]["particle_initializer"]["density"]
+        = plamn::initializer::init_function<1>(density);
 
     dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_x"]
-        = static_cast<InitFunctionT>(vx);
+        = plamn::initializer::init_function<1>(vx);
 
     dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_y"]
-        = static_cast<InitFunctionT>(vy);
+        = plamn::initializer::init_function<1>(vy);
 
     dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_z"]
-        = static_cast<InitFunctionT>(vz);
+        = plamn::initializer::init_function<1>(vz);
 
 
     dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_x"]
-        = static_cast<InitFunctionT>(vthx);
+        = plamn::initializer::init_function<1>(vthx);
 
     dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_y"]
-        = static_cast<InitFunctionT>(vthy);
+        = plamn::initializer::init_function<1>(vthy);
 
     dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_z"]
-        = static_cast<InitFunctionT>(vthz);
+        = plamn::initializer::init_function<1>(vthz);
 
 
     dict["ions"]["pop0"]["particle_initializer"]["nbr_part_per_cell"]
@@ -140,26 +139,27 @@ plamn::initializer::Dict createDict()
     dict["ions"]["pop1"]["name"]                            = std::string{"alpha"};
     dict["ions"]["pop1"]["mass"]                            = 1.;
     dict["ions"]["pop1"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
-    dict["ions"]["pop1"]["particle_initializer"]["density"] = static_cast<InitFunctionT>(density);
+    dict["ions"]["pop1"]["particle_initializer"]["density"]
+        = plamn::initializer::init_function<1>(density);
 
     dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_x"]
-        = static_cast<InitFunctionT>(vx);
+        = plamn::initializer::init_function<1>(vx);
 
     dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_y"]
-        = static_cast<InitFunctionT>(vy);
+        = plamn::initializer::init_function<1>(vy);
 
     dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_z"]
-        = static_cast<InitFunctionT>(vz);
+        = plamn::initializer::init_function<1>(vz);
 
 
     dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_x"]
-        = static_cast<InitFunctionT>(vthx);
+        = plamn::initializer::init_function<1>(vthx);
 
     dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_y"]
-        = static_cast<InitFunctionT>(vthy);
+        = plamn::initializer::init_function<1>(vthy);
 
     dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_z"]
-        = static_cast<InitFunctionT>(vthz);
+        = plamn::initializer::init_function<1>(vthz);
 
 
     dict["ions"]["pop1"]["particle_initializer"]["nbr_part_per_cell"]
@@ -171,9 +171,12 @@ plamn::initializer::Dict createDict()
     dict["electromag"]["electric"]["name"] = std::string{"E"};
     dict["electromag"]["magnetic"]["name"] = std::string{"B"};
 
-    dict["electromag"]["magnetic"]["initializer"]["x_component"] = static_cast<InitFunctionT>(bx);
-    dict["electromag"]["magnetic"]["initializer"]["y_component"] = static_cast<InitFunctionT>(by);
-    dict["electromag"]["magnetic"]["initializer"]["z_component"] = static_cast<InitFunctionT>(bz);
+    dict["electromag"]["magnetic"]["initializer"]["x_component"]
+        = plamn::initializer::init_function<1>(bx);
+    dict["electromag"]["magnetic"]["initializer"]["y_component"]
+        = plamn::initializer::init_function<1>(by);
+    dict["electromag"]["magnetic"]["initializer"]["z_component"]
+        = plamn::initializer::init_function<1>(bz);
 
     return dict;
 }

@@ -93,7 +93,7 @@ class MaxwellianParticleInitializer : public ParticleInitializer<Particles, Layo
 {
 public:
     static constexpr auto dimension = Layout::dimension;
-    using InputFunction             = plamn::initializer::InitFunction<dimension>;
+    using InputFunction             = plamn::initializer::InitFunction;
 
     MaxwellianParticleInitializer(
         InputFunction density, std::array<InputFunction, 3> const& bulkVelocity,
@@ -175,22 +175,21 @@ private:
 class MaxwellianInitFunctions
 {
 public:
-    template<typename FunctionArray, typename... Coords>
+    template<typename FunctionArray>
     MaxwellianInitFunctions(auto& density, FunctionArray& bulkVelocity,
                             FunctionArray& thermalVelocity, FunctionArray& magneticField,
-                            auto const& basis, Coords const&... coords)
-        : _n{density(coords...)}
+                            auto const& basis, auto const& xyz)
+        : _n{density(xyz)}
 
     {
-        static_assert(sizeof...(coords) <= 3, "can only provide up to 3 coordinates");
         for (std::uint32_t i = 0; i < 3; i++)
         {
-            _V[i]   = bulkVelocity[i](coords...);
-            _Vth[i] = thermalVelocity[i](coords...);
+            _V[i]   = bulkVelocity[i](xyz);
+            _Vth[i] = thermalVelocity[i](xyz);
         }
         if (basis == Basis::Magnetic)
             for (std::uint32_t i = 0; i < 3; i++)
-                _B[i] = magneticField[i](coords...);
+                _B[i] = magneticField[i](xyz);
     }
 
     MKN_KUL_FN_SIG_RET std::array<double const*, 3> B() const { return ptrs(_B); }
@@ -223,7 +222,7 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
 
     auto const cells = coordinate_vectors(
         layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
-    auto const n = std::apply([&](auto const&... c) { return density_(c...); }, cells.spans());
+    auto const n = density_(cells.spans());
 
     std::size_t populated = 0;
     for (std::size_t i = 0; i < n->size(); ++i)
@@ -239,9 +238,8 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
     auto const cells = coordinate_vectors(
         layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
 
-    auto const fns = std::make_from_tuple<MaxwellianInitFunctions>(std::tuple_cat(
-        std::forward_as_tuple(density_, bulkVelocity_, thermalVelocity_, magneticField_, basis_),
-        cells.spans()));
+    auto const fns = MaxwellianInitFunctions{density_,       bulkVelocity_, thermalVelocity_,
+                                             magneticField_, basis_,        cells.spans()};
 
     auto const [density, V, Vth] = fns();
     auto const seed              = baseSeed(rngSeed_);
