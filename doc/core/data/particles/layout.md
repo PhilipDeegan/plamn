@@ -44,6 +44,14 @@ holds `Particles` of the layout without it: `without(AoSPCTS, tiled)` is `AoSPC`
 
 `layout_of(parts)` is the inverse; a combination without a preset fails to compile.
 
+## Fields
+
+A preset also says whether the fields are tiled with the particles (`tiles_fields(lm)`): the
+tiled presets above all tile their fields, each tile its own fields with overlapping ghosts
+(`GridTileSet`). A tiled preset with untiled fields would have its tiles as windows on the patch's
+fields. Field types and storage (`UsingResolver`, `PatchStorage`) and the level kernels / host
+loops choice follow `tiles_fields`, the particle containers and movers `is_tiled`.
+
 ## Resolution
 
 `detail::resolve` (particles_detail.hpp) takes the outermost mutator: a container wraps

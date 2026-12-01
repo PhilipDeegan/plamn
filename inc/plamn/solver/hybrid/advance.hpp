@@ -47,7 +47,7 @@ namespace detail
     //  per patch
     template<auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
+                 and !core::tiles_fields(opts.layout_mode))
     void compute_moments_level(auto& level)
     {
         using T           = double;
@@ -95,7 +95,8 @@ namespace detail
         velocity.transform([] DAMN_ALL(T & v, T const r) { v = v / r; }, mass_density_3);
     }
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+        requires(opts.alloc_mode == damn::AllocatorMode::CPU
+                 or core::tiles_fields(opts.layout_mode))
     void compute_moments_level(auto& level)
     {
         level.per_patch_threaded([](auto& patch) { patch.ions.update(); });
@@ -139,7 +140,7 @@ namespace detail
     //  model's closure, pressure_level)
     template<auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
+                 and !core::tiles_fields(opts.layout_mode))
     void electrons_level(auto& level)
     {
         auto const item_of
@@ -152,7 +153,8 @@ namespace detail
         std::decay_t<decltype(std::declval<Patch_t&>().electrons())>::run_velocity_gpu(items);
     }
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+        requires(opts.alloc_mode == damn::AllocatorMode::CPU
+                 or core::tiles_fields(opts.layout_mode))
     void electrons_level(auto& level)
     {
         level.per_patch_threaded([&](auto& patch) { patch.electrons().update(patch.layout); });
@@ -162,7 +164,7 @@ namespace detail
     //  item list kept; host memory or tiled fields per patch
     template<auto B_to, auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
+                 and !core::tiles_fields(opts.layout_mode))
     void faraday_level(auto& level, auto const& E_of, double const dt)
     {
         auto const item_of = [&](auto& patch) {
@@ -177,7 +179,8 @@ namespace detail
         core::FaradayTransformer::run_gpu(items, dt);
     }
     template<auto B_to, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+        requires(opts.alloc_mode == damn::AllocatorMode::CPU
+                 or core::tiles_fields(opts.layout_mode))
     void faraday_level(auto& level, auto const& E_of, double const dt)
     {
         level.per_patch_threaded([&](auto& patch) {
@@ -190,7 +193,7 @@ namespace detail
     //  own tiles path)
     template<auto electromag, auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
+                 and !core::tiles_fields(opts.layout_mode))
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
         core::OhmTransformer const ohm{*model.ohm};
@@ -209,7 +212,8 @@ namespace detail
     }
     // host memory, or tiled fields (the transformer's tiles path): per patch
     template<auto electromag, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+        requires(opts.alloc_mode == damn::AllocatorMode::CPU
+                 or core::tiles_fields(opts.layout_mode))
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
         level.per_patch_threaded([&](auto& patch) {
