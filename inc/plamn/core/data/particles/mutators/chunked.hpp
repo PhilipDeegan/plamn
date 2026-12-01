@@ -154,6 +154,8 @@ public:
     auto cell_range(auto const& cell) const
     {
         DAMN_ASSERT(self().sorted());
+        if (self().size() == 0) // empty_chunks: the chunk arrays not read
+            return std::pair<std::size_t, std::size_t>{0, 0};
         auto const c = Chunks<dim>::flat(shell(), cell);
         return std::pair<std::size_t, std::size_t>{self().starts_[c], self().sizes_[c]};
     }
@@ -162,6 +164,8 @@ public:
     void for_each_range(box_t const& box, auto&& fn) const
     {
         DAMN_ASSERT(self().sorted());
+        if (self().size() == 0) // empty_chunks: the chunk arrays not read
+            return;
         Chunks<dim>::for_each_range(shell(), self().starts_data(), self().sizes_data(), box, fn);
     }
 
@@ -203,7 +207,7 @@ public:
     //  slack's gaps between them (weight 0 slots, dropped: gaps)
     void sort();
 
-    // every chunk empty and the array sorted, without a sort: an emptied array's (clear)
+    // the array sorted with every chunk empty, nothing written: an emptied array's (clear)
     void empty_chunks();
 
     // sorted without gaps: the particles only, in cell order (e.g. to be written out); sort()
@@ -320,6 +324,8 @@ bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
 {
     if (!self().sorted()) // appended to since: the chunks no longer bound the particles
         return false;
+    if (self().size() == 0) // empty_chunks: no gaps, the chunk arrays not read
+        return false;
     auto const shell = this->shell();
     damn::core::Point<int, dim> cell;
     for (std::size_t d = 0; d < dim; ++d)
@@ -425,6 +431,8 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
             return keep(cell);
     };
     DAMN_LOG_SCOPE(2, "SoAChunked::resettle");
+    if (self().size() == 0) // empty_chunks: nothing to resettle, the chunk arrays not read
+        return false;
     DAMN_ASSERT(self().sorted());
     // the thread's (patches resettle concurrently): moved, then overflow, used up here
     static thread_local std::vector<Particle_t> moved;    // the particles that changed cell
@@ -468,28 +476,9 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
-{
-    auto& s                 = self();
-    std::size_t const cells = this->shell().size();
-    s.starts_.resize(cells, /*copy=*/false);
-    s.sizes_.resize(cells, /*copy=*/false);
-    auto* const starts = s.starts_.data();
-    auto* const sizes  = s.sizes_.data();
-    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-    {
-        DAMN_WITH_MKN_GPU({
-            using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/true>;
-            Launcher{cells}([=] DAMN_ALL() {
-                if (auto const c = damn::kernel::idx(); c < cells)
-                    starts[c] = sizes[c] = 0;
-            });
-        });
-    }
-    else
-    {
-        std::fill(starts, starts + cells, chunk_offset_t{0});
-        std::fill(sizes, sizes + cells, chunk_offset_t{0});
-    }
+{ // the chunk arrays left as they are: an empty array's readers do not read them (size() == 0),
+  //  the next sort() writes them whole
+    auto& s           = self();
     s.crossers_valid_ = false;
     s.sorted_         = true;
     s.sorted_size_    = 0;

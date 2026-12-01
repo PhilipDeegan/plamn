@@ -60,6 +60,13 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
     auto const& p      = *r.particles;
     if (!p.sorted()) // its chunks give a cell's particles only once sorted
         throw std::runtime_error("plamn::amr::device_items: particles not sorted");
+    if (p.size() == 0) // empty_chunks: no cells (upper below lower), the chunk arrays not read
+    {
+        auto none = damn::core::Box<int, dim>{p.shell().lower, p.shell().lower};
+        for (std::size_t d = 0; d < dim; ++d)
+            none.upper[d] = none.lower[d] - 1;
+        return {none, nullptr, nullptr, {}, detail::columns_layout<dim>()};
+    }
     damn::amr::DeviceItems<dim> items{
         p.shell(), p.starts_data(), p.sizes_data(), {}, detail::columns_layout<dim>()};
     detail::columns_of<dim>(core::components(p), items.columns);

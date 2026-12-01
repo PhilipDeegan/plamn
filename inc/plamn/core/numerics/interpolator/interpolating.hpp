@@ -381,6 +381,8 @@ public:
         std::uint32_t constexpr static n_values = 4 * n_nodes; // <= 32: one value a lane
         static_assert(n_values <= 32);
 
+        if (particles.size() == 0) // empty_chunks: the chunk arrays not read
+            return;
         SoAConstSpanParticles<dim, Particles::alloc_mode> const ps{particles};
         auto const* const starts = particles.starts_data();
         auto const* const sizes  = particles.sizes_data();
