@@ -2,25 +2,23 @@
 #define PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/detail/detail.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/godunov/godunov_face.hpp"
 #include "plamn/core/numerics/godunov/hll.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cstddef>
-#include <stdexcept>
 #include <type_traits>
 
 namespace plamn::core
 {
 
-// what one tile's block needs, built on the host: plain views, copyable to the device
+// what one region (a patch, a tile) needs: plain views, device copyable
 template<typename Face_t, typename Field_t, typename VecField_t, typename Box_t>
 struct GodunovTile
 {
@@ -32,15 +30,21 @@ struct GodunovTile
     Field_t F_Etot;
     VecField_t vt;
     Field_t aL, aR, dL, dR;
-    Box_t box;
+    std::array<Box_t, 1> boxes;
+};
+// Hall's: J in, the faces' current and rho averages (jt, rhot) out besides
+template<typename Face_t, typename Field_t, typename VecField_t, typename Box_t>
+struct GodunovHallTile : GodunovTile<Face_t, Field_t, VecField_t, Box_t>
+{
+    VecField_t J, jt;
+    Field_t rhot;
 };
 
 
 // the fluxes and upwind constrained transport inputs of every face of direction dir, from the
 //  primitive fields: GodunovFace per face on the domain box of the direction's face quantity,
-//  grown by the reconstruction's ghosts in the transverse directions
-//  untiled: the patch's fields, or one tile's views (on_tile)
-//  tiled:   every tile of the patch, CPU tile by tile, GPU one launch with a block per tile
+//  grown by the reconstruction's ghosts in the transverse directions; where and how it runs:
+//  field_transform.hpp
 template<typename Reconstruction, typename Riemann = RusanovRiemann>
 class GodunovTransformer
 {
@@ -69,21 +73,8 @@ public:
                     Field const& P, Field& F_rho, VecField& F_rhoV, Field& F_Etot, VecField& vt,
                     Field& aL, Field& aR, Field& dL, Field& dR) const
     {
-        if constexpr (not is_field_tile_set_v<Field>)
-            // captureless kernel: the fields and the face travel as arguments, device-copyable
-            eval_on_box(
-                F_rho, box_for<dir>(layout, F_rho),
-                [] DAMN_ALL(auto const& ijk, auto const& face, auto const& rho_, auto const& V_,
-                            auto const& B_, auto const& P_, auto&... out) {
-                    Face_t::store(ijk, face.template operator()<dir>(ijk, rho_, V_, B_, P_),
-                                  out...);
-                },
-                face_, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR);
-        else if constexpr (Field::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-            on_tiles_gpu_<dir>(rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR);
-        else
-            for (std::size_t ti = 0; ti < tile_count(F_rho); ++ti)
-                on_tile<dir>(ti, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR);
+        field_transform::on_patch(Dir<dir>{face_}, layout, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt,
+                                  aL, aR, dL, dR);
     }
 
     // Hall: as operator(), J in, the faces' current and rho averages (jt, rhot) out for the
@@ -95,90 +86,74 @@ public:
               Field& rhot) const
     {
         static_assert(not is_field_tile_set_v<Field>, "plamn: Hall MHD on tiles: not yet");
-        eval_on_box(
-            F_rho, box_for<dir>(layout, F_rho),
-            [] DAMN_ALL(auto const& ijk, auto const& face, auto const& rho_, auto const& V_,
-                        auto const& B_, auto const& P_, auto const& J_, auto& jt_, auto& rhot_,
-                        auto&... out) {
-                auto const r = face.template hall<dir>(ijk, rho_, V_, B_, P_, J_);
-                Face_t::store(ijk, r, out...);
-                Face_t::store_hall(ijk, r, jt_, rhot_);
-            },
-            face_, rho, V, B, P, J, jt, rhot, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR);
+        field_transform::on_patch(HallDir<dir>{face_}, layout, rho, V, B, P, F_rho, F_rhoV, F_Etot,
+                                  vt, aL, aR, dL, dR, J, jt, rhot);
     }
 
     template<std::size_t dir>
-    void on_tile(std::size_t const tile_idx, auto const& rho, auto const& V, auto const& B,
-                 auto const& P, auto& F_rho, auto& F_rhoV, auto& F_Etot, auto& vt, auto& aL,
-                 auto& aR, auto& dL, auto& dR) const
+    void on_tile(std::size_t const ti, auto const& rho, auto const& V, auto const& B, auto const& P,
+                 auto& F_rho, auto& F_rhoV, auto& F_Etot, auto& vt, auto& aL, auto& aR, auto& dL,
+                 auto& dR) const
     {
-        tile_exec_with_layout_at(
-            tile_idx,
-            [&](auto& layout, auto const& rho_t, auto const& V_t, auto const& B_t, auto const& P_t,
-                auto F_rho_t, auto F_rhoV_t, auto F_Etot_t, auto vt_t, auto aL_t, auto aR_t,
-                auto dL_t, auto dR_t) {
-                (*this).template operator()<dir>(layout, rho_t, V_t, B_t, P_t, F_rho_t, F_rhoV_t,
-                                                 F_Etot_t, vt_t, aL_t, aR_t, dL_t, dR_t);
-            },
-            rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR);
+        field_transform::on_tile(Dir<dir>{face_}, ti, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL,
+                                 aR, dL, dR);
     }
 
 private:
-    // block per tile, block threads stride the tile's face box
-    //  waits for the launch before returning: the per tile items live in this scope
-    template<std::size_t dir, typename Field, typename VecField>
-    void on_tiles_gpu_([[maybe_unused]] Field const& rho, [[maybe_unused]] VecField const& V,
-                       [[maybe_unused]] VecField const& B, [[maybe_unused]] Field const& P,
-                       [[maybe_unused]] Field& F_rho, [[maybe_unused]] VecField& F_rhoV,
-                       [[maybe_unused]] Field& F_Etot, [[maybe_unused]] VecField& vt,
-                       [[maybe_unused]] Field& aL, [[maybe_unused]] Field& aR,
-                       [[maybe_unused]] Field& dL, [[maybe_unused]] Field& dR) const
+    // the faces of direction dir
+    template<std::size_t dir>
+    struct Dir
     {
-#if DAMN_HAVE_GPU
-        using Launcher = damn::core::gpu::TileLauncher</*sync=*/true>;
+        Face_t face;
 
-        auto const make_item = [&](std::size_t const ti) {
-            auto const F_rho_t = tile_at(F_rho, ti);
-            auto const box     = box_for<dir>(F_rho[ti].layout(), F_rho_t);
-            using Item_t
-                = GodunovTile<Face_t, std::decay_t<decltype(F_rho_t)>,
-                              std::decay_t<decltype(tile_at(V, ti))>, std::decay_t<decltype(box)>>;
-            return Item_t{face_,
-                          tile_at(rho, ti),
-                          tile_at(V, ti),
-                          tile_at(B, ti),
-                          tile_at(P, ti),
-                          F_rho_t,
-                          tile_at(F_rhoV, ti),
-                          tile_at(F_Etot, ti),
-                          tile_at(vt, ti),
-                          tile_at(aL, ti),
-                          tile_at(aR, ti),
-                          tile_at(dL, ti),
-                          tile_at(dR, ti),
-                          box};
-        };
-        using Item_t = decltype(make_item(0));
+        template<typename F_t, typename V_t, typename Fo_t, typename Vo_t>
+        auto item(auto const& layout, F_t const& rho, V_t const& V, V_t const& B, F_t const& P,
+                  Fo_t const& F_rho, Vo_t const& F_rhoV, Fo_t const& F_Etot, Vo_t const& vt,
+                  Fo_t const& aL, Fo_t const& aR, Fo_t const& dL, Fo_t const& dR) const
+        {
+            auto const box = box_for<dir>(layout, F_rho);
+            return GodunovTile<Face_t, Fo_t, Vo_t, std::decay_t<decltype(box)>>{
+                face, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR, {box}};
+        }
 
-        auto const n_tiles = tile_count(F_rho);
-        static thread_local damn::core::gpu::Vec_t<Item_t> items; // kept between launches
-        items.clear();
-        items.reserve(n_tiles);
-        for (std::size_t ti = 0; ti < n_tiles; ++ti)
-            items.emplace_back(make_item(ti));
-        auto* const ip = items.data();
-
-        Launcher{n_tiles}([=] DAMN_ALL() mutable {
-            auto& it = ip[Launcher::tile_idx()];
-            Launcher::for_each_point(it.box, [&](auto const& ijk) {
+        static void kernel(auto&& run)
+        {
+            run([] DAMN_ALL(auto& it, auto const, auto const& ijk) {
                 Face_t::store(ijk, it.face.template operator()<dir>(ijk, it.rho, it.V, it.B, it.P),
                               it.F_rho, it.F_rhoV, it.F_Etot, it.vt, it.aL, it.aR, it.dL, it.dR);
             });
-        });
-#else
-        throw std::runtime_error("GodunovTransformer: GPU_UNIFIED tiles need a GPU build");
-#endif
-    }
+        }
+    };
+
+    template<std::size_t dir>
+    struct HallDir
+    {
+        Face_t face;
+
+        template<typename F_t, typename V_t, typename Fo_t, typename Vo_t>
+        auto item(auto const& layout, F_t const& rho, V_t const& V, V_t const& B, F_t const& P,
+                  Fo_t const& F_rho, Vo_t const& F_rhoV, Fo_t const& F_Etot, Vo_t const& vt,
+                  Fo_t const& aL, Fo_t const& aR, Fo_t const& dL, Fo_t const& dR, V_t const& J,
+                  Vo_t const& jt, Fo_t const& rhot) const
+        {
+            auto const box = box_for<dir>(layout, F_rho);
+            using Item_t   = GodunovHallTile<Face_t, Fo_t, Vo_t, std::decay_t<decltype(box)>>;
+            return Item_t{{face, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL, aR, dL, dR, {box}},
+                          J,
+                          jt,
+                          rhot};
+        }
+
+        static void kernel(auto&& run)
+        {
+            run([] DAMN_ALL(auto& it, auto const, auto const& ijk) {
+                auto const r = it.face.template hall<dir>(ijk, it.rho, it.V, it.B, it.P, it.J);
+                Face_t::store(ijk, r, it.F_rho, it.F_rhoV, it.F_Etot, it.vt, it.aL, it.aR, it.dL,
+                              it.dR);
+                Face_t::store_hall(ijk, r, it.jt, it.rhot);
+            });
+        }
+    };
 
     Face_t face_;
 };
