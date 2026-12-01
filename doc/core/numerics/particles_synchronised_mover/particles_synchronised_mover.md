@@ -1,9 +1,15 @@
 # Particles synchronised mover
 
-`inc/plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp` (with its
-definitions in `particles_synchronised_mover_def.hpp`) pushes a level's ion populations, places
-the pushed particles in their arrays (domain, patch ghosts, level ghosts) and deposits their
-moments.
+`inc/plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp` pushes a
+level's ion populations, places the pushed particles in their arrays (domain, patch ghosts, level
+ghosts) and deposits their moments. Its parts:
+
+| Files | What |
+|---|---|
+| `particles_synchronised_mover_def.hpp` | `MoveSpec`, `UpdaterMode`, the boxings |
+| `movers/` | the movers (below), what they share in `def_movers.hpp` |
+| `moving/` | the push of a level's patches per layout (`MultiBoris`): `moving/particles_moving.md` |
+| `syncing/` | placing the particles after an in place push (below): `def_syncing.hpp` (the generic way), `chunked_syncing.hpp`, `tiled_syncing.hpp`, `soa_chunked_syncing_mkn.hpp` (on the device) |
 
 ## What a mover call does: MoveSpec
 
@@ -92,9 +98,9 @@ level ghost particles.
 
 | Mover | For |
 |---|---|
-| `ParticlesSynchronisedMover` | one patch's ions and fields, given directly (AoSMapped) |
-| `ParallelParticlesSynchronisedMover` | every patch of a level in parallel through a model accessor; tiled layouts, a task per tile |
-| `FlatParallelParticlesSynchronisedMover` | the same for untiled layouts: a patch is the unit of work |
-| `mkn_xyz::ParallelParticlesSynchronisedMover` | unified memory layouts, tiled or not: the steps dispatched with mkn.gpu's `ThreadedStreamLauncher` (one host thread and stream per patch), GPU deposit kernels |
+| `ParticlesSynchronisedMover` (`movers/aos_mapped_mover.hpp`) | one patch's ions and fields, given directly (AoSMapped) |
+| `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | every patch of a level in parallel through a model accessor; tiled layouts, a task per tile |
+| `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | the same for untiled layouts: a patch is the unit of work |
+| `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | unified memory layouts, tiled or not: the steps dispatched with mkn.gpu's `ThreadedStreamLauncher` (one host thread and stream per patch), GPU deposit kernels |
 
 `ParticlesSynchronisedMoverFor_t` picks one per particle layout.
