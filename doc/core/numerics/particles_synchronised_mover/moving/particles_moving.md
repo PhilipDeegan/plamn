@@ -40,7 +40,7 @@ in `multi_boris_mkn.hpp` (mkn.gpu builds).
 
 | Layout | Backend |
 |---|---|
-| AoSPCTS | tiled: an AoS per cell per tile. The GPU COPY goes through `move_rest`: only flat tiles have a push and deposit GPU kernel |
+| AoSPCTS | tiled: an AoS per cell per tile. The GPU COPY is pushed and deposited on the host (`move_cpu_copy`, after the patch stream's prior work): only flat tiles have a push and deposit GPU kernel |
 | AoSCMTS | tiled: flat, cell-mapped |
 | AoSTS, AoSMapped | tiled: flat |
 | AoS | untiled and untracked: leavers are partitioned out after the push (`post_move_sync`). On GPU_UNIFIED SoA, REF and COPY run on the device, a thread per particle, with global atomics |

@@ -4,52 +4,24 @@
 // SoAChunked in unified memory: the sync on the device, a kernel per array:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/particles/exporting/particles_exporting.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/def.hpp"
-#include "plamn/core/errors.hpp"
-#include "plamn/core/numerics/boundary_condition/boundary_condition.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
-#include "plamn/core/numerics/interpolator/interpolator.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
-#include "plamn/core/numerics/pusher/boris.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
-#include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "damn/core/geometry/range.hpp"
-#include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
 
 #include "mkn/gpu.hpp"
-#include "phlop/timing/scope.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <iterator>
-#include <optional>
 #include <stdexcept>
-#include <string>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
 
 namespace plamn::core
 {
@@ -113,14 +85,14 @@ namespace detail
         {
             auto const c = core::components(particles);
             ColumnPointers p{};
-            p.weight = &c.weight[0];
+            p.weight = c.weight.data(); // data(): an empty array's spans hold null
             for (std::size_t d = 0; d < dim; ++d)
             {
-                p.iCell[d] = &c.iCell[d][0];
-                p.delta[d] = &c.delta[d][0];
+                p.iCell[d] = c.iCell[d].data();
+                p.delta[d] = c.delta[d].data();
             }
             for (std::size_t d = 0; d < 3; ++d)
-                p.v[d] = &c.v[d][0];
+                p.v[d] = c.v[d].data();
             return p;
         }
 

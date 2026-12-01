@@ -4,60 +4,37 @@
 // MultiBorisBackend<SoAChunked>: batched in phases on the host:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-#include "plamn/core/data/electromag/electromag.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/storage/soa.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
-#include "plamn/core/def.hpp"
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
-#include "plamn/core/numerics/interpolator/interpolator.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/aos_moving.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
-#include "plamn/core/numerics/pusher/boris.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/thread_pool.hpp"
-#include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "damn/core/memory/span.hpp"
 
-#include "mkn/gpu.hpp"
-#include "mkn/kul/env.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
-#include "mkn/kul/span.hpp" // after damn: device functions (MKN_KUL_FN_SIG_ALL)
 #include "mkn/kul/throw.hpp"
+
+namespace plamn::core::boris
+{
+struct MoveTwoCellException;
+} // namespace plamn::core::boris
 
 #if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
 #include "plamn/core/data/particles/aos_transpose.hpp"
 #endif
 
-#include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
-#include <cstdint>
 #include <cstdlib>
-#include <initializer_list>
-#include <memory>
-#include <numeric>
-#include <stdexcept>
-#include <string>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
 
 namespace plamn::core
 {
+template<LayoutMode layout, typename ModelAccessor, typename Interpolator>
+struct MultiBorisBackend;
 
 template<typename ModelAccessor, typename Interpolator>
 struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
@@ -156,7 +133,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         auto& D = particles.delta();
         auto& V = particles.v();
 
-        double w[lanes], d[dim][lanes], v[3][lanes], E[3][lanes], B[3][lanes];
+        // E, B zeroed: the lanes not interpolated are read (and masked) all the same
+        double w[lanes], d[dim][lanes], v[3][lanes], E[3][lanes]{}, B[3][lanes]{};
         int c[dim][lanes];
         bool live[lanes], accel[lanes];
 
@@ -175,7 +153,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                     bad_v          = b ? v[k][l] : bad_v;
                     double const f = std::floor(x);
                     d[k][l]        = x - f;
-                    c[k][l]        = static_cast<int>(f + c[k][l]);
+                    // over the limit (thrown below, or a lane not stepped): no int conversion
+                    c[k][l] = std::abs(x) > limit ? c[k][l] : static_cast<int>(f + c[k][l]);
                 }
             if (over) [[unlikely]]
                 mkn::kul::throw_exception<boris::MoveTwoCellException>(bad_x, bad_v);

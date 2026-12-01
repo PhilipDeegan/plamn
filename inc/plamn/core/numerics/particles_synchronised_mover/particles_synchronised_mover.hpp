@@ -9,10 +9,9 @@
 #include "plamn/core/numerics/particles_synchronised_mover/movers/aos_mapped_mover.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/movers/flat_mover.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover.hpp" // IWYU pragma: export
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/particles_syncing.hpp" // IWYU pragma: export
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
 #if DAMN_HAVE_MKN_GPU
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover_mkn.hpp" // IWYU pragma: export

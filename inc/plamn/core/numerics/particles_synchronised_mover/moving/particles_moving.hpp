@@ -11,7 +11,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_moving.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/tiled_moving.hpp" // IWYU pragma: export
 
-#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #if DAMN_HAVE_MKN_GPU
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/multi_boris_mkn.hpp" // IWYU pragma: export
 #endif
