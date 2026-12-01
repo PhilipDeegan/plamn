@@ -12,7 +12,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <tuple>
 
 namespace plamn::core
 {

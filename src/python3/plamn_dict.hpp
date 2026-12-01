@@ -9,6 +9,7 @@
 
 #include "damn/core/memory/span.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/span.hpp"
 
 #include <nanobind/nanobind.h>
@@ -51,7 +52,8 @@ inline nb::tuple arguments(initializer::Coordinates const xyz, std::optional<dou
     auto const n = xyz.size() + (t ? 1 : 0);
     auto args    = nb::steal<nb::tuple>(PyTuple_New(static_cast<Py_ssize_t>(n)));
     for (std::size_t i = 0; i < xyz.size(); ++i) // PyTuple_SET_ITEM steals the reference
-        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i), nb::cast(view(xyz[i])).release().ptr());
+        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i),
+                         nb::cast(view(xyz[i])).release().ptr());
     if (t)
         PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(n - 1), nb::cast(*t).release().ptr());
     return args;
@@ -130,16 +132,16 @@ struct Dict
     }
 
     // calls the init function at path at these coordinates (x[, y[, z]]), for tests
-    std::vector<double> eval(std::string const& path,
-                             std::vector<std::vector<double>> const& xyz) const
+    MKN_KUL_FN_SIG_RET std::vector<double> eval(std::string const& path,
+                                                std::vector<std::vector<double>> const& xyz) const
     {
         return values_(get<InitFunction>(path)(coordinates_(xyz)));
     }
 
     // calls the space time function at path at these coordinates and t, for tests
-    std::vector<double> eval_space_time(std::string const& path,
-                                        std::vector<std::vector<double>> const& xyz,
-                                        double const t) const
+    MKN_KUL_FN_SIG_RET std::vector<double>
+    eval_space_time(std::string const& path, std::vector<std::vector<double>> const& xyz,
+                    double const t) const
     {
         return values_(get<initializer::SpaceTimeFunction>(path)(coordinates_(xyz), t));
     }
@@ -170,6 +172,7 @@ private:
     coordinates_(std::vector<std::vector<double>> const& xyz)
     {
         std::vector<initializer::Coordinate> out;
+        out.reserve(xyz.size());
         for (auto const& x : xyz)
             out.emplace_back(x.data(), x.size());
         return out;
