@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -51,10 +52,22 @@ using SpaceTimeFunction = std::function<FunctionResult(Coordinates, double)>;
 
 // a C++ function of x[, y[, z]] (dim coordinates), of x[, y[, z]], t: as an InitFunction, a
 //  SpaceTimeFunction
+namespace detail
+{
+    // a function of dim coordinates called with another count: no type carries it any more
+    inline void check_dimension(Coordinates const xyz, std::size_t const dim)
+    {
+        if (xyz.size() != dim)
+            throw std::runtime_error("plamn: a function of " + std::to_string(dim)
+                                     + " coordinates called with " + std::to_string(xyz.size()));
+    }
+} // namespace detail
+
 template<std::size_t dim>
 InitFunction init_function(auto f)
 {
     return [f = std::move(f)](Coordinates const xyz) {
+        detail::check_dimension(xyz, dim);
         return [&]<std::size_t... i>(std::index_sequence<i...>) {
             return f(xyz[i]...);
         }(std::make_index_sequence<dim>{});
@@ -64,6 +77,7 @@ template<std::size_t dim>
 SpaceTimeFunction space_time_function(auto f)
 {
     return [f = std::move(f)](Coordinates const xyz, double const t) {
+        detail::check_dimension(xyz, dim);
         return [&]<std::size_t... i>(std::index_sequence<i...>) {
             return f(xyz[i]..., t);
         }(std::make_index_sequence<dim>{});
