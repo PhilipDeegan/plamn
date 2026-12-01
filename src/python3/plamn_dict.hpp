@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -44,12 +45,15 @@ inline auto values_of(nb::object const& returned)
         std::vector<double>(values.data(), values.data() + values.shape(0)));
 }
 
-// the coordinates as python arguments: numpy views, x[, y[, z]]
-inline nb::list views(initializer::Coordinates const xyz)
+// the coordinates as python arguments: numpy views, x[, y[, z]], then t if given
+inline nb::tuple arguments(initializer::Coordinates const xyz, std::optional<double> const t = {})
 {
-    nb::list args;
-    for (auto const& x : xyz)
-        args.append(view(x));
+    auto const n = xyz.size() + (t ? 1 : 0);
+    auto args    = nb::steal<nb::tuple>(PyTuple_New(static_cast<Py_ssize_t>(n)));
+    for (std::size_t i = 0; i < xyz.size(); ++i) // PyTuple_SET_ITEM steals the reference
+        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i), nb::cast(view(xyz[i])).release().ptr());
+    if (t)
+        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(n - 1), nb::cast(*t).release().ptr());
     return args;
 }
 
@@ -59,7 +63,7 @@ inline InitFunction init_function(nb::callable fn)
 {
     return [fn = std::move(fn)](initializer::Coordinates const xyz) {
         nb::gil_scoped_acquire gil;
-        return values_of(fn(*nb::tuple(views(xyz))));
+        return values_of(fn(*arguments(xyz)));
     };
 }
 
@@ -68,9 +72,7 @@ inline initializer::SpaceTimeFunction space_time_function(nb::callable fn)
 {
     return [fn = std::move(fn)](initializer::Coordinates const xyz, double const t) {
         nb::gil_scoped_acquire gil;
-        auto args = views(xyz);
-        args.append(t);
-        return values_of(fn(*nb::tuple(args)));
+        return values_of(fn(*arguments(xyz, t)));
     };
 }
 
