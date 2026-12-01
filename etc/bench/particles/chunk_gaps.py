@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """SoAChunked's gaps (mutators/chunked/soa.hpp) against a sort on every change of cell:
 harris 2D or 3D (the comparison ladder's, etc/compare/phare/cases.py: tagging, 3 levels), no
-diagnostics, one process (one rank, one thread) per run, each slack (PLAMN_CHUNK_SLACK, 0: no
-gaps, the post push sync and the exchange sort each time) in turn, repeated. --vbulk: the
-protons drift along x (about along B: little v x B), every particle's cell changing the same way
+diagnostics, one process (one rank, one thread) per run, each over-allocation fraction in turn
+(PLAMN_OVER_ALLOC: the gaps, a fraction of the border cells' particles; 0: no gaps, the post push
+sync and the exchange sort each time), repeated. --vbulk: the protons drift along x (about along
+B: little v x B), every particle's cell changing the same way
 
   PYTHONPATH=.:<pyphare> python3 etc/bench/particles/chunk_gaps.py \\
       [--case harris_2d|harris_3d] [--vbulk 0] [--steps 20] [--ppc 100] \\
@@ -97,7 +98,7 @@ def scope_times(path):
 def run(slack, args):
     with tempfile.TemporaryDirectory() as tmp:
         paths = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(":") if p]
-        env = dict(os.environ, PLAMN_CHUNK_SLACK=str(slack), PHARE_SCOPE_TIMING="1",
+        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PHARE_SCOPE_TIMING="1",
                    PYTHONPATH=":".join([str(ROOT)] + paths))  # run in tmp
         env.pop("PHARE_THREAD_POOLS", None)
         env.pop("PHARE_THREADS_PER_POOL", None)

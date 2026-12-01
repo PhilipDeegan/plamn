@@ -14,6 +14,7 @@
 #include "mkn/kul/string.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <string_view>
 
@@ -23,17 +24,43 @@ template<auto src_layout_mde, auto src_alloc_mde, auto dst_layout_mde, auto dst_
 struct ParticlesAppender;
 
 
+// arrival room: particles_def.hpp's default_over_alloc
+
+// the cells on the outer layer of box: a box 2 cells or less wide in some direction has no
+//  interior, all its cells count
+MKN_KUL_FN_SIG_RET std::size_t border_cells(auto const& box)
+{
+    std::size_t all = 1, interior = 1;
+    for (auto const n : box.shape())
+    {
+        all *= static_cast<std::size_t>(n);
+        interior *= n > 2 ? static_cast<std::size_t>(n - 2) : 0;
+    }
+    return all - interior;
+}
+
+MKN_KUL_FN_SIG_RET std::size_t arrival_room(auto const& box, std::size_t const ppc,
+                                            double const over_alloc)
+{
+    assert(over_alloc >= 0);
+    return static_cast<std::size_t>(
+        std::ceil(static_cast<double>(border_cells(box) * ppc) * over_alloc));
+}
+
 // one box at a time, no domain / ghost distinction: overlapping boxes over several calls
-//  over-reserve the overlap
+//  over-reserve the overlap; with each region's arrival room
 template<typename Dst, typename Box_t>
-void reserve(Dst& dst, Box_t const& box, std::size_t const& ppc)
+void reserve(Dst& dst, Box_t const& box, std::size_t const& ppc,
+             double const over_alloc = over_alloc_fraction())
 {
     using enum LayoutMode;
+    // a cell's storage: the cell its own border
+    auto const per_cell = ppc + arrival_room(Box_t{box.lower, box.lower}, ppc, over_alloc);
 
     if constexpr (Dst::layout_mode == AoSPC)
     {
         // its cells span the whole ghost box
-        for_each_point(box, [&](auto const& bix) { dst(dst.local_cell(*bix)).reserve(ppc); });
+        for_each_point(box, [&](auto const& bix) { dst(dst.local_cell(*bix)).reserve(per_cell); });
     }
     else if constexpr (Dst::layout_mode == AoSPCTS)
     {
@@ -42,18 +69,19 @@ void reserve(Dst& dst, Box_t const& box, std::size_t const& ppc)
         for (auto& tile : dst())
             if (auto const overlap = box * tile)
                 damn::core::for_each_point(tile().local_box(*overlap),
-                               [&](auto const& bix) { tile()(bix).reserve(ppc); });
+                                           [&](auto const& bix) { tile()(bix).reserve(per_cell); });
     }
     else if constexpr (is_tiled(Dst::layout_mode))
     {
         // box * tile misses the clamp-owned ghost cells outside a tile's box: reserve is a hint
         for (auto& tile : dst())
             if (auto const overlap = box * tile)
-                tile().reserve(tile().size() + ppc * overlap->size());
+                tile().reserve(tile().size() + ppc * overlap->size()
+                               + arrival_room(*overlap, ppc, over_alloc));
     }
     else
     {
-        dst.reserve(ppc * box.size());
+        dst.reserve(ppc * box.size() + arrival_room(box, ppc, over_alloc));
     }
 }
 

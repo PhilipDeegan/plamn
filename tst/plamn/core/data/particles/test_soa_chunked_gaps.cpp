@@ -6,6 +6,7 @@
 // ids of exactly the particles in its cell (a reference id -> cell), real particles only (weight
 // > 0) in chunks, gaps (weight 0) everywhere else, chunks in cell order without overlaps
 
+#include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/plamn_core.hpp"
@@ -69,8 +70,12 @@ struct GapsTest : public ::testing::Test
     std::map<double, Cell_t> where; // id -> cell
     std::mt19937 rng{1234};         // NOLINT(bugprone-random-generator-seed): reproducible
 
+    // slack: the gaps, a fraction of all the particles (as these tests count them), turned into
+    //  the arrival room's fraction of the border cells' particles (set_slack)
     Chunked_t make(double const slack, double const border = 3)
     {
+        double const all       = static_cast<double>(box.size() * ppc);
+        double const on_border = static_cast<double>(border_cells(box) * ppc);
         auto ps = make_particles<Chunked_t>(layout);
         damn::core::for_each_point(box, [&](auto const& point) {
             for (std::size_t k = 0; k < ppc; ++k)
@@ -87,7 +92,7 @@ struct GapsTest : public ::testing::Test
                 ps.push_back(p);
             }
         });
-        ps.set_slack(slack, box, border);
+        ps.set_slack(slack * all / on_border, box, border);
         ps.sort();
         return ps;
     }

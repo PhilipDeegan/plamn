@@ -19,10 +19,10 @@ void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::
 {
     // refine streams in small chunks on top of reserve_flat's average case estimate: an exact
     //  reserve per chunk reallocates and copies every column each time (quadratic, and on
-    //  GPU_UNIFIED the memory pool grew to >24GB), so only grow when short, with 5% headroom
-    double constexpr static over_alloc = 1.05;
+    //  GPU_UNIFIED the memory pool grew to >24GB), so only grow when short, with headroom
     if (auto const needed = dst.size() + end - start; needed > dst.capacity())
-        dst.reserve(static_cast<std::size_t>(needed * over_alloc));
+        dst.reserve(
+            static_cast<std::size_t>(static_cast<double>(needed) * (1 + default_over_alloc)));
     for (std::size_t i = start; i < end; ++i)
         if constexpr (is_soa(Src::layout_mode)) // columns: a copy, no particle reference
             dst.emplace_back(src.copy(i));

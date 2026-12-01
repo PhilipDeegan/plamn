@@ -9,6 +9,7 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include "mkn/kul/env.hpp"
 #include "mkn/kul/std/array.hpp"
 
 #include <algorithm>
@@ -29,6 +30,18 @@ class Point;
 
 namespace plamn::core
 {
+// room for the particles arriving later, without growing the storage: a fraction (over_alloc) of
+//  the particles of the border cells of the storage's region (a patch's, a tile's, a cell's), where
+//  arrivals land; each layout places it its own way (flat: capacity, SoAChunked: gaps)
+double constexpr default_over_alloc = .05;
+
+// the run's: PLAMN_OVER_ALLOC, else default_over_alloc (read once)
+inline double over_alloc_fraction()
+{
+    static double const fraction = mkn::kul::env::get_as("PLAMN_OVER_ALLOC", default_over_alloc);
+    return fraction;
+}
+
 
 // particle columns' memory: on the device not constructed (kernels write every value), on the host
 //  aligned in AVX builds (the vectorised pushes' loads)

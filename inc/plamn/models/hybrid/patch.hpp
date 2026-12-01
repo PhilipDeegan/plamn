@@ -192,11 +192,10 @@ struct HybridPatch
             if constexpr (core::is_chunked(Particles_t::layout_mode)
                           and Particles_t::alloc_mode == damn::AllocatorMode::CPU)
             { // the domain's chunks with gaps between them (mutators/chunked.hpp): changes
-              //  of cell without a sort (PLAMN_CHUNK_SLACK, a fraction of the particles,
-              //  PLAMN_CHUNK_BORDER, the border cells' weight to 1 inside)
-                static double const slack  = mkn::kul::env::get_as("PLAMN_CHUNK_SLACK", .1);
+              //  of cell without a sort, the gaps the arrival room (core::over_alloc_fraction,
+              //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
                 static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-                domain.set_slack(slack, layout.cells, border);
+                domain.set_slack(core::over_alloc_fraction(), layout.cells, border);
             }
             bind(F, flux); // M: over scratch grids when computed (simulator_computed.hpp)
             pd.setBuffer(&density);

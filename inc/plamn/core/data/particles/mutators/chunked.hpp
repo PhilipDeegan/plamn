@@ -112,8 +112,9 @@ struct ChunkState
     // gaps between the chunks (set_slack): 0, none, a sort on every change of cell
     MKN_KUL_FN_SIG_RET bool has_slack() const { return slack_ > 0; }
 
-    // sort()'s gaps: slack (a fraction of the particles) over domain's cells (the patch's: box()
-    //  is the cell map's, larger), its border cells weighted border to 1 inside
+    // sort()'s gaps: the arrival room (over_alloc, a fraction of the particles of domain's border
+    //  cells: particles_def.hpp) spread over domain's cells (the patch's: box() is the cell
+    //  map's, larger), its border cells weighted border to 1 inside
     void set_slack(double const fraction, box_t const& domain, double const border = 3)
     {
         slack_         = fraction;
@@ -561,15 +562,27 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     for (std::size_t i = 0; i < n; ++i)
         count(i);
 
-    // 2. the gaps (the slack over the box's cells, border cells weighted), the chunks' starts
-    std::size_t particles = 0;
-    for (std::size_t c = 0; c < cells; ++c)
-        particles += sizes[c];
+    // 2. the gaps (the slack: a fraction of the domain's border cells' particles, over the box's
+    //  cells, border cells weighted), the chunks' starts
+    auto const box     = s.slack_domain_;
+    auto const on_edge = [&](auto const& cell) {
+        if (!isIn(damn::core::Point<int, dim>{cell}, box))
+            return false;
+        for (std::size_t d = 0; d < dim; ++d)
+            if (cell[d] == box.lower[d] or cell[d] == box.upper[d])
+                return true;
+        return false;
+    };
+    std::size_t border_particles = 0;
+    if (s.slack_ > 0)
+        for (std::size_t c = 0; c < cells; ++c)
+            if (on_edge(cell_of_(c)))
+                border_particles += sizes[c];
     auto* const gaps = s.gaps_.data();
     std::fill(gaps, gaps + cells, chunk_offset_t{0});
-    if (auto const slack = static_cast<std::size_t>(s.slack_ * static_cast<double>(particles)))
+    if (auto const slack
+        = static_cast<std::size_t>(std::llround(s.slack_ * static_cast<double>(border_particles))))
     {
-        auto const box    = s.slack_domain_;
         double total      = 0;
         auto const weight = [&](auto const& cell) {
             if (!isIn(damn::core::Point<int, dim>{cell}, box))
