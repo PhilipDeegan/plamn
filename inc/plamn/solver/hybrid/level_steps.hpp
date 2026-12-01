@@ -7,6 +7,7 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 
 #include "plamn/amr/coarsen.hpp"
@@ -24,6 +25,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
