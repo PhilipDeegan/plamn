@@ -69,6 +69,9 @@ LayoutMode constexpr without(LayoutMode lm, Mutator m);
 
 
 bool constexpr is_tiled(LayoutMode lm);
+// the fields tiled with the particles' tiles (each tile its fields, ghosts overlapping); a tiled
+//  layout over untiled fields has its tiles as windows on the patch's fields
+bool constexpr tiles_fields(LayoutMode lm);
 bool constexpr is_per_cell(LayoutMode lm);
 bool constexpr is_chunked(LayoutMode lm);
 bool constexpr is_mapped(LayoutMode lm);
@@ -104,17 +107,18 @@ namespace detail
     {
         LayoutMode mode;
         LayoutParts parts;
+        bool tiled_fields = false;
     };
 
     auto constexpr static layout_presets = std::array{
         LayoutPreset{LayoutMode::AoS, {Storage::AoS, {}}},
         LayoutPreset{LayoutMode::AoSMapped, {Storage::AoS, Mutators{} | Mutator::mapped}},
-        LayoutPreset{LayoutMode::AoSCMTS, {Storage::AoS, Mutator::tiled | Mutator::mapped}},
-        LayoutPreset{LayoutMode::AoSTS, {Storage::AoS, Mutators{} | Mutator::tiled}},
+        LayoutPreset{LayoutMode::AoSCMTS, {Storage::AoS, Mutator::tiled | Mutator::mapped}, true},
+        LayoutPreset{LayoutMode::AoSTS, {Storage::AoS, Mutators{} | Mutator::tiled}, true},
         LayoutPreset{LayoutMode::AoSPC, {Storage::AoS, Mutators{} | Mutator::per_cell}},
         LayoutPreset{LayoutMode::SoA, {Storage::SoA, {}}},
-        LayoutPreset{LayoutMode::SoATS, {Storage::SoA, Mutators{} | Mutator::tiled}},
-        LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}},
+        LayoutPreset{LayoutMode::SoATS, {Storage::SoA, Mutators{} | Mutator::tiled}, true},
+        LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}, true},
         LayoutPreset{LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}},
         LayoutPreset{LayoutMode::AoS4SoAChunked, {Storage::AoS, Mutators{} | Mutator::chunked}},
     };
@@ -128,6 +132,15 @@ namespace detail
         return true;
     }
     static_assert(presets_round_trip(), "two presets with the same storage and mutators");
+
+    bool consteval tiled_fields_are_tiled()
+    {
+        for (auto const& preset : layout_presets)
+            if (preset.tiled_fields and !preset.parts.mutators.has(Mutator::tiled))
+                return false;
+        return true;
+    }
+    static_assert(tiled_fields_are_tiled(), "tiled fields without tiled particles");
 } // namespace detail
 
 
@@ -168,6 +181,13 @@ bool constexpr is_tiled(LayoutMode lm)
     return mutators_of(lm).has(Mutator::tiled);
 }
 
+bool constexpr tiles_fields(LayoutMode lm)
+{
+    for (auto const& preset : detail::layout_presets)
+        if (preset.mode == lm)
+            return preset.tiled_fields;
+    throw "LayoutMode without a preset";
+}
 bool constexpr is_per_cell(LayoutMode lm)
 {
     return mutators_of(lm).has(Mutator::per_cell);

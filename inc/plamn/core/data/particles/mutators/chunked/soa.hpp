@@ -137,11 +137,12 @@ public:
         Super::push_back(particle);
     }
 
+    // empty: every chunk empty, nothing to sort (selected from as any sorted array)
     void clear()
         requires(storage_mode == StorageMode::VECTOR)
     {
-        this->unsort();
         Super_::clear();
+        this->empty_chunks();
     }
 
     // one particle: anything with weight()/iCell()/delta()/v(), or Particle_t's arguments

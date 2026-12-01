@@ -28,6 +28,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -212,6 +213,15 @@ TEST_F(Gaps1D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
     EXPECT_EQ(gap_after(0), 4u);     // 20 * 3 / 14, rounded
     EXPECT_EQ(gap_after(4), 1u);     // its share of the running total: 1 or 2
     EXPECT_EQ(ps.size(), 200u + 20); // the slack exactly
+}
+
+// a cleared array is selected from (a regrid's patch ghosts) as any sorted one
+TEST_F(Gaps1D, aClearedArrayIsSortedAndEmpty)
+{
+    auto ps = make(.1);
+    ps.clear();
+    where.clear();
+    expect_consistent(ps, "cleared");
 }
 
 TEST_F(Gaps1D, withoutSlackChunksAreContiguous)

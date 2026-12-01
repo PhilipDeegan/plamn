@@ -52,7 +52,7 @@ struct UsingResolver
 };
 
 template<typename Layout_t, auto L_, auto A_>
-    requires(is_tiled(L_))
+    requires(tiles_fields(L_))
 struct UsingResolver<Layout_t, L_, A_>
 {
     bool static constexpr c_ordering = true;

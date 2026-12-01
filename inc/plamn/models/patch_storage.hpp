@@ -33,7 +33,7 @@ struct PatchStorage
 
     // a field's storage, over its slice: a view (untiled), a tile set over it (tiled: its tiles
     //  one after another in the slice)
-    static constexpr bool tiled = core::is_tiled(opts.layout_mode);
+    static constexpr bool tiled = core::tiles_fields(opts.layout_mode);
     using Storage_t             = std::conditional_t<tiled, Grid_t, Field_t>;
 
     // the level's sets a patch is laid out in, and its place there

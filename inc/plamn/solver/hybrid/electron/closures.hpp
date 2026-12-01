@@ -62,7 +62,7 @@ struct ClosureStage
 // isothermal: Pe = Ne Te
 template<auto opts>
     requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-             and !core::is_tiled(opts.layout_mode))
+             and !core::tiles_fields(opts.layout_mode))
 void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
 {
     auto constexpr am = opts.alloc_mode;
@@ -73,7 +73,7 @@ void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, Closu
     }).transform([Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; }, Ne);
 }
 template<auto opts>
-    requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+    requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::tiles_fields(opts.layout_mode))
 void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
 {
     level.per_patch_threaded([Te = closure.Te](auto& patch) {
@@ -148,7 +148,7 @@ namespace polytropic
     //  chunks, the item list kept), else per patch on the pool (tiled: on untiled copies)
     template<auto opts>
         requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
+                 and !core::tiles_fields(opts.layout_mode))
     void run(auto& level, bool const ghosts, auto const kernel)
     {
         using Patch_t = HybridModel<opts>::Patch_t;
@@ -171,7 +171,8 @@ namespace polytropic
             items, [=] DAMN_ALL(auto& it, auto const, auto const& p) { kernel(it, p); });
     }
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
+        requires(opts.alloc_mode == damn::AllocatorMode::CPU
+                 or core::tiles_fields(opts.layout_mode))
     void run(auto& level, bool const ghosts, auto const kernel)
     {
         level.per_patch_threaded([&](auto& patch) {
