@@ -34,3 +34,6 @@ and for memory and threads:
 - long-term cases and tools live in `etc/experiments/<area>/`, `etc/bench/`, `etc/compare/` or
   `tst/`
 - python tests have no import side effects: code runs in test cases or under `__main__`
+- includes in `.clang-format`'s groups: plamn modules in dependency order (initializer, core, amr,
+  models, diagnostic, solver, simulator), tests and benches, damn, third party, gtest, system;
+  iwyu's fixes do not keep the order, so `git clang-format` after `iwyu_fix`

@@ -6,9 +6,12 @@
 // times counted from the start (constant: start + n * dt, adaptive: a Kahan sum) so a restart of
 // the same mode and dt resumes the times bit for bit
 
-#include "damn/core/def.hpp"
 #include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
+
+#include "damn/core/def.hpp"
+
 #include "dict.hpp"
 
 #include <algorithm>

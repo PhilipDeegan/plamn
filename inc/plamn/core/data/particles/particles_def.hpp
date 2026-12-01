@@ -1,21 +1,23 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_DEF_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DEF_HPP
 
-#include "mkn/kul/std/array.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp" // IWYU pragma: export
+#include "plamn/core/def.hpp"
 
-#include <array>
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/std/array.hpp"
+
 #include <algorithm>
-#include <tuple>
-#include <cstdint>
-#include <type_traits>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 

@@ -4,31 +4,24 @@
 // Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
 // models, levels, initialization and the advance's steps: doc/simulator/simulator.md
 
-#include "damn/amr/clustering.hpp"
-#include "damn/amr/copy.hpp"
-#include "damn/amr/decompose.hpp"
-#include "damn/amr/hierarchy.hpp"
-#include "damn/amr/inter_level.hpp"
-#include "damn/amr/level_data.hpp"
-#include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
-#include "damn/amr/regrid.hpp"
-#include "damn/amr/time_refinement.hpp"
-#include "damn/amr/topology.hpp"
-#include "damn/hdf5/damn_hdf5.hpp"
-#include "damn/core/vector.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/mpi/copy.hpp"
-#include "damn/mpi/damn_mpi.hpp"
-#include "damn/mpi/inter_level.hpp"
-#include "damn/mpi/regrid.hpp"
-#include "damn/core/def/constants.hpp"
-#include "damn/core/exec/thread_pool.hpp"
-#include "damn/mpi/scope_timing.hpp"
-#include "mkn/kul/env.hpp"
-#include "mkn/kul/range.hpp"
-#include "plamn/diagnostic/vtkhdf.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/def.hpp"
+#include "plamn/core/numerics/interpolator/interpolating.hpp"
+#include "plamn/core/numerics/ohm/ohm.hpp"
+
+#include "plamn/amr/field_access.hpp"
+#include "plamn/amr/load_balancing.hpp"
+#include "plamn/amr/particle_access.hpp"
+#include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
+#include "plamn/amr/split/splitter.hpp"
+#include "plamn/amr/tagging.hpp"
+
 #include "plamn/models/hybrid/patch_view.hpp"
+#include "plamn/models/hybrid/resources.hpp"
+
+#include "plamn/diagnostic/vtkhdf.hpp"
+
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/hybrid/diagnostics.hpp"
@@ -42,40 +35,55 @@
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/stacks.hpp"
-#include "plamn/amr/load_balancing.hpp"
-#include "plamn/core/def.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/initializer/data_provider.hpp"
-#include "plamn/models/hybrid/resources.hpp"
+
 #include "plamn/simulator/coupling.hpp"
-#include "plamn/amr/field_access.hpp"
-#include "plamn/amr/particle_access.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 #include "plamn/simulator/timestepper.hpp"
-#include "plamn/amr/tagging.hpp"
-#include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
-#include "plamn/amr/split/splitter.hpp"
 
+#include "damn/amr/clustering.hpp"
+#include "damn/amr/copy.hpp"
+#include "damn/amr/decompose.hpp"
+#include "damn/amr/hierarchy.hpp"
+#include "damn/amr/inter_level.hpp"
+#include "damn/amr/level_data.hpp"
+#include "damn/amr/level_map.hpp"
+#include "damn/amr/neighbours.hpp"
+#include "damn/amr/regrid.hpp"
+#include "damn/amr/time_refinement.hpp"
+#include "damn/amr/topology.hpp"
+#include "damn/core/def/constants.hpp"
+#include "damn/core/exec/thread_pool.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/vector.hpp"
+#include "damn/hdf5/damn_hdf5.hpp"
+#include "damn/mpi/copy.hpp"
+#include "damn/mpi/damn_mpi.hpp"
+#include "damn/mpi/inter_level.hpp"
+#include "damn/mpi/regrid.hpp"
+#include "damn/mpi/scope_timing.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/range.hpp"
+
+#include <any>
 #include <array>
-#include <stdexcept>
-#include <cstdlib>
-#include <fstream>
-#include <type_traits>
-#include <set>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <format>
+#include <fstream>
 #include <functional>
-#include <tuple>
-#include <any>
 #include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <vector>
-#include <cstdint>
 
 namespace plamn::core
 {
@@ -1193,16 +1201,16 @@ private:
 } // namespace plamn
 
 // the definitions, by concern
-#include "plamn/simulator/simulator_access.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_advance.hpp"     // IWYU pragma: export
-#include "plamn/simulator/simulator_ghosts.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_levels.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_regrid.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_restarts.hpp"    // IWYU pragma: export
-#include "plamn/simulator/simulator_computed.hpp"    // IWYU pragma: export
+#include "plamn/simulator/simulator_access.hpp"        // IWYU pragma: export
+#include "plamn/simulator/simulator_advance.hpp"       // IWYU pragma: export
+#include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
 #include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
-#include "plamn/simulator/simulator_diagnostics.hpp" // IWYU pragma: export
-#include "plamn/simulator/simulator_setup.hpp"       // IWYU pragma: export
-#include "plamn/simulator/simulator_sums.hpp"        // IWYU pragma: export
+#include "plamn/simulator/simulator_diagnostics.hpp"   // IWYU pragma: export
+#include "plamn/simulator/simulator_ghosts.hpp"        // IWYU pragma: export
+#include "plamn/simulator/simulator_levels.hpp"        // IWYU pragma: export
+#include "plamn/simulator/simulator_regrid.hpp"        // IWYU pragma: export
+#include "plamn/simulator/simulator_restarts.hpp"      // IWYU pragma: export
+#include "plamn/simulator/simulator_setup.hpp"         // IWYU pragma: export
+#include "plamn/simulator/simulator_sums.hpp"          // IWYU pragma: export
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_HPP

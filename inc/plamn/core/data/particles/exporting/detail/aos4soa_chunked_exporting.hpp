@@ -6,11 +6,12 @@
 //  with the rest of src's tail. Every operation ends in a resize, which unsorts: the offsets are
 //  rebuilt by the following on_moved / on_appended
 
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/data/particles/exporting/detail/def_exporting.hpp" // IWYU pragma: keep (the primary template)
+#include "plamn/core/data/particles/particles_def.hpp"
+
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (isIn on its boxes)
 #include "damn/core/geometry/point.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/exporting/detail/def_exporting.hpp" // IWYU pragma: keep (the primary template)
+#include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
 

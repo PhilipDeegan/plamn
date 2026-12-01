@@ -5,10 +5,10 @@
 //  with it: doc/models/level_sets.md
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <cstddef>
 
 namespace plamn::models
 {

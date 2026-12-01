@@ -1,22 +1,24 @@
 #ifndef PLAMN_ELECTRONS_HPP
 #define PLAMN_ELECTRONS_HPP
 
-#include "damn/core/def/damn_config.hpp"
-#include "plamn/core/def.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/grid/detail/detail.hpp"
 #include "plamn/core/data/grid/grid_tiles.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/grid/detail/detail.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
-#include "plamn/initializer/data_provider.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_velocity_gpu)
 
 #include <array>
-#include <tuple>
 #include <cstddef>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 
 namespace plamn::core

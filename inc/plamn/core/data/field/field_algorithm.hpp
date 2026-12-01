@@ -1,32 +1,34 @@
 #ifndef PLAMN_CORE_DATA_FIELD_FIELD_ALGORITHM_HPP
 #define PLAMN_CORE_DATA_FIELD_FIELD_ALGORITHM_HPP
 
-#include "damn/core/memory/span.hpp"
-#include "mkn/kul/std/array.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "mkn/kul/constexprifier.hpp"
-#include "damn/core/data/ndarray/ndarray_view.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/field/field.hpp"
+#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/recentered_field.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
-#include "mkn/kul/for.hpp"
 
-#include <cassert>
-#include <array>
-#include <tuple>
-#include <string>
+#include "damn/core/data/ndarray/ndarray_view.hpp"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+
+#include "mkn/kul/constexprifier.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/std/array.hpp"
+
 #include <algorithm>
-#include <stdexcept>
+#include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <stdexcept>
+#include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 

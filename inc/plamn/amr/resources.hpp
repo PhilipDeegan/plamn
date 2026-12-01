@@ -3,32 +3,34 @@
 
 // plamn data as damn::amr resources, small handles made on the fly: doc/amr/resources.md
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/memory/box_span.hpp"
-#include "damn/core/memory/scratch.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/std/array.hpp"
-#include "plamn/core/data/particles/particle_components.hpp"
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/selecting/particles_selecting.hpp"
-#include "damn/core/memory/allocators.hpp"
+#include "plamn/core/def.hpp"
 
-#include <array>
-#include <cstddef>
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/box_span.hpp"
+#include "damn/core/memory/scratch.hpp"
+
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/std/array.hpp"
+
 #include <algorithm>
-#include <stdexcept>
-#include <cstdint>
-#include <vector>
-#include <cstring>
-#include <utility>
-#include <format>
+#include <array>
 #include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace plamn::core
 {

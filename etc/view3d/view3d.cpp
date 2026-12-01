@@ -2,7 +2,6 @@
 //  doc/etc/view3d/view3d.md
 
 #include <GLFW/glfw3.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,10 +15,9 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <stdio.h> // fdopen
 #include <string>
 #include <thread>
-
-#include <stdio.h> // fdopen
 #include <variant>
 #include <vector>
 

@@ -4,8 +4,9 @@
 // fifth order WENO-Z reconstruction, a fixed operation order (bit equal comparisons:
 //  etc/compare/phare): the left and right states at face i from cells i-3 .. i+2
 
-#include "damn/core/def.hpp"
 #include "plamn/core/numerics/reconstructions/stencil.hpp"
+
+#include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <array>

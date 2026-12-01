@@ -2,12 +2,13 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SELECTING_DETAIL_AOS_SELECTING
 #define PLAMN_CORE_DATA_PARTICLES_SELECTING_DETAIL_AOS_SELECTING
 
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/selecting/detail/def_selecting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/selecting/particles_selecting.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
 

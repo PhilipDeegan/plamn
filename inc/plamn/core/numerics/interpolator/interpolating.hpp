@@ -1,41 +1,41 @@
 #ifndef PLAMN_CORE_NUMERICS_INTERPOLATOR_INTERPOLATING_HPP
 #define PLAMN_CORE_NUMERICS_INTERPOLATOR_INTERPOLATING_HPP
 
-#include "damn/core/exec/kernels.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/geometry/range.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/logger.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
-#include "mkn/kul/env.hpp"
-
+#include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
+#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/pusher/boris/basics.hpp" // IWYU pragma: keep (GPU builds' push)
 
-#include "interpolator.hpp"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/range.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/meta.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // cell_deposit_sorted
 #include "cell_gather.hpp"
 #endif
 
-#include <cassert>
-#include <string>
-#include <iostream>
-#include <optional>
-#include <stdexcept>
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 
 namespace plamn::core

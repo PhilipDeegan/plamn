@@ -2,8 +2,6 @@
 // an MHD B linear in the local indexes: past each boundary its tangential components mirror the
 //  domain's, its normal one makes every ghost cell's discrete divergence zero
 
-#include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
@@ -12,6 +10,8 @@
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "tst/plamn/core/numerics/boundary_condition/bc_test_fixtures.hpp"
+
+#include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
 

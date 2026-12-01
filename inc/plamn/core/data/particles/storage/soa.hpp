@@ -1,28 +1,30 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP
 #define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_HPP
 
-#include "damn/core/vector.hpp"
-#include "damn/core/memory/span.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/tuple.hpp"
-#include "damn/core/sys/monitoring.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+#include "damn/core/sys/monitoring.hpp"
+#include "damn/core/vector.hpp"
+
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/tuple.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
 #include "mkn/avx/def.hpp"
 #endif
 
-#include <cassert>
-#include <tuple>
-#include <type_traits>
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <iterator>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace plamn::core

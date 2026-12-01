@@ -1,16 +1,17 @@
 // plamn_cpp_<id>: one simulator build permutation, as pyphare's cpp_<id> modules, from the
 //  PLAMN_SIM_* definitions ./mkn.py sets: doc/src/python3/plamn_sim.md
 
-#include "plamn/simulator/simulator.hpp"
-
-#include "plamn_dict.hpp"
 #include "plamn_data_wrangler.hpp"
+#include "plamn_dict.hpp"
+
+#include "plamn/simulator/simulator.hpp"
 
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
-#include <nanobind/stl/vector.h>
 #include <nanobind/stl/unique_ptr.h>
+#include <nanobind/stl/vector.h>
+
 #include <memory>
 
 #if !defined(PLAMN_SIM_DIM)

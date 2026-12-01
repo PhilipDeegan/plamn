@@ -4,18 +4,18 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
+
 #include "plamn/solver/hybrid/model.hpp"
 
 #include <array>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <format>
-#include <iterator>
 
 namespace plamn::solver::hybrid
 {

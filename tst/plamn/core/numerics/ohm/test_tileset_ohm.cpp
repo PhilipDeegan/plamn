@@ -1,34 +1,33 @@
 #include "plamn/core/def.hpp"
 // #define DAMN_UNDEF_ASSERT
 
-#include "damn/core/logger.hpp"    // scope timing
-#include "damn/core/def/phlop.hpp" // scope timing
-
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-
-#include "mkn/kul/std/array.hpp"
-#include "mkn/kul/math.hpp"
-#include "mkn/kul/float.hpp"
-#include "mkn/kul/int.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
-#include "mkn/kul/tuple.hpp"
-#include "mkn/kul/zip.hpp"
-#include "mkn/kul/string.hpp"
-#include "mkn/kul/env.hpp"
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/data/grid/grid_tiles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-
+#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/phlop.hpp" // scope timing
+#include "damn/core/logger.hpp"    // scope timing
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/float.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/int.hpp"
+#include "mkn/kul/math.hpp"
+#include "mkn/kul/meta.hpp"
+#include "mkn/kul/std/array.hpp"
+#include "mkn/kul/string.hpp"
+#include "mkn/kul/tuple.hpp"
+#include "mkn/kul/zip.hpp"
 
 #include "gtest/gtest.h"
 

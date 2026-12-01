@@ -13,12 +13,13 @@
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
+
 #include "damn/core/def.hpp"
 
-#include <array>
-#include <limits>
 #include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <limits>
 
 namespace plamn::core
 {

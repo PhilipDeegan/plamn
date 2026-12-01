@@ -1,9 +1,9 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLE_PACK_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLE_PACK_HPP
 
-#include "mkn/kul/meta.hpp"
-
 #include "plamn/core/def.hpp"
+
+#include "mkn/kul/meta.hpp"
 
 #include <cstddef>
 #include <stdexcept>

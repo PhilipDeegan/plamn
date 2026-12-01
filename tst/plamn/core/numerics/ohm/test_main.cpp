@@ -1,19 +1,16 @@
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/def.hpp"
-
-
-#include "mkn/kul/constexprifier.hpp"
+#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/plamn_core.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
-#include "plamn/core/data/grid/layout_defs.hpp"
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
-
+#include "mkn/kul/constexprifier.hpp"
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include <fstream>
 #include <variant>

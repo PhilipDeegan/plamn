@@ -6,10 +6,11 @@
 //  side), the flux of the state between them; the upwind constrained transport inputs from the
 //  speeds clipped at 0 (Mignone & Del Zanna 2021, eqs 14, 32)
 
-#include "damn/core/def.hpp"
 #include "plamn/core/numerics/godunov/mhd_equations.hpp"
 #include "plamn/core/numerics/godunov/mhd_point_state.hpp"
 #include "plamn/core/numerics/godunov/rusanov.hpp"
+
+#include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <algorithm>

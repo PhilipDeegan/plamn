@@ -1,9 +1,11 @@
 // a set laid out on a level's patches, one allocation (models/level_arena.hpp)
 
+#include "plamn/plamn_core.hpp"
+
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_sets.hpp"
-#include "plamn/plamn_core.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "damn/core/geometry/box.hpp"

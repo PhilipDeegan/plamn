@@ -1,16 +1,14 @@
-#include "plamn/core/def.hpp"
-
-#include "plamn/plamn_core.hpp"
-#include "mkn/kul/time.hpp"
-
 #include "plamn/core/data/particles/partitioning/particles_partitioning.hpp"
-
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
-#include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
-#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/plamn_core.hpp"
 
 #include "tst/damn/core/geometry/test_box_fixtures.hpp"
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "mkn/kul/time.hpp"
 
 #include "gtest/gtest.h"
 

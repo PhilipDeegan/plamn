@@ -7,32 +7,32 @@
 // USE HIP_VISIBLE_DEVICES OR CUDA_VISIBLE_DEVICES env vars
 // #define DAMN_UNDEF_ASSERT
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-
-#include "mkn/kul/std/array.hpp"
-#include "mkn/kul/math.hpp"
-#include "mkn/kul/float.hpp"
-#include "mkn/kul/int.hpp"
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
-#include "mkn/kul/tuple.hpp"
-#include "mkn/kul/zip.hpp"
-#include "mkn/kul/string.hpp"
-#include "mkn/kul/env.hpp"
+#include "BS_thread_pool.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/env.hpp"
+#include "mkn/kul/float.hpp"
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/int.hpp"
+#include "mkn/kul/math.hpp"
+#include "mkn/kul/meta.hpp"
+#include "mkn/kul/std/array.hpp"
+#include "mkn/kul/string.hpp"
+#include "mkn/kul/tuple.hpp"
+#include "mkn/kul/zip.hpp"
 
 #include "gtest/gtest.h"
 
 #include <cstddef>
-
-#include "BS_thread_pool.hpp"
 
 namespace plamn::core
 {

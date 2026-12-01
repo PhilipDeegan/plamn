@@ -4,23 +4,23 @@
 // one patch's mesh, and free functions over it. Quantity centerings come from the model's
 // quantity tables (hybrid::quantities, mhd::quantities)
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/def/damn_config.hpp"
-
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/grid/layout.hpp"
+#include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <string>
-#include <concepts>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 

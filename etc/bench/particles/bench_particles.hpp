@@ -5,8 +5,8 @@
 
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 
-#include "tst/plamn/core/data/particles/test_particles.hpp"
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "tst/plamn/core/data/particles/test_particles.hpp"
 
 #include <cstddef>
 

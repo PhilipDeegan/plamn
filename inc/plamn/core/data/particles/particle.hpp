@@ -1,18 +1,20 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLE_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLE_HPP
 
-#include "mkn/kul/std/array.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/def.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/point.hpp"
+
+#include "mkn/kul/std/array.hpp"
+
 #include <array>
-#include <random>
-#include <type_traits>
 #include <cstddef>
 #include <limits>
+#include <random>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 namespace plamn::core
 {

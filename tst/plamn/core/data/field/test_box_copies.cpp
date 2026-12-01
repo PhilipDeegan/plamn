@@ -1,26 +1,27 @@
 // box copies (tiles <-> untiled temporaries) against the per tile host functions they replace;
 //  tiles of uneven sizes, each tile's values its own (overlapping ghosts differ)
 
+#include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/plamn_core.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
+
+#include "tst/plamn/core/data/field/test_field_reduce.hpp"
+#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "plamn/core/data/field/box_copies.hpp"
-#include "tst/plamn/core/data/field/test_field_reduce.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/plamn_core.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-
-#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
-#include <algorithm>
 
 namespace plamn::core
 {

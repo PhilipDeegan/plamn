@@ -9,16 +9,16 @@
 
 #include "mkn/kul/for.hpp"
 
+#include <thrust/device_vector.h>
+#include <thrust/execution_policy.h>
+#include <thrust/iterator/zip_iterator.h>
+#include <thrust/partition.h>
+#include <thrust/tuple.h>
+#include <thrust/universal_vector.h>
+
 #include <cstddef>
 #include <stdexcept>
 #include <type_traits>
-
-#include <thrust/partition.h>
-#include <thrust/execution_policy.h>
-#include <thrust/device_vector.h>
-#include <thrust/universal_vector.h>
-#include <thrust/tuple.h>
-#include <thrust/iterator/zip_iterator.h>
 #endif // DAMN_HAVE_THRUST
 
 

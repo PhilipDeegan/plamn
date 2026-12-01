@@ -1,9 +1,9 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SELECTING_PARTICLES_SELECTING
 #define PLAMN_CORE_DATA_PARTICLES_SELECTING_PARTICLES_SELECTING
 
-#include "plamn/core/data/particles/selecting/detail/def_selecting.hpp"
 #include "plamn/core/data/particles/selecting/detail/aos_selecting.hpp"     // IWYU pragma: keep
 #include "plamn/core/data/particles/selecting/detail/chunked_selecting.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/selecting/detail/def_selecting.hpp"
 
 #include <cstddef>
 #include <type_traits>

@@ -4,11 +4,12 @@
 // the types of each model a build enables: empty when the model
 //  is not, so a build never names a disabled model's types
 
-#include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/model_def.hpp"
-#include "plamn/solver/mhd/model.hpp"
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
+
+#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/model_def.hpp"
 
 namespace plamn::solver
 {

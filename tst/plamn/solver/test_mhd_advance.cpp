@@ -2,21 +2,23 @@
 // one 1D patch covering a non periodic domain, its ghosts past the domain filled by the model's
 //  physical boundaries
 
-#include "damn/amr/hierarchy.hpp"
-#include "damn/amr/physical_boundary.hpp"
-#include "damn/core/geometry/box_spans.hpp"
+#include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
-#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/numerics/time_integrator/mhd_patch_fixtures.hpp"
+
+#include "damn/amr/hierarchy.hpp"
+#include "damn/amr/physical_boundary.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
 

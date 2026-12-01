@@ -5,25 +5,27 @@
 // doc/diagnostic/phareh5.md. A dump of one level only (fine_dump_lvl_max): its time holds that
 // level only
 
-#include "plamn/amr/untiled.hpp"
-#include "plamn/core/data/particles/particle_iteration.hpp"
-#include "damn/core/def.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
-#include "plamn/core/models/quantities/quantity.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/resources.hpp"
+#include "plamn/amr/untiled.hpp"
+
+#include "damn/core/def.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <sstream>
 #include <string>
-#include <vector>
-#include <format>
 #include <type_traits>
+#include <vector>
 
 namespace damn::core
 {

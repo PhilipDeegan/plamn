@@ -9,9 +9,9 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/range.hpp"
 
-#include <thrust/partition.h>
-#include <thrust/execution_policy.h>
 #include <thrust/device_vector.h>
+#include <thrust/execution_policy.h>
+#include <thrust/partition.h>
 #include <thrust/universal_vector.h>
 
 

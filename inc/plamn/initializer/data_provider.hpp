@@ -5,17 +5,17 @@
 // user functions it carries. Whoever builds the dict owns it; there is no global.
 
 #include "damn/core/memory/span.hpp"
-#include "mkn/kul/span.hpp"
 
 #include "dict.hpp"
+#include "mkn/kul/span.hpp"
 
-#include <memory>
-#include <string>
-#include <vector>
 #include <cstddef>
-#include <optional>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <string>
 #include <type_traits>
+#include <vector>
 
 namespace cppdict
 {

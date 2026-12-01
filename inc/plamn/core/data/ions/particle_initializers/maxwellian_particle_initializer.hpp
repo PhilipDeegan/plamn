@@ -1,39 +1,42 @@
 #ifndef PLAMN_FLUID_PARTICLE_INITIALIZER_HPP
 #define PLAMN_FLUID_PARTICLE_INITIALIZER_HPP
 
-#include "damn/core/math/random.hpp"
-#include "mkn/kul/span.hpp"
-#include "mkn/kul/for.hpp"
-#include "damn/core/def.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/std/array.hpp"
-#include "damn/core/memory/span.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
+#include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
+#include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
-#include "plamn/core/data/particles/appending/particles_appending.hpp"
-#include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
-#include "plamn/initializer/data_provider.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
-#include "mkn/kul/random.hpp"
 
-#include <cmath>
-#include <memory>
-#include <random>
-#include <string>
-#include <cstdint>
-#include <numeric>
-#include <functional>
-#include <stdexcept>
+#include "damn/core/def.hpp"
+#include "damn/core/math/random.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/random.hpp"
+#include "mkn/kul/span.hpp"
+#include "mkn/kul/std/array.hpp"
+
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <numeric>
 #include <optional>
+#include <random>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
-#include <vector>
 #include <utility>
+#include <vector>
 
 namespace plamn::core
 {

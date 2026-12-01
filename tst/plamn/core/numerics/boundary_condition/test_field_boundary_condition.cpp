@@ -2,13 +2,16 @@
 // a patch's ghosts past its lower and upper x boundaries, on MHD fields (rho: dual, Bx: primal
 //  along x)
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
+
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "gtest/gtest.h"
 

@@ -12,8 +12,9 @@
 #include <utility>
 
 #if defined(MKN_WITH_MKN_AVX) // the lane kernels below
-#include "mkn/avx.hpp"
 #include "plamn/core/data/particles/aos_transpose.hpp"
+
+#include "mkn/avx.hpp"
 
 #include <algorithm>
 #include <type_traits>

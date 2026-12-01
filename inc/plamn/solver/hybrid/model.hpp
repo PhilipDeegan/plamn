@@ -5,24 +5,30 @@
 //  on (the hierarchy's geometry, neighbours and maps between levels are the simulator's, shared
 //  by the models). Empty if the build does not enable it
 
+#include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/numerics/ohm/ohm.hpp"
+
 #include "plamn/amr/field_access.hpp"    // IWYU pragma: keep (a member's type)
 #include "plamn/amr/particle_access.hpp" // IWYU pragma: keep (a member's type)
-#include "damn/amr/level_data.hpp"
-#include "damn/core/def/constants.hpp"
-#include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
+#include "plamn/amr/split/split.hpp"     // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/split/splitter.hpp"
-#include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/diagnostic/quantities.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
+
+#include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/patch_view.hpp"
+#include "plamn/models/hybrid/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
+
+#include "plamn/diagnostic/quantities.hpp"
+
 #include "plamn/solver/computed.hpp"
 #include "plamn/solver/hybrid/level_boxings.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/solver/model_def.hpp"
-#include "plamn/models/hybrid/patch.hpp"
-#include "plamn/models/hybrid/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
+
+#include "damn/amr/level_data.hpp"
+#include "damn/core/def/constants.hpp"
 
 #include <cstddef>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,7 +36,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <format>
 
 
 namespace plamn::solver

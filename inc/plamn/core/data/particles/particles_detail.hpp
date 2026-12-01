@@ -1,23 +1,24 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_DETAIL_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DETAIL_HPP
 
-#include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/mutators/chunked/aos4soa.hpp"
+#include "plamn/core/data/particles/mutators/chunked/soa.hpp"
+#include "plamn/core/data/particles/mutators/mapped.hpp"
 #include "plamn/core/data/particles/mutators/per_cell.hpp"
 #include "plamn/core/data/particles/mutators/tiled.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/aos.hpp"
-#include "plamn/core/data/particles/mutators/mapped.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
-#include "plamn/core/data/particles/mutators/chunked/soa.hpp"
-#include "plamn/core/data/particles/mutators/chunked/aos4soa.hpp"
+
 #include "magic_enum/magic_enum.hpp"
 #include "magic_enum/magic_enum_switch.hpp"  // IWYU pragma: keep
 #include "magic_enum/magic_enum_utility.hpp" // IWYU pragma: keep
+#include "mkn/kul/string.hpp"
 
-#include <string_view>
-#include <type_traits>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
+#include <type_traits>
 
 namespace damn
 {

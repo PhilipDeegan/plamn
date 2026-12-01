@@ -1,31 +1,32 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
 #define PLAMN_CORE_DATA_PARTICLES_MUTATORS_MAPPED_CELLMAP_HPP
 
-#include "damn/core/data/ndarray/ndarray_view.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/def/damn_config.hpp" // IWYU pragma: keep
-#include "damn/core/logger.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/geometry/range.hpp"
-#include "mkn/kul/meta.hpp"
-#include "damn/core/data/ndarray/ndarray_vector.hpp"
-#include "damn/core/geometry/point.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/geometry/indexer.hpp"
 
-#include <cassert>
+#include "damn/core/data/ndarray/ndarray_vector.hpp"
+#include "damn/core/data/ndarray/ndarray_view.hpp"
+#include "damn/core/def/damn_config.hpp" // IWYU pragma: keep
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/geometry/range.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/meta.hpp"
+
 #include <array>
+#include <cassert>
 #include <cstddef>
-#include <type_traits>
-#include <unordered_map>
-#include <vector>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace plamn::core
 {

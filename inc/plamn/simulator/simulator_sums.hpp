@@ -6,8 +6,10 @@
 // doc/simulator/simulator_sums.md
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "damn/core/def.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
+#include "damn/core/def.hpp"
+
 #include "mkn/kul/range.hpp"
 
 #include <algorithm>
@@ -18,9 +20,9 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
-#include <stdexcept>
 #include <numeric>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>

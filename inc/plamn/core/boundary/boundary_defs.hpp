@@ -6,9 +6,9 @@
 //  codimension 1 (a face in 3D, an edge in 2D, an end in 1D), 2 (an edge in 3D, a corner in
 //  2D) and 3 (a corner in 3D), an edge or corner adjacent to the faces it joins
 
-#include "damn/core/def.hpp"
-
 #include "plamn/core/data/grid/layout_defs.hpp"
+
+#include "damn/core/def.hpp"
 
 #include <array>
 #include <cstddef>

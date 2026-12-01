@@ -3,9 +3,11 @@
 
 // coarsen operators (ratio 2) over plamn's field resources: doc/amr/coarsen.md
 
-#include "damn/core/geometry/box_spans.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/resources.hpp"
+
+#include "damn/core/geometry/box_spans.hpp"
 
 #include <array>
 #include <cstddef>

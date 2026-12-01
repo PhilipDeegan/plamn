@@ -2,10 +2,12 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
 #define PLAMN_CORE_DATA_PARTICLES_SERIALIZING_DETAIL_SOA_SERIALIZING
 
-#include "damn/core/memory/allocators.hpp"
-#include "mkn/kul/for.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/serializing/detail/def_serializing.hpp"
+
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/for.hpp"
 
 #include <string>
 

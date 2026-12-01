@@ -1,17 +1,18 @@
 #ifndef PLAMN_CORE_DATA_GRID_COORDINATES_HPP
 #define PLAMN_CORE_DATA_GRID_COORDINATES_HPP
 
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/memory/span.hpp"
-#include "mkn/kul/for.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-
 #include "plamn/core/data/grid/layout.hpp"
 
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/span.hpp"
+
+#include "mkn/kul/for.hpp"
+
 #include <array>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace damn::core
 {

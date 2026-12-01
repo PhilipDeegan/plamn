@@ -4,21 +4,23 @@
 // box copies between fields of different shapes (tiles <-> untiled temporaries), collected over a
 //  level and run at once: doc/core/data/field/box_copies.md
 
+#include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/field/level_fields.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/core/vector.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
-#include "mkn/kul/std/array.hpp"
-#include "damn/core/memory/allocators.hpp"
 
+#include "mkn/kul/std/array.hpp"
+
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <algorithm>
 #include <type_traits>
 
 namespace plamn::core

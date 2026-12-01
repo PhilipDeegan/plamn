@@ -5,6 +5,7 @@
 // outside the solver reads (diagnostics, python); valid while the patch is there
 
 #include "plamn/core/data/electromag/electromag.hpp"
+
 #include "damn/core/def.hpp"
 
 #include <string>

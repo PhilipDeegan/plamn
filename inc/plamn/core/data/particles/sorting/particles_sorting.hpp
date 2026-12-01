@@ -1,18 +1,20 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_SORTING_PARTICLES_SORTING_HPP
 #define PLAMN_CORE_DATA_PARTICLES_SORTING_PARTICLES_SORTING_HPP
 
-#include "damn/core/geometry/box.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+
 #include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
+
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/string.hpp"
-#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "phlop/timing/scope.hpp"
 
-#include <type_traits>
 #include <cstddef>
 #include <string_view>
+#include <type_traits>
 
 namespace plamn::core::detail
 {

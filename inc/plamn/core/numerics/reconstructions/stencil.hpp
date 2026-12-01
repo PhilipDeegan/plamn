@@ -7,8 +7,9 @@
 //   centred_values<dir, from, to, src, dst>(U, ijk)      the same for U, a src quantity projected
 //                                                        to dst (the cell centre) first
 
-#include "damn/core/def.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+
+#include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <array>

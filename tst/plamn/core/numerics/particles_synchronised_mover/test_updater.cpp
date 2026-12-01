@@ -1,31 +1,30 @@
-#include "plamn/core/def.hpp"
-#include "mkn/kul/span.hpp"
-
-#include "plamn/plamn_core.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-
-#include "mkn/kul/std/array.hpp"
-#include "mkn/kul/math.hpp"
-#include "mkn/kul/float.hpp"
-#include "mkn/kul/int.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
-#include "plamn/core/models/electromag_initializer.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/models/electromag_initializer.hpp"
+#include "plamn/core/numerics/interpolator/interpolating.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
+#include "plamn/plamn_core.hpp"
 
+#include "plamn/simulator/simulator_def.hpp"
 
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
-#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
-#include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
-#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
+#include "tst/plamn/core/data/electromag/test_electromag_fixtures.hpp"
+#include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
+#include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "mkn/kul/float.hpp"
+#include "mkn/kul/int.hpp"
+#include "mkn/kul/math.hpp"
+#include "mkn/kul/span.hpp"
+#include "mkn/kul/std/array.hpp"
 
 #include "gtest/gtest.h"
 
-#include <numeric>
 #include <algorithm>
+#include <numeric>
 #include <type_traits>
 #include <unordered_map>
 

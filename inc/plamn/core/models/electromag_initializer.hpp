@@ -4,8 +4,10 @@
 // sets an Electromag from the input's simulation/electromag: B from the magnetic initializer
 // functions; E is left to the model (Ohm's law)
 
-#include "plamn/core/data/vecfield/vecfield_initializer.hpp"
 #include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/data/vecfield/vecfield_initializer.hpp"
+
 #include "dict.hpp"
 
 #include <cstddef>

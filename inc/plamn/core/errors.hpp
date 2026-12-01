@@ -3,10 +3,10 @@
 
 #include "dict.hpp"
 
-#include <string>
-#include <sstream>
 #include <exception>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 
 namespace plamn::core
 {

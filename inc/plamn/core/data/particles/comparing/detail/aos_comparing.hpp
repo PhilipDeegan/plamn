@@ -1,17 +1,18 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_AOS_COMPARING
 #define PLAMN_CORE_DATA_PARTICLES_COMPARING_DETAIL_AOS_COMPARING
 
-#include "mkn/kul/float.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "mkn/kul/equality.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/comparing/detail/def_comparing.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
+
+#include "mkn/kul/equality.hpp"
+#include "mkn/kul/float.hpp"
 
 #include <cstddef>
-#include <string>
 #include <optional>
+#include <string>
 
 namespace plamn::core
 {

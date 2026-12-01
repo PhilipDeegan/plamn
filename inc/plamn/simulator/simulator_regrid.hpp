@@ -4,13 +4,22 @@
 // plamn::Simulator: tagging, clustering, regrid, load balancing
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/amr/level_pairs.hpp"
+#include "plamn/amr/load_balancing.hpp"
+#include "plamn/amr/masked.hpp"
+#include "plamn/amr/refine.hpp"
+#include "plamn/amr/resources.hpp"
+#include "plamn/amr/tagging.hpp"
 #include "plamn/amr/untiled.hpp"
+
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/copy.hpp"
+#include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
-#include "damn/amr/decompose.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/core/def.hpp"
@@ -18,18 +27,10 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
-#include "mkn/kul/std/array.hpp"
 #include "damn/mpi/clustering.hpp"
 #include "damn/mpi/regrid.hpp"
 
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/load_balancing.hpp"
-#include "plamn/amr/masked.hpp"
-#include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
-#include "plamn/amr/tagging.hpp"
-
+#include "mkn/kul/std/array.hpp"
 #include "mpi.h"
 #include "phlop/timing/scope.hpp"
 

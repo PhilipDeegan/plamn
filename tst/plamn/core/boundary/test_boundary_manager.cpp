@@ -2,10 +2,11 @@
 // an edge or corner takes its conditions from an adjacent face by direction (the highest) or by
 //  boundary type (none < reflective < inflow < open)
 
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/initializer/data_provider.hpp"
 
 #include "gtest/gtest.h"
 

@@ -4,17 +4,19 @@
 // an MHD level's steps with its coarser level: the reflux is all of the synchronization:
 //  doc/solver/mhd/level_steps.md
 
-#include "damn/amr/copy.hpp"
-#include "damn/amr/level_map.hpp"
+#include "plamn/core/numerics/time_integrator/mhd_time_integrator.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/level_pairs.hpp"
-#include "plamn/core/numerics/time_integrator/mhd_time_integrator.hpp"
+
 #include "plamn/solver/mhd/model.hpp"
 
-#include <type_traits>
+#include "damn/amr/copy.hpp"
+#include "damn/amr/level_map.hpp"
+
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace plamn::solver::mhd

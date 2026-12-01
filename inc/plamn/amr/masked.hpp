@@ -1,14 +1,14 @@
 #ifndef PLAMN_AMR_MASKED_HPP
 #define PLAMN_AMR_MASKED_HPP
 
-#include "damn/core/geometry/box.hpp"
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/box.hpp"
 
 #include <concepts>
 #include <cstddef>
+#include <format>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace plamn::amr
 {

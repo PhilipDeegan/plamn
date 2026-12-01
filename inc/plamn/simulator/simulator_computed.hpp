@@ -4,21 +4,22 @@
 // plamn::Simulator: computed quantities, the models'; compute is collective if key sums borders
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "damn/core/logger.hpp"
-
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
+#include "damn/core/logger.hpp"
 
 #include <array>
 #include <cstddef>
-#include <stdexcept>
+#include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <functional>
 #include <vector>
 
 namespace plamn

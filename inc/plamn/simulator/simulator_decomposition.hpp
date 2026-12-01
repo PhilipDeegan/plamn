@@ -5,9 +5,10 @@
 // collective: the weights are summed over the ranks, so every rank calls it at the same points
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/metrics.hpp"
 #include "damn/amr/regrid.hpp"
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include <cstddef>
 #include <cstdlib>

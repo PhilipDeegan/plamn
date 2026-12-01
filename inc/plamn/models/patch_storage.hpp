@@ -4,17 +4,19 @@
 // a model's patch fields over the patch's slices of its level's sets (LevelSets), whatever the
 //  model: doc/models/level_sets.md
 
-#include "mkn/kul/math.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+
 #include "plamn/models/level_sets.hpp"
 
+#include "mkn/kul/math.hpp"
+
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace plamn::models
 {

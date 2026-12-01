@@ -9,16 +9,17 @@
 //  HLL average, SL* = SR* = SM for the flux. The upwind constrained transport inputs (Mignone & Del
 //  Zanna 2021) from the speeds before that fallback; as HLL's where it applies.
 
-#include "damn/core/def.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "plamn/core/numerics/godunov/mhd_equations.hpp"
 #include "plamn/core/numerics/godunov/mhd_point_state.hpp"
 #include "plamn/core/numerics/godunov/rusanov.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 
+#include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
+
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 
 namespace plamn::core

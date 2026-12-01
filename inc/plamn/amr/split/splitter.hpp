@@ -4,13 +4,13 @@
 #include "damn/core/def/constants.hpp"
 #include "damn/core/def/damn_config.hpp"
 
-#include <array>
 #include <algorithm>
-#include <cmath>
-#include <tuple>
+#include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <tuple>
 #include <type_traits>
 
 namespace damn::core

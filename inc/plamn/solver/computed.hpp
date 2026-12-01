@@ -9,9 +9,9 @@
 //                patch holds (a level ghost is held by one), the sum completes every patch's copy
 
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
-#include <iterator>
 
 namespace plamn::solver
 {

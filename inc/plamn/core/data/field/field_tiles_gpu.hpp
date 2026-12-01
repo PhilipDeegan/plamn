@@ -6,10 +6,10 @@
 //  each waits for its launch before returning: the jobs live in its scope
 //   todo: async (no wait), the jobs must then outlive the launch
 
+#include "plamn/core/data/field/field_tiles.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
-
-#include "plamn/core/data/field/field_tiles.hpp"
 
 #include <stdexcept>
 #include <type_traits>

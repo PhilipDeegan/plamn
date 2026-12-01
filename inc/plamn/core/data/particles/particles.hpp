@@ -1,27 +1,28 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTICLES_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_HPP
 
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/logger.hpp"
-#include "mkn/kul/std/array.hpp"
-#include "mkn/kul/float.hpp"
-#include "mkn/kul/meta.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "mkn/kul/equality.hpp"
-#include "damn/core/sys/monitoring.hpp"
-#include "plamn/core/def.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
+#include "plamn/core/def.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/logger.hpp"
+#include "damn/core/sys/monitoring.hpp"
 
-#include <utility>
-#include <sstream>
-#include <stdexcept>
+#include "mkn/kul/equality.hpp"
+#include "mkn/kul/float.hpp"
+#include "mkn/kul/meta.hpp"
+#include "mkn/kul/std/array.hpp"
+
 #include <cstddef>
 #include <format>
+#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace plamn::core
 {

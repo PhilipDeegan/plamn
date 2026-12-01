@@ -1,16 +1,17 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_PARTITIONING_PARTICLES_PARTITIONING_HPP
 #define PLAMN_CORE_DATA_PARTICLES_PARTITIONING_PARTICLES_PARTITIONING_HPP
 
+#include "plamn/core/data/particles/selecting/particles_selecting.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/scratch.hpp"
-#include "plamn/core/data/particles/selecting/particles_selecting.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <format>
-#include <vector>
 #include <span>
+#include <vector>
 
 namespace plamn::core
 {

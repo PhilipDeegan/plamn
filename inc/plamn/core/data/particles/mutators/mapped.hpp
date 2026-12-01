@@ -3,18 +3,20 @@
 
 // AoSMapped: AoS with a cell map beside it (each cell's particle indexes)
 
+#include "plamn/core/data/particles/mutators/mapped/cellmap.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/aos.hpp"
+#include "plamn/core/def.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
+
 #include "mkn/kul/assert.hpp"
-#include "plamn/core/def.hpp"
-#include "plamn/core/data/particles/mutators/mapped/cellmap.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 
 #include <cstddef>
-#include <utility>
 #include <format>
+#include <utility>
 
 namespace plamn::core
 {

@@ -3,14 +3,16 @@
 
 // tests' tile set <-> untiled grid copies and sums: a tiled field's values as one patch's
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
-#include "mkn/kul/equality.hpp"
 #include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/grid/grid.hpp"
 #include "plamn/core/data/grid/grid_tiles.hpp"
+
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+
+#include "mkn/kul/equality.hpp"
 
 #include <cassert>
 #include <cmath>

@@ -4,15 +4,16 @@
 // what the diagnostics write of a hybrid level: its quantities' fields on a patch (pyphare's names:
 //  /EM_B, /ions/pop/<name>/density, ...) and its particle quantities' populations
 
-#include "damn/core/def.hpp"
-
 #include "plamn/diagnostic/quantities.hpp"
+
 #include "plamn/solver/hybrid/model.hpp"
 
+#include "damn/core/def.hpp"
+
 #include <cstddef>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
-#include <initializer_list>
 
 namespace plamn::solver::hybrid
 {

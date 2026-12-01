@@ -4,10 +4,12 @@
 // every particle component as a strided span over the array's own memory, whatever the
 //  layout, no copies: doc/core/data/particles/particle_components.md
 
+#include "plamn/core/data/particles/particles_def.hpp"
+
 #include "damn/core/def.hpp"
 #include "damn/core/memory/allocators.hpp"
+
 #include "mkn/kul/strided_span.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 
 #include <array>
 #include <cstddef>

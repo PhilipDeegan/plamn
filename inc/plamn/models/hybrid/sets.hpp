@@ -5,18 +5,20 @@
 //  doc/models/level_sets.md
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
+#include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/utilities/variants.hpp"
+
 #include "plamn/models/set_spec.hpp"
+
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
+#include <array>
 #include <cstddef>
+#include <ranges>
 #include <string>
 #include <variant>
 #include <vector>
-#include <ranges>
-#include <array>
 
 namespace plamn::models::hybrid
 {

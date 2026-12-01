@@ -4,36 +4,39 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/field/field_algorithm.hpp"
+#include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
+#include "plamn/core/numerics/faraday/faraday_transformer.hpp"
+#include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+#include "plamn/core/numerics/stable_dt/mhd.hpp"
+#include "plamn/core/numerics/stable_dt/particles.hpp"
+#include "plamn/core/numerics/stable_dt/whistler.hpp"
+
+#include "plamn/amr/coarsen.hpp"
+#include "plamn/amr/level_pairs.hpp"
+#include "plamn/amr/refine.hpp"
+#include "plamn/amr/tagging.hpp"
+
+#include "plamn/solver/advance.hpp"
+#include "plamn/solver/models.hpp"
+
+#include "plamn/simulator/level_accessor.hpp"
+#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/core/logger.hpp"
 
-#include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/simulator/level_accessor.hpp"
-#include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/refine.hpp"
-#include "plamn/amr/tagging.hpp"
-#include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/faraday/faraday_transformer.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
-#include "plamn/core/numerics/stable_dt/mhd.hpp"
-#include "plamn/core/numerics/stable_dt/particles.hpp"
-#include "plamn/core/numerics/stable_dt/whistler.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/solver/advance.hpp"
-#include "plamn/solver/models.hpp"
-
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
 #include <iomanip>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>

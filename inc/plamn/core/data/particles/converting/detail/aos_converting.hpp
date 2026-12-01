@@ -2,12 +2,13 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_AOS_CONVERTING
 #define PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_AOS_CONVERTING
 
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/memory/operators.hpp"
-#include "damn/core/geometry/box_spans.hpp"
+#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/converting/detail/def_converting.hpp" // IWYU pragma: keep
+
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include <algorithm>
 #include <cstddef>

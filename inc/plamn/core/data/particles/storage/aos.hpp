@@ -1,24 +1,26 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP
 #define PLAMN_CORE_DATA_PARTICLES_STORAGE_AOS_HPP
 
-#include "damn/core/def/damn_config.hpp"
-#include "mkn/kul/span.hpp"
-#include "damn/core/vector.hpp"
-#include "damn/core/memory/span.hpp"
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/sys/monitoring.hpp"
-#include "mkn/kul/meta.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "damn/core/memory/allocators.hpp"
 
-#include <vector>
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/span.hpp"
+#include "damn/core/sys/monitoring.hpp"
+#include "damn/core/vector.hpp"
+
+#include "mkn/kul/meta.hpp"
+#include "mkn/kul/span.hpp"
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <utility>
-#include <algorithm>
 #include <iterator>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace plamn::core
 {

@@ -1,34 +1,37 @@
 // an MHD only build's simulator
 
-#include "plamn/core/def.hpp"
-#include "mkn/kul/span.hpp"
-
-#include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/core/boundary/boundary_defs.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/models/options/mhd_options_def.hpp"
+
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
-#include "gtest/gtest.h"
-#include "highfive/H5File.hpp"
-#include <mpi.h>
-
 #include "damn/core/memory/span.hpp"
-#include "plamn/core/boundary/boundary_defs.hpp"
 
+#include "mkn/kul/span.hpp"
+
+#include "highfive/H5File.hpp"
+
+#include "gtest/gtest.h"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <algorithm>
-#include <memory>
-#include <iostream>
 #include <cstdlib>
-#include <utility>
+#include <iostream>
+#include <memory>
+#include <mpi.h>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace plamn

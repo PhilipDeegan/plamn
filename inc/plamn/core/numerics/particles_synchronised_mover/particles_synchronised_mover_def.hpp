@@ -1,19 +1,20 @@
 #ifndef PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_DEF_HPP
 #define PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_DEF_HPP
 
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/data/tiles/tile_set_overlaps.hpp"
-#include "damn/core/def/detail/mkn_gpu.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "mkn/kul/env.hpp"
-
-#include "plamn/core/data/tiles/tile_set_overlaps.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/tiles/tile_set_overlaps.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include <cstdint>
+#include "damn/core/data/tiles/tile_set_overlaps.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
+
+#include "mkn/kul/env.hpp"
+
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <vector>

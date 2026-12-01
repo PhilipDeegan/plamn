@@ -4,19 +4,22 @@
 //          its add_* methods (plamn makes dict_populator.dictator() return it)
 //   enums: the integer values pyphare writes with add_enum_int
 
-#include "plamn_dict.hpp"
-#include "plamn_amr.hpp"
 #include "plamn/initializer/data_provider.hpp"
-#include "plamn/simulator/restart_paths.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-#include "plamn/core/models/options/mhd_options_def.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
+
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/models/options/mhd_options_def.hpp"
+#include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn_amr.hpp"
+#include "plamn_dict.hpp"
+
+#include "plamn/simulator/restart_paths.hpp"
+#include "plamn/simulator/simulator_def.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/span.hpp"
-#include "damn/mpi/damn_mpi.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
+#include "damn/mpi/damn_mpi.hpp"
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/h5_file.hpp"
 #endif
@@ -27,15 +30,15 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include <memory>
-#include <cstdint>
-#include <string>
-#include <string_view>
-#include <cstdlib>
-#include <vector>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace nb = nanobind;
 

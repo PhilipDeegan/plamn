@@ -5,12 +5,13 @@
 //  state's conservative variables. The scheme's stages, E and the primitive variables are made
 //  again within a step; the state's ghosts are filled again after loading
 
-#include "damn/core/def.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
+#include "damn/core/def.hpp"
+
+#include <initializer_list>
 #include <string>
 #include <vector>
-#include <initializer_list>
 
 namespace plamn::solver::mhd
 {

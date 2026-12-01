@@ -1,20 +1,22 @@
 // SoAChunked particles in unified memory leaving their patches: damn's device gather (as
 //  columns, through plamn's device item hooks) gives what the host's gives
 
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particle_components.hpp"
+#include "plamn/core/data/particles/particles.hpp"
+
+#include "plamn/amr/resources.hpp"
+
 #include "damn/amr/copy.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "plamn/amr/resources.hpp"
-#include "plamn/core/data/particles/particle.hpp"
-#include "plamn/core/data/particles/particle_components.hpp"
-#include "plamn/core/data/particles/particles.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include "gtest/gtest.h"
 

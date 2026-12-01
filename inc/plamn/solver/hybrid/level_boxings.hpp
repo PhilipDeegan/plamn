@@ -7,13 +7,15 @@
 //  mkn_xyz::MultiBoris borrows it instead of building its own each push). Rebuilt
 //  when the level's generation (a new decomposition) differs from the one they were made for
 
-#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/memory/allocators.hpp"
+
 #include "mkn/gpu.hpp"
 
 #if DAMN_HAVE_MKN_GPU
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/span.hpp"
+
 #include "mkn/kul/span.hpp" // after damn: device functions (MKN_KUL_FN_SIG_ALL)
 #endif
 
@@ -21,12 +23,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <string>
-#include <unordered_map>
 #include <memory>
 #include <numeric>
-#include <vector>
+#include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace plamn::solver
 {

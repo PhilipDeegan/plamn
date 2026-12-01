@@ -4,44 +4,49 @@
 // the electron pressure closures on a whole level, an overload per closure:
 //  doc/solver/hybrid/electron/closures.md
 
-#include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/refine.hpp"
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/field_algorithm.hpp"
+#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+
+#include "plamn/amr/coarsen.hpp"
+#include "plamn/amr/refine.hpp"
+#include "plamn/amr/untiled.hpp"
+
 #include "plamn/solver/hybrid/model.hpp"
+
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/allocators.hpp"
-#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/mpi/mpi_utils.hpp"
-#include "plamn/amr/untiled.hpp"
-#include "damn/core/exec/kernels.hpp"
+
 #include "mkn/gpu.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/initializer/data_provider.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <format>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <variant>
-#include <cstdlib>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
-#include <format>
 
 namespace plamn::solver::hybrid
 {

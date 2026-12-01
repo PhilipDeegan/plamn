@@ -4,7 +4,9 @@
 // the simulator's MHD patch, with the states any time integration scheme uses
 
 #include "plamn/core/models/options/mhd_options_def.hpp"
+
 #include "plamn/models/mhd/resources.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include <cstddef>
