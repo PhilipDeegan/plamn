@@ -20,6 +20,7 @@
 #include "phlop/timing/scope.hpp"
 
 #include <array>
+#include <memory>
 #include <tuple>
 #include <type_traits>
 #include <utility>

@@ -24,6 +24,7 @@
 #include "phlop/timing/scope.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
