@@ -14,8 +14,8 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <string>
+#include <vector>
 
 namespace plamn
 {

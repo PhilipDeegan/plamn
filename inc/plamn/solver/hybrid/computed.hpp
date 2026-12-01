@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <format>
 #include <functional>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
