@@ -84,7 +84,8 @@ struct HybridPatch
     using Stores = std::array<Storage_t, N>;
 
     // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
-    static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict)
+    static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict,
+                                               bool const over_mhd = false)
     {
         std::vector<std::string> populations;
         auto const& ions = dict["ions"];
@@ -92,15 +93,18 @@ struct HybridPatch
         for (std::size_t i = 0; i < n; ++i)
             populations.push_back(
                 ions["pop" + std::to_string(i)]["name"].template to<std::string>());
-        return hybrid::sets(populations, core::hybrid::make_electron_closure(
-                                             dict["electrons"]["pressure_closure"]));
+        return hybrid::sets(
+            populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
+            over_mhd);
     }
 
-    // sets laid out on these patches' layouts (a level's local patches, in its order)
+    // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
+    //  the level over an MHD level
     static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
-                                             std::vector<Layout_t> const& layouts)
+                                             std::vector<Layout_t> const& layouts,
+                                             bool const over_mhd = false)
     {
-        return Storage::make_sets(set_specs(dict), layouts);
+        return Storage::make_sets(set_specs(dict, over_mhd), layouts);
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
@@ -289,6 +293,15 @@ struct HybridPatch
                            }},
                        f);
 
+        // the level over an MHD level: its sets have the coupling's
+        if (binding_.sets->has(hybrid::mhd_prim_names[0]))
+            over_mhd.emplace(
+                mkn::kul::for_N<hybrid::mhd_prim_names.size(), mkn::kul::for_N_R_mode::make_array>(
+                    [&](auto i) {
+                        auto const* name = hybrid::mhd_prim_names[i];
+                        return store_(name, name, core::HybridQuantity::Scalar::AllDual);
+                    }));
+
         // debug: every value NaN until set, so a point nothing filled is found (Simulator's
         //  check_set_) rather than read
         if constexpr (DAMN_DEBUG)
@@ -313,6 +326,9 @@ struct HybridPatch
             for (auto& g : pop->flux)
                 fn(g);
         }
+        if (over_mhd)
+            for (auto& g : *over_mhd)
+                fn(g);
     }
 
     HybridPatch(HybridPatch const&)            = delete;
@@ -362,6 +378,8 @@ struct HybridPatch
     std::optional<Stores<3>> electronVelocity;
     std::optional<Storage_t> electronPressure;
     std::deque<ElectronField> electron_fields; // emplaced in place, never moved
+    // over an MHD level: its primitives (hybrid::mhd_prim_names), refined each coarser step
+    std::optional<std::array<Storage_t, hybrid::mhd_prim_names.size()>> over_mhd;
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
     void for_each_electron_grid(auto&& fn)
@@ -392,8 +410,6 @@ struct HybridPatch
     //  works on them
     using Untiled_t = amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
-    // untiled temporaries of no field of its own, leased and released by their user
-    amr::Temporaries<amr::untiled_grid_t<Grid_t>> temporaries;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
     //  their storage (views untiled, tile sets tiled)
     std::vector<Storage_t*> grid_table_;

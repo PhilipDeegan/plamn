@@ -9,6 +9,7 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/models/hybrid/sets.hpp"
 #include "mkn/kul/random.hpp"
 
 #include <algorithm>
@@ -25,7 +26,6 @@
 #include <utility>
 #include <vector>
 #include <format>
-#include <tuple>
 
 namespace damn::core
 {
@@ -96,20 +96,6 @@ inline std::vector<damn::amr::LevelPair> const& prim_pairs()
     return pairs;
 }
 
-// the primitives' temporaries on the patch, until release_prims (after the spawns)
-template<auto opts>
-void lease_prims(models::HybridPatch<opts>& patch)
-{
-    for (auto const& n : prim_names)
-        std::ignore = patch.temporaries.lease(scratch_name(n),
-                                              core::HybridQuantity::Scalar::AllDual, patch.layout);
-}
-template<auto opts>
-void release_prims(models::HybridPatch<opts>& patch)
-{
-    patch.temporaries.release();
-}
-
 // what a spawn's random streams are told apart by (spawn_seed): a coarse step's new level ghosts
 //  by its end time's bits
 struct Salt
@@ -143,7 +129,9 @@ void spawn(models::HybridPatch<opts>& patch,
 
     auto const& layout = patch.layout;
     auto const at      = [&](std::string const& prim, auto const& local) {
-        return (*patch.temporaries.find(scratch_name(prim)))(local); // leased (lease_prims)
+        auto const i = static_cast<std::size_t>(
+            std::find(prim_names.begin(), prim_names.end(), prim) - prim_names.begin());
+        return (*(*patch.over_mhd)[i])(local); // hybrid_coupling's (mhd_prim_names' order)
     };
     for (auto& pop : patch.ions)
     {

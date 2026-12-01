@@ -55,6 +55,9 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
         fn(name + "_charge_density", pop->charge_density);
         detail::vector_grids(name + "_flux", pop->flux, fn);
     }
+    if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
+        for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)
+            fn(hybrid::mhd_prim_names[i], (*patch.over_mhd)[i]);
 }
 
 // fn(name, grid) for each field grid damn's schedules may move, by the name they know it as
@@ -75,10 +78,6 @@ void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
 
     for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
         amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
-    });
-    patch.temporaries.for_each([&](std::string const& name, auto& field) {
-        auto r = amr::field_resource<gw>(field);
-        fn(name, r);
     });
 
     for (auto& pop : patch.populations)

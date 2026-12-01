@@ -26,10 +26,15 @@ only when the new level does not fit its capacity. Then, per set:
 | `pop_<name>` | `<name>_density`, `<name>_charge_density`, `<name>_flux` | remap | deposited again from the population's particles (`refined_moments`) |
 | `electrons` | `Ve` | remap | from the ions and J each step |
 | `Pe` | `Pe` | move when the closure's next step reads it first (`electron_restart_names`: polytropic), else remap | |
+| `hybrid_coupling` | `mhd_rho`, `mhd_V_x`, `mhd_V_y`, `mhd_V_z`, `mhd_P`: a coarser MHD level's primitives | remap | the hybrid level over an MHD level only (`over_mhd_`): refined each coarser step before the spawns read them |
 | `electron_closure` | the closure's own fields (`electron_fields`, polytropic: `Se_old`, `Se`, `Se_tmp`) | remap | from `Pe` each step; no set for a closure without fields |
 
 Not sets yet, grids of each patch's: the computed quantities' scratch (made on first use), the
 untiled temporaries.
+
+A level's patch quantities are those every level of its model has, and those it has for a
+neighbouring level of another model (`hybrid_coupling`, MHD's `mhd_coupling`): a set only those
+levels' sets have, the patch's views over it made when its sets have it.
 
 A tiled field's slice holds its tiles one after another (`GridTileSet::values`): a tile's ghosts
 overlap its neighbours', so a tiled patch's slice is larger than an untiled one's, and the size
@@ -50,8 +55,7 @@ per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 | `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
 | `mhd_coupling` | `E_old`, E at the step's start: the finest MHD level's only, a hybrid level over it (`under_hybrid`) | move |
 
-A set a level's patches only sometimes need is a set only those levels' sets have: their
-patches' views over it are made with them.
+A neighbouring model's set: see Hybrid's.
 
 ## A patch's fields
 

@@ -40,13 +40,3 @@ holds none.
 | `modify_untiled(field, fn)` | as `with_untiled`, then the values written back into every tile's ghost box |
 | `field_resource_for<gw>(untiled, name, grid, fn)` | the field resource damn sees for a patch's grid: a tiled grid's leased temporary (none outside a lease), an untiled grid itself |
 | `with_untiled_resources<gw>(grids, fn)` | `fn(std::array{&rx, &ry, &rz})` over a vector's three components, through `modify_untiled` |
-
-## Temporaries of no field
-
-`Temporaries<Grid>` (a hybrid patch's `temporaries`): untiled fields with no field of the patch
-behind them, e.g. a coarser MHD level's primitives refined over a hybrid level
-(doc/simulator/coupling.md). Leased by name and quantity, released by their user (not by the
-tiled fields' releases, which come and go meanwhile); the patch's resources list them only while
-leased, so damn's schedules find them by name and a regrid never moves them. A lease does not
-set its values (NaN in debug builds): what reads one writes it first. The grids stay in a pool
-per quantity, leased again.

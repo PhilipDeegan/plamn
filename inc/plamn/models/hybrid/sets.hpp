@@ -24,9 +24,15 @@ using Scalar  = core::HybridQuantity::Scalar;
 using HybridQ = core::HybridQuantity;
 using Set     = SetSpec<Scalar>;
 
-// the sets of a hybrid model's patches: the populations' names, the electrons' closure
+// a coarser MHD level's primitives refined over the hybrid level above it, cell centred (coupling)
+inline constexpr std::array<char const*, 5> mhd_prim_names{"mhd_rho", "mhd_V_x", "mhd_V_y",
+                                                           "mhd_V_z", "mhd_P"};
+
+// the sets of a hybrid model's patches: the populations' names, the electrons' closure; over_mhd:
+//  the level over an MHD level
 MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& populations,
-                                                core::hybrid::ElectronClosure const& closure)
+                                                core::hybrid::ElectronClosure const& closure,
+                                                bool const over_mhd = false)
 {
     std::vector<Set> out;
 
@@ -93,6 +99,14 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
         out.push_back(set);
     }
 
+    // the coupling's: MHD's primitives refined each coarser step, read by the spawns (remapped)
+    if (over_mhd)
+    {
+        Set set{"hybrid_coupling", OnRegrid::remap};
+        for (auto const* name : mhd_prim_names)
+            set.scalar(name, Scalar::AllDual);
+        out.push_back(set);
+    }
     return out;
 }
 

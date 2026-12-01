@@ -9,8 +9,7 @@ reference.
 | Function | What |
 |---|---|
 | `to_mhd_coarse(pairs)` | a hybrid level's pairs as read from the MHD level under it: the coarse names as MHD holds them |
-| `prim_pairs()` | MHD's primitives (`rho`, `V`, `P`) into the hybrid patch's cell centred temporaries (`mhd_rho`, `mhd_V_x`, ..., `mhd_P`) |
-| `lease_prims(patch)`, `release_prims(patch)` | those temporaries (`amr::Temporaries`), on the hybrid level over MHD only, from the refine to the last spawn (`spawn_level_ghosts_`): no memory of their own between, never moved by a regrid |
+| `prim_pairs()` | MHD's primitives (`rho`, `V`, `P`) into the hybrid patch's cell centred `mhd_rho`, `mhd_V_x`, ..., `mhd_P` (its `over_mhd`: the `hybrid_coupling` set, only the hybrid level over MHD has it) |
 | `spawn(patch, cells, ...)` | each population's particles in `cells`, from the scratch values |
 
 ## Names across the boundary
@@ -26,7 +25,7 @@ B and E sit on the same staggered grid in both models, so only their names chang
 
 ## Spawning particles
 
-From the MHD primitives on the temporaries, per cell:
+From the MHD primitives on the patch's `over_mhd`, per cell:
 
 - density `n = rho / m`, bulk velocity `V`;
 - an isotropic Maxwellian of the ion pressure `Pi = max(P - Pe, 0)`, with `Pe = Te q n`
