@@ -68,17 +68,19 @@ CASES = {
         boxes=[L0_BOX],
         atol=dict(b=1e-15, e=1e-14, moments=1e-14, particles=1e-15),
     ),
+    # E on the finest level: Ohm amplifies the moments' rounding (1/n, fine dx), and FMA
+    #  contraction (-march=native) moves with the code's shape: ~5e-14 in 3D
     "advance_L2": dict(
         steps=4,
         boxes=[L0_BOX, L1_BOX],
-        atol=dict(b=5e-15, e=5e-14, moments=1e-14, particles=1e-15),
+        atol=dict(b=5e-15, e=1e-13, moments=1e-14, particles=1e-15),
     ),
     # GPU: the warp per cell deposit at any density (tests' 15 per cell are under its default)
     "advance_L2_warp_cells": dict(
         steps=4,
         boxes=[L0_BOX, L1_BOX],
         env=dict(PLAMN_GPU_WARP_CELL_MIN_PPC="0"),
-        atol=dict(b=5e-15, e=5e-14, moments=1e-14, particles=1e-15),
+        atol=dict(b=5e-15, e=1e-13, moments=1e-14, particles=1e-15),
     ),
     "advance_L1_tiles": dict(
         steps=1,
