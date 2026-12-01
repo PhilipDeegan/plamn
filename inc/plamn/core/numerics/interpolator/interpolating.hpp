@@ -8,7 +8,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
-#include "plamn/core/numerics/pusher/boris/basics.hpp" // IWYU pragma: keep (GPU builds' push)
+#include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"

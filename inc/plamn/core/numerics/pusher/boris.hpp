@@ -1,214 +1,111 @@
 #ifndef PLAMN_CORE_PUSHER_BORIS_HPP
 #define PLAMN_CORE_PUSHER_BORIS_HPP
 
-#include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/errors.hpp"
-#include "plamn/core/numerics/pusher/boris/basics.hpp"
+#include "plamn/core/data/grid/ghost_width_calculator.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/logger.hpp"
+#include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
-#include "phlop/timing/scope.hpp"
+#include "mkn/kul/throw.hpp"
 
-#include <algorithm>
 #include <array>
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
-#include <sstream>
-#include <string>
-#include <type_traits>
+#include <cmath>
+#include <cstdlib>
+#include <exception>
 
-namespace plamn::core
+namespace plamn::core::boris
 {
-
-template<std::size_t dim>
-class BorisPusher
+struct MoveTwoCellException : std::exception
 {
-public:
-    BorisPusher() {} // default for shared_ptr usage
-    BorisPusher(std::array<double, dim> const& ms, double const ts) { setMeshAndTimeStep(ms, ts); }
-
-    // This move function should be considered when being used so that all particles are pushed
-    // twice
-#if 0
-    auto move(auto const& rangeIn, auto& rangeOut,
-                       auto const& emFields, double charge, double mass, auto& interpolator,
-                       auto const& particleIsNotLeaving, BoundaryCondition& bc,
-                       auto const& layout)
+    MoveTwoCellException(double const d, double const v)
+        : delta{d}
+        , vel{v}
     {
-            // push the particles of half a step
-            // rangeIn : t=n, rangeOut : t=n+1/Z
-            // get a pointer on the first particle of rangeOut that leaves the patch
-            auto firstLeaving
-                = pushStep_(rangeIn, rangeOut, particleIsNotLeaving, PushStep::PrePush);
-
-            // apply boundary condition on the particles in [firstLeaving, rangeOut.end[
-            // that actually leave through a physical boundary condition
-            // get a pointer on the new end of rangeOut. Particles passed newEnd
-            // are those that have left the patch through a non-physical boundary
-            // they should be discarded now
-            auto newEnd = bc.applyOutgoingParticleBC(firstLeaving, rangeOut.end());
-
-            rangeOut = damn::core::makeRange(rangeOut.begin(), std::move(newEnd));
-
-            // get electromagnetic fields interpolated on the particles of rangeOut
-            // stop at newEnd.
-            interpolator(rangeOut.begin(), rangeOut.end(), emFields, layout);
-
-            // get the particle velocity from t=n to t=n+1
-            accelerate_(rangeOut, rangeOut, charge, mass);
-
-            // now advance the particles from t=n+1/2 to t=n+1 using v_{n+1} just calculated
-            // and get a pointer to the first leaving particle
-            firstLeaving = pushStep_(rangeOut, rangeOut, particleIsNotLeaving, PushStep::PostPush);
-
-            // apply BC on the leaving particles that leave through physical BC
-            // and get pointer on new End, discarding particles leaving elsewhere
-            newEnd = bc.applyOutgoingParticleBC(firstLeaving, rangeOut.end());
-
-            rangeOut = damn::core::makeRange(rangeOut.begin(), std::move(newEnd));
-
-            return rangeOut.end();
-    }
-#endif
-
-
-    auto move(auto const& rangeIn, auto& rangeOut, auto const& emFields, double charge, double mass,
-              auto& interpolator, auto const& layout, auto firstSelector, auto secondSelector)
-    {
-        if (rangeIn.size() == 0)
-            return rangeOut;
-
-        DAMN_LOG_SCOPE(2, "Boris::move_no_bc");
-
-        // rangeIn : t=n, rangeOut : t=n+1/2
-        // no partition on this step: it keeps all domain and ghost particles consistent
-        prePushStep_(rangeIn, rangeOut);
-
-        rangeOut = firstSelector(rangeOut);
-
-        double const dto2m = 0.5 * dt_ / mass;
-        double const coef1 = charge * dto2m;
-
-        for (auto idx = rangeOut.ibegin(); idx < rangeOut.iend(); ++idx)
-        {
-            auto& particles = rangeOut.array();
-
-            auto const local_em = interpolator.m2p(particles[idx], emFields, layout);
-            accelerate_(particles, local_em, coef1, idx);
-
-            try
-            {
-                postPushStep_(rangeOut.array(), idx, halfDtOverDl_);
-            }
-            catch (plamn::core::DictionaryException const& bex)
-            {
-                auto ex            = bex;
-                auto const& [e, b] = local_em;
-                for (std::uint16_t i = 0; i < 3; ++i)
-                    ex("E_" + std::to_string(i), std::to_string(e[i]));
-                for (std::uint16_t i = 0; i < 3; ++i)
-                    ex("B_" + std::to_string(i), std::to_string(b[i]));
-                ex("level", std::to_string(layout.level));
-                throw ex;
-            }
-        }
-
-        return secondSelector(rangeOut);
     }
 
-
-    void setMeshAndTimeStep(std::array<double, dim> const& ms, double const ts) DAMN_ALL
-    {
-        std::transform(std::begin(ms), std::end(ms), std::begin(halfDtOverDl_),
-                       [ts](double const& x) { return 0.5 * ts / x; });
-        dt_ = ts;
-    }
-
-
-private:
-    void prePushStep_(auto const& rangeIn, auto& rangeOut)
-    {
-        using Particles              = std::decay_t<decltype(rangeIn.array())>;
-        static constexpr auto alloc_mode = Particles::alloc_mode;
-
-        auto& inParticles  = rangeIn.array();
-        auto& outParticles = rangeOut.array();
-        for (auto inIdx = rangeIn.ibegin(), outIdx = rangeOut.ibegin(); inIdx < rangeIn.iend();
-             ++inIdx, ++outIdx)
-        {
-            outParticles[outIdx] = inParticles[inIdx];
-
-            auto out = outParticles.begin() + outIdx;
-
-            std::array<int, dim> newCell;
-            try
-            {
-                newCell = boris::advance<alloc_mode>(mkn::kul::deref(out), halfDtOverDl_);
-            }
-            catch (boris::MoveTwoCellException const& e)
-            {
-                std::stringstream ss;
-                ss << "PrePush Particle moved 2 cells with delta/vel: ";
-                ss << e.delta << "/" << e.vel;
-                throw plamn::core::DictionaryException{}("cause", ss.str());
-            }
-
-            if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
-            {
-                if (newCell != inParticles[inIdx].iCell())
-                    outParticles.change_icell(newCell, outIdx);
-            }
-            else
-                outParticles[outIdx].iCell() = newCell;
-        }
-    }
-
-    template<typename Particles>
-    void static postPushStep_(Particles& particles, std::size_t idx,
-                              std::array<double, dim> halfDtOverDl)
-    {
-        static constexpr auto alloc_mode = Particles::alloc_mode;
-        auto particle                    = particles.begin() + idx;
-
-        std::array<int, dim> newCell;
-        try
-        {
-            newCell = boris::advance<alloc_mode>(mkn::kul::deref(particle), halfDtOverDl);
-        }
-        catch (boris::MoveTwoCellException const& e)
-        {
-            std::stringstream ss;
-            ss << "PostPush Particle moved 2 cells with delta/vel: ";
-            ss << e.delta << "/" << e.vel;
-            throw plamn::core::DictionaryException{}("cause", ss.str());
-        }
-
-        if constexpr (mkn::kul::any_in(Particles::layout_mode, LayoutMode::AoSMapped))
-        {
-            if (newCell != particles[idx].iCell())
-                particles.change_icell(newCell, idx);
-        }
-        else
-            particles[idx].iCell() = newCell;
-    }
-
-    void static accelerate_(auto& particles, auto const& particleEB, double const coef1,
-                            std::size_t const idx) DAMN_ALL
-    {
-        auto particle = particles.begin() + idx;
-        boris::accelerate(mkn::kul::deref(particle), particleEB, coef1);
-    }
-
-
-    std::array<double, dim> halfDtOverDl_;
-    double dt_;
+    double delta, vel;
 };
 
-} // namespace plamn::core
+
+// always inlined: called per particle twice per push, out of line it costs a call and the
+//  particle's fields are reloaded through memory (gcc's LTO kept it out of line)
+template<auto alloc, typename Particle_t, typename Float, std::size_t dim>
+[[gnu::always_inline]] inline auto static advance(
+    Particle_t& p, std::array<Float, dim> const& halfDtOverDl) DAMN_ALL
+{
+    auto newCell = p.iCell();
+    for (std::size_t iDim = 0; iDim < dim; ++iDim)
+    {
+        Float delta = p.delta()[iDim] + static_cast<Float>(halfDtOverDl[iDim] * p.v()[iDim]);
+        if constexpr (alloc == damn::AllocatorMode::CPU)
+            if (std::abs(delta) > particle_half_push_limit)
+                mkn::kul::throw_exception<MoveTwoCellException>(delta, p.v()[iDim]);
+
+        Float iCell     = std::floor(delta);
+        p.delta()[iDim] = delta - iCell;
+        newCell[iDim]   = static_cast<int>(iCell + p.iCell()[iDim]);
+    }
+
+    return newCell;
+}
 
 
-#endif
+template<typename Particle, typename ParticleEB, typename Float>
+[[gnu::always_inline]] inline void accelerate(Particle& p, ParticleEB const& eb,
+                                              Float const coef1) DAMN_ALL
+{
+    static constexpr Float one = 1;
+    static constexpr Float two = 2;
+
+
+    auto& [pE, pB]        = eb;
+    auto& [pEx, pEy, pEz] = pE;
+    auto& [pBx, pBy, pBz] = pB;
+
+    // 1st half push of the electric field
+    Float const velx1 = p.v()[0] + coef1 * pEx;
+    Float const vely1 = p.v()[1] + coef1 * pEy;
+    Float const velz1 = p.v()[2] + coef1 * pEz;
+
+    Float const rx = coef1 * pBx;
+    Float const ry = coef1 * pBy;
+    Float const rz = coef1 * pBz;
+
+    Float const rx2  = rx * rx;
+    Float const ry2  = ry * ry;
+    Float const rz2  = rz * rz;
+    Float const rxry = rx * ry;
+    Float const rxrz = rx * rz;
+    Float const ryrz = ry * rz;
+
+    Float const invDet = one / (one + rx2 + ry2 + rz2);
+
+    // m = invDet*(I + r*r - r x I) - I where x denotes the cross product
+    Float const mxx = one + rx2 - ry2 - rz2;
+    Float const mxy = two * (rxry + rz);
+    Float const mxz = two * (rxrz - ry);
+
+    Float const myx = two * (rxry - rz);
+    Float const myy = one + ry2 - rx2 - rz2;
+    Float const myz = two * (ryrz + rx);
+
+    Float const mzx = two * (rxrz + ry);
+    Float const mzy = two * (ryrz - rx);
+    Float const mzz = one + rz2 - rx2 - ry2;
+
+    // magnetic rotation
+    Float const velx2 = (mxx * velx1 + mxy * vely1 + mxz * velz1) * invDet;
+    Float const vely2 = (myx * velx1 + myy * vely1 + myz * velz1) * invDet;
+    Float const velz2 = (mzx * velx1 + mzy * vely1 + mzz * velz1) * invDet;
+
+    // 2nd half push of the electric field
+    p.v()[0] = velx2 + coef1 * pEx;
+    p.v()[1] = vely2 + coef1 * pEy;
+    p.v()[2] = velz2 + coef1 * pEz;
+}
+
+
+} // namespace plamn::core::boris
+
+
+#endif // PLAMN_CORE_PUSHER_BORIS_HPP

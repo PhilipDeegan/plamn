@@ -1,7 +1,8 @@
 # MultiBoris: the Boris push over every patch of a level
 
-`inc/plamn/core/numerics/pusher/boris/detail/multi_boris.hpp` pushes the particles of every
-patch of a level, given a model accessor. It has two modes:
+`inc/plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp` pushes the
+particles of every patch of a level, given a model accessor, on top of the per particle Boris
+steps (`inc/plamn/core/numerics/pusher/boris.hpp`). It has two modes:
 
 - **REF**: the particles are pushed in place.
 - **COPY**: copies are pushed and deposited; the particles stay as they were.
@@ -31,9 +32,15 @@ so they run in one task; different tiles are independent.
 
 ## Backends per layout
 
+`moving/detail/`: `def_moving.hpp` (`MultiBoris`, the modes, what every layout shares), then a
+file per layout family: `tiled_moving.hpp` (the primary `MultiBorisBackend` and
+`MultiBorisFunctors`), `aos_moving.hpp`, `soa_moving.hpp`, `soa_chunked_moving.hpp` (its AVX
+push in `soa_chunked_moving_avx.hpp`), `aos4soa_chunked_moving.hpp`, and the mkn.gpu dispatch
+in `multi_boris_mkn.hpp` (mkn.gpu builds).
+
 | Layout | Backend |
 |---|---|
-| AoSPCTS | tiled: an AoS per cell per tile. The GPU COPY goes through `move_rest`: only flat tiles have a push and deposit GPU kernel |
+| AoSPCTS | tiled: an AoS per cell per tile. The GPU COPY is pushed and deposited on the host (`move_cpu_copy`, after the patch stream's prior work): only flat tiles have a push and deposit GPU kernel |
 | AoSCMTS | tiled: flat, cell-mapped |
 | AoSTS, AoSMapped | tiled: flat |
 | AoS | untiled and untracked: leavers are partitioned out after the push (`post_move_sync`). On GPU_UNIFIED SoA, REF and COPY run on the device, a thread per particle, with global atomics |
