@@ -2,7 +2,6 @@
 #define PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/detail/detail.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/godunov/godunov_face.hpp"
@@ -11,11 +10,9 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cstddef>
-#include <stdexcept>
 #include <type_traits>
 
 namespace plamn::core

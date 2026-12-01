@@ -2,20 +2,17 @@
 #define PLAMN_CORE_NUMERICS_CONSTRAINED_TRANSPORT_UPWIND_CT_TRANSFORMER_HPP
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/detail/detail.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/constrained_transport/upwind_ct.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
-#include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/for.hpp"
 
 #include <array>
 #include <cstddef>
-#include <stdexcept>
 #include <type_traits>
 
 namespace plamn::core
@@ -101,7 +98,7 @@ private:
 
     // fn(c) with c a compile time component, for the runtime one
     template<std::size_t dim>
-    static void with_component(auto const c, auto&& fn)
+    static void with_component(auto const c, auto&& fn) DAMN_ALL
     {
         mkn::kul::for_N<3>([&](auto ic) {
             if constexpr (CT::template has_equation<ic, dim>)
