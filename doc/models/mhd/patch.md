@@ -16,13 +16,13 @@ member names they expect.
 | `butcher`, `butcherE` | the scheme's weighted sums of the fluxes and E: the step's fluxes and E, what a reflux replaces under a finer level |
 | `J`, `E_diss` | resistive MHD: `J = curl B` and the dissipative E (`eta J`), added to the constrained transport E and to the face fluxes; Hall MHD needs `J` too |
 | `flux_sum`, `flux_sum_E` | the step fluxes and E summed over the level's substeps in its coarser level's step: what its reflux coarsens |
-| `coupling` | for a hybrid level over this one, in builds with both models: `E_old`, E at the step's start (`keep_E_old`); the hybrid level's E ghosts interpolate in time between it and `E`. Only on the finest MHD level (`make_under_hybrid`) |
+| `coupling` | for a hybrid level over this one, in builds with both models: `E_old`, E at the step's start (`keep_E_old`); the hybrid level's E ghosts interpolate in time between it and `E`. Only on the finest MHD level (`under_hybrid`) |
 
 ## Storage
 
 The fields are slices of the patch's level's sets (`mhd::sets`, doc/models/level_sets.md), named
 as their views; the vector fields are views over three of them (`VecField`). The coupling's `E_old`
-owns its grids (`OwnedVecField`): only the boundary level's patches have one. The states are not
+is the `mhd_coupling` set's, a set only the finest MHD level's sets have (`under_hybrid`). The states are not
 filled (NaN in debug builds): the simulator writes them before reading them. The other fields are
 zeroed when the patch binds them (the sets are not set when laid out), which matters in two
 places:

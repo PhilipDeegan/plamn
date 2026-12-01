@@ -103,16 +103,16 @@ TEST(MHDPatch, underHybridHoldsEOldLast)
     auto const plain = resource_names(patch);
     EXPECT_EQ(std::count(plain.begin(), plain.end(), "E_old_x"), 0);
 
-    make_under_hybrid(patch);
-    auto const under = resource_names(patch);
+    CoupledPatch_t under_patch{layout, 2, /*under_hybrid=*/true};
+    auto const under = resource_names(under_patch);
     ASSERT_EQ(under.size(), plain.size() + 3);
     EXPECT_TRUE(std::equal(plain.begin(), plain.end(), under.begin()));
     EXPECT_EQ(under[plain.size()], "E_old_x");
 
-    patch.E.grids[1].fill(2.5);
-    keep_E_old<coupled_opts>(OneLevel<CoupledPatch_t>{patch});
-    if (auto const& under = patch.coupling.under; !under)
-        FAIL() << "no coupling storage after make_under_hybrid";
+    under_patch.E.grids[1].fill(2.5);
+    keep_E_old<coupled_opts>(OneLevel<CoupledPatch_t>{under_patch});
+    if (auto const& under = under_patch.coupling.under; !under)
+        FAIL() << "no coupling storage under a hybrid level";
     else
         EXPECT_EQ(under->E_old.grids[1].data()[0], 2.5);
 }

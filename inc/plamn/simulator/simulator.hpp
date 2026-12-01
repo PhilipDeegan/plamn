@@ -910,7 +910,8 @@ private:
     MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
                                         auto&&... binding) const;
     // a model's sets laid out on a level's local patches (their layouts, in its order)
-    MKN_KUL_FN_SIG_RET auto make_sets_(auto const& model, auto const& layouts) const;
+    MKN_KUL_FN_SIG_RET auto make_sets_(auto const& model, int ln, auto const& layouts) const;
+    MKN_KUL_FN_SIG_RET bool under_hybrid_(int ln) const;
     // a regrid's make of a model's patches (map: damn's regrid map of level ln): the new patches
     //  not kept from the old level laid out in one LevelSets, each bound by its place; kept
     //  patches keep their sets, a prototype has its own
