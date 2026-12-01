@@ -5,6 +5,7 @@
 #include "plamn/core/data/grid/detail/detail.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/constrained_transport/upwind_ct.hpp"
+#include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
@@ -20,7 +21,7 @@
 namespace plamn::core
 {
 
-// what one tile's block needs, built on the host: plain views, copyable to the device
+// what one region (a patch, a tile) needs: plain views, device copyable
 template<typename Field_t, typename VecField_t, typename Box_t>
 struct UpwindCTTile
 {
@@ -33,13 +34,18 @@ struct UpwindCTTile
     VecField_t E;
     std::array<Box_t, 3> boxes;
 };
+// Hall's: each face direction's jt, rhot besides
+template<typename Field_t, typename VecField_t, typename Box_t>
+struct UpwindCTHallTile : UpwindCTTile<Field_t, VecField_t, Box_t>
+{
+    VecField_t jtx, jty, jtz;
+    Field_t rhotx, rhoty, rhotz;
+};
 
 
 // E on the edges by upwind constrained transport (UpwindCT), each component with an equation on
-//  its domain box (ideal)
+//  its domain box (ideal); where and how it runs: field_transform.hpp
 //  x, y, z: each face direction's vt, aL, aR, dL, dR (GodunovTransformer's outputs)
-//  untiled: the patch's fields, or one tile's views (on_tile)
-//  tiled:   every tile of the patch, CPU tile by tile, GPU one launch with a block per tile
 template<typename Reconstruction>
 class UpwindCTTransformer
 {
@@ -55,36 +61,8 @@ public:
                     VecField const& vtz, Field const& aLz, Field const& aRz, Field const& dLz,
                     Field const& dRz, VecField& E) const
     {
-        if constexpr (not is_field_tile_set_v<Field>)
-        {
-            auto constexpr static dim = std::decay_t<decltype(layout)>::dimension;
-            mkn::kul::for_N<3>([&](auto c) {
-                if constexpr (CT::template has_equation<c, dim>)
-                    // captureless kernel: the fields travel as arguments, device-copyable
-                    eval_on_box(
-                        E[c], box_for(layout, E[c]),
-                        [] DAMN_ALL(auto const& ijk, auto const& B_, auto const& vtx_,
-                                    auto const& aLx_, auto const& aRx_, auto const& dLx_,
-                                    auto const& dRx_, auto const& vty_, auto const& aLy_,
-                                    auto const& aRy_, auto const& dLy_, auto const& dRy_,
-                                    auto const& vtz_, auto const& aLz_, auto const& aRz_,
-                                    auto const& dLz_, auto const& dRz_, auto& Ec) {
-                            Ec(ijk) = CT::template E<decltype(c)::value, dim>(
-                                ijk, B_, CTFace{vtx_, aLx_, aRx_, dLx_, dRx_},
-                                CTFace{vty_, aLy_, aRy_, dLy_, dRy_},
-                                CTFace{vtz_, aLz_, aRz_, dLz_, dRz_});
-                        },
-                        B, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy, dLy, dRy, vtz, aLz, aRz, dLz,
-                        dRz, E[c]);
-            });
-        }
-        else if constexpr (Field::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-            on_tiles_gpu_(B, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy, dLy, dRy, vtz, aLz, aRz, dLz,
-                          dRz, E);
-        else
-            for (std::size_t ti = 0; ti < tile_count(E); ++ti)
-                on_tile(ti, B, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy, dLy, dRy, vtz, aLz, aRz, dLz,
-                        dRz, E);
+        field_transform::on_patch(Ideal{}, layout, B, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy, dLy,
+                                  dRy, vtz, aLz, aRz, dLz, dRz, E);
     }
 
     // Hall: as operator(), E_hall (the faces' jt, rhot read); x, y, z: each face direction's
@@ -95,83 +73,109 @@ public:
     {
         static_assert(not is_field_tile_set_v<std::decay_t<decltype(x.aL)>>,
                       "plamn: Hall MHD on tiles: not yet");
-        auto constexpr static dim = std::decay_t<decltype(layout)>::dimension;
-        mkn::kul::for_N<3>([&](auto c) {
-            if constexpr (CT::template has_equation<c, dim>)
-                eval_on_box(
-                    E[c], box_for(layout, E[c]),
-                    [] DAMN_ALL(auto const& ijk, auto const& B_, auto const& x_, auto const& y_,
-                                auto const& z_, auto& Ec) {
-                        Ec(ijk) = CT::template E_hall<decltype(c)::value, dim>(ijk, B_, x_, y_, z_);
-                    },
-                    B, x, y, z, E[c]);
-        });
+        field_transform::on_patch(Hall{}, layout, B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR,
+                                  y.dL, y.dR, z.vt, z.aL, z.aR, z.dL, z.dR, E, *x.jt, *y.jt, *z.jt,
+                                  *x.rhot, *y.rhot, *z.rhot);
     }
 
     // operator()'s arguments without the layout: B, x's, y's, z's CT fields, E
     template<typename... Args>
-    void on_tile(std::size_t const tile_idx, Args&&... args_then_E) const
+    void on_tile(std::size_t const ti, Args&&... args_then_E) const
     {
-        tile_exec_with_layout_at(
-            tile_idx, [&](auto& layout, auto&&... tile_views) { (*this)(layout, tile_views...); },
-            args_then_E...);
+        field_transform::on_tile(Ideal{}, ti, args_then_E...);
     }
 
 private:
-    // block per tile, block threads stride each E component's box
-    //  waits for the launch before returning: the per tile items live in this scope
-    template<typename Field, typename VecField>
-    void on_tiles_gpu_([[maybe_unused]] VecField const& B, [[maybe_unused]] VecField const& vtx,
-                       [[maybe_unused]] Field const& aLx, [[maybe_unused]] Field const& aRx,
-                       [[maybe_unused]] Field const& dLx, [[maybe_unused]] Field const& dRx,
-                       [[maybe_unused]] VecField const& vty, [[maybe_unused]] Field const& aLy,
-                       [[maybe_unused]] Field const& aRy, [[maybe_unused]] Field const& dLy,
-                       [[maybe_unused]] Field const& dRy, [[maybe_unused]] VecField const& vtz,
-                       [[maybe_unused]] Field const& aLz, [[maybe_unused]] Field const& aRz,
-                       [[maybe_unused]] Field const& dLz, [[maybe_unused]] Field const& dRz,
-                       [[maybe_unused]] VecField& E) const
+    // the components with an equation in dim on their domain box, the others an empty box
+    template<typename Layout>
+    static auto boxes_(Layout const& layout, auto const& E)
     {
-#if DAMN_HAVE_GPU
-        using Launcher = damn::core::gpu::TileLauncher</*sync=*/true>;
-
-        auto const make_item = [&](std::size_t const ti) {
-            auto const& layout = E[0][ti].layout();
-            auto Et            = tile_at(E, ti);
-            auto const boxes
-                = mkn::kul::for_N_make_array<3>([&](auto c) { return box_for(layout, Et[c]); });
-            auto const s = [&](auto const& f) { return tile_at(f, ti); };
-            using Item_t = UpwindCTTile<std::decay_t<decltype(s(aLx))>, decltype(Et),
-                                        typename decltype(boxes)::value_type>;
-            return Item_t{s(B),   s(vtx), s(aLx), s(aRx), s(dLx), s(dRx), s(vty), s(aLy), s(aRy),
-                          s(dLy), s(dRy), s(vtz), s(aLz), s(aRz), s(dLz), s(dRz), Et,     boxes};
-        };
-        using Item_t = decltype(make_item(0));
-
-        auto const n_tiles = tile_count(E);
-        static thread_local damn::core::gpu::Vec_t<Item_t> items; // kept between launches
-        items.clear();
-        items.reserve(n_tiles);
-        for (std::size_t ti = 0; ti < n_tiles; ++ti)
-            items.emplace_back(make_item(ti));
-        auto* const ip            = items.data();
-        auto constexpr static dim = VecField::dimension;
-
-        Launcher{n_tiles}([=] DAMN_ALL() mutable {
-            auto& it = ip[Launcher::tile_idx()];
-            mkn::kul::for_N<3>([&](auto c) {
-                if constexpr (CT::template has_equation<c, dim>)
-                    Launcher::for_each_point(it.boxes[c], [&](auto const& ijk) {
-                        it.E[c](ijk) = CT::template E<c, dim>(
-                            ijk, it.B, CTFace{it.vtx, it.aLx, it.aRx, it.dLx, it.dRx},
-                            CTFace{it.vty, it.aLy, it.aRy, it.dLy, it.dRy},
-                            CTFace{it.vtz, it.aLz, it.aRz, it.dLz, it.dRz});
-                    });
-            });
+        auto constexpr static dim = Layout::dimension;
+        return mkn::kul::for_N_make_array<3>([&](auto c) {
+            auto box = box_for(layout, E[c]);
+            if constexpr (!CT::template has_equation<c, dim>)
+                box.upper[0] = box.lower[0] - 1; // shape 0
+            return box;
         });
-#else
-        throw std::runtime_error("UpwindCTTransformer: GPU_UNIFIED tiles need a GPU build");
-#endif
     }
+
+    // fn(c) with c a compile time component, for the runtime one
+    template<std::size_t dim>
+    static void with_component(auto const c, auto&& fn)
+    {
+        mkn::kul::for_N<3>([&](auto ic) {
+            if constexpr (CT::template has_equation<ic, dim>)
+                if (c == ic)
+                    fn(ic);
+        });
+    }
+
+    struct Ideal
+    {
+        template<typename Layout, typename V_t, typename F_t, typename E_t>
+        static auto item(Layout const& layout, V_t const& B, V_t const& vtx, F_t const& aLx,
+                         F_t const& aRx, F_t const& dLx, F_t const& dRx, V_t const& vty,
+                         F_t const& aLy, F_t const& aRy, F_t const& dLy, F_t const& dRy,
+                         V_t const& vtz, F_t const& aLz, F_t const& aRz, F_t const& dLz,
+                         F_t const& dRz, E_t const& E)
+        {
+            auto const boxes = boxes_(layout, E);
+            using Item_t     = UpwindCTTile<F_t, E_t, typename decltype(boxes)::value_type>;
+            return Item_t{B,   vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy,
+                          dLy, dRy, vtz, aLz, aRz, dLz, dRz, E,   boxes};
+        }
+
+        static void kernel(auto&& run)
+        {
+            run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
+                auto constexpr dim = std::decay_t<decltype(it.E)>::dimension;
+                with_component<dim>(c, [&](auto ic) {
+                    it.E[ic](ijk) = CT::template E<ic, dim>(
+                        ijk, it.B, CTFace{it.vtx, it.aLx, it.aRx, it.dLx, it.dRx},
+                        CTFace{it.vty, it.aLy, it.aRy, it.dLy, it.dRy},
+                        CTFace{it.vtz, it.aLz, it.aRz, it.dLz, it.dRz});
+                });
+            });
+        }
+    };
+
+    struct Hall
+    {
+        template<typename Layout, typename V_t, typename F_t, typename E_t, typename J_t,
+                 typename R_t>
+        static auto item(Layout const& layout, V_t const& B, V_t const& vtx, F_t const& aLx,
+                         F_t const& aRx, F_t const& dLx, F_t const& dRx, V_t const& vty,
+                         F_t const& aLy, F_t const& aRy, F_t const& dLy, F_t const& dRy,
+                         V_t const& vtz, F_t const& aLz, F_t const& aRz, F_t const& dLz,
+                         F_t const& dRz, E_t const& E, J_t const& jtx, J_t const& jty,
+                         J_t const& jtz, R_t const& rhotx, R_t const& rhoty, R_t const& rhotz)
+        {
+            auto const boxes = boxes_(layout, E);
+            using Item_t     = UpwindCTHallTile<F_t, E_t, typename decltype(boxes)::value_type>;
+            return Item_t{{B, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy, dLy, dRy, vtz, aLz, aRz, dLz,
+                           dRz, E, boxes},
+                          jtx,
+                          jty,
+                          jtz,
+                          rhotx,
+                          rhoty,
+                          rhotz};
+        }
+
+        static void kernel(auto&& run)
+        {
+            run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
+                auto constexpr dim = std::decay_t<decltype(it.E)>::dimension;
+                with_component<dim>(c, [&](auto ic) {
+                    it.E[ic](ijk) = CT::template E_hall<ic, dim>(
+                        ijk, it.B,
+                        CTFace{it.vtx, it.aLx, it.aRx, it.dLx, it.dRx, &it.jtx, &it.rhotx},
+                        CTFace{it.vty, it.aLy, it.aRy, it.dLy, it.dRy, &it.jty, &it.rhoty},
+                        CTFace{it.vtz, it.aLz, it.aRz, it.dLz, it.dRz, &it.jtz, &it.rhotz});
+                });
+            });
+        }
+    };
 };
 
 } // namespace plamn::core
