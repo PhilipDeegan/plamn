@@ -9,6 +9,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
+#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
@@ -35,6 +36,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -118,22 +120,14 @@ void fill_ion_borders(auto&& level)
 
 namespace detail
 {
-    // J = curl B on every patch of the level: unified memory, one launch for the level, its item
-    //  list kept (no allocation once warm: an item per patch, or per tile of a tiled patch)
+    // J = curl B on every patch of the level (core::field_transform::on_level: one launch on the
+    // device)
     template<auto electromag, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     void ampere_level(auto& level)
     {
-        using Patch_t       = HybridModel<opts>::Patch_t;
-        using Transformer_t = core::AmpereTransformer<>;
-        using Item_t = Transformer_t::item_t<typename Patch_t::Layout_t,
-                                             std::decay_t<decltype(std::declval<Patch_t&>().J)>>;
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) {
-            Transformer_t::gpu_items(patch.layout, (patch.*electromag).B, patch.J, items);
-        });
-        Transformer_t::run_gpu(items);
+        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::AmpereTransformer{}, level,
+            [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
     }
     // the electrons' Ve per patch, one launch for the level on unified memory (their Pe: the
     //  model's closure, pressure_level)
@@ -158,76 +152,25 @@ namespace detail
         level.per_patch_threaded([&](auto& patch) { patch.electrons().update(patch.layout); });
     }
 
-    // Bnew = B - dt curl E on every patch of the level: unified memory (untiled), one launch, its
-    //  item list kept; host memory or tiled fields per patch
+    // Bnew = B - dt curl E on every patch of the level
     template<auto B_to, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
     void faraday_level(auto& level, auto const& E_of, double const dt)
     {
-        auto const item_of = [&](auto& patch) {
-            return core::FaradayTransformer::make_item(patch.layout, patch.em.B, E_of(patch),
-                                                       (patch.*B_to).B);
-        };
-        using Patch_t = HybridModel<opts>::Patch_t;
-        using Item_t  = decltype(item_of(std::declval<Patch_t&>()));
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) { items.push_back(item_of(patch)); });
-        core::FaradayTransformer::run_gpu(items, dt);
-    }
-    template<auto B_to, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
-    void faraday_level(auto& level, auto const& E_of, double const dt)
-    {
-        level.per_patch_threaded([&](auto& patch) {
-            core::FaradayTransformer{}(patch.layout, patch.em.B, E_of(patch), (patch.*B_to).B, dt);
-        });
+        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::FaradayTransformer{dt}, level,
+            [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
     }
 
-    // E from Ohm's law on every patch of the level: unified memory, one launch for the level,
-    //  its item list kept (an item per untiled patch; tiled patches through the transformer's
-    //  own tiles path)
+    // E from Ohm's law on every patch of the level
     template<auto electromag, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::is_tiled(opts.layout_mode))
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
-        core::OhmTransformer const ohm{*model.ohm};
-        auto const item_of = [&](auto& patch) {
-            auto& em = patch.*electromag;
-            return ohm.make_item(patch.layout, patch.electrons().density(),
-                                 patch.electrons().velocity(), patch.electrons().pressure(), em.B,
-                                 patch.J, em.E);
-        };
-        using Patch_t = HybridModel<opts>::Patch_t;
-        using Item_t  = decltype(item_of(std::declval<Patch_t&>()));
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) { items.push_back(item_of(patch)); });
-        ohm.run_gpu(items);
-    }
-    // host memory, or tiled fields (the transformer's tiles path): per patch
-    template<auto electromag, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::is_tiled(opts.layout_mode))
-    void ohm_level(HybridModel<opts> const& model, auto& level)
-    {
-        level.per_patch_threaded([&](auto& patch) {
-            auto& em = patch.*electromag;
-            core::OhmTransformer{*model.ohm}(patch.layout, patch.electrons().density(),
-                                             patch.electrons().velocity(),
-                                             patch.electrons().pressure(), em.B, patch.J, em.E);
-        });
-    }
-
-    // host memory: per patch
-    template<auto electromag, auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU)
-    void ampere_level(auto& level)
-    {
-        level.per_patch_threaded([&](auto& patch) {
-            core::AmpereTransformer{}(patch.layout, (patch.*electromag).B, patch.J);
-        });
+        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
+                auto& em = patch.*electromag;
+                return std::tie(patch.electrons().density(), patch.electrons().velocity(),
+                                patch.electrons().pressure(), em.B, patch.J, em.E);
+            });
     }
 } // namespace detail
 
