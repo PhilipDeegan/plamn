@@ -84,10 +84,7 @@ struct LevelRun
     using AoS_t       = ParticlesAoS<dim>;
     using Box_t       = damn::core::Box<int, dim>;
     using Point_t     = damn::core::Point<int, dim>;
-    using Mover_t     = std::conditional_t<Param::updater == Updater::serial,
-                                           ParticlesSynchronisedMover<Particles_t, Layout_t>,
-                                           ParticlesSynchronisedMoverFor_t<Particles_t, Layout_t>>;
-    using Boxing_t    = Mover_t::Boxing_t;
+    using Boxing_t            = MoverBoxing_t<Particles_t, Layout_t>;
     auto constexpr static pgw = Layout_t::options.particle_ghost_width;
 
     int const ln = refined ? 1 : 0;
@@ -291,18 +288,16 @@ struct LevelRun
 
     void push(Level& l, UpdaterMode const mode = UpdaterMode::all) const
     {
-        if constexpr (Param::updater == Updater::serial)
-            for (auto& patch : l.patches)
-                Mover_t{}.updatePopulations(patch.model.state.ions, patch.model.state.electromag,
-                                            l.boxings.at(patch.id), dt, mode);
+        // serial: AoSMapped's mover, the level's patches one after another
+        auto accessor = test::make_model_level_accessor(l.patches, [&](int i) {
+            return std::forward_as_tuple(l.patches[i].model.state.ions,
+                                         l.patches[i].model.state.electromag);
+        });
+        ParticlesSynchronisedMover<mover_spec<Particles_t>(), decltype(accessor)> mover{accessor};
+        if (mode == UpdaterMode::domain_only)
+            mover.move_copy(l.boxings, dt);
         else
-        {
-            auto accessor = test::make_model_level_accessor(l.patches, [&](int i) {
-                return std::forward_as_tuple(l.patches[i].model.state.ions,
-                                             l.patches[i].model.state.electromag);
-            });
-            Mover_t{}.updatePopulations(accessor, l.boxings, dt, mode);
-        }
+            mover.move(l.boxings, dt);
     }
 
     // the predictor (domain_only): the moments of the particles' pushed copies, each deposited
@@ -353,7 +348,8 @@ struct LevelRun
         push(l);
         exchange(l);
         for (auto& patch : l.patches)
-            Mover_t::depositDomain(patch.model.state.ions, patch.layout);
+            deposit_domain<dim, Layout_t::options.interp_order>(patch.model.state.ions,
+                                                                patch.layout);
     }
 
     // node -> {density, flux x, y, z}: every patch's deposit summed on each node of the level

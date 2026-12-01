@@ -9,14 +9,17 @@
 #include "plamn/core/numerics/particles_synchronised_mover/movers/aos_mapped_mover.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/movers/flat_mover.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover.hpp" // IWYU pragma: export
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/particles_syncing.hpp" // IWYU pragma: export
 
 #include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/memory/allocators.hpp"
 #if DAMN_HAVE_MKN_GPU
 #include "plamn/core/numerics/particles_synchronised_mover/movers/tiled_mover_mkn.hpp" // IWYU pragma: export
 #endif
 
+#include <cassert>
 #include <type_traits>
 
 namespace plamn::core
@@ -33,17 +36,62 @@ namespace detail
 #else
         ParallelParticlesSynchronisedMover<Particles_t, Layout>;
 #endif
+    // the movers not on MoverSpec yet: unified memory on the device
+    //  (mkn_xyz::ParallelParticlesSynchronisedMover), tiled or not
+    template<typename Particles_t, typename Layout>
+    using LevelMoverFor_t
+        = std::conditional_t<is_tiled(Particles_t::layout_mode)
+                                 or Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
+                             TiledParticlesSynchronisedMoverFor_t<Particles_t, Layout>,
+                             FlatParallelParticlesSynchronisedMover<Particles_t, Layout>>;
+
+    // serial: damn's pools run one task at a time
+    inline bool serial_pools()
+    {
+        using Pool = damn::core::ThreadPool;
+        return Pool::synchronous or (Pool::n_pools == 1 and Pool::threads_per_pool == 1);
+    }
 } // namespace detail
 
-// unified memory updates on the device (mkn_xyz::ParallelParticlesSynchronisedMover), tiled or not
-template<typename Particles_t, typename Layout>
-using ParticlesSynchronisedMoverFor_t = std::conditional_t<
-    Particles_t::layout_mode == LayoutMode::AoSMapped,
-    ParticlesSynchronisedMover<Particles_t, Layout>,
-    std::conditional_t<is_tiled(Particles_t::layout_mode)
-                           or Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
-                       detail::TiledParticlesSynchronisedMoverFor_t<Particles_t, Layout>,
-                       FlatParallelParticlesSynchronisedMover<Particles_t, Layout>>>;
+// the other layouts: a level's patches on damn's pools (or mkn.gpu's streams), by the movers not
+//  on MoverSpec yet
+template<MoverSpec spec, typename Accessor_t>
+class ParticlesSynchronisedMover
+{
+    using Particles_t = Accessor_t::Model_t::particles_type;
+    using Mover_t     = detail::LevelMoverFor_t<Particles_t, typename Accessor_t::Layout_t>;
+
+public:
+    explicit ParticlesSynchronisedMover(Accessor_t& accessor_)
+        : accessor{accessor_}
+    {
+        if constexpr (spec.exec.serial)
+            assert(detail::serial_pools());
+    }
+
+    void move_copy(PatchBoxings auto const& boxings, double const dt)
+    {
+        Mover_t{}.updatePopulations(accessor, boxings, dt, UpdaterMode::domain_only);
+    }
+    void move(PatchBoxings auto const& boxings, double const dt)
+    {
+        Mover_t{}.updatePopulations(accessor, boxings, dt, UpdaterMode::all);
+    }
+
+    template<MoveSpec mspec, DepositSpec deposit_spec = DepositSpec{}>
+    void update(PatchBoxings auto const& boxings, double const dt)
+    {
+        Mover_t{}.template update<mspec, deposit_spec>(accessor, boxings, dt);
+    }
+
+    static void depositDomain(auto& ions, auto const& layout)
+    {
+        Mover_t::depositDomain(ions, layout);
+    }
+
+private:
+    Accessor_t& accessor;
+};
 
 } // namespace plamn::core
 

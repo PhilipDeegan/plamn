@@ -9,6 +9,7 @@
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
+#include "damn/core/geometry/range.hpp"
 
 #include "mkn/kul/env.hpp"
 
@@ -16,8 +17,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <string>
+#include <type_traits>
 #include <vector>
+
+namespace damn
+{
+enum class AllocatorMode : std::uint16_t;
+} // namespace damn
 
 namespace plamn::core
 {
@@ -33,6 +41,36 @@ struct MoveSpec
 };
 
 MoveSpec constexpr copy_spec{.copy = true, .deposit = true, .sync = false};
+
+// how a mover runs: its backend (Any: the build's, damn's pools on the host; mkn: mkn.gpu
+//  streams and kernels; Kokkos: later), and serial: a pooled mover then checks the pools run one
+//  task at a time (synchronous, or 1 pool of 1 thread)
+enum class ExecBackend : std::uint8_t { Any = 0, mkn, Kokkos };
+struct ExecSpec
+{
+    ExecBackend backend = ExecBackend::Any;
+    bool serial         = false;
+};
+
+// what a mover is for: its particles' layout and memory, how it runs
+struct MoverSpec
+{
+    LayoutMode layout;
+    damn::AllocatorMode alloc;
+    ExecSpec exec{};
+};
+
+template<typename Particles_t>
+MoverSpec constexpr mover_spec(ExecSpec const exec = {})
+{
+    return {Particles_t::layout_mode, Particles_t::alloc_mode, exec};
+}
+
+
+// AoSMapped's mover runs its patches on the calling thread: the caller threads the patches (a
+//  patch at a time, timed for the load balancing); the others thread them themselves
+template<MoverSpec spec>
+bool constexpr caller_threads_patches = spec.layout == LayoutMode::AoSMapped;
 
 // a level's patch boxings by patch id: a std::unordered_map, or a level's kept context with
 //  more than the boxings (device box lists: mkn_xyz::MultiBoris borrows them)
@@ -233,6 +271,24 @@ struct UpdaterTileSetSelectionBoxing : public UpdaterSelectionBoxing<Layout>
     // })};
 };
 
+
+// a patch's boxing for a mover of these particles
+template<typename Particles_t, typename Layout_t>
+using MoverBoxing_t = std::conditional_t<
+    Particles_t::layout_mode == LayoutMode::AoSMapped,
+    UpdaterCellMapSelectionBoxing<
+        std::function<damn::core::IndexRange<Particles_t>(damn::core::IndexRange<Particles_t>&)>,
+        Layout_t>,
+    UpdaterSelectionBoxing<Layout_t>>;
+
+// one patch's boxing as a PatchBoxings (whatever the id): a mover over one patch
+template<typename Boxing_t>
+struct OnePatchBoxings
+{
+    auto const& at(std::string const& /*id*/) const { return boxing; }
+
+    Boxing_t const& boxing;
+};
 
 } // namespace plamn::core
 

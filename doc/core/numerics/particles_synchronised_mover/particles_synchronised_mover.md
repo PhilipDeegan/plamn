@@ -6,14 +6,38 @@ ghosts) and deposits their moments. Its parts:
 
 | Files | What |
 |---|---|
-| `particles_synchronised_mover_def.hpp` | `MoveSpec`, `UpdaterMode`, the boxings |
+| `particles_synchronised_mover_def.hpp` | `MoverSpec`, `ExecSpec`, `MoveSpec`, `UpdaterMode`, the boxings |
 | `movers/` | the movers (below), what they share in `def_movers.hpp` |
 | `moving/` | the push of a level's patches per layout (`MultiBoris`): `moving/particles_moving.md` |
 | `syncing/` | placing the particles after an in place push (below): `def_syncing.hpp` (the generic way), `chunked_syncing.hpp`, `tiled_syncing.hpp`, `soa_chunked_syncing_mkn.hpp` (on the device) |
 
-## What a mover call does: MoveSpec
+## A mover: MoverSpec
 
-A mover call is `update<spec>`, with a `MoveSpec`:
+```cpp
+ParticlesSynchronisedMover<spec, Accessor_t>{accessor}.move_copy(boxings, dt); // predictor
+ParticlesSynchronisedMover<spec, Accessor_t>{accessor}.move(boxings, dt);      // corrector
+```
+
+`spec` is a `MoverSpec` (`mover_spec<Particles_t>(exec)`): the particles' layout and memory, and an
+`ExecSpec`:
+
+| Field | Meaning |
+|---|---|
+| `backend` | `Any` (the build's: damn's pools on the host), `mkn` (mkn.gpu streams and kernels), `Kokkos` (later) |
+| `serial` | a mover on the pools checks they run one task at a time (synchronous, or 1 pool of 1 thread) |
+
+The accessor gives the patches (a level's, `simulator::LevelAccessor`, or one,
+`simulator::PatchAccessor`), the boxings each patch's boxing by patch id (`MoverBoxing_t`; one
+patch's: `OnePatchBoxings`). A mover keeps no state between calls.
+
+`move_copy` pushes copies and deposits them: the particles stay at time n. `move` pushes in place to
+n+1 and places the particles in their arrays; the domain deposit comes after the particle exchange
+(`deposit_domain`).
+
+## A mover's steps: MoveSpec
+
+`move_copy` and `move` are `update<copy_spec>` and `update<MoveSpec{}>`; `update<spec>` takes any
+`MoveSpec`:
 
 | Field | Meaning |
 |---|---|
@@ -21,9 +45,7 @@ A mover call is `update<spec>`, with a `MoveSpec`:
 | `deposit` | deposit the pushed particles in the mover |
 | `sync` | after an in place push (the particles to n+1), place them with `post_move_sync` |
 
-- `UpdaterMode::domain_only` is `copy_spec`.
-- `UpdaterMode::all` is each mover's `all_spec`. On the CPU it pushes and syncs, and the domain
-  deposit comes after the particle exchange (`deposit_domain`). The device mover deposits too.
+- The device mover's `move` deposits too.
 - The other combinations time the steps on their own (`etc/bench/particles/bench_mover.cpp`).
   Without the sync, the arrays stay as the push left them.
 
@@ -96,11 +118,20 @@ level ghost particles.
 
 ## Movers
 
-| Mover | For |
-|---|---|
-| `ParticlesSynchronisedMover` (`movers/aos_mapped_mover.hpp`) | one patch's ions and fields, given directly (AoSMapped) |
-| `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | every patch of a level in parallel through a model accessor; tiled layouts, a task per tile |
-| `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | the same for untiled layouts: a patch is the unit of work |
-| `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | unified memory layouts, tiled or not: the steps dispatched with mkn.gpu's `ThreadedStreamLauncher` (one host thread and stream per patch), GPU deposit kernels |
+| Layouts | Mover | Patches |
+|---|---|---|
+| AoSMapped (`movers/aos_mapped_mover.hpp`) | its own | one after another on the calling thread: the caller threads them (`caller_threads_patches`: `per_patch_threaded`, a patch at a time, timed for the load balancing) |
+| tiled | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
+| untiled | `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | damn's pools, a task per patch |
+| unified memory, tiled or not | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
 
-`ParticlesSynchronisedMoverFor_t` picks one per particle layout.
+The three level movers are behind `ParticlesSynchronisedMover<spec>`'s primary template until they
+move to `MoverSpec` themselves.
+
+AoSMapped's `move_copy` pushes copies in batches of 1024 (a thread's buffer, in cache), three passes
+each: the first half step (level ghosts out of the ghost box dropped), the fields with the
+acceleration and the second half step (those landing in the non level ghost boxes kept), the
+deposit. No copy of the arrays and their cell maps untouched; the field reads and the deposit's
+writes not interleaved particle by particle (the arrays are not sorted by cell: one particle at a
+time costs more in full runs than on a fresh, sorted patch). Its `move` pushes in place, the cell
+maps following (`change_icell`), and places the particles as it goes.

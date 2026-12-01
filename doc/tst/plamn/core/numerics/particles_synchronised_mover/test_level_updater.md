@@ -24,8 +24,8 @@ sum on each node (the border sums, periodic images included): the same as the le
 within the summation order.
 
 E and B are uniform: the push is the same whichever patch holds a particle, within rounding (the
-interpolation weights come from patch local indexes). Every layout picks its updater
-(`ParticlesSynchronisedMoverFor_t`): AoSMapped serial, AoS flat parallel, AoSCMTS tiled parallel;
+interpolation weights come from patch local indexes). Every layout picks its mover
+(`ParticlesSynchronisedMover<mover_spec<Particles_t>()>`): AoSMapped serial, AoS flat parallel, AoSCMTS tiled parallel;
 on a GPU also AoSPCTS and SoA in unified memory, updated on the device.
 
 Crossing particles (`CrossingTest`): every cell's 3^dim - 1 particles (2, 8, 26) at its centre,

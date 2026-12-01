@@ -12,24 +12,36 @@
 
 namespace plamn::simulator
 {
+namespace detail
+{
+    // what a mover takes of a patch
+    template<typename Patch>
+    struct AccessorTypes
+    {
+        using Layout_t = Patch::Layout_t;
+        struct Model_t
+        {
+            using particles_type  = Patch::Particles_t;
+            using electromag_type = Patch::Electromag_t;
+        };
+
+        struct View
+        {
+            std::string id;
+            Layout_t layout;
+            std::tuple<typename Patch::Ions_t&, typename Patch::Electromag_t&> args;
+
+            auto& patchID() const { return id; }
+        };
+    };
+} // namespace detail
+
 template<typename LevelData, typename Patch, auto electromag>
 struct LevelAccessor
 {
-    using Layout_t = Patch::Layout_t;
-    struct Model_t
-    {
-        using particles_type  = Patch::Particles_t;
-        using electromag_type = Patch::Electromag_t;
-    };
-
-    struct View
-    {
-        std::string id;
-        Layout_t layout;
-        std::tuple<typename Patch::Ions_t&, typename Patch::Electromag_t&> args;
-
-        auto& patchID() const { return id; }
-    };
+    using Layout_t = detail::AccessorTypes<Patch>::Layout_t;
+    using Model_t  = detail::AccessorTypes<Patch>::Model_t;
+    using View     = detail::AccessorTypes<Patch>::View;
 
     MKN_KUL_FN_SIG_RET std::size_t size() const { return data.data.size(); }
 
@@ -45,6 +57,27 @@ struct LevelAccessor
     }
 
     LevelData& data;
+};
+
+// one patch as a mover takes a level's: for the movers whose caller threads the patches
+//  (core::caller_threads_patches), a patch at a time
+template<typename Patch, auto electromag>
+struct PatchAccessor
+{
+    using Layout_t = detail::AccessorTypes<Patch>::Layout_t;
+    using Model_t  = detail::AccessorTypes<Patch>::Model_t;
+    using View     = detail::AccessorTypes<Patch>::View;
+
+    MKN_KUL_FN_SIG_RET std::size_t size() const { return 1; }
+
+    View operator[](std::size_t const /*i*/)
+    {
+        return View{"", patch.layout, {patch.ions, patch.*electromag}};
+    }
+
+    MKN_KUL_FN_SIG_RET std::string id(std::size_t const /*i*/) const { return ""; }
+
+    Patch& patch;
 };
 
 } // namespace plamn::simulator

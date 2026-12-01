@@ -90,7 +90,6 @@ struct Case
     using Patch_t                   = test::HybridPatch<Ions_t, EM_t>;
     using Patches                   = std::vector<mkn::kul::aggregate_adapter<Patch_t>>;
     using Particles_t               = Patch_t::Model_t::particles_type;
-    using Mover_t                   = ParticlesSynchronisedMoverFor_t<Particles_t, Layout_t>;
     bool constexpr static per_patch = layout_mode == LayoutMode::AoSMapped;
 
     typename RefTypes::Layout_t const ref_layout = *TestLayout<typename RefTypes::Layout_t>{cells};
@@ -111,25 +110,16 @@ struct Case
     template<MoveSpec spec, DepositSpec deposit = DepositSpec{}>
     void run(Patches& patches) const
     {
-        using Boxing_t = Mover_t::Boxing_t;
-        if constexpr (per_patch)
-            for (auto& patch : patches)
-            {
-                auto& [layout_, ions, em, electromag] = patch.model.state;
-                Boxing_t const boxing{layout_, {layout_.cells}};
-                Mover_t{}.template update<spec, deposit>(ions, electromag, boxing, dt);
-            }
-        else
-        {
-            std::unordered_map<std::string, Boxing_t> boxings;
-            boxings.try_emplace("patch_id", Boxing_t{layout, {layout.cells}});
-            auto const quantities = [&](int i) {
-                return std::forward_as_tuple(patches[i].model.state.ions,
-                                             patches[i].model.state.electromag);
-            };
-            auto accessor = test::make_model_level_accessor(patches, quantities);
-            Mover_t{}.template update<spec, deposit>(accessor, boxings, dt);
-        }
+        using Boxing_t = MoverBoxing_t<Particles_t, Layout_t>;
+        std::unordered_map<std::string, Boxing_t> boxings;
+        boxings.try_emplace("patch_id", Boxing_t{layout, {layout.cells}});
+        auto const quantities = [&](int i) {
+            return std::forward_as_tuple(patches[i].model.state.ions,
+                                         patches[i].model.state.electromag);
+        };
+        auto accessor = test::make_model_level_accessor(patches, quantities);
+        ParticlesSynchronisedMover<mover_spec<Particles_t>(), decltype(accessor)>{accessor}
+            .template update<spec, deposit>(boxings, dt);
         DAMN_WITH_MKN_GPU(mkn::gpu::sync();)
     }
 

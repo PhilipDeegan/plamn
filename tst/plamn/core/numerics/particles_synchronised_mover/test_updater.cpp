@@ -207,11 +207,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     using Particles                    = DAMNTypes::Hybrid::Particles_t;
     using ParticleInitializerFactory   = DAMNTypes::Hybrid::ParticleInitializerFactory_t;
 
-    using ParticlesSynchronisedMover_t
-        = std::conditional_t<Particles::layout_mode == LayoutMode::AoSMapped,
-                             core::ParticlesSynchronisedMover<Particles, Layout>,
-                             core::ParallelParticlesSynchronisedMover<Particles, Layout>>;
-    using Boxing_t     = ParticlesSynchronisedMover_t::Boxing_t;
+    using Boxing_t     = core::MoverBoxing_t<Particles, Layout>;
     using Interpolator = Interpolating<dim, interp_order>;
 
     using Hybrid_t                   = DAMNTypes::Hybrid;
@@ -313,31 +309,38 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     using Patch = test::HybridPatch<Ions, UsableElectromag_t>;
 
 
-    auto update(auto const mode)
+    // the mover over this patch, as a level of one: boxings by patch id
+    void move(UpdaterMode const mode, auto const& boxings)
     {
         assert(no_nans(ions.velocity()(Component::X)));
-        ParticlesSynchronisedMover_t ionUpdater{};
+        // state = {layout, ions, em, electromag}: em is an unused owner (UsableElectromag is
+        //  move-only, hence emplace), electromag views this->EM
+        std::vector<Patch> patches;
+        patches.reserve(1);
+        patches.emplace_back(layout, *ions, layout, *EM);
 
-        if constexpr (Particles::layout_mode == LayoutMode::AoSMapped)
-            ionUpdater.updatePopulations(*ions, *EM, boxing, dt, mode);
+        auto const quantities = [&](int i) {
+            return std::forward_as_tuple(patches[0].model.state.ions,
+                                         patches[i].model.state.electromag);
+        };
+
+        assert(ions.massDensity().data() == patches[0].model.state.ions.massDensity().data());
+        auto accessor = test::make_model_level_accessor(patches, quantities);
+        core::ParticlesSynchronisedMover<core::mover_spec<Particles>(), decltype(accessor)> mover{
+            accessor};
+        if (mode == UpdaterMode::domain_only)
+            mover.move_copy(boxings, dt);
         else
-        {
-            // state = {layout, ions, em, electromag}: em is an unused owner (UsableElectromag
-            // is move-only, hence emplace), electromag views this->EM
-            std::vector<Patch> patches;
-            patches.reserve(1);
-            patches.emplace_back(layout, *ions, layout, *EM);
-
-            auto const quantities = [&](int i) {
-                return std::forward_as_tuple(patches[0].model.state.ions,
-                                             patches[i].model.state.electromag);
-            };
-
-            assert(ions.massDensity().data() == patches[0].model.state.ions.massDensity().data());
-            auto accessor = test::make_model_level_accessor(patches, quantities);
-            ionUpdater.updatePopulations(accessor, levelBoxing, dt, mode);
-        }
+            mover.move(boxings, dt);
         assert(no_nans(ions.velocity()(Component::X)));
+    }
+
+    auto update(auto const mode) { move(mode, levelBoxing); }
+
+    // mode all moves only: the domain deposit follows (after the exchange in a run)
+    static void depositDomain(auto& ions_, auto const& layout_)
+    {
+        core::deposit_domain<dim, interp_order>(ions_, layout_);
     }
 
     void fillIonsMomentsGhosts()
@@ -506,13 +509,6 @@ using Permutations = ::testing::Types<
 TYPED_TEST_SUITE(ParticlesSynchronisedMoverTest, Permutations, );
 
 
-TYPED_TEST(ParticlesSynchronisedMoverTest, ionUpdaterTakesPusherParamsFromDictAtConstruction)
-{
-    EXPECT_NO_THROW(
-        (typename ParticlesSynchronisedMoverTest<TypeParam>::ParticlesSynchronisedMover_t{}));
-}
-
-
 TYPED_TEST(ParticlesSynchronisedMoverTest, loadsDomainPatchAndLevelGhostParticles)
 {
     auto check = [this](std::size_t nbrGhostCells, auto& pop) {
@@ -613,8 +609,7 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInParticlesAndMoment
     assert(no_nans(this->ions.velocity()(Component::X)));
     this->update(UpdaterMode::all);
     // mode all moves only: the domain deposit follows (after the exchange in a run)
-    ParticlesSynchronisedMoverTest<TypeParam>::ParticlesSynchronisedMover_t::depositDomain(
-        this->ions, this->layout);
+    ParticlesSynchronisedMoverTest<TypeParam>::depositDomain(this->ions, this->layout);
     assert(no_nans(this->ions.velocity()(Component::X)));
 
     this->fillIonsMomentsGhosts();
@@ -794,9 +789,6 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
     // level ghosts move into the first domain cell: they become domain particles
     void checkLevelGhostExport()
     {
-        using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
-        ParticlesSynchronisedMover_t ionUpdater{};
-
         auto const boxing = this->makeBoxing();
 
         std::vector<std::size_t> nbrDomain, nbrEntering;
@@ -809,7 +801,7 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
             ASSERT_GT(nbrEntering.back(), 0u);
         }
 
-        ionUpdater.updatePopulations(*this->ions, *this->EM, boxing, this->dt, UpdaterMode::all);
+        this->move(UpdaterMode::all, core::OnePatchBoxings{boxing});
 
         std::size_t ipop = 0;
         for (auto& pop : this->ions)
@@ -826,9 +818,6 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
 
     void checkLevelGhostDeposit(UpdaterMode const mode)
     {
-        using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
-        ParticlesSynchronisedMover_t ionUpdater{};
-
         auto const boxing = this->makeBoxing();
 
         std::vector<double> expected;
@@ -847,9 +836,9 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
             expected.push_back(weights(pop.domainParticles()) + enteringWeights);
         }
 
-        ionUpdater.updatePopulations(*this->ions, *this->EM, boxing, this->dt, mode);
+        this->move(mode, core::OnePatchBoxings{boxing});
         if (mode == UpdaterMode::all) // mode all moves only, the domain deposit follows
-            ParticlesSynchronisedMover_t::depositDomain(*this->ions, this->layout);
+            Super::depositDomain(*this->ions, this->layout);
 
         std::size_t ipop = 0;
         for (auto& pop : this->ions)
@@ -865,9 +854,6 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
     // interpolated on them if the map reaches that far, else they also stay level ghosts.
     void checkLevelGhostsPastTheGhostBoxAreDropped(double const cellsPerHalfPush)
     {
-        using ParticlesSynchronisedMover_t = Super::ParticlesSynchronisedMover_t;
-        ParticlesSynchronisedMover_t ionUpdater{};
-
         auto const boxing = makeBoxing();
         auto const pastGhostBox
             = [&](auto const& p) { return !isIn(damn::core::Point{p.iCell()}, boxing.ghostBox); };
@@ -883,7 +869,7 @@ struct ParticlesSynchronisedMoverOwnershipTest : public ParticlesSynchronisedMov
             ASSERT_GT(count(pop.levelGhostParticles(), twoCellsPast), 0u);
         }
 
-        ionUpdater.updatePopulations(*this->ions, *this->EM, boxing, this->dt, UpdaterMode::all);
+        this->move(UpdaterMode::all, core::OnePatchBoxings{boxing});
 
         for (auto& pop : this->ions)
         {
