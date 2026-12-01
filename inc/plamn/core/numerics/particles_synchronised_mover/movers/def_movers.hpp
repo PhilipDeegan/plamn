@@ -4,6 +4,7 @@
 // what the movers share:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
+#include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 
@@ -30,6 +31,25 @@ void deposit_domain(auto& ions, auto const& layout)
     depositParticles(ions, layout,
                      DepositInterpolating<dim, interp_order, Particles_t::alloc_mode>{},
                      DomainDeposit{}); // tiles too
+}
+
+// a REF push not followed by its sync (MoveSpec sync false): a chunked array's record of its
+//  moves (the crossers, the ChunkMove codes) would be overwritten by the next push. Unsorted, the
+//  next sync takes its full path
+template<typename Particles_t>
+void unsort_unsynced(auto& accessor)
+{
+    if constexpr (is_chunked(Particles_t::layout_mode))
+        for (std::size_t i = 0; i < accessor.size(); ++i)
+        {
+            auto view                        = accessor[i];
+            [[maybe_unused]] auto [ions, em] = view.args;
+            for (auto& pop : ions)
+            {
+                pop.domainParticles().unsort();
+                pop.levelGhostParticles().unsort();
+            }
+        }
 }
 
 } // namespace plamn::core

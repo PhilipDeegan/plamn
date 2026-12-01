@@ -10,14 +10,16 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "damn/core/logger.hpp"
+#include "damn/core/logger.hpp" // IWYU pragma: keep (DAMN_LOG_SCOPE: CUDA builds)
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
 
 #include "mkn/gpu.hpp"
+#include "mkn/gpu/def.hpp"
 
 #include <array>
 #include <cstddef>
@@ -409,7 +411,8 @@ namespace detail
         using Op            = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
         using Launcher      = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         std::size_t const n = levelGhost.size();
-        if (n == 0)
+        if (n == 0
+            or domain.size() == 0) // an emptied domain's gaps are stale: move_by_fate appends
             return;
         auto const shell     = domain.shell();
         auto* const sizes    = domain.sizes_.data();

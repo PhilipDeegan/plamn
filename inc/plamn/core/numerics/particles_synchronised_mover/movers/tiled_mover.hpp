@@ -206,6 +206,8 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::update(
         move_(accessor, boxings);
         if constexpr (spec.sync)
             sync_<spec>(accessor, boxings);
+        else
+            unsort_unsynced<Particles_t>(accessor);
         if constexpr (spec.deposit)
             deposit_all_(accessor, boxings);
     }

@@ -171,6 +171,7 @@ struct ChunkState
     container_t<chunk_offset_t> counts_; // the device sync's counters (kept: no allocation)
     container_t<chunk_offset_t> movers_; // the device resettle's slots of movers / leavers
     container_t<chunk_offset_t> dirty_;  // per cell: the device resettle compacts its chunk
+    container_t<double> cell_weights_;   // per cell, the device sort's gap weights' running total
     double slack_            = 0;
     box_t slack_domain_      = {};
     double border_weight_    = 3;
@@ -576,8 +577,9 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     if constexpr (gpu)
     { // on the device: kernels queued on the default stream, the scan's total back on the host
       //  (its one wait), the scatter, the gaps' fillers, a sync: sort() returns the array ready
-      //  for the host too (host deposits, the messengers). The gaps as the host's (2. below), each
-      //  cell's share rounded on its own (no running total: no serial pass)
+      //  for the host too (host deposits, the messengers). The gaps as the host's (2. below): the
+      //  running total of the cells' weights a scan of them, its rounding the host's (the sum's
+      //  grouping aside), the budget kept
         DAMN_WITH_MKN_GPU({
             using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
             auto* const capacity = s.gaps_.data(); // particles + gap per cell, scanned to starts
@@ -585,20 +587,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
             auto* const border_n = s.counts_.data(); // the slack domain's border cells' particles
             double const slack = s.slack_, border = s.border_weight_;
             auto const box = s.slack_domain_;
-            // the box's cells' weights summed, on the host: border cells border, the others 1
-            double total_weight = 0;
-            if (slack > 0)
-            {
-                std::size_t all = 1, interior = 1;
-                for (std::size_t d = 0; d < dim; ++d)
-                {
-                    auto const e = static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1);
-                    all *= e;
-                    interior *= e > 2 ? e - 2 : 0;
-                }
-                total_weight
-                    = border * static_cast<double>(all - interior) + static_cast<double>(interior);
-            }
+            s.cell_weights_.resize(cells, /*copy=*/false);
+            auto* const before = s.cell_weights_.data(); // the weights of the cells before each
             auto const cell_at = [=] DAMN_ALL(std::size_t c) {
                 std::array<int, dim> cell;
                 for (std::size_t d = dim; d-- > 0;)
@@ -609,13 +599,18 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                 }
                 return cell;
             };
+            auto const on_edge = [=] DAMN_ALL(auto const& cell) {
+                if (!isIn(damn::core::Point<int, dim>{cell}, box))
+                    return false;
+                for (std::size_t d = 0; d < dim; ++d)
+                    if (cell[d] == box.lower[d] or cell[d] == box.upper[d])
+                        return true;
+                return false;
+            };
             auto const weight = [=] DAMN_ALL(auto const& cell) {
                 if (!isIn(damn::core::Point<int, dim>{cell}, box))
                     return 0.;
-                for (std::size_t d = 0; d < dim; ++d)
-                    if (cell[d] == box.lower[d] or cell[d] == box.upper[d])
-                        return border;
-                return 1.;
+                return on_edge(cell) ? border : 1.;
             };
             Launcher{cells}([=] DAMN_ALL() {
                 auto const c = damn::kernel::idx();
@@ -631,18 +626,31 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
             if (slack > 0)
                 Launcher{cells}([=] DAMN_ALL() {
                     auto const c = damn::kernel::idx();
-                    if (c < cells and sizes[c] and weight(cell_at(c)) == border)
+                    if (c < cells and sizes[c] and on_edge(cell_at(c)))
                         Op{border_n[0]} += sizes[c];
                 });
+            double total_weight = 0;
+            if (slack > 0)
+            {
+                Launcher{cells}([=] DAMN_ALL() {
+                    if (auto const c = damn::kernel::idx(); c < cells)
+                        before[c] = weight(cell_at(c));
+                });
+                total_weight = mkn::gpu::exclusive_scan(before, before, cells);
+            }
             Launcher{cells}([=] DAMN_ALL() {
                 auto const c = damn::kernel::idx();
                 if (c >= cells)
                     return;
                 chunk_offset_t gap = 0;
-                if (slack > 0)
-                    gap = static_cast<chunk_offset_t>(slack * static_cast<double>(border_n[0])
-                                                          * weight(cell_at(c)) / total_weight
-                                                      + .5);
+                if (slack > 0 and total_weight > 0)
+                { // the slack slots' running total rounded, as the host's
+                    double const slots = std::floor(slack * static_cast<double>(border_n[0]) + .5);
+                    auto const upto
+                        = [&](double const w) { return std::floor(slots * w / total_weight + .5); };
+                    gap = static_cast<chunk_offset_t>(upto(before[c] + weight(cell_at(c)))
+                                                      - upto(before[c]));
+                }
                 capacity[c] = sizes[c] + gap;
             });
             std::size_t const slots_total = mkn::gpu::exclusive_scan(capacity, starts, cells);

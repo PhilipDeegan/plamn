@@ -186,6 +186,8 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         else
             in.streamer.host(std::move(post_move_sync));
     }
+    else
+        unsort_unsynced<Particles_t>(accessor);
 
     if constexpr (not spec.deposit)
     {
