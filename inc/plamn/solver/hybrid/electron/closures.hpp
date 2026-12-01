@@ -355,8 +355,8 @@ template<auto opts>
 void seed(core::hybrid::PolytropicClosure const& closure, auto& level, auto const& sim)
 {
     using C           = core::hybrid::PolytropicClosure;
-    auto const s_init = sim["electrons"]["pressure_closure"]["s"]
-                            .template to<initializer::InitFunction<opts.dimension>>();
+    auto const s_init
+        = sim["electrons"]["pressure_closure"]["s"].template to<initializer::InitFunction>();
     level.per_patch([&](auto& patch) { // the input's functions on the host, as the root's
         core::FieldUserFunctionInitializer::initialize(*patch.electron_scalar(C::step),
                                                        patch.layout, s_init);

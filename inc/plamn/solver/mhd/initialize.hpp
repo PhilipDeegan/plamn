@@ -30,7 +30,7 @@ void initialize_state(MHDModel<opts> const& model, typename MHDModel<opts>::Patc
     auto const& layout  = patch.layout;
     auto& u             = patch.states[0];
     auto const function = [&](std::string const& name) {
-        return state[name]["initializer"].template to<initializer::InitFunction<dim>>();
+        return state[name]["initializer"].template to<initializer::InitFunction>();
     };
     core::FieldUserFunctionInitializer::initialize(u.rho, layout, function("density"));
     core::VecFieldInitializer<dim>{state["velocity"]["initializer"]}.initialize(u.V, layout);

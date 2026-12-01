@@ -45,12 +45,13 @@ namespace
                                       .slope_limiter_type  = MHDOpts::SlopeLimiterType::VanLeer,
                                       .riemann_solver_type = MHDOpts::RiemannSolverType::Rusanov};
 
-    using InitFunction = initializer::InitFunction<1>;
+    using InitFunction = initializer::InitFunction;
 
     // f(x) at every point
     InitFunction function(double (*f)(double))
     {
-        return [f](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
+        return [f](initializer::Coordinates const xyz) {
+            auto const& x = xyz[0];
             auto values = mkn::kul::owned_span<double, damn::core::default_span_size_t>(
                 std::vector<double>(x.size(), 0.));
             for (std::size_t i = 0; i < x.size(); ++i)
@@ -60,9 +61,9 @@ namespace
     }
     InitFunction constant(double const value)
     {
-        return [value](mkn::kul::Span<double const, damn::core::default_span_size_t> const& x) {
+        return [value](initializer::Coordinates const xyz) {
             return mkn::kul::owned_span<double, damn::core::default_span_size_t>(
-                std::vector<double>(x.size(), value));
+                std::vector<double>(xyz[0].size(), value));
         };
     }
 

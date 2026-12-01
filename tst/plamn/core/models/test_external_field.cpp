@@ -74,18 +74,16 @@ namespace
 
     // a function of space and time from a C++ one, f(x, t) per node
     template<std::size_t dim>
-    initializer::SpaceTimeFunction<dim> space_time(auto f)
+    initializer::SpaceTimeFunction space_time(auto f)
     {
-        return [f](auto const&... args) {
-            auto const xyz_t = std::tie(args...);
-            std::vector<double> out(std::get<0>(xyz_t).size());
+        return [f](initializer::Coordinates const xyz, double const t) {
+            std::vector<double> out(xyz[0].size());
             for (std::size_t i = 0; i < out.size(); ++i)
             {
                 std::array<double, dim> x{};
-                [&]<std::size_t... d>(std::index_sequence<d...>) {
-                    ((x[d] = std::get<d>(xyz_t)[i]), ...);
-                }(std::make_index_sequence<dim>{});
-                out[i] = f(x, std::get<dim>(xyz_t));
+                for (std::size_t d = 0; d < dim; ++d)
+                    x[d] = xyz[d][i];
+                out[i] = f(x, t);
             }
             return mkn::kul::owned_span<double, damn::core::default_span_size_t>(std::move(out));
         };

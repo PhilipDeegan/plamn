@@ -2,13 +2,14 @@
 #define PLAMN_PYTHON3_DICT_HPP
 
 // the input dict, owned by a python object (plamn_etc.Dict), and user init functions:
-// python callables kept as InitFunction<dim>, called with zero-copy numpy views of the
-// C++ coordinates, their returned arrays copied into C++
+// python callables kept as InitFunction / SpaceTimeFunction, called with zero-copy numpy views of
+// the C++ coordinates, their returned arrays copied into C++
 
 #include "plamn/initializer/data_provider.hpp"
 
 #include "damn/core/memory/span.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/span.hpp"
 
 #include <nanobind/nanobind.h>
@@ -16,6 +17,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -44,37 +46,36 @@ inline auto values_of(nb::object const& returned)
         std::vector<double>(values.data(), values.data() + values.shape(0)));
 }
 
-// a python callable as InitFunction<dim>
-template<std::size_t dim>
-InitFunction<dim> init_function(nb::callable fn)
+// the coordinates as python arguments: numpy views, x[, y[, z]], then t if given
+inline nb::tuple arguments(initializer::Coordinates const xyz, std::optional<double> const t = {})
 {
-    return [fn = std::move(fn)](auto const&... xyz) {
-        static_assert(sizeof...(xyz) == dim);
+    auto const n = xyz.size() + (t ? 1 : 0);
+    auto args    = nb::steal<nb::tuple>(PyTuple_New(static_cast<Py_ssize_t>(n)));
+    for (std::size_t i = 0; i < xyz.size(); ++i) // PyTuple_SET_ITEM steals the reference
+        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(i),
+                         nb::cast(view(xyz[i])).release().ptr());
+    if (t)
+        PyTuple_SET_ITEM(args.ptr(), static_cast<Py_ssize_t>(n - 1), nb::cast(*t).release().ptr());
+    return args;
+}
+
+// a python callable f(x[, y[, z]]) as InitFunction: called with as many coordinates as the
+//  simulation has dimensions
+inline InitFunction init_function(nb::callable fn)
+{
+    return [fn = std::move(fn)](initializer::Coordinates const xyz) {
         nb::gil_scoped_acquire gil;
-        return values_of(fn(view(xyz)...));
+        return values_of(fn(*arguments(xyz)));
     };
 }
 
-// a python callable f(x[, y[, z]], t) as SpaceTimeFunction<dim>
-template<std::size_t dim>
-initializer::SpaceTimeFunction<dim> space_time_function(nb::callable fn)
+// a python callable f(x[, y[, z]], t) as SpaceTimeFunction
+inline initializer::SpaceTimeFunction space_time_function(nb::callable fn)
 {
-    using X = mkn::kul::Span<double const, damn::core::default_span_size_t>;
-    if constexpr (dim == 1)
-        return [fn = std::move(fn)](X const& x, double const t) {
-            nb::gil_scoped_acquire gil;
-            return values_of(fn(view(x), t));
-        };
-    else if constexpr (dim == 2)
-        return [fn = std::move(fn)](X const& x, X const& y, double const t) {
-            nb::gil_scoped_acquire gil;
-            return values_of(fn(view(x), view(y), t));
-        };
-    else
-        return [fn = std::move(fn)](X const& x, X const& y, X const& z, double const t) {
-            nb::gil_scoped_acquire gil;
-            return values_of(fn(view(x), view(y), view(z), t));
-        };
+    return [fn = std::move(fn)](initializer::Coordinates const xyz, double const t) {
+        nb::gil_scoped_acquire gil;
+        return values_of(fn(*arguments(xyz, t)));
+    };
 }
 
 
@@ -87,6 +88,15 @@ struct Dict
     void add(std::string const& path, T value)
     {
         cppdict::add(path, std::move(value), dict);
+    }
+
+    void add_init_function(std::string const& path, nb::callable fn)
+    {
+        add(path, init_function(std::move(fn)));
+    }
+    void add_space_time_function(std::string const& path, nb::callable fn)
+    {
+        add(path, space_time_function(std::move(fn)));
     }
 
     // the node at path, throws if missing
@@ -121,26 +131,19 @@ struct Dict
         }
     }
 
-    // calls the init function at path, for tests
-    template<std::size_t dim, typename... X>
-    std::vector<double> eval(std::string const& path, X const&... x) const
+    // calls the init function at path at these coordinates (x[, y[, z]]), for tests
+    MKN_KUL_FN_SIG_RET std::vector<double> eval(std::string const& path,
+                                                std::vector<std::vector<double>> const& xyz) const
     {
-        auto const fn  = get<InitFunction<dim>>(path);
-        auto const out = fn(
-            mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...);
-        return {out->data(), out->data() + out->size()};
+        return values_(get<InitFunction>(path)(coordinates_(xyz)));
     }
 
-    // calls the space time function at path at t, for tests
-    template<std::size_t dim, typename... X>
-    std::vector<double> eval_space_time(std::string const& path, X const&... x,
-                                        double const t) const
+    // calls the space time function at path at these coordinates and t, for tests
+    MKN_KUL_FN_SIG_RET std::vector<double>
+    eval_space_time(std::string const& path, std::vector<std::vector<double>> const& xyz,
+                    double const t) const
     {
-        auto const fn  = get<initializer::SpaceTimeFunction<dim>>(path);
-        auto const out = fn(
-            mkn::kul::Span<double const, damn::core::default_span_size_t>{x.data(), x.size()}...,
-            t);
-        return {out->data(), out->data() + out->size()};
+        return values_(get<initializer::SpaceTimeFunction>(path)(coordinates_(xyz), t));
     }
 
     // every leaf's full path, sorted
@@ -163,6 +166,21 @@ struct Dict
     }
 
     void clear() { dict = initializer::Dict{}; } // drops held python functions
+
+private:
+    static std::vector<initializer::Coordinate>
+    coordinates_(std::vector<std::vector<double>> const& xyz)
+    {
+        std::vector<initializer::Coordinate> out;
+        out.reserve(xyz.size());
+        for (auto const& x : xyz)
+            out.emplace_back(x.data(), x.size());
+        return out;
+    }
+    static std::vector<double> values_(initializer::FunctionResult const& out)
+    {
+        return {out->data(), out->data() + out->size()};
+    }
 };
 
 } // namespace plamn::python3

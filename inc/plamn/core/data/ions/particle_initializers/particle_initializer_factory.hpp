@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,7 +31,7 @@ namespace core
         MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
         create(plamn::initializer::Dict const& dict, std::string const& populationName = "")
         {
-            using FunctionType = plamn::initializer::InitFunction<dimension>;
+            using FunctionType = plamn::initializer::InitFunction;
 
             auto initializerName = dict["name"].template to<std::string>();
 
