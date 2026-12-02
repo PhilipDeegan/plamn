@@ -15,12 +15,18 @@
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
+
+#include "mkn/gpu.hpp"
+#include "phlop/timing/scope.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
+#include <tuple>
 
 namespace plamn::core
 {
@@ -210,6 +216,8 @@ void synced_on_move(Particles_t& domain, Particles_t& patchGhost, Particles_t& l
                     auto const& boxing)
 {
     detail::DeviceSyncCells<Particles_t::dimension> const cells{boxing};
+    // the domain's movers never go to the level ghosts (level_ghosts false): their keys are read
+    //  as the push left them
     detail::resettle_on_device(domain, /*level_ghosts=*/false, domain, levelGhost, patchGhost,
                                cells);
     detail::resettle_on_device(levelGhost, /*level_ghosts=*/true, domain, levelGhost, patchGhost,

@@ -270,9 +270,22 @@ std::size_t particle_count(Particles<o> const& particles)
 {
     return particles.size(); // the particles, not the gaps' slots
 }
+// AoS4SoAChunked's size() counts its slots, gaps included
 template<auto o>
 std::size_t particle_count(Particles<o> const& particles)
-    requires(o.layout_mode != LayoutMode::SoAChunked)
+    requires(o.layout_mode == LayoutMode::AoS4SoAChunked)
+{
+    if (particles.sorted())
+        return particles.nbr_particles();
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < particles.size(); ++i)
+        n += particles.copy(i).weight() != 0;
+    return n;
+}
+template<auto o>
+std::size_t particle_count(Particles<o> const& particles)
+    requires(o.layout_mode != LayoutMode::SoAChunked
+             and o.layout_mode != LayoutMode::AoS4SoAChunked)
 {
     return particles.size();
 }

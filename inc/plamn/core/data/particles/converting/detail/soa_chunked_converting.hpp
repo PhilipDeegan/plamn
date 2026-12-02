@@ -18,6 +18,8 @@
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include "mkn/gpu.hpp"
+
 #include <cassert>
 
 namespace plamn::core
@@ -38,6 +40,11 @@ namespace detail
     Dst into_soa_chunked(Src const& src, Layout const& layout)
     {
         auto out = make_particles<Dst>(layout);
+        if (src.size() == 0)
+        {
+            out.empty_chunks();
+            return out;
+        }
         out.reserve(src.size());
         for (auto const& p : src)
             out.expect_arrival(p.iCell());

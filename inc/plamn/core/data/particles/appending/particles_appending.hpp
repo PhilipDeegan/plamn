@@ -118,7 +118,14 @@ void append_particles(Src const& src, Dst& dst)
         = mkn::kul::join_string_views_v<FN_ID, Dst::type_id>;
     DAMN_LOG_SCOPE(3, function_id);
 
-    Appending{0, src.size()}.template operator()<type>(src, dst);
+    // [0, end) over the source's slots: a chunked source's gaps are among them
+    auto const end = [&]() -> std::size_t {
+        if constexpr (requires { src.slots(); })
+            return src.slots();
+        else
+            return src.size();
+    }();
+    Appending{0, end}.template operator()<type>(src, dst);
 
     assert(count(dst) == old_size + src.size());
 }

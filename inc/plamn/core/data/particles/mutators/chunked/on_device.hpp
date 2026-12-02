@@ -11,12 +11,14 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (launchers: GPU builds)
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
 
+#include "mkn/gpu.hpp"
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <limits>
 
 namespace plamn::core::chunked
@@ -222,8 +224,9 @@ void move_chunks(Particles_t& dst, Particles_t& src, auto const& take)
             std::size_t const cells = src.sizes_.size();
             if (cells == 0)
                 return;
-            auto const shell   = src.shell();
-            auto const* starts = src.starts_.data();
+            auto const shell     = src.shell();
+            auto const dst_shell = dst.shell(); // the shells may differ: keys in dst's
+            auto const* starts   = src.starts_.data();
             auto const* sizes  = src.sizes_.data();
             src.counts_.resize(2, /*copy=*/false);
             auto* const counts = src.counts_.data(); // [0] the particles, [1] a cursor
@@ -245,10 +248,12 @@ void move_chunks(Particles_t& dst, Particles_t& src, auto const& take)
                 if (c >= cells or !sizes[c] or !take(Chunks<dim>::cell(shell, c)))
                     return;
                 auto const base = Op{counts[1]}.add_return_old(sizes[c]);
+                auto const key  = static_cast<chunk_offset_t>(
+                    Chunks<dim>::flat(dst_shell, Chunks<dim>::cell(shell, c)));
                 for (std::size_t j = 0; j < sizes[c]; ++j)
                 {
                     slots[base + j] = static_cast<chunk_offset_t>(starts[c] + j);
-                    keys[base + j]  = static_cast<chunk_offset_t>(c);
+                    keys[base + j]  = key;
                 }
             });
             auto const from = DeviceColumns<dim>::of(src);

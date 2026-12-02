@@ -4,7 +4,7 @@
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp" // IWYU pragma: keep (GPU builds)
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"

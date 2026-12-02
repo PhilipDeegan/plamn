@@ -363,6 +363,7 @@ public:
             start += s.sizes_[c];
         }
         DAMN_ASSERT(start == s.slots());
+        s.regions_.resize(0); // the device layout's: the next reservation lays out first
         s.sorted_      = true;
         s.sorted_size_ = s.slots();
         s.total_size_  = start;

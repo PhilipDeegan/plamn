@@ -21,6 +21,7 @@
 
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/std/array.hpp"
+#include "mkn/kul/strided_span.hpp"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,7 @@
 #include <cstring>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
