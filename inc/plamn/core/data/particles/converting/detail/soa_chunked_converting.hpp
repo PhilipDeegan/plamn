@@ -18,7 +18,6 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
-#include <cstddef>
 
 namespace plamn::core
 {

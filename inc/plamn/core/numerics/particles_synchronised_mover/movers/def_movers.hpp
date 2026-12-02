@@ -39,6 +39,10 @@ void deposit_domain(auto& ions, auto const& layout)
 template<typename Particles_t>
 void unsort_unsynced(auto& accessor)
 {
+    if constexpr (requires { Particles_t::cells_in_slots; })
+        static_assert(Particles_t::cells_in_slots,
+                      "a REF push of particles whose cell is their chunk's needs its sync: the "
+                      "crossers hold the only record of their new cells");
     if constexpr (is_chunked(Particles_t::layout_mode))
         for (std::size_t i = 0; i < accessor.size(); ++i)
         {

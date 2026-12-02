@@ -6,6 +6,7 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/particles_detail.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
@@ -286,7 +287,8 @@ public:
                     });
                 else
                     for (auto const& it : particles)
-                        interp_.particleToMesh(it, rhoP, flux, layout, coef);
+                        if (it.weight() != 0)
+                            interp_.particleToMesh(it, rhoP, flux, layout, coef);
             }
             else if constexpr (Particles::layout_mode == LayoutMode::AoS4SoAChunked)
             {

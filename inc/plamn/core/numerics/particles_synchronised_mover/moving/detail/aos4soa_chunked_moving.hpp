@@ -8,7 +8,7 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
-#include "damn/core/exec/thread_pool.hpp"
+#include "damn/core/exec/thread_pool.hpp" // IWYU pragma: keep (ThreadPool: avx builds)
 #include "damn/core/memory/allocators.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging, pushed by SoAChunked's block push

@@ -28,9 +28,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <limits>
 #include <memory>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -305,6 +305,15 @@ public:
         return self().head_room_.size() == self().sizes_.size() and c < self().head_room_.size()
                and self().head_room_[c] + self().tail_room_[c] > 0;
     }
+    // particles whole (their cells known): expected, reserved once, appended
+    void append_all(auto const& particles)
+    {
+        for (auto const& p : particles)
+            expect_arrival(p.iCell());
+        reserve_arrivals();
+        for (auto const& p : particles)
+            append_reserved(p);
+    }
     void append_reserved(auto const& particle)
     {
         damn::core::Point<int, dim> cell;
@@ -361,9 +370,9 @@ public:
         return n;
     }
 
-    // fn(particle) per particle, whole (each slot its chunk's cell). Not between a push and its
-    //  sync (the crossers' cells are not the chunks')
-    void for_each_particle(auto&& fn) const
+    // fn(slot, cell) per particle's slot, its chunk's cell. Not between a push and its sync (the
+    //  crossers' cells are not the chunks')
+    void for_each_slot(auto&& fn) const
     {
         if constexpr (requires { self().crossers_; })
             DAMN_ASSERT(!self().crossers_valid_ or self().crossers_.empty());
@@ -372,11 +381,19 @@ public:
         {
             auto const cell = cell_of_(c);
             for (std::size_t i = self().starts_[c]; i < self().starts_[c] + self().sizes_[c]; ++i)
-                if constexpr (Derived::cells_in_slots)
-                    fn(self().copy(i));
-                else
-                    fn(self().copy(i, cell));
+                fn(i, cell);
         }
+    }
+
+    // fn(particle) per particle, whole
+    void for_each_particle(auto&& fn) const
+    {
+        for_each_slot([&](std::size_t const i, auto const& cell) {
+            if constexpr (Derived::cells_in_slots)
+                fn(self().copy(i));
+            else
+                fn(self().copy(i, cell));
+        });
     }
 
     // a gap slot of chunk c (flat): weight 0, the chunk's cell
@@ -776,6 +793,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
     else
         for (std::size_t c = 0; c < cells; ++c)
             starts[c] = sizes[c] = head[c] = tail[c] = 0;
+    s.crossers_.clear();
     s.crossers_valid_ = false;
     s.sorted_         = true;
     s.sorted_size_    = 0;

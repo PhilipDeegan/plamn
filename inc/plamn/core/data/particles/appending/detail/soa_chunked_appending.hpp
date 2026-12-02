@@ -14,6 +14,45 @@ namespace plamn::core
 template<auto src_layout_mde, auto src_alloc_mde, auto dst_layout_mde, auto dst_alloc_mde>
 struct ParticlesAppender;
 
+namespace detail
+{
+    // fn(particle) per particle of src's slots [start, end): a chunked source's cell its chunk's
+    template<typename Src>
+        requires(Src::layout_mode == LayoutMode::SoAChunked)
+    void for_each_appended(Src const& src, std::size_t const start, std::size_t const end,
+                           auto&& fn)
+    {
+        src.for_each_slot([&](std::size_t const i, auto const& cell) {
+            if (i >= start and i < end)
+                fn(src.copy(i, cell));
+        });
+    }
+    template<typename Src>
+        requires(Src::layout_mode != LayoutMode::SoAChunked)
+    void for_each_appended(Src const& src, std::size_t const start, std::size_t const end,
+                           auto&& fn)
+    {
+        for (std::size_t i = start; i < end; ++i)
+            fn(src[i]);
+    }
+
+    // each(fn) calls fn per particle: a chunked destination reserves their room first
+    template<typename Dst>
+        requires(Dst::layout_mode == LayoutMode::SoAChunked)
+    void append_each(Dst& dst, auto&& each)
+    {
+        each([&](auto const& p) { dst.expect_arrival(p.iCell()); });
+        dst.reserve_arrivals();
+        each([&](auto const& p) { dst.append_reserved(p); });
+    }
+    template<typename Dst>
+        requires(Dst::layout_mode != LayoutMode::SoAChunked)
+    void append_each(Dst& dst, auto&& each)
+    {
+        each([&](auto const& p) { dst.emplace_back(p); });
+    }
+} // namespace detail
+
 template<typename Src, typename Dst>
 void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::size_t const end)
 {
@@ -24,17 +63,7 @@ void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::
     double constexpr static headroom = 1.05;
     if (auto const needed = dst.size() + end - start; needed > dst.capacity())
         dst.reserve(static_cast<std::size_t>(static_cast<double>(needed) * headroom));
-    auto const at = [&](std::size_t const i) -> decltype(auto) {
-        if constexpr (is_soa(Src::layout_mode)) // columns: a copy, no particle reference
-            return src.copy(i);
-        else
-            return src[i];
-    };
-    for (std::size_t i = start; i < end; ++i)
-        dst.expect_arrival(at(i).iCell());
-    dst.reserve_arrivals();
-    for (std::size_t i = start; i < end; ++i)
-        dst.append_reserved(at(i));
+    detail::append_each(dst, [&](auto&& fn) { detail::for_each_appended(src, start, end, fn); });
 }
 
 template<auto src_alloc_mde, auto dst_alloc_mde>
