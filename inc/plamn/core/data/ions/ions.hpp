@@ -39,7 +39,7 @@ namespace core
         using vecfield_type             = IonPopulation::vecfield_type;
         using Float                     = field_type::type;
         using tensorfield_type          = IonPopulation::tensorfield_type;
-        using particles_type       = IonPopulation::particles_type;
+        using particles_type            = IonPopulation::particles_type;
         using layout_type               = Layout;
         static constexpr auto dimension = Layout::dimension;
 
@@ -83,128 +83,6 @@ namespace core
 
         tensorfield_type const& momentumTensor() const { return momentumTensor_; }
         tensorfield_type& momentumTensor() { return momentumTensor_; }
-
-        // the compute functions below work on the whole field, or only on tile tile_idx of tiled
-        // fields, distinct tiles can then be computed concurrently
-
-        // the charge density of a population is its charge times its particle density,
-        // which is complete (border sums, level ghost particles) when this is called
-        void computeChargeDensity(auto const&... tile_idx)
-        {
-            auto&& chargeDensity = maybe_tile_at(chargeDensity_, tile_idx...);
-            chargeDensity.zero();
-            host_waits_for_device<particles_type::alloc_mode>(); // zero()'s fill, then host loops
-
-            for (auto& pop : populations_)
-            {
-                // all nodes contiguously, ghosts included: no dimensionality to account for
-
-                auto&& particleDensity = maybe_tile_at(pop.particleDensity(), tile_idx...);
-                auto&& popDensity      = maybe_tile_at(pop.chargeDensity(), tile_idx...);
-                core::transform(particleDensity, popDensity,
-                                [q = pop.charge()](Float const& n) { return q * n; });
-                core::transform(chargeDensity, popDensity, chargeDensity, std::plus<Float>{});
-            }
-        }
-
-        void computeMassDensity(auto const&... tile_idx)
-        {
-            check();
-            auto&& massDensity = maybe_tile_at(massDensity_, tile_idx...);
-            massDensity.zero();
-            host_waits_for_device<particles_type::alloc_mode>(); // zero()'s fill, then host loops
-
-            for (auto const& pop : populations_)
-            {
-                // all nodes contiguously, ghosts included: no dimensionality to account for
-
-                auto&& popDensity = maybe_tile_at(pop.particleDensity(), tile_idx...);
-                core::transform(
-                    massDensity, popDensity, massDensity,
-                    [&pop](auto const& n, auto const& pop_n) { return n + pop_n * pop.mass(); });
-            }
-        }
-
-
-        void computeBulkVelocity(auto const&... tile_idx)
-        {
-            check();
-            computeMassDensity(tile_idx...);
-
-            auto&& massDensity  = maybe_tile_at(massDensity_, tile_idx...);
-            auto&& bulkVelocity = maybe_tile_at(bulkVelocity_, tile_idx...);
-            bulkVelocity.zero();
-            host_waits_for_device<particles_type::alloc_mode>(); // zero()'s fill, then host loops
-            auto& vx = bulkVelocity[0];
-            auto& vy = bulkVelocity[1];
-            auto& vz = bulkVelocity[2];
-
-            for (auto& pop : populations_)
-            {
-                // account for mass only if populations have different masses
-                std::function<Float(Float, Float)> plusMass
-                    = [&pop](Float const& v, Float const& f) { return v + f * pop.mass(); };
-
-                auto&& flux = maybe_tile_at(pop.flux(), tile_idx...);
-
-                core::transform(vy, flux[1], vy, plusMass);
-                core::transform(vx, flux[0], vx, plusMass);
-                core::transform(vz, flux[2], vz, plusMass);
-            }
-
-            core::transform(vx, massDensity, vx, std::divides<Float>{});
-            core::transform(vy, massDensity, vy, std::divides<Float>{});
-            core::transform(vz, massDensity, vz, std::divides<Float>{});
-        }
-
-
-        // sum_s q_s F_s, the charge flux entering the electron velocity
-        void computeChargeFlux(auto const&... tile_idx)
-        {
-            auto&& chargeFlux = maybe_tile_at(chargeFlux_, tile_idx...);
-            chargeFlux.zero();
-            host_waits_for_device<particles_type::alloc_mode>(); // zero()'s fill, then host loops
-
-            for (auto const& pop : populations_)
-            {
-                auto const plusCharge
-                    = [q = pop.charge()](Float const& c, Float const& f) { return c + q * f; };
-
-                auto&& flux = maybe_tile_at(pop.flux(), tile_idx...);
-
-                core::transform(chargeFlux[0], flux[0], chargeFlux[0], plusCharge);
-                core::transform(chargeFlux[1], flux[1], chargeFlux[1], plusCharge);
-                core::transform(chargeFlux[2], flux[2], chargeFlux[2], plusCharge);
-            }
-        }
-
-
-        void computeFullMomentumTensor()
-        {
-            assert(momentumTensor_.isUsable());
-            momentumTensor_.zero();
-            host_waits_for_device<particles_type::alloc_mode>(); // zero()'s fill, then host loops
-            auto& mom = momentumTensor_;
-
-            for (auto& pop : populations_)
-            {
-                assert(pop.momentumTensor().isUsable());
-                auto& p_mom = pop.momentumTensor();
-                auto p_mij  = p_mom.begin();
-                auto mij    = mom.begin();
-                for (; p_mij != p_mom.end(); ++p_mij, ++mij)
-                    core::transform(*mij, *p_mij, *mij, std::plus<typename field_type::type>{});
-            }
-        }
-
-
-        void update(auto const&... tile_idx)
-        {
-            computeChargeDensity(tile_idx...);
-            computeBulkVelocity(tile_idx...);
-            computeChargeFlux(tile_idx...);
-        }
-
 
         // drops the domain particles of all populations located in `boxes`
         void eraseDomainParticlesIn(auto const& boxes)
@@ -256,7 +134,7 @@ namespace core
         MKN_KUL_FN_SIG_RET bool isSettable() const
         {
             auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
-                                             massDensity_, chargeFlux_);
+                                                   massDensity_, chargeFlux_);
             for (auto const& pop : populations_)
                 settable = settable and pop.isSettable();
             return settable;
@@ -304,16 +182,6 @@ namespace core
         auto& operator[](std::size_t const i) { return population(i); }
 
     private:
-        void check() const
-        {
-            // assert(no_nans(massDensity_));
-            // assert(no_nans(chargeDensity_));
-            // assert(no_nans(bulkVelocity_[0]));
-            // assert(no_nans(bulkVelocity_[1]));
-            // assert(no_nans(bulkVelocity_[2]));
-        }
-
-
         field_type massDensity_;
         field_type chargeDensity_;
         vecfield_type bulkVelocity_;

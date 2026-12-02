@@ -64,7 +64,7 @@ Each level operation has an overload per memory kind:
 
 | Operation | Unified memory (GPU) | Host memory, or tiled fields |
 |---|---|---|
-| ion totals (`compute_moments`) | a few kernels for the whole level: zero, each population, then the velocity's division (`Ions::update`'s sums, in its order) | `Ions::update` per patch |
+| ion totals (`compute_moments`, `solver/hybrid/moments.hpp`) | the same sums (`ion_moments`) over the level's buffers as one, tiled or not: a few kernels for the whole level | the same sums over each patch's buffers, on the pools |
 | Ampere | one launch for the level, its item list kept (an item per patch, or per tile) | per patch (host memory only) |
 | electrons' Ve | one launch for the level (untiled) | per patch |
 | Faraday | one launch for the level (untiled) | per patch |

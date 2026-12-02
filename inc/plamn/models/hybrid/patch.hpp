@@ -198,7 +198,7 @@ struct HybridPatch
                 domain.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
                                  layout.cells, border);
             }
-            bind(F, flux); // M: over scratch grids when computed (simulator_computed.hpp)
+            bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
             pd.setBuffer(&density);
             cd.setBuffer(&charge_density);
             particles.setBuffer(&pack);

@@ -7,6 +7,8 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/plamn_core.hpp"
 
+#include "plamn/solver/hybrid/moments.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
@@ -104,10 +106,10 @@ plamn::initializer::Dict createDict()
 
     dict["simulation"]["algo"]["ion_updater"]["pusher"]["name"] = std::string{"modified_boris"};
 
-    dict["ions"]["nbrPopulations"]                          = std::size_t{2};
-    dict["ions"]["pop0"]["name"]                            = std::string{"protons"};
-    dict["ions"]["pop0"]["mass"]                            = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
+    dict["ions"]["nbrPopulations"]                       = std::size_t{2};
+    dict["ions"]["pop0"]["name"]                         = std::string{"protons"};
+    dict["ions"]["pop0"]["mass"]                         = 1.;
+    dict["ions"]["pop0"]["particle_initializer"]["name"] = std::string{"maxwellian"};
     dict["ions"]["pop0"]["particle_initializer"]["density"]
         = plamn::initializer::init_function<1>(density);
 
@@ -136,9 +138,9 @@ plamn::initializer::Dict createDict()
     dict["ions"]["pop0"]["particle_initializer"]["charge"] = 1.;
     dict["ions"]["pop0"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
 
-    dict["ions"]["pop1"]["name"]                            = std::string{"alpha"};
-    dict["ions"]["pop1"]["mass"]                            = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
+    dict["ions"]["pop1"]["name"]                         = std::string{"alpha"};
+    dict["ions"]["pop1"]["mass"]                         = 1.;
+    dict["ions"]["pop1"]["particle_initializer"]["name"] = std::string{"maxwellian"};
     dict["ions"]["pop1"]["particle_initializer"]["density"]
         = plamn::initializer::init_function<1>(density);
 
@@ -299,11 +301,14 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         sumTileBorders();
         assert(no_nans(ions.velocity()(Component::X)));
 
-        ions.computeChargeDensity();
-        assert(no_nans(ions.velocity()(Component::X)));
-        ions.computeBulkVelocity();
+        computeMoments();
         assert(no_nans(ions.velocity()(Component::X)));
     } // end Ctor
+
+    void computeMoments()
+    {
+        plamn::solver::hybrid::ion_moments<opts.alloc_mode>(ions, [&](auto&& fn) { fn(ions); });
+    }
 
 
     using Patch = test::HybridPatch<Ions, UsableElectromag_t>;
@@ -362,7 +367,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
 
     // tiles hold only their own partial deposits on shared border/ghost nodes; in a run the
     // messenger's border sum completes them. no messenger here: reduce (sums every tile's
-    // ghost box) and copy the totals back so per-tile ions.update() sees full moments.
+    // ghost box) and copy the totals back so the moments are computed from full ones.
     // tiles are then complete, so checks read them with reduce_single (copy, no sum)
     void sumTileBorders()
     {
@@ -566,7 +571,7 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, particlesUntouchedInMomentOnlyMode)
 
     this->fillIonsMomentsGhosts();
 
-    this->ions.update();
+    this->computeMoments();
 
     auto& populations = this->ions.getRunTimeResourcesViewList();
 
@@ -615,7 +620,7 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInParticlesAndMoment
     this->fillIonsMomentsGhosts();
     assert(no_nans(this->ions.velocity()(Component::X)));
 
-    this->ions.update();
+    this->computeMoments();
 
 
     this->checkMomentsHaveEvolved(ionsBufferCpy);
@@ -633,7 +638,7 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInMomentsOnlyMode)
 
     this->fillIonsMomentsGhosts();
 
-    this->ions.update();
+    this->computeMoments();
 
     this->checkMomentsHaveEvolved(ionsBufferCpy);
     this->checkDensityIsAsPrescribed();
@@ -646,7 +651,7 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, thatNoNaNsExistOnPhysicalNodesMoments
 
     this->fillIonsMomentsGhosts();
 
-    this->ions.update();
+    this->computeMoments();
 
     auto const nodes = domain_box(this->layout, primal_centering<TypeParam::dimension>());
     auto const ix0   = nodes.lower[0];

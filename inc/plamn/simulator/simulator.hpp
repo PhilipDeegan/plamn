@@ -346,7 +346,6 @@ private:
     //  divergence free
     void refine_mhd_level_ghosts_(std::size_t ln, std::size_t s, double t);
 
-    auto const& computed_for_(std::string const& key) const;
 
     void setup_diagnostics_();
     // only >= 0: that level only, the others written empty
