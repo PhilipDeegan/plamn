@@ -331,6 +331,23 @@ public:
     // every chunk empty and the array sorted, without a sort: an emptied array's (clear)
     void empty_chunks();
 
+    // the chunks' sizes as read (a restart's counts, the slots in cell order without gaps): their
+    //  starts from them, the array laid out as it is
+    void adopt_counts()
+    {
+        auto& s           = self();
+        std::size_t start = 0;
+        auto const cells  = chunk_count_();
+        for (std::size_t c = 0; c < cells; ++c)
+        {
+            s.starts_[c] = static_cast<chunk_offset_t>(start);
+            start += s.sizes_[c];
+        }
+        DAMN_ASSERT(start == s.size());
+        s.sorted_      = true;
+        s.sorted_size_ = s.size();
+    }
+
     // sorted without gaps: the particles only, in cell order (e.g. to be written out); sort()
     //  lays the gaps out again
     void compact()

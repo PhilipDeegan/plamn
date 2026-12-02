@@ -4,6 +4,7 @@
 // what a restart holds of a hybrid level, and what the level rebuilds from it
 
 #include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 
@@ -34,9 +35,12 @@ MKN_KUL_FN_SIG_RET std::vector<std::string> restart_names(HybridModel<opts> cons
     names.push_back("ions_charge_density");
     for (auto const* c : {"_x", "_y", "_z"})
         names.push_back(std::string{"ions_charge_flux"} + c);
+    using Particles_t = HybridModel<opts>::Patch_t::Particles_t;
     for (auto const& pop : model.population_names)
     {
         names.push_back(pop + "_domain");
+        if constexpr (core::SlotCelledParticles_c<Particles_t>) // after its columns: their cells
+            names.push_back(pop + "_domain_counts");
         for (auto const* m : {"_density", "_charge_density", "_flux_x", "_flux_y", "_flux_z"})
             names.push_back(pop + m);
     }
@@ -72,6 +76,8 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
         {
             if constexpr (requires { pop.domainParticles().remap(); })
                 pop.domainParticles().remap();
+            if constexpr (core::SlotCelledParticles_c<decltype(pop.domainParticles())>)
+                pop.domainParticles().adopt_counts();
             if constexpr (requires { pop.domainParticles().compact(); }) // SoAChunked
                 pop.domainParticles().sort(); // the gaps as at initialization
         }

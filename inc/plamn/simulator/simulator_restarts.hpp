@@ -154,8 +154,10 @@ void Simulator<opts>::write_restart_(std::string const& dir)
                     auto const& names = restart_names_(model);
                     Leases leases;                           // tiled fields:
                     leases.add(ld, names, amr::Lease::read); //  untiled to write
-                    write_checkpoint(file, "/level" + std::to_string(ln), hierarchy_.levels[ln], ld,
-                                     names);
+                    models::with_restart_data(ld, [&](auto& data) {
+                        write_checkpoint(file, "/level" + std::to_string(ln), hierarchy_.levels[ln],
+                                         data, names);
+                    });
                 }});
     for (std::size_t ln = 0; ln < clustered_.size(); ++ln)
         write_boxes(file, "/clustered" + std::to_string(ln), clustered_[ln]);
@@ -226,7 +228,9 @@ void Simulator<opts>::load_restart_()
                     auto const& names = restart_names_(model);
                     Leases leases;                           // tiled fields: read
                     leases.add(ld, names, amr::Lease::fill); //  untiled, written back
-                    read_checkpoint(file, group, hierarchy_.levels[ln], ld, names);
+                    models::with_restart_data(ld, [&](auto& data) {
+                        read_checkpoint(file, group, hierarchy_.levels[ln], data, names);
+                    });
                 }});
     }
     clustered_.resize(static_cast<std::size_t>(file.read_attribute<int>("/restart", "clustered")));
