@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace plamn::models
@@ -102,6 +103,168 @@ TEST(LevelArena, a_larger_level_grows_keeping_the_old_memory_until_released)
     check(arena, em(), larger);
     arena.release_previous();
     EXPECT_THROW(std::ignore = arena.previous(0), std::runtime_error);
+}
+
+namespace
+{
+    // every value of slot's slices set to (or checked against) a value of its own
+    double value_of(std::size_t const slot, std::size_t const f, std::size_t const i)
+    {
+        return slot * 1e6 + f * 1e4 + i;
+    }
+    void fill(Arena& arena, std::size_t const slot, std::size_t const as)
+    {
+        for (std::size_t f = 0; f < arena.fields(); ++f)
+        {
+            auto const s = arena.slice(f, slot);
+            for (std::size_t i = 0; i < s.size; ++i)
+                s.data[i] = value_of(as, f, i);
+        }
+    }
+    void expect_values(Arena& arena, std::size_t const slot, std::size_t const as)
+    {
+        for (std::size_t f = 0; f < arena.fields(); ++f)
+        {
+            auto const s = arena.slice(f, slot);
+            for (std::size_t i = 0; i < s.size; ++i)
+                ASSERT_EQ(s.data[i], value_of(as, f, i)) << slot << " " << f << " " << i;
+        }
+    }
+    // no two live slots' slices of a field overlap, each within its region, aligned
+    void expect_apart(Arena& arena, std::size_t const slots)
+    {
+        for (std::size_t f = 0; f < arena.fields(); ++f)
+            for (std::size_t a = 0; a < slots; ++a)
+            {
+                if (!arena.live(a))
+                    continue;
+                auto const sa     = arena.slice(f, a);
+                auto const region = arena.region(f);
+                EXPECT_GE(sa.data, region.data);
+                EXPECT_LE(sa.data + sa.size, region.data + region.size);
+                EXPECT_EQ(reinterpret_cast<std::uintptr_t>(sa.data)
+                              % (Arena::align * sizeof(double)),
+                          0u);
+                for (std::size_t b = a + 1; b < slots; ++b)
+                    if (arena.live(b))
+                    {
+                        auto const sb = arena.slice(f, b);
+                        EXPECT_TRUE(sa.data + sa.size <= sb.data or sb.data + sb.size <= sa.data)
+                            << f << ": " << a << " " << b;
+                    }
+            }
+    }
+    std::vector<std::size_t> sizes_of(Layout_t const& l)
+    {
+        std::vector<std::size_t> sizes;
+        for (auto const& field : em().fields)
+            sizes.push_back(mkn::kul::math::product(alloc_shape(l, field.qty), std::size_t{1}));
+        return sizes;
+    }
+} // namespace
+
+TEST(LevelArena, a_freed_slot_s_space_is_placed_into_the_others_staying)
+{
+    Arena arena;
+    std::vector const layouts{layout(0, 0, 10), layout(10, 0, 10), layout(0, 10, 10)};
+    arena.layout(em(), layouts);
+    for (std::size_t p = 0; p < 3; ++p)
+        fill(arena, p, p);
+    auto const* middle = arena.slice(0, 1).data;
+    auto const* last   = arena.slice(0, 2).data;
+
+    arena.free(1);
+    EXPECT_FALSE(arena.place(3, sizes_of(layout(0, 0, 40)))); // nowhere large enough
+    EXPECT_FALSE(arena.live(3));
+    ASSERT_TRUE(arena.place(3, sizes_of(layout(0, 0, 8)))); // the freed slot's space
+    EXPECT_EQ(arena.slice(0, 3).data, middle);
+    EXPECT_EQ(arena.slice(0, 2).data, last);
+    expect_values(arena, 0, 0);
+    expect_values(arena, 2, 2);
+    expect_apart(arena, 4);
+}
+
+TEST(LevelArena, packed_in_place_when_the_live_fit_grown_else_the_values_moved)
+{
+    Arena arena;
+    std::vector const layouts{layout(0, 0, 10), layout(10, 0, 10), layout(0, 10, 10)};
+    arena.layout(em(), layouts);
+    for (std::size_t p = 0; p < 3; ++p)
+        fill(arena, p, p);
+    auto const capacity = arena.capacity();
+    auto const* memory  = arena.region(0).data;
+
+    // the first freed: 2 packed down, an incoming as large as the freed after it, in place
+    Arena other;
+    other.layout(em(), std::vector{layout(0, 0, 10), layout(0, 0, 12)});
+    fill(other, 0, 7);
+    fill(other, 1, 8);
+    auto const incoming = [&](std::size_t const slot, std::size_t const from) {
+        Arena::Incoming in{slot, {}, {}};
+        for (std::size_t f = 0; f < other.fields(); ++f)
+        {
+            in.from.push_back(other.slice(f, from));
+            in.sizes.push_back(in.from.back().size);
+        }
+        return in;
+    };
+    arena.free(0);
+    arena.pack({incoming(3, 0)});
+    EXPECT_EQ(arena.capacity(), capacity);
+    EXPECT_EQ(arena.region(0).data, memory);
+    EXPECT_EQ(arena.slice(0, 1).data, memory); // packed down
+    expect_values(arena, 1, 1);
+    expect_values(arena, 2, 2);
+    expect_values(arena, 3, 7);
+    expect_apart(arena, 4);
+
+    // more than the capacity: grown, every value with it
+    arena.pack({incoming(4, 1)});
+    EXPECT_GT(arena.capacity(), capacity);
+    expect_values(arena, 1, 1);
+    expect_values(arena, 2, 2);
+    expect_values(arena, 3, 7);
+    expect_values(arena, 4, 8);
+    expect_apart(arena, 5);
+}
+
+TEST(LevelSets, a_regrid_s_patches_taken_in_from_sets_apart)
+{
+    using Sets = LevelSets<damn::AllocatorMode::CPU, core::HybridQuantity::Scalar>;
+    Sets sets{{em()}}, apart{{em()}};
+    sets.layout(std::vector{layout(0, 0, 10), layout(10, 0, 10), layout(0, 10, 10)});
+    for (std::size_t p = 0; p < 3; ++p)
+        fill(sets.arena(0), p, p);
+    auto const* memory = sets.arena(0).region(0).data;
+
+    // a smaller patch in the space of one gone: no move of the others
+    apart.layout(std::vector{layout(0, 0, 9)});
+    fill(apart.arena(0), 0, 5);
+    sets.free(1);
+    EXPECT_EQ(sets.take(apart, {0}), std::vector<std::size_t>{1}); // the slot freed
+    EXPECT_EQ(sets.arena(0).region(0).data, memory);
+    expect_values(sets.arena(0), 0, 0);
+    expect_values(sets.arena(0), 1, 5);
+    expect_values(sets.arena(0), 2, 2);
+
+    // two more than fit: everything packed in memory grown to fit
+    apart.layout(std::vector{layout(0, 0, 10), layout(0, 0, 14)});
+    fill(apart.arena(0), 0, 6);
+    fill(apart.arena(0), 1, 7);
+    EXPECT_EQ(sets.take(apart, {0, 1}), (std::vector<std::size_t>{3, 4}));
+    EXPECT_NE(sets.arena(0).region(0).data, memory);
+    for (auto const& [slot, as] : {std::pair{0, 0}, {1, 5}, {2, 2}, {3, 6}, {4, 7}})
+        expect_values(sets.arena(0), slot, as);
+    expect_apart(sets.arena(0), 5);
+
+    // every new patch fits the free space or none is placed
+    sets.free(0);
+    EXPECT_FALSE(
+        sets.place(std::vector{layout(0, 0, 10), layout(0, 0, 10)}, [](auto const& l, auto q) {
+            return mkn::kul::math::product(alloc_shape(l, q), std::size_t{1});
+        }));
+    EXPECT_FALSE(sets.used(0));
+    EXPECT_FALSE(sets.arena(0).live(0));
 }
 
 TEST(LevelSets, a_model_s_sets_by_field_name)

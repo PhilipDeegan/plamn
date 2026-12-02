@@ -148,8 +148,8 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
     using Model_t = std::remove_cvref_t<decltype(model)>;
     if constexpr (solver::is_mhd_model_v<Model_t>)
     {
-        using Patch_t  = Model_t::Patch_t;
-        using Layout_t = Patch_t::Layout_t;
+        using Patch_t     = Model_t::Patch_t;
+        using Layout_t    = Patch_t::Layout_t;
         auto const layout = layout_of_<Layout_t>(ln, box);
         // without a binding: sets of its own, the external field's too
         if constexpr (sizeof...(binding) == 0)
@@ -185,23 +185,51 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
     using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
     using Layout  = Patch_t::Layout_t;
     using Binding = Patch_t::Binding;
+    using Sets_t  = Patch_t::Sets_t;
 
     auto constexpr none = damn::amr::not_local;
     std::vector<Layout> layouts;
-    std::vector<std::size_t> place(map.new_local.size(), none); // its index in the new sets
+    std::vector<std::size_t> place(map.new_local.size(), none); // its index in layouts
     for (std::size_t d = 0; d < map.new_local.size(); ++d)
         if (map.kept[d] == none)
         {
             place[d] = layouts.size();
             layouts.push_back(layout_of_<Layout>(ln, map.new_local[d].box));
         }
-    auto const sets = layouts.empty() ? nullptr : make_sets_(model, ln, layouts);
-    return [this, &model, ln, &map, place = std::move(place), sets](auto const& p) {
-        for (std::size_t d = 0; d < map.new_local.size(); ++d)
-            if (place[d] != none and map.new_local[d].box == p.box)
-                return make_patch_(model, ln, p.box, Binding{sets, place[d]});
-        return make_patch_(model, ln, p.box, Binding{});
-    };
+
+    // the new patches in the level's sets' free space (the old patches' slices are read while
+    //  the regrid makes the new ones), else in sets of their own taken in after (settle)
+    std::shared_ptr<Sets_t> sets;
+    if (auto const it = model.levels.find(ln);
+        it != model.levels.end() and !it->second.data.empty())
+        sets = it->second.data[0]->binding_.sets;
+    std::vector<std::size_t> slots;
+    std::shared_ptr<Sets_t> apart;
+    if (!layouts.empty())
+    {
+        if (auto placed = sets ? sets->place(layouts,
+                                             [](auto const& l, auto const q) {
+                                                 return Patch_t::Storage::slice_values(l, q);
+                                             })
+                               : std::nullopt)
+            slots = std::move(*placed);
+        else
+        {
+            apart = make_sets_(model, ln, layouts);
+            for (std::size_t i = 0; i < layouts.size(); ++i)
+                slots.push_back(i);
+        }
+    }
+    auto const into = apart ? apart : sets;
+    return RegridMake{[this, &model, ln, &map, place = std::move(place), slots = std::move(slots),
+                       into](auto const& p) {
+                          for (std::size_t d = 0; d < map.new_local.size(); ++d)
+                              if (place[d] != none and map.new_local[d].box == p.box)
+                                  return make_patch_(model, ln, p.box,
+                                                     Binding{into, slots[place[d]]});
+                          return make_patch_(model, ln, p.box, Binding{});
+                      },
+                      sets, apart};
 }
 
 
@@ -272,7 +300,7 @@ template<auto opts>
 void Simulator<opts>::link_geometry_(int const ln, int const reach, int const coarser_reach,
                                      int const gw)
 {
-    auto& l      = levels_[ln];
+    auto& l = levels_[ln];
     ++l.generation; // a new decomposition: what is kept per decomposition is stale
     l.neighbours = damn::amr::make_neighbours(hierarchy_, ln, rank_, topology_, reach);
     if (ln == 0)
@@ -460,7 +488,7 @@ void Simulator<opts>::spawn_level_ghosts_(std::size_t const ln, bool const new_g
         auto const pgw    = Patch_t::particle_ghost_width;
         auto const domain = damn::amr::level_domain(hierarchy_, static_cast<int>(ln));
         double const Te   = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
-        auto& ld = models_.hybrid.levels[static_cast<int>(ln)];
+        auto& ld          = models_.hybrid.levels[static_cast<int>(ln)];
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& cell = ld.patches[i].box;

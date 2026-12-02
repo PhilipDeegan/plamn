@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -53,6 +54,7 @@ public:
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
             std::ignore = arenas_[s].layout(specs_[s], layouts, values);
+        used_.assign(layouts.size(), true);
     }
 
     template<typename Layout>
@@ -60,6 +62,98 @@ public:
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
             std::ignore = arenas_[s].layout(specs_[s], layouts);
+        used_.assign(layouts.size(), true);
+    }
+
+    // more patches (a regrid's new ones) in the free space of every set, the patches there
+    //  staying where they are: their slots, or none (nothing placed) if they do not all fit
+    template<typename Layout>
+    std::optional<std::vector<std::size_t>> place(std::vector<Layout> const& layouts, auto&& values)
+    {
+        auto const slots = free_slots_(layouts.size());
+        for (std::size_t s = 0; s < specs_.size(); ++s)
+            for (std::size_t i = 0; i < layouts.size(); ++i)
+            {
+                std::vector<std::size_t> sizes;
+                for (auto const& field : specs_[s].fields)
+                    sizes.push_back(values(layouts[i], field.qty));
+                if (!arenas_[s].place(slots[i], sizes))
+                {
+                    for (std::size_t r = 0; r <= s; ++r) // undone
+                        for (std::size_t j = 0; j < (r < s ? layouts.size() : i); ++j)
+                            arenas_[r].free(slots[j]);
+                    return std::nullopt;
+                }
+            }
+        for (auto const slot : slots)
+            use_(slot);
+        return slots;
+    }
+
+    // the slot's slices free again (a patch gone)
+    void free(std::size_t const slot)
+    {
+        for (auto& arena : arenas_)
+            arena.free(slot);
+        used_[slot] = false;
+    }
+
+    MKN_KUL_FN_SIG_RET bool used(std::size_t const slot) const
+    {
+        return slot < used_.size() and used_[slot];
+    }
+    MKN_KUL_FN_SIG_RET std::size_t slots() const { return used_.size(); }
+
+    // the patches at those slots of other sets of the same specs (a regrid's new patches, laid
+    //  out apart) brought in, a move set's values with them: into the free space if they all fit,
+    //  else every set packed (the patches here moved too, the memory grown if need be). Their
+    //  slots here, in order; a patch here keeps its slot, its slices may move (slice())
+    std::vector<std::size_t> take(LevelSets& other, std::vector<std::size_t> const& from)
+    {
+        if (other.specs_.size() != specs_.size())
+            throw std::runtime_error("LevelSets::take: other sets");
+        auto const slots = free_slots_(from.size());
+        std::vector<std::vector<typename Arena::Incoming>> incoming(specs_.size());
+        bool fits = true;
+        for (std::size_t s = 0; s < specs_.size(); ++s)
+        {
+            auto& theirs = other.arenas_[s];
+            for (std::size_t i = 0; i < from.size(); ++i)
+            {
+                typename Arena::Incoming in{slots[i], {}, {}};
+                for (std::size_t f = 0; f < theirs.fields(); ++f)
+                {
+                    auto const slice = theirs.slice(f, from[i]);
+                    in.sizes.push_back(slice.size);
+                    in.from.push_back(slice);
+                }
+                incoming[s].push_back(std::move(in));
+            }
+        }
+        std::vector<std::size_t> placed(specs_.size(), 0); // per set, incoming placed
+        for (std::size_t s = 0; s < specs_.size() and fits; ++s)
+            for (auto const& in : incoming[s])
+            {
+                if (!arenas_[s].place(in.slot, in.sizes))
+                {
+                    fits = false;
+                    break;
+                }
+                ++placed[s];
+            }
+        if (fits)
+            for (std::size_t s = 0; s < specs_.size(); ++s)
+                arenas_[s].move_in(incoming[s]);
+        else
+            for (std::size_t s = 0; s < specs_.size(); ++s)
+            {
+                for (std::size_t i = 0; i < placed[s]; ++i) // undone, then packed with the rest
+                    arenas_[s].free(incoming[s][i].slot);
+                arenas_[s].pack(incoming[s]);
+            }
+        for (auto const slot : slots)
+            use_(slot);
+        return slots;
     }
 
     // set name's values, every patch's, to 0: one fill (LevelArena::zero)
@@ -87,19 +181,36 @@ public:
         return it->second;
     }
 
-    // field name's slice on local patch p
-    MKN_KUL_FN_SIG_RET Slice slice(std::string const& name, std::size_t const p)
+    // field name's slice on the patch at slot
+    MKN_KUL_FN_SIG_RET Slice slice(std::string const& name, std::size_t const slot)
     {
         auto const w = where(name);
-        return arenas_[w.set].slice(w.field, p);
+        return arenas_[w.set].slice(w.field, slot);
     }
 
     MKN_KUL_FN_SIG_RET std::vector<Spec> const& specs() const { return specs_; }
     MKN_KUL_FN_SIG_RET Arena& arena(std::size_t const s) { return arenas_[s]; }
 
 private:
+    // the n lowest slots no patch uses
+    std::vector<std::size_t> free_slots_(std::size_t const n) const
+    {
+        std::vector<std::size_t> slots;
+        for (std::size_t slot = 0; slots.size() < n; ++slot)
+            if (!used(slot))
+                slots.push_back(slot);
+        return slots;
+    }
+    void use_(std::size_t const slot)
+    {
+        if (slot >= used_.size())
+            used_.resize(slot + 1, false);
+        used_[slot] = true;
+    }
+
     std::vector<Spec> specs_;
     std::vector<Arena> arenas_;
+    std::vector<bool> used_; // per slot: a patch's
     std::unordered_map<std::string, Where> where_;
 };
 

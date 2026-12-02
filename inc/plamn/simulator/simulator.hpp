@@ -363,7 +363,7 @@ private:
         std::string dir;
         bool phareh5   = false;    // else pharevtkhdf
         bool overwrite = false;    // pyphare's mode "overwrite": truncated at the first dump only
-        int fine_dump_lvl_max = 0;        // levels 1 to it dumped at their substeps, 0: none
+        int fine_dump_lvl_max = 0; // levels 1 to it dumped at their substeps, 0: none
         std::vector<diagnostic::Diagnostic> list;
 #if DAMN_HAS_HIGHFIVE
         std::map<std::string, std::unique_ptr<damn::hdf5::h5::HighFiveFile>> files; // open ones
@@ -540,8 +540,23 @@ private:
         auto out = mpi ? damn::mpi::regrid(map, std::move(ld), made)
                        : damn::amr::regrid(map, std::move(ld), made);
         release_(out);
+        if constexpr (requires { make.sets; })
+        {
+            using Patch_t = std::remove_cvref_t<decltype(*out.data[0])>;
+            Patch_t::Storage::settle(out.data, make.sets, make.apart);
+        }
         return out;
     }
+
+    // a regrid's new patches made (make) in the level's sets, or apart when they did not fit
+    //  there: regrid_leased_ settles them in the level's sets
+    template<typename Make, typename Sets>
+    struct RegridMake
+    {
+        Make make;
+        std::shared_ptr<Sets> sets, apart;
+        auto operator()(auto const& p) const { return make(p); }
+    };
 
     // the leases of one operation, released when it ends (an exception too)
     struct Leases

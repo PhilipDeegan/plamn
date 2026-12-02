@@ -462,8 +462,8 @@ namespace detail
     }
 } // namespace detail
 
-// what a domain deposit sums into, zeroed per sets object (a cluster of patches: today a level's,
-//  and a regrid's new patches'), not per patch: every population set, one fill each
+// what a domain deposit sums into, zeroed per sets object (a level's: PatchStorage::settle keeps
+//  it in one), not per patch: every population set, one fill each
 template<auto opts>
 void zero_domain_moments(auto& level)
 {
