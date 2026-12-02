@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <utility>
