@@ -187,10 +187,12 @@ jobs:
       run: |
         # hip.yaml (hip_thrust's super) holds the flags and a developer's local (/mkn/r) and
         #  remote (git@github.com, SSH) repositories: CI uses mkn's defaults (~/.maiken/repo,
-        #  https), so a CI copy of both, hip_thrust's super pointed at the copy. yq: not in the
-        #  image
-        $CURL_GET -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
-        chmod +x /usr/local/bin/yq
+        #  https), so a CI copy of both, hip_thrust's super pointed at the copy. yq: the image's
+        #  (hpc-containers #5), else downloaded
+        command -v yq || {
+          $CURL_GET -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          chmod +x /usr/local/bin/yq
+        }
         yq 'del(.local, .remote) | .property."hip.flags" += " --offload-arch=gfx942"' \
           res/mkn/hip.yaml > res/mkn/hip_ci.yaml
         yq '.super = "hip_ci"' res/mkn/hip_thrust.yaml > res/mkn/hip_thrust_ci.yaml
