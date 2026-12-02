@@ -148,6 +148,7 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
         auto* const sz = dst.sizes_.data();
         auto* const hr = dst.head_room_.data();
         auto* const tr = dst.tail_room_.data();
+        dst.total_size_ += n;
         Launcher{cells}([=] DAMN_ALL() { // the chunks with their arrivals
             auto const c = damn::kernel::idx();
             if (c >= cells)

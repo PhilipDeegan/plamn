@@ -438,9 +438,16 @@ template<typename Particles_t, std::size_t dim>
 void declare_particle_array(nb::module_& m, char const* name)
 {
     using Particle_t = plamn::core::Particle<dim>;
-    auto particles   = nb::class_<Particles_t>(m, name)
-                           .def("size", [](Particles_t& self) { return self.size(); })
-                           .def("__len__", [](Particles_t& self) { return self.size(); });
+    // by slot (a chunked array's gaps included, weight 0), as the columns
+    auto const slots = [](Particles_t const& self) -> std::size_t {
+        if constexpr (requires { self.slots(); })
+            return self.slots();
+        else
+            return self.size();
+    };
+    auto particles = nb::class_<Particles_t>(m, name)
+                         .def("size", [=](Particles_t& self) { return slots(self); })
+                         .def("__len__", [=](Particles_t& self) { return slots(self); });
 
     if constexpr (plamn::core::HasComponents<Particles_t>)
     {
@@ -479,7 +486,7 @@ void declare_particle_array(nb::module_& m, char const* name)
     else if constexpr (core::SlotCelledParticles_c<Particles_t>)
     { // by slot (a gap: weight 0), as the columns: a slot's cell its chunk's
         particles.def("__getitem__", [](Particles_t& self, std::size_t const i) {
-            if (i >= self.size())
+            if (i >= self.slots())
                 throw nb::index_error();
             return self.copy(i, self.slot_cell(i));
         });
@@ -488,7 +495,7 @@ void declare_particle_array(nb::module_& m, char const* name)
         particles.def("components", [](nb::handle const h) {
             auto& self = nb::cast<Particles_t&>(h);
             std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
-            std::size_t const n = self.size();
+            std::size_t const n = self.slots();
             nb::dict out;
             auto const live = [&](std::string const& key, double* data) {
                 std::size_t const shape[1] = {n};

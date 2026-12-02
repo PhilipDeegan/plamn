@@ -174,12 +174,13 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         chunk_offset_t* dirty    = nullptr;
         if constexpr (ref)
         {
-            particles.slots_.resize(particles.size(), /*copy=*/false);
+            particles.slots_.resize(particles.slots(), /*copy=*/false);
             particles.dirty_.resize(blocks, /*copy=*/false);
             keys  = particles.slots_.data();
             dirty = particles.dirty_.data();
             particles.crossers_.clear();
-            particles.crossers_valid_ = true; // the device's record: the keys
+            particles.crossers_valid_ = true;  // the device's record: the keys
+            particles.size_valid_     = false; // the leavers counted by the sync
         }
         auto const push = [=] DAMN_ALL(std::size_t const c, std::size_t const lane) {
             auto const cell = Chunks<dim>::cell(shell, c);

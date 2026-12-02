@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -47,11 +48,12 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/fals
     template<typename Particles_t>
     SoAChunkedSpan(Particles_t& particles)
         requires(!std::is_same_v<std::remove_const_t<Particles_t>, SoAChunkedSpan>) // not copies
-        : Super{particles, 0, particles.size()}
+        : Super{particles, 0, particles.slots()}
         , box_{particles.box()}
         , starts_{particles.starts_data()}
         , sizes_{particles.sizes_data()}
         , sorted_{particles.sorted()}
+        , total_size_{particles.total_size_}
     {
         if constexpr (requires { particles.sizes_.size(); })
             cells_ = particles.sizes_.size();
@@ -69,6 +71,7 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/fals
     chunk_offset_t const* sizes_  = nullptr;
     std::size_t cells_            = 0; // the chunks: none before the array's first sort
     bool sorted_                  = false;
+    std::size_t total_size_       = 0; // the viewed array's particles
 };
 
 
@@ -90,7 +93,7 @@ struct SoAChunkedVector
     {
     }
 
-    bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
+    bool sorted() const { return this->sorted_ and this->sorted_size_ == Super::size(); }
 
     Super scratch_; // the columns sort() scatters into, then swaps in
     Super staged_;  // the device sync's movers, out of their slots until placed (a lay out
@@ -121,7 +124,21 @@ public:
 
     using box_t = damn::core::Box<int, dimension>;
     using Ops::nbr_particles_in;
-    using Super::size;
+    // the particles (not the gaps' slots), kept as they arrive and leave: between a REF push and
+    //  its sync (they are then not counted yet) a host read throws
+    std::size_t size() const DAMN_ALL
+    {
+        if constexpr (requires { this->size_valid_; })
+        {
+#if !defined(__CUDA_ARCH__) and !defined(__HIP_DEVICE_COMPILE__)
+            if (!this->size_valid_)
+                throw std::logic_error("SoAChunked::size(): between a push and its sync");
+#endif
+        }
+        return this->total_size_;
+    }
+    // the slots, gaps included: the columns' length
+    std::size_t slots() const DAMN_ALL { return Super::size(); }
 
     template<typename... Args>
     SoAChunkedParticles(Args&&... args)
@@ -221,9 +238,9 @@ public:
     void append_columns(That const& that)
         requires(storage_mode == StorageMode::VECTOR)
     {
-        if (that.count_all() == 0)
+        if (that.size() == 0)
             return;
-        if (this->count_all() == 0 and that.sorted() and that.box() == this->box())
+        if (size() == 0 and that.sorted() and that.box() == this->box())
         {
             auto const copy = [](auto& dst, auto const& src) {
                 dst.resize(src.size());
@@ -235,10 +252,12 @@ public:
                 [&](auto c) { copy(std::get<c>(columns), std::get<c>(that_columns)); });
             copy(this->starts_, that.starts_);
             copy(this->sizes_, that.sizes_);
+            this->regions_.resize(0); // not that's: the next reservation lays out first
             this->empty_rooms_();
             this->crossers_valid_ = false;
             this->sorted_         = true;
-            this->sorted_size_    = size();
+            this->sorted_size_    = slots();
+            this->total_size_     = that.size();
             return;
         }
         that.for_each_particle([&](auto const& p) { this->expect_arrival(p.iCell()); });

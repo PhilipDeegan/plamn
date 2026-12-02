@@ -83,6 +83,7 @@ public:
     }
 
     bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
+    std::size_t slots() const { return this->size(); } // its size(): its slots
 
     Super scratch_; // the particles sort() scatters into, then swaps in
 };

@@ -84,7 +84,8 @@ namespace detail
         if (!src.crossers_valid_) // no push since: nothing moved
             return;
         src.crossers_valid_ = false;
-        std::size_t const n = src.size();
+        src.size_valid_     = true; // as of the end of this sync
+        std::size_t const n = src.slots();
         if (n == 0)
             return;
         DAMN_WITH_MKN_GPU({
@@ -112,22 +113,26 @@ namespace detail
             // 1. the movers per destination: counted, then listed (movers_: n destination keys,
             //  then their ranks in their destination chunk; not the source slots: a lay out of a
             //  destination may move src's slots_)
-            src.counts_.resize(6, /*copy=*/false);
+            src.counts_.resize(7, /*copy=*/false);
             src.movers_.resize(2 * n, /*copy=*/false);
-            auto* const counts = src.counts_.data(); // [0..2] per destination, [3..5] cursors
+            auto* const counts = src.counts_.data(); // [0..2] per destination, [3..5] cursors,
+                                                     //  [6] dropped
             auto* const movers = src.movers_.data();
-            damn::core::mem::fill<Particles_t::alloc_mode>(counts, 6, chunk_offset_t{0});
+            damn::core::mem::fill<Particles_t::alloc_mode>(counts, 7, chunk_offset_t{0});
             Launcher{n}([=] DAMN_ALL() {
                 auto const i = damn::kernel::idx();
                 if (i >= n or keys[i] == chunked::stayed or s.weight[i] == 0)
                     return;
                 if (auto const d = destination(i); d != dropped)
                     Op{counts[d]}.increment_return_old();
+                else
+                    Op{counts[6]}.increment_return_old();
             });
-            std::array<chunk_offset_t, 3> per{};
-            mkn::gpu::take(counts, per.data(), 3);
+            std::array<chunk_offset_t, 7> per{};
+            mkn::gpu::take(counts, per.data(), 7);
             std::array<std::size_t, 3> const offset{0, per[0], per[0] + per[1]};
             std::size_t const n_movers = per[0] + per[1] + per[2];
+            src.total_size_ -= n_movers + per[6]; // the arrays they go to count them
 
             // 2. staged (staged_: a lay out of a destination swaps scratch_), their slots holes
             auto& staged = src.staged_;

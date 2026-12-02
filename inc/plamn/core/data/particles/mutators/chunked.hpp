@@ -191,6 +191,10 @@ struct ChunkState
     double border_weight_    = 3;
     bool sorted_             = false;
     std::size_t sorted_size_ = 0;
+    // the particles (not the gaps): kept by every change of a chunk's size; not valid between a
+    //  REF push and its sync (size() throws)
+    std::size_t total_size_ = 0;
+    bool size_valid_        = true;
     // the host resettle's particles changing chunk (add_crosser): their slot, the chunk they left,
     //  the cell they entered (layouts without cells in their slots). With the owned state, not in
     //  ChunkedOps (spans stay plain data, device copyable)
@@ -358,9 +362,10 @@ public:
             s.starts_[c] = static_cast<chunk_offset_t>(start);
             start += s.sizes_[c];
         }
-        DAMN_ASSERT(start == s.size());
+        DAMN_ASSERT(start == s.slots());
         s.sorted_      = true;
-        s.sorted_size_ = s.size();
+        s.sorted_size_ = s.slots();
+        s.total_size_  = start;
     }
 
     // sorted without gaps: the particles only, in cell order (e.g. to be written out); sort()
@@ -380,6 +385,7 @@ public:
     {
         self().crossers_.clear();
         self().crossers_valid_ = self().sorted();
+        self().size_valid_     = false; // the push's leavers counted by its sync (resettle)
     }
     void add_crosser(std::size_t const slot, auto const& from)
     {
@@ -394,15 +400,6 @@ public:
         self().crossers_.push_back({slot, Chunks<dim>::flat(shell(), from), cell});
     }
 
-    // the particles (not the gaps), sorted or not
-    MKN_KUL_FN_SIG_RET std::size_t count_all() const
-    {
-        std::size_t n           = 0;
-        std::size_t const cells = chunk_count_();
-        for (std::size_t c = 0; c < cells; ++c)
-            n += self().sizes_[c];
-        return n;
-    }
 
     // the chunks of the cells drop(cell) emptied, their slots gaps (the array as sorted as it was)
     void drop_chunks(auto&& drop)
@@ -413,6 +410,7 @@ public:
             {
                 for (std::size_t i = self().starts_[c]; i < self().starts_[c] + n; ++i)
                     filler_(i, c);
+                self().total_size_ -= n;
                 n = 0;
             }
     }
@@ -491,6 +489,7 @@ protected:
         auto& start = s.starts_[c];
         auto& n     = s.sizes_[c];
         ++n;
+        ++s.total_size_;
         if (s.head_room_[c] > 0)
         {
             --s.head_room_[c];
@@ -532,7 +531,7 @@ protected:
         for (std::size_t k = c + 1; k < self().sizes_.size(); ++k)
             if (self().sizes_[k])
                 return self().starts_[k];
-        return self().size();
+        return self().slots();
     }
 
     // chunks a slide may cascade through (each moves one particle), before a full sort
@@ -601,6 +600,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
         start = static_cast<chunk_offset_t>(lower + (upper - lower) / 2);
         self().write_slot_(start, particle);
         n = 1;
+        ++self().total_size_;
         return true;
     }
     std::size_t head = start - lower, tail = upper - (start + n);
@@ -619,6 +619,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
     else
         self().write_slot_(--start, particle);
     ++n;
+    ++self().total_size_;
     return true;
 }
 
@@ -644,6 +645,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::remove(std::size_t const c, std::size
         ++start;
     }
     --n;
+    --self().total_size_;
 }
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
@@ -664,6 +666,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::fill_holes_()
             self().move_slot_(hole, end - 1);
             filler_(--end, c);
         }
+        self().total_size_ -= n - (end - self().starts_[c]);
         n = static_cast<std::remove_reference_t<decltype(n)>>(end - self().starts_[c]);
     }
 }
@@ -731,6 +734,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
     bool const laid_out = reserve_arrivals();
     for (auto const& p : moved)
         append_reserved(p);
+    self().size_valid_ = true;
     return laid_out;
 }
 
@@ -941,9 +945,12 @@ void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
         for (std::size_t c = 0; c < cells; ++c)
             starts[c] = sizes[c] = head[c] = tail[c] = 0;
     s.crossers_.clear();
+    s.regions_.resize(0); // the device layout's: the next reservation lays out first
     s.crossers_valid_ = false;
     s.sorted_         = true;
     s.sorted_size_    = 0;
+    s.total_size_     = 0;
+    s.size_valid_     = true;
 }
 
 
@@ -958,7 +965,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
 
     auto& s                 = self();
     auto const shell        = this->shell();
-    std::size_t const n     = s.size();
+    std::size_t const n     = s.slots();
     std::size_t const cells = shell.size();
 
     if constexpr (!Derived::cells_in_slots)
@@ -1226,6 +1233,12 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
 
     s.sorted_      = true;
     s.sorted_size_ = slots_total;
+    if constexpr (Derived::cells_in_slots) // the gaps' holes dropped
+    {
+        s.total_size_ = 0;
+        for (std::size_t c = 0; c < cells; ++c)
+            s.total_size_ += sizes[c];
+    }
 }
 
 } // namespace plamn::core

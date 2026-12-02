@@ -16,6 +16,15 @@ struct ParticlesAppender;
 
 namespace detail
 {
+    // the slots (a chunked array's columns, gaps included)
+    std::size_t slots_of(auto const& ps)
+    {
+        if constexpr (requires { ps.slots(); })
+            return ps.slots();
+        else
+            return ps.size();
+    }
+
     // fn(particle) per particle of src's slots [start, end): a chunked source's cell its chunk's
     template<typename Src>
         requires(Src::layout_mode == LayoutMode::SoAChunked)
@@ -61,7 +70,7 @@ void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::
     //  GPU_UNIFIED the memory pool grew to >24GB), so only grow when short, with headroom (the
     //  stream's, not the arrival room: particles_def.hpp's over_alloc)
     double constexpr static headroom = 1.05;
-    if (auto const needed = dst.size() + end - start; needed > dst.capacity())
+    if (auto const needed = detail::slots_of(dst) + end - start; needed > dst.capacity())
         dst.reserve(static_cast<std::size_t>(static_cast<double>(needed) * headroom));
     detail::append_each(dst, [&](auto&& fn) { detail::for_each_appended(src, start, end, fn); });
 }

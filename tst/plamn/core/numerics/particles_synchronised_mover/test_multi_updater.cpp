@@ -226,10 +226,7 @@ auto from_ions(auto const& layout, auto const& from)
 
     auto const particle_box = layout.cells;
     auto const& domain      = ions.populations[0].particles.domain_particles;
-    if constexpr (std::decay_t<decltype(domain)>::layout_mode == LayoutMode::SoAChunked)
-        EXPECT_EQ(domain.count_all(), particle_box.size() * ppc); // appended: pending, not slots
-    else
-        EXPECT_EQ(domain.size(), particle_box.size() * ppc);
+    EXPECT_EQ(domain.size(), particle_box.size() * ppc);
     return ions;
 }
 

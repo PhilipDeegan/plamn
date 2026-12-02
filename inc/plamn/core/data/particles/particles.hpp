@@ -268,7 +268,7 @@ template<auto o>
 std::size_t particle_count(Particles<o> const& particles)
     requires(o.layout_mode == LayoutMode::SoAChunked)
 {
-    return particles.count_all();
+    return particles.size(); // the particles, not the gaps' slots
 }
 template<auto o>
 std::size_t particle_count(Particles<o> const& particles)

@@ -569,7 +569,7 @@ void for_each_column(ParticleResource<Particles, gw> const& r, auto&& fn)
 {
     std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
     auto& ps            = *r.particles;
-    std::size_t const n = ps.size();
+    std::size_t const n = ps.slots();
     fn(std::string{"weight"}, mkn::kul::strided_span(ps.weight_.data(), n, sizeof(double)));
     for (std::size_t d = 0; d < Particles::dimension; ++d)
         fn("delta" + std::string{xyz[d]},

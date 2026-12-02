@@ -167,7 +167,7 @@ TEST(DeviceItems, unsortedSourcesThrow)
         p.weight() = 1;
         p.iCell()  = {patch.box.lower[0] - 1, patch.box.lower[1]};
         d.device_ghost.push_back(p);
-        d.device_ghost.resize(d.device_ghost.size() + 1); // grown raw: not sorted since
+        d.device_ghost.resize(d.device_ghost.slots() + 1); // grown raw: not sorted since
     });
     auto n = damn::amr::make_neighbours(h, 0, 0, damn::amr::single_node(), 3);
     EXPECT_THROW(damn::amr::copy(damn::amr::gather_leaving, n,

@@ -39,6 +39,15 @@
 
 namespace plamn::core
 {
+// the slots, gaps included (a chunked array's size() is its particles)
+std::size_t slots_of(auto const& ps)
+{
+    if constexpr (requires { ps.slots(); })
+        return ps.slots();
+    else
+        return ps.size();
+}
+
 // slot i's cell, writable: layouts whose slots hold their cell (AoS structures)
 template<typename Particles_t>
 int& cell_ref(Particles_t& ps, std::size_t const i, std::size_t const d)
@@ -164,7 +173,7 @@ struct GapsTest : public ::testing::Test
         std::map<Cell_t, std::set<double>> ids_of; // the reference, by cell
         for (auto const& [id, c] : where)
             ids_of[c].insert(id);
-        std::vector<bool> in_chunk(ps.size(), false);
+        std::vector<bool> in_chunk(slots_of(ps), false);
         std::size_t previous_end = 0, particles = 0;
         damn::core::for_each_point(ps.shell(), [&](auto const& point) {
             Cell_t cell;
@@ -189,7 +198,7 @@ struct GapsTest : public ::testing::Test
             particles += size;
         });
         EXPECT_EQ(particles, where.size()) << when;
-        for (std::size_t i = 0; i < ps.size(); ++i)
+        for (std::size_t i = 0; i < slots_of(ps); ++i)
         {
             if (!in_chunk[i])
             {
@@ -203,7 +212,7 @@ struct GapsTest : public ::testing::Test
     //  (chunk order), each with the cell it left
     void move_some_recorded(Chunked_t& ps, std::size_t const n)
     {
-        std::uniform_int_distribution<std::size_t> any(0, ps.size() - 1);
+        std::uniform_int_distribution<std::size_t> any(0, slots_of(ps) - 1);
         std::uniform_int_distribution<int> step(0, 1);
         std::set<std::size_t> slots;
         while (slots.size() < n)
@@ -226,7 +235,7 @@ struct GapsTest : public ::testing::Test
     // n particles of random cells (in box) moved by +-1 cell, as a push: their new cells
     void move_some(Chunked_t& ps, std::size_t const n)
     {
-        std::uniform_int_distribution<std::size_t> any(0, ps.size() - 1);
+        std::uniform_int_distribution<std::size_t> any(0, slots_of(ps) - 1);
         std::uniform_int_distribution<int> step(0, 1);
         for (std::size_t k = 0; k < n;)
         {
@@ -280,7 +289,7 @@ TEST_F(Gaps1D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
     };
     EXPECT_EQ(gap_after(0), 4u);     // 20 * 3 / 14, rounded
     EXPECT_EQ(gap_after(4), 1u);     // its share of the running total: 1 or 2
-    EXPECT_EQ(ps.size(), 200u + 20); // the slack exactly
+    EXPECT_EQ(slots_of(ps), 200u + 20); // the slack exactly
 }
 
 // a cleared array is selected from (a regrid's patch ghosts) as any sorted one
@@ -296,7 +305,7 @@ TEST_F(Gaps1D, withoutSlackChunksAreContiguous)
 {
     auto const ps = make(0);
     expect_consistent(ps, "sorted");
-    EXPECT_EQ(ps.size(), 200u);
+    EXPECT_EQ(slots_of(ps), 200u);
 }
 
 TEST_F(Gaps1D, aLeavingParticleFreesTheEndWithTheSmallerGap)
@@ -347,7 +356,7 @@ TEST_F(Gaps1D, anArrivingParticleTakesTheLargerGapThenTheOtherThenNeighboursSlid
         ++in;
     expect_consistent(ps, "full");
     EXPECT_GT(in, 4u);
-    EXPECT_LE(in, ps.size() - 200); // the gaps of the whole array at most
+    EXPECT_LE(in, slots_of(ps) - 200); // the gaps of the whole array at most
     EXPECT_EQ(ps.cell_range(Cell_t{5}).second, ppc + in);
 }
 
@@ -444,7 +453,7 @@ TEST_F(Gaps2D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
     }
     EXPECT_GE(gap_after(ps, {4, 4}), 1u); // 200 / 172: 1 or 2
     EXPECT_LE(gap_after(ps, {4, 4}), 2u);
-    EXPECT_EQ(ps.size(), 2000u + 200); // the slack exactly
+    EXPECT_EQ(slots_of(ps), 2000u + 200); // the slack exactly
 }
 
 TEST_F(Gaps2D, aMoveAlongXUsesTheGapsOfAChunkARowAway)
@@ -525,7 +534,7 @@ TEST_P(Gaps2DWeights, borderArrivalsSortLessWithBorderWeight)
         }
         // as many leave: border cells' particles out of the box
         std::size_t left = 0;
-        for (std::size_t i = 0; i < ps.size() and left < 20; ++i)
+        for (std::size_t i = 0; i < slots_of(ps) and left < 20; ++i)
             if (auto to = cell_of(ps, i);
                 weight_of(ps, i) != 0 and to[0] == (left % 2 ? box.lower[0] : box.upper[0]))
             {
@@ -588,7 +597,7 @@ TEST_F(Gaps3D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
     EXPECT_LE(gap_after({0, 0, 0}), 4u);
     EXPECT_GE(gap_after({4, 4, 4}), 1u); // 2000 / 1976: 1 or 2
     EXPECT_LE(gap_after({4, 4, 4}), 2u);
-    EXPECT_EQ(ps.size(), 20000u + 2000); // the slack exactly
+    EXPECT_EQ(slots_of(ps), 20000u + 2000); // the slack exactly
 }
 
 // constant (1) or border weighted (3) slack; bulk motion along x (cells a plane apart in memory)
@@ -627,7 +636,7 @@ TEST_P(Gaps3DMotion, bulkMotion)
     double id = 1e7;
     for (std::size_t round = 0; round < 20; ++round)
     {
-        std::uniform_int_distribution<std::size_t> any(0, ps.size() - 1);
+        std::uniform_int_distribution<std::size_t> any(0, slots_of(ps) - 1);
         std::set<std::size_t> chosen;
         while (chosen.size() < 1000)
             if (auto const i = any(rng); weight_of(ps, i) != 0)
