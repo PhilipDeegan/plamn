@@ -6,6 +6,7 @@
 //  by column, sort() scattering all columns into a second set of columns, swapped in
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
@@ -28,6 +29,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 
 namespace plamn::core
@@ -260,9 +262,51 @@ public:
             this->total_size_     = that.size();
             return;
         }
-        that.for_each_particle([&](auto const& p) { this->expect_arrival(p.iCell()); });
-        this->reserve_arrivals();
-        that.for_each_particle([&](auto const& p) { this->append_reserved(p); });
+        if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+            append_columns_on_device_(that);
+        else
+        {
+            that.for_each_particle([&](auto const& p) { this->expect_arrival(p.iCell()); });
+            this->reserve_arrivals();
+            that.for_each_particle([&](auto const& p) { this->append_reserved(p); });
+        }
+    }
+
+    // that (host memory, e.g. a CPU staging array) into this GPU_UNIFIED one: its columns copied
+    //  whole into staged_, its particles' slots and keys (in this shell) listed on the host and
+    //  copied over, appended on the device
+    template<typename That>
+    void append_columns_on_device_(That const& that)
+    {
+        auto staged       = this->staged_.as_tuple();
+        auto const theirs = that.as_tuple();
+        mkn::kul::for_N<std::tuple_size_v<decltype(staged)>>([&](auto c) {
+            auto& column = std::get<c>(staged);
+            column.resize(that.slots(), /*copy=*/false);
+            damn::core::mem::copy<alloc_mode>(column.data(), std::get<c>(theirs).data(),
+                                              that.slots());
+        });
+        static thread_local std::vector<chunk_offset_t> listed; // slots, then keys
+        std::size_t const m = that.size();
+        listed.resize(2 * m);
+        std::size_t k    = 0;
+        auto const shell = this->shell();
+        that.for_each_slot([&](std::size_t const i, auto const& cell) {
+            listed[k]     = static_cast<chunk_offset_t>(i);
+            listed[m + k] = static_cast<chunk_offset_t>(Chunks<dimension>::flat(shell, cell));
+            ++k;
+        });
+        this->movers_.resize(3 * m, /*copy=*/false);
+        damn::core::mem::copy<alloc_mode>(this->movers_.data(), listed.data(), 2 * m);
+        auto const* const slots = this->movers_.data();
+        auto const* const keys  = slots + m;
+        auto const from         = chunked::DeviceColumns<dimension>::of(this->staged_);
+        chunked::append_on_device(
+            *this, m, [=] DAMN_ALL(std::size_t const j) { return keys[j]; },
+            [=] DAMN_ALL(auto const& to, std::size_t const slot, std::size_t const j) {
+                to.assign(slot, from, slots[j]);
+            },
+            this->movers_.data() + 2 * m);
     }
 
 private:
