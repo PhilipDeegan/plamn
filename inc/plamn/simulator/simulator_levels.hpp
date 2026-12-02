@@ -198,7 +198,7 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
         }
 
     // the new patches in the level's sets' free space (the old patches' slices are read while
-    //  the regrid makes the new ones), else in sets of their own taken in after (settle)
+    //  the regrid makes the new ones), else in sets of their own
     std::shared_ptr<Sets_t> sets;
     if (auto const it = model.levels.find(ln);
         it != model.levels.end() and !it->second.data.empty())
@@ -229,7 +229,7 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
                                                      Binding{into, slots[place[d]]});
                           return make_patch_(model, ln, p.box, Binding{});
                       },
-                      sets, apart};
+                      sets};
 }
 
 

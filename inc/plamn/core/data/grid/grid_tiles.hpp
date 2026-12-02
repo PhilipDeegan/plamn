@@ -119,14 +119,6 @@ public:
             tile.reset_layout(sub_layout(layout, tile.layout().cells));
     }
 
-    // the same values elsewhere (its slice of a level's sets moved): every tile over memory
-    void repoint(type* const memory)
-    {
-        if (owned_.size())
-            throw std::logic_error("GridTileSet::repoint: owns its memory");
-        point_at_(memory);
-    }
-
     Super& super() { return *this; }
     Super const& super() const { return *this; }
 

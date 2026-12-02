@@ -16,12 +16,10 @@ field, a slice of the field's region, the space between slices free. On regrid, 
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
    of their own (`regrid_make_`)
 3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
-   freed, the patches made apart taken in (`LevelSets::take`): into the free space if they fit,
-   else every slot packed down in the region and theirs after them, the memory grown when the
-   live patches do not fit its capacity. A move set's values go with their slices (damn's
-   `SpanMoves`: in place, ordered so nothing is overwritten before it moved), a remap set's are
-   not moved. A patch whose slices moved has its fields' storages re-pointed (`repoint`: its
-   views point at those, not at the values)
+   freed, their space free for the next regrid. A patch made apart stays in its sets (the level
+   then in more than one, until those patches are dropped): a bound patch's slices do not move,
+   as its views point at their values. Packing a level (`LevelArena::pack`, `LevelSets::take`:
+   values moved with damn's `SpanMoves`) waits on views bound per visit instead of per patch
 
 Per set, what the regrid does with the values:
 

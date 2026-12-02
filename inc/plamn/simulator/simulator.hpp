@@ -543,18 +543,18 @@ private:
         if constexpr (requires { make.sets; })
         {
             using Patch_t = std::remove_cvref_t<decltype(*out.data[0])>;
-            Patch_t::Storage::settle(out.data, make.sets, make.apart);
+            Patch_t::Storage::settle(out.data, make.sets);
         }
         return out;
     }
 
-    // a regrid's new patches made (make) in the level's sets, or apart when they did not fit
-    //  there: regrid_leased_ settles them in the level's sets
+    // a regrid's new patches made (make) in the level's sets (sets), or apart when they did not
+    //  fit there: regrid_leased_ frees the dropped patches' slots in sets
     template<typename Make, typename Sets>
     struct RegridMake
     {
         Make make;
-        std::shared_ptr<Sets> sets, apart;
+        std::shared_ptr<Sets> sets;
         auto operator()(auto const& p) const { return make(p); }
     };
 
