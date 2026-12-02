@@ -187,15 +187,16 @@ jobs:
       run: |
         # hip.yaml (hip_thrust's super) holds the flags and a developer's local (/mkn/r) and
         #  remote (git@github.com, SSH) repositories: CI uses mkn's defaults (~/.maiken/repo,
-        #  https), so a CI copy of both, hip_thrust's super pointed at the copy
-        sed -e "s/-DMKN_GPU_CUDA=0/-DMKN_GPU_CUDA=0 --offload-arch=gfx942/" \
-          -e '/^local:/,+2d' -e '/^remote:/,+2d' res/mkn/hip.yaml > res/mkn/hip_ci.yaml
-        sed -e 's/^super: hip$/super: hip_ci/' res/mkn/hip_thrust.yaml > res/mkn/hip_thrust_ci.yaml
-        if grep -nE '^(local|remote):|git@github' res/mkn/hip_ci.yaml res/mkn/hip_thrust_ci.yaml; then
-          exit 1
-        fi
-        grep -q 'offload-arch=gfx942' res/mkn/hip_ci.yaml
-        grep -q '^super: hip_ci$' res/mkn/hip_thrust_ci.yaml
+        #  https), so a CI copy of both, hip_thrust's super pointed at the copy. yq: not in the
+        #  image
+        $CURL_GET -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+        chmod +x /usr/local/bin/yq
+        yq 'del(.local, .remote) | .property."hip.flags" += " --offload-arch=gfx942"' \
+          res/mkn/hip.yaml > res/mkn/hip_ci.yaml
+        yq '.super = "hip_ci"' res/mkn/hip_thrust.yaml > res/mkn/hip_thrust_ci.yaml
+        yq -e '(has("local") or has("remote")) | not' res/mkn/hip_ci.yaml
+        yq -e '.property."hip.flags" | test("--offload-arch=gfx942")' res/mkn/hip_ci.yaml
+        yq -e '.super == "hip_ci"' res/mkn/hip_thrust_ci.yaml
         cat res/mkn/hip_ci.yaml res/mkn/hip_thrust_ci.yaml
     - name: Build/Test core
       run: |
