@@ -260,13 +260,73 @@ private:
     }
 };
 
-// SoAChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
-//  are rebuilt by the following on_moved / on_appended
+// SoAChunked: a chunk's particles share its cell: whole chunks dropped, or moved to the other
+//  array (its arrivals reserved first); the arrays stay sorted
 template<auto alloc_mde>
 struct ParticlesExporter<LayoutMode::SoAChunked, alloc_mde>
-    : public ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
     auto constexpr static layout_mode = LayoutMode::SoAChunked;
+    auto constexpr static alloc_mode  = alloc_mde;
+
+    template<typename Src, std::size_t dim>
+    void delete_particles_in(Src& src, damn::core::Box<int, dim> const& box)
+    {
+        src.drop_chunks([&](auto const& cell) { return in_(cell, box); });
+    }
+
+    template<typename Src, typename Boxes>
+    void delete_particles_in(Src& src, Boxes const& boxes)
+    {
+        src.drop_chunks([&](auto const& cell) { return in_any_(cell, boxes); });
+    }
+
+    template<typename Src, std::size_t dim>
+    void delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+    {
+        src.drop_chunks([&](auto const& cell) { return !in_(cell, box); });
+    }
+
+    template<typename Src, typename Boxes>
+    void delete_particles_not_in(Src& src, Boxes const& boxes)
+    {
+        src.drop_chunks([&](auto const& cell) { return !in_any_(cell, boxes); });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim>
+    void move_in_domain(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box)
+    {
+        src.move_chunks(dst, [&](auto const& cell) { return in_(cell, domain_box); });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim>
+    void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+                             damn::core::Box<int, dim> const& ghost_box)
+    {
+        src.move_chunks(
+            dst, [&](auto const& cell) { return in_(cell, ghost_box) and !in_(cell, domain_box); });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim, typename Boxes>
+    void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+                             Boxes const& ghost_boxes)
+    {
+        for (auto const& gb : ghost_boxes)
+            move_in_ghost_layer(dst, src, domain_box, gb);
+    }
+
+private:
+    template<std::size_t dim>
+    static bool in_(std::array<int, dim> const& cell, damn::core::Box<int, dim> const& box)
+    {
+        return isIn(damn::core::Point<int, dim>{cell}, box);
+    }
+    static bool in_any_(auto const& cell, auto const& boxes)
+    {
+        for (auto const& box : boxes)
+            if (in_(cell, box))
+                return true;
+        return false;
+    }
 };
 
 } // namespace plamn::core

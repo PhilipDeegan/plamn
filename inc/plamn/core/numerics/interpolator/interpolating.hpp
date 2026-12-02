@@ -4,6 +4,7 @@
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
@@ -990,15 +991,18 @@ public:
 
         Buffer_t buffer;
         buffer.reserve(std::min(batch, particles.size()));
-        for (std::size_t i = 0; i < particles.size(); ++i)
-        {
-            buffer.emplace_back(particles.copy(i));
-            if (buffer.size() == batch or i + 1 == particles.size())
-            {
-                interp_(buffer, momentumTensor, layout, mass);
-                buffer.clear();
-            }
-        }
+        auto const flush = [&]() {
+            if (buffer.size() == 0)
+                return;
+            interp_(buffer, momentumTensor, layout, mass);
+            buffer.clear();
+        };
+        for_each_particle(particles, [&](auto const& p) {
+            buffer.emplace_back(p);
+            if (buffer.size() == batch)
+                flush();
+        });
+        flush();
     }
 
     // unlike Interpolating::particleToMesh, level ghosts are deposited after the tile reduction

@@ -219,6 +219,8 @@ public:
 
     // the cells the chunks cover
     auto shell() const { return damn::core::grow(self().box(), 1); }
+    // the cell of chunk c (flat)
+    std::array<int, dim> shell_cell(std::size_t const c) const { return cell_of_(c); }
 
     // particles of cell, as {start, size}
     auto cell_range(auto const& cell) const
@@ -370,6 +372,35 @@ public:
         return n;
     }
 
+    // the chunks of the cells drop(cell) emptied, their slots gaps (the array as sorted as it was)
+    void drop_chunks(auto&& drop)
+    {
+        std::size_t const cells = chunk_count_();
+        for (std::size_t c = 0; c < cells; ++c)
+            if (auto& n = self().sizes_[c]; n > 0 and drop(cell_of_(c)))
+            {
+                for (std::size_t i = self().starts_[c]; i < self().starts_[c] + n; ++i)
+                    filler_(i, c);
+                n = 0;
+            }
+    }
+
+    // the particles of the chunks of the cells take(cell) appended to dst (its arrivals reserved
+    //  first), those chunks emptied here (todo: on the device)
+    void move_chunks(auto& dst, auto&& take)
+    {
+        for_each_slot([&](std::size_t, auto const& cell) {
+            if (take(cell))
+                dst.expect_arrival(cell);
+        });
+        dst.reserve_arrivals();
+        for_each_slot([&](std::size_t const i, auto const& cell) {
+            if (take(cell))
+                dst.append_reserved(self().copy(i, cell));
+        });
+        drop_chunks(take);
+    }
+
     // fn(slot, cell) per particle's slot, its chunk's cell. Not between a push and its sync (the
     //  crossers' cells are not the chunks')
     void for_each_slot(auto&& fn) const
@@ -385,15 +416,22 @@ public:
         }
     }
 
-    // fn(particle) per particle, whole
+    // fn(particle) per particle, whole (loops, not for_each_slot: a lambda capturing fn would
+    //  take its visibility, hidden for the python modules')
     void for_each_particle(auto&& fn) const
     {
-        for_each_slot([&](std::size_t const i, auto const& cell) {
-            if constexpr (Derived::cells_in_slots)
-                fn(self().copy(i));
-            else
-                fn(self().copy(i, cell));
-        });
+        if constexpr (requires { self().crossers_; })
+            DAMN_ASSERT(!self().crossers_valid_ or self().crossers_.empty());
+        std::size_t const cells = chunk_count_();
+        for (std::size_t c = 0; c < cells; ++c)
+        {
+            auto const cell = cell_of_(c);
+            for (std::size_t i = self().starts_[c]; i < self().starts_[c] + self().sizes_[c]; ++i)
+                if constexpr (Derived::cells_in_slots)
+                    fn(self().copy(i));
+                else
+                    fn(self().copy(i, cell));
+        }
     }
 
     // a gap slot of chunk c (flat): weight 0, the chunk's cell

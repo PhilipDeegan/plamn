@@ -35,11 +35,12 @@ namespace plamn::python3
 namespace nb = nanobind;
 
 template<typename P>
-concept CopiedComponents = core::TiledParticles<P> or core::PerCellParticles_c<P>;
+concept CopiedComponents
+    = core::TiledParticles<P> or core::PerCellParticles_c<P> or core::SlotCelledParticles_c<P>;
 
-// a tiled or per cell particle array's components(): {name: numpy array} of every component, as
-//  the columns' (weight, iCell_x.., delta_x.., v_x..): copies, tile by tile, cell by cell (no
-//  contiguous columns)
+// a tiled, per cell or chunked (no iCell column) particle array's components(): {name: numpy
+//  array} of every component, as the columns' (weight, iCell_x.., delta_x.., v_x..): copies, tile
+//  by tile, cell by cell, chunk by chunk
 template<typename Particles_t, std::size_t dim = Particles_t::dimension>
 void def_copied_components(auto& particles)
     requires CopiedComponents<Particles_t>
@@ -438,9 +439,16 @@ template<typename Particles_t, std::size_t dim>
 void declare_particle_array(nb::module_& m, char const* name)
 {
     using Particle_t = plamn::core::Particle<dim>;
-    auto particles   = nb::class_<Particles_t>(m, name)
-                           .def("size", [](Particles_t& self) { return self.size(); })
-                           .def("__len__", [](Particles_t& self) { return self.size(); });
+    // the particles: a chunked array's, not its gap slots
+    auto const count = [](Particles_t const& self) -> std::size_t {
+        if constexpr (requires { self.count_all(); })
+            return self.count_all();
+        else
+            return self.size();
+    };
+    auto particles = nb::class_<Particles_t>(m, name)
+                         .def("size", [=](Particles_t& self) { return count(self); })
+                         .def("__len__", [=](Particles_t& self) { return count(self); });
 
     if constexpr (plamn::core::HasComponents<Particles_t>)
     {
@@ -481,8 +489,8 @@ void declare_particle_array(nb::module_& m, char const* name)
         using At_t = decltype(core::particle_at(std::declval<Particles_t&>(), std::size_t{}));
         // a reference into the array, or a proxy by value (SoA's zip particle, thrust builds):
         //  nanobind's policies are tag objects of their own types, one registration per case
-        auto const at = [](Particles_t& self, std::size_t const i) -> At_t {
-            if (i >= self.size())
+        auto const at = [=](Particles_t& self, std::size_t const i) -> At_t {
+            if (i >= count(self))
                 throw nb::index_error();
             return core::particle_at(self, i); // tiled: through the tiles
         };

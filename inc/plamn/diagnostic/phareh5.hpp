@@ -121,8 +121,10 @@ struct ParticleColumns
     std::vector<int> iCell;
 };
 
-// tiled: tile by tile
-MKN_KUL_FN_SIG_RET auto particle_columns(core::TiledParticles auto const& particles)
+// particle by particle: tiled arrays, and chunked ones whose cell is their chunk's
+MKN_KUL_FN_SIG_RET auto particle_columns(auto const& particles)
+    requires(core::TiledParticles<decltype(particles)>
+             or core::SlotCelledParticles_c<decltype(particles)>)
 {
     auto constexpr dim = std::decay_t<decltype(particles)>::dimension;
     ParticleColumns<dim> out;
@@ -141,7 +143,8 @@ MKN_KUL_FN_SIG_RET auto particle_columns(core::TiledParticles auto const& partic
 }
 
 MKN_KUL_FN_SIG_RET auto particle_columns(auto const& particles)
-    requires(!core::TiledParticles<decltype(particles)>)
+    requires(!core::TiledParticles<decltype(particles)>
+             and !core::SlotCelledParticles_c<decltype(particles)>)
 {
     auto constexpr dim = std::decay_t<decltype(particles)>::dimension;
     ParticleColumns<dim> out;
