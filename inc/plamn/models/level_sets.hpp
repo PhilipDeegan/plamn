@@ -193,7 +193,7 @@ public:
 
 private:
     // the n lowest slots no patch uses
-    std::vector<std::size_t> free_slots_(std::size_t const n) const
+    MKN_KUL_FN_SIG_RET std::vector<std::size_t> free_slots_(std::size_t const n) const
     {
         std::vector<std::size_t> slots;
         for (std::size_t slot = 0; slots.size() < n; ++slot)

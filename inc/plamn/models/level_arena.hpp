@@ -256,7 +256,7 @@ private:
     }
 
     // the lowest offset in field f's region with n values free from it, none if there is none
-    std::size_t first_fit_(std::size_t const f, std::size_t const n) const
+    MKN_KUL_FN_SIG_RET std::size_t first_fit_(std::size_t const f, std::size_t const n) const
     {
         std::vector<std::pair<std::size_t, std::size_t>> used; // offset, aligned size
         for (std::size_t s = 0; s < live_.size(); ++s)
