@@ -1,14 +1,28 @@
 #ifndef PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 #define PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 
-// SoAChunked's AVX push (MKN_WITH_MKN_AVX builds):
+// SoAChunked's AVX push (MKN_WITH_MKN_AVX builds), AoS4SoAChunked's staging too:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-
-
-
-#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
+#if defined(MKN_WITH_MKN_AVX)
+#include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/aos_transpose.hpp"
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/storage/soa.hpp"
+#include "plamn/core/numerics/interpolator/cell_gather.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
+#include "plamn/core/numerics/pusher/boris.hpp"
+
+#include "damn/core/def.hpp"
+
+#include "mkn/avx.hpp"
+#include "mkn/kul/throw.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #endif
 
 namespace plamn::core
@@ -21,10 +35,12 @@ namespace plamn::core
 #if defined(MKN_WITH_MKN_AVX)
 namespace boris::avx
 {
-    // the columns of a block's slots: an array's own (SoAChunked), or a staging buffer's
-    template<std::size_t dim>
+    // the columns of a block's slots: an array's own (SoAChunked: no cells, a slot's cell is its
+    //  chunk's), or a staging buffer's (cells)
+    template<std::size_t dim, bool cells_ = true>
     struct Columns
     {
+        static constexpr bool cells = cells_;
         double* w;
         int* c[dim];
         double* d[dim];
@@ -33,12 +49,13 @@ namespace boris::avx
 
     MKN_KUL_FN_SIG_RET auto columns(auto& particles)
     {
-        static constexpr auto dim = std::decay_t<decltype(particles)>::dimension;
-        Columns<dim> cols;
+        using Particles_t         = std::decay_t<decltype(particles)>;
+        static constexpr auto dim = Particles_t::dimension;
+        Columns<dim, Particles_t::cells_in_slots> cols;
         cols.w = particles.weight().data();
         for (std::size_t k = 0; k < dim; ++k)
         {
-            cols.c[k] = particles.iCell()[k].data();
+            cols.c[k] = nullptr;
             cols.d[k] = particles.delta()[k].data();
         }
         for (std::size_t k = 0; k < 3; ++k)
@@ -115,9 +132,12 @@ namespace boris::avx
         //  state, constants, the columns' pointers): it can stay in registers. Inlined into each
         //  call site: g and win known there (null or not), else gcc keeps one copy testing them
         //  (~9% slower on the coupled case)
-        [[gnu::always_inline]] void operator()(Columns<dim> const& cols, std::size_t const i0,
-                                               std::size_t const n, auto const* g, auto const& cell,
-                                               Window_t* win, auto&& on_crossed) const
+        //  cell: the block's chunk's (the lanes' start without cell columns); on_crossed(slot,
+        //  from, to) per live lane changing cell (record)
+        template<bool cells>
+        [[gnu::always_inline]] void
+        operator()(Columns<dim, cells> const& cols, std::size_t const i0, std::size_t const n,
+                   auto const* g, auto const& cell, Window_t* win, auto&& on_crossed) const
         {
             // a column of cells as lanes: int32 lanes for a full block (a partial one could read
             //  past the array), else per lane
@@ -230,7 +250,10 @@ namespace boris::avx
             for (std::size_t k = 0; k < dim; ++k)
             {
                 d[k] = mkn::avx::mask_load(first, Dp[k] + i0);
-                c[k] = load_cells(Cp[k] + i0, n);
+                if constexpr (cells)
+                    c[k] = load_cells(Cp[k] + i0, n);
+                else
+                    c[k] = bc(static_cast<double>(cell[k]));
             }
             for (std::size_t k = 0; k < 3; ++k)
                 v[k] = mkn::avx::mask_load(first, Vp[k] + i0);
@@ -348,19 +371,33 @@ namespace boris::avx
                     crossed = crossed & live;
                     if (mkn::avx::any(crossed))
                     {
-                        double x[L], from[dim][L];
+                        double x[L], from[dim][L], to[dim][L];
                         store(x, mkn::avx::select(crossed, bc(1.), bc(0.)));
                         for (std::size_t k = 0; k < dim; ++k)
+                        {
                             store(from[k], c_loaded[k]);
+                            store(to[k], c[k]);
+                        }
                         for (std::size_t l = 0; l < L; ++l)
                             if (x[l] > .5)
                             {
-                                std::array<int, dim> cell;
+                                std::array<int, dim> f, t;
                                 for (std::size_t k = 0; k < dim; ++k)
-                                    cell[k] = static_cast<int>(from[k][l]);
-                                on_crossed(i0 + l, cell);
+                                {
+                                    f[k] = static_cast<int>(from[k][l]);
+                                    t[k] = static_cast<int>(to[k][l]);
+                                }
+                                on_crossed(i0 + l, f, t);
                             }
                     }
+                }
+                if constexpr (!cells)
+                { // the cell is the chunk's: only the rest is stored
+                    for (std::size_t k = 0; k < dim; ++k)
+                        mkn::avx::mask_store(live, Dp[k] + i0, d[k]);
+                    for (std::size_t k = 0; k < 3; ++k)
+                        mkn::avx::mask_store(live, Vp[k] + i0, v[k]);
+                    return;
                 }
                 // a full block of live lanes (a chunk's inside: nearly all) stores its cells as
                 //  int32 lanes, else per lane (no masked int32 store)

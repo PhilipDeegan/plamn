@@ -5,12 +5,14 @@
 //  flags, their scan for the slots, every column scattered), then moved to dst / dropped from the
 //  tail. GPU_UNIFIED partitions and moves on the device (kernels, device copies)
 
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
+#include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/vector.hpp"
@@ -38,6 +40,43 @@ namespace plamn::core
 
 template<auto layout_mde, auto alloc_mde>
 struct ParticlesExporter;
+
+namespace detail
+{
+    // a box list a predicate can read where it runs: copied into the allocator's memory (unified
+    //  for GPU_UNIFIED), read through pointer and size
+    template<typename Box_t>
+    struct BoxListView
+    {
+        Box_t const* boxes;
+        std::size_t size;
+
+        bool contains(auto const& cell) const DAMN_ALL
+        {
+            for (std::size_t i = 0; i < size; ++i)
+                if (isIn(cell, boxes[i]))
+                    return true;
+            return false;
+        }
+    };
+
+    template<auto alloc_mode, typename Boxes>
+    auto box_list(Boxes const& boxes)
+    {
+        using Box_t    = std::decay_t<typename Boxes::value_type>;
+        using Vector_t = damn::Vector<Box_t, alloc_mode>;
+        struct List
+        {
+            Vector_t boxes;
+            auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
+        };
+        List list{};
+        list.boxes.reserve(boxes.size());
+        for (auto const& box : boxes)
+            list.boxes.push_back(box);
+        return list;
+    }
+} // namespace detail
 
 template<auto alloc_mde>
 struct ParticlesExporter<LayoutMode::SoA, alloc_mde>
@@ -102,38 +141,10 @@ struct ParticlesExporter<LayoutMode::SoA, alloc_mde>
     }
 
 private:
-    // a box list the partition predicate can read where it runs: copied into this allocator's
-    //  memory (unified for GPU_UNIFIED), read through pointer and size
-    template<typename Box_t>
-    struct BoxListView
-    {
-        Box_t const* boxes;
-        std::size_t size;
-
-        bool contains(auto const& cell) const DAMN_ALL
-        {
-            for (std::size_t i = 0; i < size; ++i)
-                if (isIn(cell, boxes[i]))
-                    return true;
-            return false;
-        }
-    };
-
     template<typename Boxes>
     static auto box_list_(Boxes const& boxes)
     {
-        using Box_t    = std::decay_t<typename Boxes::value_type>;
-        using Vector_t = damn::Vector<Box_t, alloc_mode>;
-        struct List
-        {
-            Vector_t boxes;
-            auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
-        };
-        List list{};
-        list.boxes.reserve(boxes.size());
-        for (auto const& box : boxes)
-            list.boxes.push_back(box);
-        return list;
+        return detail::box_list<alloc_mode>(boxes);
     }
 
     // particles for which keep(iCell) first, then the others, each in their order (stable):
@@ -260,13 +271,79 @@ private:
     }
 };
 
-// SoAChunked: the same column moves, every one ends in a resize, which unsorts: the offsets
-//  are rebuilt by the following on_moved / on_appended
+// SoAChunked: a chunk's particles share its cell: whole chunks dropped, or moved to the other
+//  array (its arrivals reserved first); the arrays stay sorted
 template<auto alloc_mde>
 struct ParticlesExporter<LayoutMode::SoAChunked, alloc_mde>
-    : public ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
     auto constexpr static layout_mode = LayoutMode::SoAChunked;
+    auto constexpr static alloc_mode  = alloc_mde;
+
+    template<typename Src, std::size_t dim>
+    void delete_particles_in(Src& src, damn::core::Box<int, dim> const& box)
+    {
+        chunked::drop_chunks(src, [=] DAMN_ALL(auto const& cell) { return in_(cell, box); });
+    }
+
+    template<typename Src, typename Boxes>
+    void delete_particles_in(Src& src, Boxes const& boxes)
+    {
+        auto const list = detail::box_list<alloc_mode>(boxes);
+        auto const view = list.view();
+        chunked::drop_chunks(
+            src, [=] DAMN_ALL(auto const& cell) { return view.contains(point_(cell)); });
+    }
+
+    template<typename Src, std::size_t dim>
+    void delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+    {
+        chunked::drop_chunks(src, [=] DAMN_ALL(auto const& cell) { return !in_(cell, box); });
+    }
+
+    template<typename Src, typename Boxes>
+    void delete_particles_not_in(Src& src, Boxes const& boxes)
+    {
+        auto const list = detail::box_list<alloc_mode>(boxes);
+        auto const view = list.view();
+        chunked::drop_chunks(
+            src, [=] DAMN_ALL(auto const& cell) { return !view.contains(point_(cell)); });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim>
+    void move_in_domain(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box)
+    {
+        chunked::move_chunks(dst, src,
+                             [=] DAMN_ALL(auto const& cell) { return in_(cell, domain_box); });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim>
+    void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+                             damn::core::Box<int, dim> const& ghost_box)
+    {
+        chunked::move_chunks(dst, src, [=] DAMN_ALL(auto const& cell) {
+            return in_(cell, ghost_box) and !in_(cell, domain_box);
+        });
+    }
+
+    template<typename Dst, typename Src, std::size_t dim, typename Boxes>
+    void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+                             Boxes const& ghost_boxes)
+    {
+        for (auto const& gb : ghost_boxes)
+            move_in_ghost_layer(dst, src, domain_box, gb);
+    }
+
+private:
+    template<std::size_t dim>
+    static auto point_(std::array<int, dim> const& cell) DAMN_ALL
+    {
+        return damn::core::Point<int, dim>{cell};
+    }
+    template<std::size_t dim>
+    static bool in_(std::array<int, dim> const& cell, damn::core::Box<int, dim> const& box) DAMN_ALL
+    {
+        return isIn(point_(cell), box);
+    }
 };
 
 } // namespace plamn::core

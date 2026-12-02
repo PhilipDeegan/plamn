@@ -14,6 +14,54 @@ namespace plamn::core
 template<auto src_layout_mde, auto src_alloc_mde, auto dst_layout_mde, auto dst_alloc_mde>
 struct ParticlesAppender;
 
+namespace detail
+{
+    // the slots (a chunked array's columns, gaps included)
+    std::size_t slots_of(auto const& ps)
+    {
+        if constexpr (requires { ps.slots(); })
+            return ps.slots();
+        else
+            return ps.size();
+    }
+
+    // fn(particle) per particle of src's slots [start, end): a chunked source's cell its chunk's
+    template<typename Src>
+        requires(Src::layout_mode == LayoutMode::SoAChunked)
+    void for_each_appended(Src const& src, std::size_t const start, std::size_t const end,
+                           auto&& fn)
+    {
+        src.for_each_slot([&](std::size_t const i, auto const& cell) {
+            if (i >= start and i < end)
+                fn(src.copy(i, cell));
+        });
+    }
+    template<typename Src>
+        requires(Src::layout_mode != LayoutMode::SoAChunked)
+    void for_each_appended(Src const& src, std::size_t const start, std::size_t const end,
+                           auto&& fn)
+    {
+        for (std::size_t i = start; i < end; ++i)
+            fn(src[i]);
+    }
+
+    // each(fn) calls fn per particle: a chunked destination reserves their room first
+    template<typename Dst>
+        requires(Dst::layout_mode == LayoutMode::SoAChunked)
+    void append_each(Dst& dst, auto&& each)
+    {
+        each([&](auto const& p) { dst.expect_arrival(p.iCell()); });
+        dst.reserve_arrivals();
+        each([&](auto const& p) { dst.append_reserved(p); });
+    }
+    template<typename Dst>
+        requires(Dst::layout_mode != LayoutMode::SoAChunked)
+    void append_each(Dst& dst, auto&& each)
+    {
+        each([&](auto const& p) { dst.emplace_back(p); });
+    }
+} // namespace detail
+
 template<typename Src, typename Dst>
 void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::size_t const end)
 {
@@ -22,13 +70,9 @@ void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::
     //  GPU_UNIFIED the memory pool grew to >24GB), so only grow when short, with headroom (the
     //  stream's, not the arrival room: particles_def.hpp's over_alloc)
     double constexpr static headroom = 1.05;
-    if (auto const needed = dst.size() + end - start; needed > dst.capacity())
+    if (auto const needed = detail::slots_of(dst) + end - start; needed > dst.capacity())
         dst.reserve(static_cast<std::size_t>(static_cast<double>(needed) * headroom));
-    for (std::size_t i = start; i < end; ++i)
-        if constexpr (is_soa(Src::layout_mode)) // columns: a copy, no particle reference
-            dst.emplace_back(src.copy(i));
-        else
-            dst.emplace_back(src[i]);
+    detail::append_each(dst, [&](auto&& fn) { detail::for_each_appended(src, start, end, fn); });
 }
 
 template<auto src_alloc_mde, auto dst_alloc_mde>

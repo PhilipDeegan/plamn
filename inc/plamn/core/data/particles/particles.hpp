@@ -263,6 +263,33 @@ void check_particles_views(Particles<o>& particles, [[maybe_unused]] bool const 
     DAMN_DEBUG_DO({ check_particles(*particles); })
 }
 
+// the particles, not a chunked array's gap slots
+template<auto o>
+std::size_t particle_count(Particles<o> const& particles)
+    requires(o.layout_mode == LayoutMode::SoAChunked)
+{
+    return particles.size(); // the particles, not the gaps' slots
+}
+// AoS4SoAChunked's size() counts its slots, gaps included
+template<auto o>
+std::size_t particle_count(Particles<o> const& particles)
+    requires(o.layout_mode == LayoutMode::AoS4SoAChunked)
+{
+    if (particles.sorted())
+        return particles.nbr_particles();
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < particles.size(); ++i)
+        n += particles.copy(i).weight() != 0;
+    return n;
+}
+template<auto o>
+std::size_t particle_count(Particles<o> const& particles)
+    requires(o.layout_mode != LayoutMode::SoAChunked
+             and o.layout_mode != LayoutMode::AoS4SoAChunked)
+{
+    return particles.size();
+}
+
 template<auto o>
 void particles_domain_is_valid(Particles<o> const& particles, auto const& domain_box)
 {
@@ -321,7 +348,7 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
             ++not_in_domain_box;
     });
 
-    if (not(not_in_domain_box == 0 and in_domain_box == particles.size()))
+    if (not(not_in_domain_box == 0 and in_domain_box == particle_count(particles)))
         throw std::runtime_error("Invalid particles");
 
     // recurse once into the SPAN view so both storage sides are checked
@@ -397,7 +424,8 @@ void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_
         }
     }
 
-    if (not(outside_gb == 0 and not_in_ghost_layer == 0 and in_ghost_layer == particles.size()))
+    if (not(outside_gb == 0 and not_in_ghost_layer == 0
+            and in_ghost_layer == particle_count(particles)))
         throw std::runtime_error("Invalid particles");
 }
 

@@ -110,16 +110,24 @@ void append_particles(Src const& src, Dst& dst)
     using Appending
         = ParticlesAppender<Src::layout_mode, Src::alloc_mode, Dst::layout_mode, Dst::alloc_mode>;
 
-    DAMN_DEBUG_DO(int const old_size = dst.size();)
+    [[maybe_unused]] auto const count = [](Dst const& ps) -> std::size_t { return ps.size(); };
+    DAMN_DEBUG_DO(std::size_t const old_size = count(dst);)
 
     std::string_view constexpr static FN_ID = "append_particles,";
     [[maybe_unused]] auto constexpr function_id
         = mkn::kul::join_string_views_v<FN_ID, Dst::type_id>;
     DAMN_LOG_SCOPE(3, function_id);
 
-    Appending{0, src.size()}.template operator()<type>(src, dst);
+    // [0, end) over the source's slots: a chunked source's gaps are among them
+    auto const end = [&]() -> std::size_t {
+        if constexpr (requires { src.slots(); })
+            return src.slots();
+        else
+            return src.size();
+    }();
+    Appending{0, end}.template operator()<type>(src, dst);
 
-    assert(dst.size() == old_size + src.size());
+    assert(count(dst) == old_size + src.size());
 }
 
 

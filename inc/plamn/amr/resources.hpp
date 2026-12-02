@@ -5,6 +5,8 @@
 
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -19,6 +21,7 @@
 
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/std/array.hpp"
+#include "mkn/kul/strided_span.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +31,7 @@
 #include <cstring>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -111,6 +115,35 @@ struct ParticleResource
     bool static constexpr on_device = Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     Particles* particles;
 };
+
+// a chunked array's particles per cell (its chunks' sizes) over its shell, a restart's (with
+//  its columns, no cells): read back before the array's layout is rebuilt (adopt_counts)
+template<typename Particles>
+struct ChunkCountsResource
+{
+    auto static constexpr dimension = Particles::dimension;
+    Particles* particles;
+};
+template<typename Particles>
+MKN_KUL_FN_SIG_RET auto domain_box(ChunkCountsResource<Particles> const& r, auto const&)
+{
+    return r.particles->shell();
+}
+template<typename Particles>
+MKN_KUL_FN_SIG_RET auto ghost_box(ChunkCountsResource<Particles> const& r, auto const&)
+{
+    return r.particles->shell();
+}
+template<typename Particles>
+MKN_KUL_FN_SIG_RET auto& value(ChunkCountsResource<Particles>& r, auto const&, auto const& p)
+{
+    return r.particles->sizes_[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
+}
+template<typename Particles>
+MKN_KUL_FN_SIG_RET auto value(ChunkCountsResource<Particles> const& r, auto const&, auto const& p)
+{
+    return r.particles->sizes_[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
+}
 
 template<std::uint32_t gw, typename Particles>
 MKN_KUL_FN_SIG_RET auto particle_resource(Particles& particles)
@@ -511,6 +544,8 @@ template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))
 void items_appended(ParticleResource<Particles, gw>& r)
 {
+    if constexpr (requires { r.particles->incoming_; }) // damn's device items: into their chunks
+        core::chunked::place_incoming_on_device(*r.particles);
     if (!r.particles->sorted()) // appended to, not only inserted into its gaps
         r.particles->sort();
 }
@@ -527,6 +562,30 @@ template<typename Particles, std::uint32_t gw>
 void resize_columns(ParticleResource<Particles, gw> const& r, std::size_t const n)
 {
     r.particles->resize(n); // the caller rebuilds the layout's maps (cell map, offsets) after
+}
+
+// a chunked array without cells: its columns but iCell (the cells: ChunkCountsResource)
+template<typename Particles, std::uint32_t gw>
+    requires core::SlotCelledParticles_c<Particles>
+void for_each_column(ParticleResource<Particles, gw> const& r, auto&& fn)
+{
+    std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
+    auto& ps            = *r.particles;
+    std::size_t const n = ps.slots();
+    fn(std::string{"weight"}, mkn::kul::strided_span(ps.weight_.data(), n, sizeof(double)));
+    for (std::size_t d = 0; d < Particles::dimension; ++d)
+        fn("delta" + std::string{xyz[d]},
+           mkn::kul::strided_span(ps.delta_[d].data(), n, sizeof(double)));
+    for (std::size_t d = 0; d < 3; ++d)
+        fn("v" + std::string{xyz[d]}, mkn::kul::strided_span(ps.v_[d].data(), n, sizeof(double)));
+}
+
+template<typename Particles, std::uint32_t gw>
+    requires core::SlotCelledParticles_c<Particles>
+void resize_columns(ParticleResource<Particles, gw> const& r, std::size_t const n)
+{
+    r.particles->resize(n);
+    r.particles->empty_chunks(); // the counts read next, then adopt_counts
 }
 
 } // namespace plamn::amr

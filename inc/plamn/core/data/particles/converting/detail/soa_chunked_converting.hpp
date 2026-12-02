@@ -15,10 +15,12 @@
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include "mkn/gpu.hpp"
+
 #include <cassert>
-#include <cstddef>
 
 namespace plamn::core
 {
@@ -31,27 +33,24 @@ namespace detail
     void soa_chunked_into(Src const& src, Dst& out)
     {
         out.reserve(out.size() + src.size());
-        if (!src.sorted())
-        {
-            for (std::size_t i = 0; i < src.size(); ++i)
-                if (src.weight()[i] != 0) // not a gap
-                    out.emplace_back(src.copy(i));
-            return;
-        }
-        src.for_each_range(src.shell(), [&](auto const start, auto const size) {
-            for (std::size_t i = start; i < start + size; ++i)
-                out.emplace_back(src.copy(i));
-        });
+        src.for_each_particle([&](auto const& p) { out.emplace_back(p); });
     }
 
     template<typename Dst, typename Src, typename Layout>
     Dst into_soa_chunked(Src const& src, Layout const& layout)
     {
         auto out = make_particles<Dst>(layout);
+        if (src.size() == 0)
+        {
+            out.empty_chunks();
+            return out;
+        }
         out.reserve(src.size());
         for (auto const& p : src)
-            out.emplace_back(p);
-        out.sort();
+            out.expect_arrival(p.iCell());
+        out.reserve_arrivals();
+        for (auto const& p : src)
+            out.append_reserved(p);
         return out;
     }
 } // namespace detail
@@ -65,6 +64,19 @@ Dst ParticlesConverter<SoAChunked, CPU, AoS, CPU>::operator()( //
     auto out = make_particles<Dst>(layout);
     detail::soa_chunked_into(src, out);
     assert(!src.sorted() or src.nbr_particles() == out.size()); // all in the chunks' shell
+    return out;
+}
+
+// unified memory read on the host, chunk by chunk (a slot's cell is its chunk's): after the
+//  device's work on it
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunked, GPU_UNIFIED, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+    auto out = make_particles<Dst>(layout);
+    detail::soa_chunked_into(src, out);
     return out;
 }
 

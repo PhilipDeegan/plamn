@@ -6,6 +6,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
@@ -223,20 +224,10 @@ public:
         return n;
     }
 
-    // an array's particles: SoAChunked's without its gaps (weight 0)
+    // an array's particles: chunked arrays' without their gaps (weight 0)
     MKN_KUL_FN_SIG_RET static std::size_t real_particles_(auto const& particles)
     {
-        if constexpr (requires { particles.nbr_particles(); })
-        {
-            if (particles.sorted())
-                return particles.nbr_particles();
-            std::size_t n = 0;
-            for (std::size_t i = 0; i < particles.size(); ++i)
-                n += particles.copy(i).weight() != 0;
-            return n;
-        }
-        else
-            return particles.size();
+        return core::particle_count(particles);
     }
 
     MKN_KUL_FN_SIG_RET int rank() const { return rank_; }

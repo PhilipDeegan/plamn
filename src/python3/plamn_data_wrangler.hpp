@@ -438,9 +438,16 @@ template<typename Particles_t, std::size_t dim>
 void declare_particle_array(nb::module_& m, char const* name)
 {
     using Particle_t = plamn::core::Particle<dim>;
-    auto particles   = nb::class_<Particles_t>(m, name)
-                           .def("size", [](Particles_t& self) { return self.size(); })
-                           .def("__len__", [](Particles_t& self) { return self.size(); });
+    // by slot (a chunked array's gaps included, weight 0), as the columns
+    auto const slots = [](Particles_t const& self) -> std::size_t {
+        if constexpr (requires { self.slots(); })
+            return self.slots();
+        else
+            return self.size();
+    };
+    auto particles = nb::class_<Particles_t>(m, name)
+                         .def("size", [=](Particles_t& self) { return slots(self); })
+                         .def("__len__", [=](Particles_t& self) { return slots(self); });
 
     if constexpr (plamn::core::HasComponents<Particles_t>)
     {
@@ -473,6 +480,43 @@ void declare_particle_array(nb::module_& m, char const* name)
                 out[name.c_str()]
                     = nb::ndarray<nb::numpy, T, nb::ndim<1>>(span.data(), 1, shape, h, strides);
             });
+            return out;
+        });
+    }
+    else if constexpr (core::SlotCelledParticles_c<Particles_t>)
+    { // by slot (a gap: weight 0), as the columns: a slot's cell its chunk's
+        particles.def("__getitem__", [](Particles_t& self, std::size_t const i) {
+            if (i >= self.slots())
+                throw nb::index_error();
+            return self.copy(i, self.slot_cell(i));
+        });
+
+        // as above, live views of the columns; the cells (no column) a copy, each slot its chunk's
+        particles.def("components", [](nb::handle const h) {
+            auto& self = nb::cast<Particles_t&>(h);
+            std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
+            std::size_t const n = self.slots();
+            nb::dict out;
+            auto const live = [&](std::string const& key, double* data) {
+                std::size_t const shape[1] = {n};
+                out[key.c_str()] = nb::ndarray<nb::numpy, double, nb::ndim<1>>(data, 1, shape, h);
+            };
+            live("weight", self.weight_.data());
+            for (std::size_t d = 0; d < dim; ++d)
+            {
+                auto* cells = new std::vector<int>(n, 0);
+                self.for_each_slot(
+                    [&](std::size_t const i, auto const& cell) { (*cells)[i] = cell[d]; });
+                nb::capsule free = nb::capsule(
+                    cells, [](void* q) noexcept { delete static_cast<std::vector<int>*>(q); });
+                std::size_t const shape[1] = {n};
+                out[("iCell" + std::string{xyz[d]}).c_str()]
+                    = nb::ndarray<nb::numpy, int, nb::ndim<1>>(cells->data(), 1, shape, free);
+            }
+            for (std::size_t d = 0; d < dim; ++d)
+                live("delta" + std::string{xyz[d]}, self.delta_[d].data());
+            for (std::size_t d = 0; d < 3; ++d)
+                live("v" + std::string{xyz[d]}, self.v_[d].data());
             return out;
         });
     }

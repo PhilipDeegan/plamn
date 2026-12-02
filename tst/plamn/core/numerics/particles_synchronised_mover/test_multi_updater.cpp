@@ -225,7 +225,8 @@ auto from_ions(auto const& layout, auto const& from)
         ions.populations[0].particles.level_ghost_particles);
 
     auto const particle_box = layout.cells;
-    EXPECT_EQ(ions.populations[0].particles.domain_particles.size(), particle_box.size() * ppc);
+    auto const& domain      = ions.populations[0].particles.domain_particles;
+    EXPECT_EQ(domain.size(), particle_box.size() * ppc);
     return ions;
 }
 

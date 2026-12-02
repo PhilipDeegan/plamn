@@ -4,6 +4,7 @@
 // chunked layouts on the host: the domain's movers back into their chunks' gaps:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
+#include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
@@ -11,6 +12,7 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include <cstddef>
+#include <vector>
 
 namespace plamn::core
 {
@@ -25,18 +27,45 @@ template<typename Particles_t>
 void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
                     auto const& boxing)
 {
-    if (!domain.sorted() or !domain.has_slack())
-    {
-        detail::post_move_sync_all(domain, patchGhost, levelGhost, boxing);
-        return;
-    }
+    if constexpr (Particles_t::cells_in_slots)
+        if (!domain.sorted() or !domain.has_slack())
+        {
+            detail::post_move_sync_all(domain, patchGhost, levelGhost, boxing);
+            return;
+        }
     PostMoveSyncCells const cells{boxing};
-    domain.resettle([&](auto const& cell) { return cells.owned(cell); },
-                    [&](auto const& p) {
-                        if (cells.to_patch_ghost(p.iCell()))
-                            patchGhost.push_back(p);
-                    });
+    if constexpr (Particles_t::cells_in_slots)
+    {
+        domain.resettle([&](auto const& cell) { return cells.owned(cell); },
+                        [&](auto const& p) {
+                            if (cells.to_patch_ghost(p.iCell()))
+                                patchGhost.push_back(p);
+                        });
+        post_move_sync_level_ghosts_(domain, patchGhost, levelGhost, cells);
+    }
+    else
+    { // the leavers collected (the thread's scratch), each array's arrivals reserved at once
+        using Particle_t = Particle<Particles_t::dimension>;
+        static thread_local std::vector<Particle_t> into_domain, into_patch_ghost;
+        into_domain.clear();
+        into_patch_ghost.clear();
+        auto const leave = [&](auto const& p) {
+            if (cells.owned(p.iCell()))
+                into_domain.push_back(p);
+            else if (cells.to_patch_ghost(p.iCell()))
+                into_patch_ghost.push_back(p);
+        };
+        domain.resettle([&](auto const& cell) { return cells.owned(cell); }, leave);
+        levelGhost.resettle([&](auto const& cell) { return cells.keep_level_ghost(cell); }, leave);
+        domain.append_all(into_domain);
+        patchGhost.append_all(into_patch_ghost);
+    }
+}
 
+template<typename Particles_t>
+void post_move_sync_level_ghosts_(Particles_t& domain, Particles_t& patchGhost,
+                                  Particles_t& levelGhost, auto const& cells)
+{
     bool appended    = false;
     std::size_t kept = 0;
     for (std::size_t i = 0; i < levelGhost.size(); ++i)

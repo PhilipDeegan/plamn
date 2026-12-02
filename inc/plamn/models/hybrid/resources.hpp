@@ -4,16 +4,22 @@
 // a hybrid patch's resources as damn's schedules see them, by name, in a fixed order: the same on
 //  every patch of the model (grid_table): doc/models/hybrid/patch.md
 
+#include "plamn/core/data/particles/particle_iteration.hpp"
+
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
+#include "damn/amr/level_data.hpp"
+
 #include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 namespace plamn::models
 {
@@ -106,6 +112,49 @@ template<auto opts>
 void for_each_resource(std::unique_ptr<HybridPatch<opts>>& patch, auto&& fn)
 {
     for_each_resource(*patch, fn);
+}
+
+// a patch as a restart reads and writes it: its resources, and the domain arrays' particles per
+//  cell where their slots hold no cell. Not among the patch's own resources: regrid would move
+//  them as box data
+template<typename Patch>
+struct RestartPatch
+{
+    Patch* patch;
+};
+
+template<auto opts>
+void for_each_resource(RestartPatch<HybridPatch<opts>>& r, auto&& fn)
+{
+    for_each_resource(*r.patch, fn);
+    for (auto& pop : r.patch->populations)
+        if constexpr (core::SlotCelledParticles_c<decltype(pop->domain)>)
+        {
+            amr::ChunkCountsResource<std::decay_t<decltype(pop->domain)>> counts{
+                std::addressof(pop->domain)};
+            fn(pop->pack._name + "_domain_counts", counts);
+        }
+}
+
+// fn(level data) for a restart: a view of RestartPatches where the domain arrays' slots hold no
+//  cell, else ld itself
+template<std::size_t dim, typename PatchData>
+void with_restart_data(damn::amr::LevelData<dim, PatchData>& ld, auto&& fn)
+{
+    using Patch = std::decay_t<decltype(*std::declval<PatchData&>())>;
+    if constexpr (requires { typename Patch::Particles_t; })
+        if constexpr (core::SlotCelledParticles_c<typename Patch::Particles_t>)
+        {
+            damn::amr::LevelData<dim, RestartPatch<Patch>> view{ld.level, ld.patches, {}, {}};
+            view.data.reserve(ld.data.size());
+            for (auto& patch : ld.data)
+                view.data.push_back({patch.get()});
+            if (ld.prototype)
+                view.prototype = std::make_shared<RestartPatch<Patch>>(ld.prototype->get());
+            fn(view);
+            return;
+        }
+    fn(ld);
 }
 
 } // namespace plamn::models

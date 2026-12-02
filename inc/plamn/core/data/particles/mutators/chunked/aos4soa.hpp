@@ -83,6 +83,7 @@ public:
     }
 
     bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
+    std::size_t slots() const { return this->size(); } // its size(): its slots
 
     Super scratch_; // the particles sort() scatters into, then swaps in
 };
@@ -103,6 +104,7 @@ public:
     auto static constexpr alloc_mode   = Super::alloc_mode;
     auto static constexpr layout_mode  = LayoutMode::AoS4SoAChunked;
     auto static constexpr storage_mode = Super::storage_mode;
+    auto static constexpr cells_in_slots = true; // each particle structure holds its cell
 
     using Particle_t = Super::Particle_t;
     using box_t      = damn::core::Box<int, dimension>;

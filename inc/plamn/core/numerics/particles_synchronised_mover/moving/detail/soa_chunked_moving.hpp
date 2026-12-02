@@ -5,6 +5,7 @@
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -23,8 +24,8 @@ namespace plamn::core::boris
 struct MoveTwoCellException;
 } // namespace plamn::core::boris
 
-#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
-#include "plamn/core/data/particles/aos_transpose.hpp"
+#if defined(MKN_WITH_MKN_AVX) // the block push on avx lanes
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
 #endif
 
 #include <array>
@@ -80,13 +81,176 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
             move_patch<mode>(in, view, boxings);
         }
         else
-            Super::template move_rest<mode>(in, boxings, i);
+            move_rest_on_device_(in, boxings, i);
+    }
+
+    // COPY on the device: each chunk's particles pushed as copies, deposited (atomics) if they
+    //  stay in the patch's non level ghost boxes
+    template<MultiBorisMode mode>
+    static void move_gpu_copy([[maybe_unused]] auto& in, [[maybe_unused]] auto const i)
+    {
+#if DAMN_HAVE_MKN_GPU
+        using Layout_t  = Super::Layout_t;
+        using Deposit_t = core::Interpolator<dim, Layout_t::options.interp_order, /*atomic=*/true>;
+        auto view       = in.accessor[i];
+        auto [ions, em] = view.args;
+        auto const emv  = untiled_view(em);
+        auto const layout = view.layout;
+        auto const halfdt = in.mesh(layout.dx, in.dt);
+        auto const ghostBox
+            = damn::core::grow(layout.cells, Layout_t::options.particle_ghost_width);
+        auto const nlgb = (*in.nlgb)[i];
+        for (auto& pop : ions)
+        {
+            double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
+            auto const rhop    = untiled_view(pop.particleDensity());
+            auto const flux    = untiled_view(pop.flux());
+            auto const deposit = [=] DAMN_ALL(auto const& p) {
+                if (!isIn(p.iCell(), nlgb))
+                    return;
+                auto rho = rhop;
+                auto F   = flux;
+                Deposit_t{}.particleToMesh(p, rho, F, layout);
+            };
+            push_chunks_<ParticleType::Domain, /*ref=*/false>(in.streamer.streams[i],
+                                                              pop.domainParticles(), emv, layout,
+                                                              ghostBox, halfdt, coef1, deposit);
+            push_chunks_<ParticleType::LevelGhost, /*ref=*/false>(
+                in.streamer.streams[i], pop.levelGhostParticles(), emv, layout, ghostBox, halfdt,
+                coef1, deposit);
+        }
+#endif
+    }
+
+    // REF on the device: each slot's key (chunked::stayed, its new cell's, chunked::left_shell)
+    //  for the sync
+    static void move_rest_on_device_([[maybe_unused]] auto& in,
+                                     [[maybe_unused]] auto const& boxings,
+                                     [[maybe_unused]] auto const i)
+    {
+#if DAMN_HAVE_MKN_GPU
+        auto view           = in.accessor[i];
+        auto [ions, em]     = view.args;
+        auto const emv      = untiled_view(em);
+        auto const layout   = view.layout;
+        auto const ghostBox = boxings.at(view.patchID()).ghostBox;
+        auto const halfdt   = in.mesh(layout.dx, in.dt);
+        auto const none     = [] DAMN_ALL(auto const&) {};
+        for (auto& pop : ions)
+        {
+            double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
+            push_chunks_<ParticleType::Domain, /*ref=*/true>(in.streamer.streams[i],
+                                                             pop.domainParticles(), emv, layout,
+                                                             ghostBox, halfdt, coef1, none);
+            push_chunks_<ParticleType::LevelGhost, /*ref=*/true>(
+                in.streamer.streams[i], pop.levelGhostParticles(), emv, layout, ghostBox, halfdt,
+                coef1, none);
+        }
+#endif
+    }
+
+    // a warp per chunk, a block per 32 chunks: a slot's cell is its chunk's. REF: the
+    //  motion stored, each slot's key in slots_, a word of dirty bits per block (its chunks with
+    //  a particle that changed cell: set from the block's flags, no atomics); COPY: deposit(p)
+    template<auto type, bool ref>
+    static void
+    push_chunks_([[maybe_unused]] auto& stream, auto& particles, [[maybe_unused]] auto const& emv,
+                 [[maybe_unused]] auto const& layout, [[maybe_unused]] auto const& ghostBox,
+                 [[maybe_unused]] auto const& halfdt, [[maybe_unused]] double const coef1,
+                 [[maybe_unused]] auto const& deposit)
+    {
+#if DAMN_HAVE_MKN_GPU
+        if (particles.size() == 0)
+            return;
+        if (!particles.sorted()) // appended to since: a slot's cell is its chunk's
+            particles.sort();
+        auto const shell         = particles.shell();
+        std::size_t const cells  = shell.size();
+        std::size_t const blocks = (cells + 31) / 32;
+        auto const cols          = chunked::DeviceColumns<dim>::of(particles);
+        auto const* starts       = particles.starts_.data();
+        auto const* sizes        = particles.sizes_.data();
+        chunk_offset_t* keys     = nullptr;
+        chunk_offset_t* dirty    = nullptr;
+        if constexpr (ref)
+        {
+            particles.slots_.resize(particles.slots(), /*copy=*/false);
+            particles.dirty_.resize(blocks, /*copy=*/false);
+            keys  = particles.slots_.data();
+            dirty = particles.dirty_.data();
+            particles.crossers_.clear();
+            particles.crossers_valid_ = true;  // the device's record: the keys
+            particles.size_valid_     = false; // the leavers counted by the sync
+        }
+        auto const push = [=] DAMN_ALL(std::size_t const c, std::size_t const lane) {
+            auto const cell = Chunks<dim>::cell(shell, c);
+            bool any        = false;
+            for (std::size_t j = starts[c] + lane; j < starts[c] + sizes[c]; j += 32)
+            {
+                auto p = cols.particle(j, cell);
+                bool const accel
+                    = Super::template push_particle<type>(p, emv, layout, ghostBox, halfdt, coef1);
+                if constexpr (ref)
+                {
+                    cols.store_motion(j, p);
+                    keys[j] = chunked::key_of<dim>(shell, cell, p.iCell());
+                    any     = any or keys[j] != chunked::stayed;
+                }
+                else if (accel)
+                    deposit(p);
+            }
+            return any;
+        };
+#if DAMN_HAVE_MKN_GPU_HW
+        using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+        // 8 warps a block (the push's registers: 1024 threads do not fit), each 4 of its chunks
+        std::uint32_t constexpr static threads = 256, warps = threads / 32;
+        Launcher{blocks, threads}.stream(stream, [=] DAMN_ALL() {
+            __shared__ chunk_offset_t moved[32]; // a chunk had a particle change cell
+            auto const t = Launcher::thread_idx();
+            for (std::uint32_t k = t; k < 32; k += threads)
+                moved[k] = 0;
+            __syncthreads();
+            for (std::uint32_t k = t / 32; k < 32; k += warps)
+                if (auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
+                    c < cells and push(c, t % 32))
+                    moved[k] = 1; // the warp's lanes all store the same
+            if constexpr (ref)
+            {
+                __syncthreads();
+                if (t == 0)
+                {
+                    chunk_offset_t word = 0;
+                    for (std::uint32_t k = 0; k < 32; ++k)
+                        word |= moved[k] ? (chunk_offset_t{1} << k) : 0;
+                    dirty[Launcher::block_idx()] = word;
+                }
+            }
+        });
+#else // mkn.gpu's CPU backend: the same per chunk, on the host
+        stream.sync();
+        for (std::size_t b = 0; b < blocks; ++b)
+        {
+            chunk_offset_t word = 0;
+            for (std::size_t w = 0; w < 32 and b * 32 + w < cells; ++w)
+            {
+                bool any = false;
+                for (std::size_t lane = 0; lane < 32; ++lane)
+                    any = push(b * 32 + w, lane) or any;
+                word |= any ? (chunk_offset_t{1} << w) : 0;
+            }
+            if constexpr (ref)
+                dirty[b] = word;
+        }
+#endif
+#endif
     }
 
     template<MultiBorisMode mode>
     static void move_patch(auto& in, auto& view, auto const& boxings)
     {
         DAMN_LOG_SCOPE(3, "MultiBoris::chunked::move_patch");
+        static_assert(cpu, "GPU_UNIFIED: the device kernels (move_rest, move_gpu_copy)");
 
         auto [ions, em]    = view.args;
         auto const& layout = view.layout;
@@ -128,8 +292,14 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         auto& rhoP = pop.particleDensity();
         auto& flux = pop.flux();
 
+        if (!particles.sorted()) // appended to since (pending): a slot's cell is its chunk's
+            particles.sort();
+        // the REF push records the particles that changed cell (the slots hold no cell): the sync
+        //  resettles them, a sort places them
+        if constexpr (!copy)
+            particles.begin_crossers();
+
         auto& W = particles.weight();
-        auto& C = particles.iCell();
         auto& D = particles.delta();
         auto& V = particles.v();
 
@@ -172,7 +342,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
             return p;
         };
 
-        // cell: the chunk's cell (AMR) with its stencils in g, for the per cell gather, or null
+        // cell: the chunk's cell (AMR), its stencils in g for the per cell gather, or g null
         auto const block
             = [&](std::size_t const i0, std::size_t const n, auto const* g, auto const& cell) {
                   // always `lanes` lanes (fixed trip counts, the loops vectorise alike): a partial
@@ -185,7 +355,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   for (std::size_t k = 0; k < dim; ++k)
                       for (std::size_t l = 0; l < lanes; ++l)
                       {
-                          c[k][l] = C[k][slot[l]];
+                          c[k][l] = cell[k];
                           d[k][l] = D[k][slot[l]];
                       }
                   for (std::size_t k = 0; k < 3; ++k)
@@ -209,7 +379,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   for (std::size_t l = 0; l < lanes; ++l)
                   {
                       in_cell[l] = g != nullptr;
-                      if (g)
+                      if (in_cell[l])
                           for (std::size_t k = 0; k < dim; ++k)
                               in_cell[l] = in_cell[l] and c[k][l] == cell[k];
                   }
@@ -281,13 +451,24 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                   }
                   else
                   {
+                      for (std::size_t l = 0; l < n; ++l)
+                      {
+                          if (!live[l])
+                              continue;
+                          std::array<int, dim> to;
+                          bool moved = false;
+                          for (std::size_t k = 0; k < dim; ++k)
+                          {
+                              to[k] = c[k][l];
+                              moved = moved or to[k] != cell[k];
+                          }
+                          if (moved)
+                              particles.add_crosser(i0 + l, cell, to);
+                      }
                       for (std::size_t k = 0; k < dim; ++k)
                           for (std::size_t l = 0; l < n; ++l)
                               if (live[l])
-                              {
-                                  C[k][i0 + l] = c[k][l];
                                   D[k][i0 + l] = d[k][l];
-                              }
                       for (std::size_t k = 0; k < 3; ++k)
                           for (std::size_t l = 0; l < n; ++l)
                               if (live[l])
@@ -299,35 +480,34 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         static constexpr bool per_cell
             = type == ParticleType::Domain and Interpolator_t::interp_order == 1;
         Gather_t const* const none = nullptr;
-        std::array<int, dim> const no_cell{};
 
         if constexpr (per_cell)
-            if (particles.sorted())
-            {
-                Gather_t g;
-                damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
-                    auto const [b, size] = particles.cell_range(cell);
-                    if (size == 0)
-                        return;
-                    g.load(em, layout, cell);
-                    std::array<int, dim> amr;
-                    for (std::size_t k = 0; k < dim; ++k)
-                        amr[k] = cell[k];
-                    std::size_t i = b;
-                    for (; i + lanes <= b + size; i += lanes)
-                        block(i, lanes, &g, amr);
-                    if (i < b + size)
-                        block(i, b + size - i, &g, amr);
-                });
-                return;
-            }
+        {
+            Gather_t g;
+            damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
+                auto const [b, size] = particles.cell_range(cell);
+                if (size == 0)
+                    return;
+                g.load(em, layout, cell);
+                std::array<int, dim> amr;
+                for (std::size_t k = 0; k < dim; ++k)
+                    amr[k] = cell[k];
+                std::size_t i = b;
+                for (; i + lanes <= b + size; i += lanes)
+                    block(i, lanes, &g, amr);
+                if (i < b + size)
+                    block(i, b + size - i, &g, amr);
+            });
+            return;
+        }
 
-        auto const size = particles.size();
-        std::size_t i   = 0;
-        for (; i + lanes <= size; i += lanes)
-            block(i, lanes, none, no_cell);
-        if (i < size)
-            block(i, size - i, none, no_cell);
+        particles.for_each_cell([&](auto const& cell, std::size_t const b, std::size_t const size) {
+            std::size_t i = b;
+            for (; i + lanes <= b + size; i += lanes)
+                block(i, lanes, none, cell);
+            if (i < b + size)
+                block(i, b + size - i, none, cell);
+        });
     }
 
 #if defined(MKN_WITH_MKN_AVX)
@@ -341,8 +521,11 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
     {
         static constexpr std::size_t L = avx_lanes;
         static constexpr bool copy     = mode == MultiBorisMode::COPY;
-        // the REF push of a domain array records its crossings (SoAChunked::resettle)
-        static constexpr bool record = !copy and type == ParticleType::Domain;
+        // the REF push records its crossings (the slots hold no cell): the sync resettles them, a
+        //  sort places them
+        static constexpr bool record = !copy;
+        if (!particles.sorted()) // appended to since (pending): a slot's cell is its chunk's
+            particles.sort();
         if constexpr (record)
             particles.begin_crossers();
 
@@ -360,50 +543,50 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
 
         auto const push = boris::avx::push<type, mode, Interpolator_t, L, record>(
             em, layout, boxing, halfdt, coef1, rhoP, flux);
-        auto const crossed
-            = [&](std::size_t const i, auto const& from) { particles.add_crosser(i, from); };
+        auto const crossed = [&](std::size_t const i, auto const& from, auto const& to) {
+            particles.add_crosser(i, from, to);
+        };
         auto const block = [&](std::size_t const i0, std::size_t const n, auto const* g,
                                auto const& cell, Window* win) {
             push(boris::avx::columns(particles), i0, n, g, cell, win, crossed);
         };
 
-        using Gather_t = CellGatherV<dim, L>;
-        // sorted arrays (domain, and level ghosts: on_moved / on_appended sort them too)
+        using Gather_t                 = CellGatherV<dim, L>;
         static constexpr bool per_cell = Interpolator_t::interp_order == 1;
         Gather_t const* const none     = nullptr;
-        std::array<int, dim> const no_cell{};
 
         if constexpr (per_cell)
-            if (particles.sorted())
-            {
-                Gather_t g;
-                Window win;
-                damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
-                    auto const [b, size] = particles.cell_range(cell);
-                    if (size == 0)
-                        return;
-                    if (!isIn(cell, boxing.ghostBox)) // the stencils would leave the fields:
-                    {                                 //  per lane (not accelerated anyway)
-                        for (std::size_t i = b; i < b + size; i += L)
-                            block(i, std::min(L, b + size - i), none, no_cell, nullptr);
-                        return;
-                    }
-                    g.load(em, layout, cell);
-                    std::array<int, dim> amr;
-                    for (std::size_t k = 0; k < dim; ++k)
-                        amr[k] = cell[k];
-                    if constexpr (copy)
-                        reset(win, cell);
+        {
+            Gather_t g;
+            Window win;
+            damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
+                auto const [b, size] = particles.cell_range(cell);
+                if (size == 0)
+                    return;
+                std::array<int, dim> amr;
+                for (std::size_t k = 0; k < dim; ++k)
+                    amr[k] = cell[k];
+                if (!isIn(cell, boxing.ghostBox)) // the stencils would leave the fields:
+                {                                 //  per lane (not accelerated anyway)
                     for (std::size_t i = b; i < b + size; i += L)
-                        block(i, std::min(L, b + size - i), &g, amr, copy ? &win : nullptr);
-                    if constexpr (copy)
-                        flush(win);
-                });
-                return;
-            }
+                        block(i, std::min(L, b + size - i), none, amr, nullptr);
+                    return;
+                }
+                g.load(em, layout, cell);
+                if constexpr (copy)
+                    reset(win, cell);
+                for (std::size_t i = b; i < b + size; i += L)
+                    block(i, std::min(L, b + size - i), &g, amr, copy ? &win : nullptr);
+                if constexpr (copy)
+                    flush(win);
+            });
+            return;
+        }
 
-        for (std::size_t i = 0; i < particles.size(); i += L)
-            block(i, std::min(L, particles.size() - i), none, no_cell, nullptr);
+        particles.for_each_cell([&](auto const& cell, std::size_t const b, std::size_t const size) {
+            for (std::size_t i = b; i < b + size; i += L)
+                block(i, std::min(L, b + size - i), none, cell, nullptr);
+        });
     }
 #endif // MKN_WITH_MKN_AVX
 };

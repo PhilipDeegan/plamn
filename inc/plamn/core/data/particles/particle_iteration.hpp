@@ -14,8 +14,12 @@ namespace plamn::core
 
 template<typename P>
 concept PerCellParticles_c = is_per_cell(std::decay_t<P>::layout_mode);
+template<typename P>
+concept SlotCelledParticles_c // a slot's cell its chunk's (no iCell column)
+    = requires { std::decay_t<P>::cells_in_slots; } and !std::decay_t<P>::cells_in_slots;
 
-// tile by tile, cell by cell; SoA columns as a Particle copy, SoAChunked's gaps (weight 0) too
+// tile by tile, cell by cell; SoA columns as a Particle copy (plain SoA's every slot), SoAChunked
+//  chunk by chunk (its particles, not its gaps)
 void for_each_particle(TiledParticles auto const& particles, auto&& fn)
 {
     for (auto const& tile : particles())
@@ -27,8 +31,13 @@ void for_each_particle(auto const& particles, auto&& fn)
     for (auto const& cell : particles())
         for_each_particle(cell, fn);
 }
+void for_each_particle(SlotCelledParticles_c auto const& particles, auto&& fn)
+{
+    particles.for_each_particle(fn);
+}
 void for_each_particle(auto const& particles, auto&& fn)
-    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>)
+    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>
+             and !SlotCelledParticles_c<decltype(particles)>)
 {
     for (std::size_t i = 0; i < particles.size(); ++i)
         if constexpr (requires { particles.copy(i); }) // SoA columns: a Particle

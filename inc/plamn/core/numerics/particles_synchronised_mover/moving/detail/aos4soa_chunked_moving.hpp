@@ -8,10 +8,12 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
+#include "damn/core/exec/thread_pool.hpp" // IWYU pragma: keep (ThreadPool: avx builds)
 #include "damn/core/memory/allocators.hpp"
 
-#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
+#if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging, pushed by SoAChunked's block push
 #include "plamn/core/data/particles/aos_transpose.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
 #endif
 
 namespace plamn::core
@@ -135,7 +137,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator
             for (std::size_t k = 0; k < n; k += 8)
                 aos_transpose::to_columns_each<dim>(ps + k, std::min<std::size_t>(8, n - k),
                                                     at(k)); // faster here, see aos_transpose.hpp
-            auto const crossed = [&](std::size_t const j, auto const& from) {
+            auto const crossed = [&](std::size_t const j, auto const& from, auto const& /*to*/) {
                 particles.add_crosser(b + j, from);
             };
             for (std::size_t k = 0; k < n; k += L)

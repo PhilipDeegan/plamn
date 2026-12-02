@@ -33,8 +33,7 @@ using Cases = ::testing::Types<Case<1, LayoutMode::AoS>, Case<2, LayoutMode::AoS
                                Case<3, LayoutMode::AoS>, Case<1, LayoutMode::AoSMapped>,
                                Case<2, LayoutMode::AoSMapped>, Case<3, LayoutMode::AoSMapped>,
                                Case<1, LayoutMode::SoA>, Case<2, LayoutMode::SoA>,
-                               Case<3, LayoutMode::SoA>, Case<1, LayoutMode::SoAChunked>,
-                               Case<2, LayoutMode::SoAChunked>, Case<3, LayoutMode::SoAChunked>>;
+                               Case<3, LayoutMode::SoA>>; // SoAChunked: no iCell column
 TYPED_TEST_SUITE(ParticleComponentsTest, Cases, );
 
 namespace
