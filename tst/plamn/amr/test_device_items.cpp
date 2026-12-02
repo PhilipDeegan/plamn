@@ -2,7 +2,7 @@
 //  columns, through plamn's device item hooks) gives what the host's gives
 
 #include "plamn/core/data/particles/particle.hpp"
-#include "plamn/core/data/particles/particle_components.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 
 #include "plamn/amr/resources.hpp"
@@ -88,11 +88,11 @@ namespace
     std::vector<std::array<double, 9>> values(auto const& particles)
     {
         std::vector<std::array<double, 9>> out;
-        auto const c = core::components(particles);
-        for (std::size_t i = 0; i < particles.size(); ++i)
-            if (c.weight[i] != 0)
-                out.push_back({c.weight[i], double(c.iCell[0][i]), double(c.iCell[1][i]),
-                               c.delta[0][i], c.delta[1][i], c.v[0][i], c.v[1][i], c.v[2][i], 0});
+        core::for_each_particle(particles, [&](auto const& p) {
+            if (p.weight() != 0)
+                out.push_back({p.weight(), double(p.iCell()[0]), double(p.iCell()[1]), p.delta()[0],
+                               p.delta()[1], p.v()[0], p.v()[1], p.v()[2], 0});
+        });
         std::sort(out.begin(), out.end());
         return out;
     }
@@ -166,7 +166,8 @@ TEST(DeviceItems, unsortedSourcesThrow)
         core::Particle<2> p;
         p.weight() = 1;
         p.iCell()  = {patch.box.lower[0] - 1, patch.box.lower[1]};
-        d.device_ghost.push_back(p); // not sorted since
+        d.device_ghost.push_back(p);
+        d.device_ghost.resize(d.device_ghost.size() + 1); // grown raw: not sorted since
     });
     auto n = damn::amr::make_neighbours(h, 0, 0, damn::amr::single_node(), 3);
     EXPECT_THROW(damn::amr::copy(damn::amr::gather_leaving, n,

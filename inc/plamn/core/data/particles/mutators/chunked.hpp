@@ -207,6 +207,9 @@ struct ChunkState
     container_t<chunk_offset_t> head_room_;
     container_t<chunk_offset_t> tail_room_;
     container_t<chunk_offset_t> old_starts_; // per cell, sort()'s: where each chunk was
+    // per cell + 1, the device layout's: each chunk's region (it and its gaps, half before, half
+    //  after), the device's arrivals reserved within it
+    container_t<chunk_offset_t> regions_;
 };
 
 
@@ -300,6 +303,9 @@ public:
     //  larger side first, an empty chunk placed mid gap; else the array laid out again with them
     //  in its gaps. Returns whether it laid out
     bool reserve_arrivals();
+    // GPU_UNIFIED arrays: each chunk's arrivals within its region (the device layout's), a kernel
+    //  per chunk; a lay out if any is short
+    bool reserve_arrivals_on_device_();
     // no reserved slots (a copied in layout's)
     void empty_rooms_()
     {
@@ -751,6 +757,8 @@ template<typename Derived, std::size_t dim, auto alloc_mode>
 bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
 { // todo: on the device
     DAMN_LOG_SCOPE(3, "SoAChunked::reserve_arrivals");
+    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED and !Derived::cells_in_slots)
+        return reserve_arrivals_on_device_();
     auto& s                 = self();
     std::size_t const cells = this->shell().size();
     if (s.arrivals_.size() != cells)
@@ -828,6 +836,81 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
     }
     std::fill(arrivals, arrivals + cells, chunk_offset_t{0});
     return !fits;
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals_on_device_()
+{
+    bool laid_out = false;
+    DAMN_WITH_MKN_GPU({
+        using Launcher          = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        auto& s                 = self();
+        std::size_t const cells = this->shell().size();
+        if (s.arrivals_.size() != cells)
+            return false; // none expected
+        if (!s.sorted() or s.regions_.size() != cells + 1)
+        { // no device layout yet: one, the arrivals in its gaps
+            sort();
+            laid_out = true;
+        }
+        s.head_room_.resize(cells, /*copy=*/false);
+        s.tail_room_.resize(cells, /*copy=*/false);
+        s.counts_.resize(1, /*copy=*/false);
+        auto* const short_of = s.counts_.data();
+        auto const* arrivals = s.arrivals_.data();
+        auto const split     = [&]() { // false: a chunk is short of room
+            auto const* starts    = s.starts_.data();
+            auto const* sizes     = s.sizes_.data();
+            auto const* regions   = s.regions_.data();
+            auto* const head_room = s.head_room_.data();
+            auto* const tail_room = s.tail_room_.data();
+            damn::core::mem::fill<alloc_mode>(short_of, 1, chunk_offset_t{0});
+            Launcher{cells}([=] DAMN_ALL() {
+                auto const c = damn::kernel::idx();
+                if (c >= cells)
+                    return;
+                head_room[c] = tail_room[c] = 0;
+                std::size_t const a         = arrivals[c];
+                if (a == 0)
+                    return;
+                std::size_t const head = starts[c] - regions[c];
+                std::size_t const tail = regions[c + 1] - (starts[c] + sizes[c]);
+                if (a > head + tail)
+                {
+                    short_of[0] = 1; // every writer stores the same
+                    return;
+                }
+                // the larger side first: both sides as even after as the room allows
+                long const even
+                    = (static_cast<long>(a) + static_cast<long>(head) - static_cast<long>(tail) + 1)
+                      / 2;
+                long const most = static_cast<long>(a < head ? a : head);
+                std::size_t h
+                    = static_cast<std::size_t>(even < 0 ? 0 : (even > most ? most : even));
+                std::size_t t = a - h;
+                if (t > tail)
+                {
+                    t = tail;
+                    h = a - t;
+                }
+                head_room[c] = static_cast<chunk_offset_t>(h);
+                tail_room[c] = static_cast<chunk_offset_t>(t);
+            });
+            chunk_offset_t is_short = 0;
+            mkn::gpu::take(short_of, &is_short, 1);
+            return is_short == 0;
+        };
+        if (!split())
+        { // laid out again, the arrivals in the gaps: they fit
+            sort();
+            laid_out                         = true;
+            [[maybe_unused]] bool const fits = split();
+            DAMN_ASSERT(fits);
+        }
+        damn::core::mem::fill<alloc_mode>(s.arrivals_.data(), cells, chunk_offset_t{0});
+    });
+    return laid_out;
 }
 
 
@@ -1016,22 +1099,50 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                 head_room[c] = 0;
                 tail_room[c] = arrivals ? arrivals[c] : 0;
             });
-            std::size_t const slots_total = mkn::gpu::exclusive_scan(capacity, starts, cells);
+            std::size_t slots_total = 0;
             if constexpr (Derived::cells_in_slots)
+            {
+                slots_total = mkn::gpu::exclusive_scan(capacity, starts, cells);
                 s.scatter_sorted_(to, n, slots_total);
+                if (slack > 0)
+                { // the gaps' slots: weight 0, the chunk's cell, after the scatter swapped the
+                  //  columns in
+                    auto const fill = s.slot_fillers_();
+                    Launcher{cells}([=] DAMN_ALL() {
+                        auto const c = damn::kernel::idx();
+                        if (c >= cells)
+                            return;
+                        auto const cell = cell_at(c);
+                        for (std::size_t j = starts[c] + sizes[c]; j < starts[c] + capacity[c]; ++j)
+                            fill(j, cell);
+                    });
+                }
+            }
             else
+            { // each chunk centred in its region (half its gap before it, half after): the
+              //  device's arrivals reserved on both sides without crossing a neighbour's
+                s.regions_.resize(cells + 1, /*copy=*/false);
+                auto* const regions = s.regions_.data();
+                slots_total         = mkn::gpu::exclusive_scan(capacity, regions, cells);
+                Launcher{cells + 1}([=] DAMN_ALL() {
+                    auto const c = damn::kernel::idx();
+                    if (c < cells)
+                        starts[c] = regions[c] + (capacity[c] - sizes[c]) / 2;
+                    else if (c == cells)
+                        regions[c] = static_cast<chunk_offset_t>(slots_total);
+                });
                 s.copy_chunks_(old_starts, starts, sizes, cells, slots_total);
-            if (slack > 0)
-            { // the gaps' slots: weight 0, the chunk's cell (the push and the fates run over every
-              //  slot), after the scatter swapped the columns in
                 auto const fill = s.slot_fillers_();
                 Launcher{cells}([=] DAMN_ALL() {
                     auto const c = damn::kernel::idx();
                     if (c >= cells)
                         return;
                     auto const cell = cell_at(c);
-                    for (std::size_t j = starts[c] + sizes[c]; j < starts[c] + capacity[c]; ++j)
+                    for (std::size_t j = regions[c]; j < starts[c]; ++j)
                         fill(j, cell);
+                    for (std::size_t j = starts[c] + sizes[c]; j < regions[c] + capacity[c]; ++j)
+                        fill(j, cell);
+                    head_room[c] = tail_room[c] = 0; // reserve_arrivals splits the arrivals
                 });
             }
             mkn::gpu::sync();

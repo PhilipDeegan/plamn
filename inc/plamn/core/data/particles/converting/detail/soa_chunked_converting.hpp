@@ -15,6 +15,7 @@
 #include "plamn/core/data/particles/converting/particles_converting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/memory/allocators.hpp"
 
 #include <cassert>
@@ -56,6 +57,19 @@ Dst ParticlesConverter<SoAChunked, CPU, AoS, CPU>::operator()( //
     auto out = make_particles<Dst>(layout);
     detail::soa_chunked_into(src, out);
     assert(!src.sorted() or src.nbr_particles() == out.size()); // all in the chunks' shell
+    return out;
+}
+
+// unified memory read on the host, chunk by chunk (a slot's cell is its chunk's): after the
+//  device's work on it
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunked, GPU_UNIFIED, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+    auto out = make_particles<Dst>(layout);
+    detail::soa_chunked_into(src, out);
     return out;
 }
 

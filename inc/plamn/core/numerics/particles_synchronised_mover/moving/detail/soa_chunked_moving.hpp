@@ -5,6 +5,7 @@
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -80,13 +81,175 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
             move_patch<mode>(in, view, boxings);
         }
         else
-            Super::template move_rest<mode>(in, boxings, i);
+            move_rest_on_device_(in, boxings, i);
+    }
+
+    // COPY on the device: each chunk's particles pushed as copies, deposited (atomics) if they
+    //  stay in the patch's non level ghost boxes
+    template<MultiBorisMode mode>
+    static void move_gpu_copy([[maybe_unused]] auto& in, [[maybe_unused]] auto const i)
+    {
+#if DAMN_HAVE_MKN_GPU
+        using Layout_t  = Super::Layout_t;
+        using Deposit_t = core::Interpolator<dim, Layout_t::options.interp_order, /*atomic=*/true>;
+        auto view       = in.accessor[i];
+        auto [ions, em] = view.args;
+        auto const emv  = untiled_view(em);
+        auto const layout = view.layout;
+        auto const halfdt = in.mesh(layout.dx, in.dt);
+        auto const ghostBox
+            = damn::core::grow(layout.cells, Layout_t::options.particle_ghost_width);
+        auto const nlgb = (*in.nlgb)[i];
+        for (auto& pop : ions)
+        {
+            double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
+            auto const rhop    = untiled_view(pop.particleDensity());
+            auto const flux    = untiled_view(pop.flux());
+            auto const deposit = [=] DAMN_ALL(auto const& p) {
+                if (!isIn(p.iCell(), nlgb))
+                    return;
+                auto rho = rhop;
+                auto F   = flux;
+                Deposit_t{}.particleToMesh(p, rho, F, layout);
+            };
+            push_chunks_<ParticleType::Domain, /*ref=*/false>(in.streamer.streams[i],
+                                                              pop.domainParticles(), emv, layout,
+                                                              ghostBox, halfdt, coef1, deposit);
+            push_chunks_<ParticleType::LevelGhost, /*ref=*/false>(
+                in.streamer.streams[i], pop.levelGhostParticles(), emv, layout, ghostBox, halfdt,
+                coef1, deposit);
+        }
+#endif
+    }
+
+    // REF on the device: each slot's key (chunked::stayed, its new cell's, chunked::left_shell)
+    //  for the sync
+    static void move_rest_on_device_([[maybe_unused]] auto& in,
+                                     [[maybe_unused]] auto const& boxings,
+                                     [[maybe_unused]] auto const i)
+    {
+#if DAMN_HAVE_MKN_GPU
+        auto view           = in.accessor[i];
+        auto [ions, em]     = view.args;
+        auto const emv      = untiled_view(em);
+        auto const layout   = view.layout;
+        auto const ghostBox = boxings.at(view.patchID()).ghostBox;
+        auto const halfdt   = in.mesh(layout.dx, in.dt);
+        auto const none     = [] DAMN_ALL(auto const&) {};
+        for (auto& pop : ions)
+        {
+            double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
+            push_chunks_<ParticleType::Domain, /*ref=*/true>(in.streamer.streams[i],
+                                                             pop.domainParticles(), emv, layout,
+                                                             ghostBox, halfdt, coef1, none);
+            push_chunks_<ParticleType::LevelGhost, /*ref=*/true>(
+                in.streamer.streams[i], pop.levelGhostParticles(), emv, layout, ghostBox, halfdt,
+                coef1, none);
+        }
+#endif
+    }
+
+    // a warp per chunk, a block per 32 chunks: a slot's cell is its chunk's. REF: the
+    //  motion stored, each slot's key in slots_, a word of dirty bits per block (its chunks with
+    //  a particle that changed cell: set from the block's flags, no atomics); COPY: deposit(p)
+    template<auto type, bool ref>
+    static void
+    push_chunks_([[maybe_unused]] auto& stream, auto& particles, [[maybe_unused]] auto const& emv,
+                 [[maybe_unused]] auto const& layout, [[maybe_unused]] auto const& ghostBox,
+                 [[maybe_unused]] auto const& halfdt, [[maybe_unused]] double const coef1,
+                 [[maybe_unused]] auto const& deposit)
+    {
+#if DAMN_HAVE_MKN_GPU
+        if (particles.size() == 0)
+            return;
+        if (!particles.sorted()) // appended to since: a slot's cell is its chunk's
+            particles.sort();
+        auto const shell         = particles.shell();
+        std::size_t const cells  = shell.size();
+        std::size_t const blocks = (cells + 31) / 32;
+        auto const cols          = chunked::DeviceColumns<dim>::of(particles);
+        auto const* starts       = particles.starts_.data();
+        auto const* sizes        = particles.sizes_.data();
+        chunk_offset_t* keys     = nullptr;
+        chunk_offset_t* dirty    = nullptr;
+        if constexpr (ref)
+        {
+            particles.slots_.resize(particles.size(), /*copy=*/false);
+            particles.dirty_.resize(blocks, /*copy=*/false);
+            keys  = particles.slots_.data();
+            dirty = particles.dirty_.data();
+            particles.crossers_.clear();
+            particles.crossers_valid_ = true; // the device's record: the keys
+        }
+        auto const push = [=] DAMN_ALL(std::size_t const c, std::size_t const lane) {
+            auto const cell = Chunks<dim>::cell(shell, c);
+            bool any        = false;
+            for (std::size_t j = starts[c] + lane; j < starts[c] + sizes[c]; j += 32)
+            {
+                auto p = cols.particle(j, cell);
+                bool const accel
+                    = Super::template push_particle<type>(p, emv, layout, ghostBox, halfdt, coef1);
+                if constexpr (ref)
+                {
+                    cols.store_motion(j, p);
+                    keys[j] = chunked::key_of<dim>(shell, cell, p.iCell());
+                    any     = any or keys[j] != chunked::stayed;
+                }
+                else if (accel)
+                    deposit(p);
+            }
+            return any;
+        };
+#if DAMN_HAVE_MKN_GPU_HW
+        using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+        // 8 warps a block (the push's registers: 1024 threads do not fit), each 4 of its chunks
+        std::uint32_t constexpr static threads = 256, warps = threads / 32;
+        Launcher{blocks, threads}.stream(stream, [=] DAMN_ALL() {
+            __shared__ chunk_offset_t moved[32]; // a chunk had a particle change cell
+            auto const t = Launcher::thread_idx();
+            for (std::uint32_t k = t; k < 32; k += threads)
+                moved[k] = 0;
+            __syncthreads();
+            for (std::uint32_t k = t / 32; k < 32; k += warps)
+                if (auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
+                    c < cells and push(c, t % 32))
+                    moved[k] = 1; // the warp's lanes all store the same
+            if constexpr (ref)
+            {
+                __syncthreads();
+                if (t == 0)
+                {
+                    chunk_offset_t word = 0;
+                    for (std::uint32_t k = 0; k < 32; ++k)
+                        word |= moved[k] ? (chunk_offset_t{1} << k) : 0;
+                    dirty[Launcher::block_idx()] = word;
+                }
+            }
+        });
+#else // mkn.gpu's CPU backend: the same per chunk, on the host
+        stream.sync();
+        for (std::size_t b = 0; b < blocks; ++b)
+        {
+            chunk_offset_t word = 0;
+            for (std::size_t w = 0; w < 32 and b * 32 + w < cells; ++w)
+            {
+                bool any = false;
+                for (std::size_t lane = 0; lane < 32; ++lane)
+                    any = push(b * 32 + w, lane) or any;
+                word |= any ? (chunk_offset_t{1} << w) : 0;
+            }
+            if constexpr (ref)
+                dirty[b] = word;
+        }
+#endif
+#endif
     }
 
     template<MultiBorisMode mode>
     static void move_patch(auto& in, auto& view, auto const& boxings)
     {
         DAMN_LOG_SCOPE(3, "MultiBoris::chunked::move_patch");
+        static_assert(cpu, "GPU_UNIFIED: the device kernels (move_rest, move_gpu_copy)");
 
         auto [ions, em]    = view.args;
         auto const& layout = view.layout;

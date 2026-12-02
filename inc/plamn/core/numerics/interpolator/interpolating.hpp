@@ -4,6 +4,7 @@
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -323,21 +324,27 @@ public:
                         return;
                     }
 #endif
-                // a thread per particle, loaded from the columns, global atomics
-                // plain views (basic::, device copyable), written through per thread copies
-                DAMN_WITH_MKN_GPU(                                                               //
-                    SoAConstSpanParticles<Particles::dimension, alloc_mode> const ps{particles}; //
-                    auto rho_v  = untiled_view(rhoP);                                            //
-                    auto flux_v = untiled_view(flux);                                            //
-                    damn::kernel::launch(stream..., ps.size(),
-                                         [=] DAMN_ALL() {
-                                             auto rho = rho_v;
-                                             auto F   = flux_v;
-                                             Interpolator_t{}.particleToMesh(
-                                                 ps.copy(damn::kernel::idx()), rho, F, layout,
-                                                 coef);
-                                         }); //
-                )
+                if constexpr (Particles::layout_mode == LayoutMode::SoAChunked)
+                    chunk_deposit_(particles, layout, rhoP, flux, coef, stream...);
+                else
+                {
+                    // a thread per particle, loaded from the columns, global atomics
+                    // plain views (basic::, device copyable), written through per thread copies
+                    DAMN_WITH_MKN_GPU(                                                   //
+                        SoAConstSpanParticles<Particles::dimension, alloc_mode> const ps{//
+                                                                                         particles};
+                        auto rho_v  = untiled_view(rhoP); //
+                        auto flux_v = untiled_view(flux); //
+                        damn::kernel::launch(stream..., ps.size(),
+                                             [=] DAMN_ALL() {
+                                                 auto rho = rho_v;
+                                                 auto F   = flux_v;
+                                                 Interpolator_t{}.particleToMesh(
+                                                     ps.copy(damn::kernel::idx()), rho, F, layout,
+                                                     coef);
+                                             }); //
+                    )
+                }
             }
             else
             {
@@ -373,6 +380,38 @@ public:
         return min;
     }
 
+    // SoAChunked on the device, any order: a warp per chunk, each particle with its chunk's cell,
+    //  global atomics
+    template<typename Particles>
+    void chunk_deposit_([[maybe_unused]] Particles const& particles,
+                        [[maybe_unused]] auto const& layout, [[maybe_unused]] auto& rhoP,
+                        [[maybe_unused]] auto& flux, [[maybe_unused]] double const coef,
+                        [[maybe_unused]] auto&... stream)
+    {
+        DAMN_WITH_MKN_GPU({
+            if (particles.size() == 0)
+                return;
+            auto const cols    = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
+            auto const* starts = particles.starts_data();
+            auto const* sizes  = particles.sizes_data();
+            auto const shell   = particles.shell();
+            std::size_t const cells = shell.size();
+            auto rho_v              = untiled_view(rhoP);
+            auto flux_v             = untiled_view(flux);
+            damn::kernel::launch(stream..., cells * 32, [=] DAMN_ALL() {
+                auto const i = damn::kernel::idx();
+                auto const c = i / 32;
+                if (c >= cells)
+                    return;
+                auto const cell = Chunks<dim>::cell(shell, c);
+                auto rho        = rho_v;
+                auto F          = flux_v;
+                for (std::size_t j = starts[c] + i % 32; j < starts[c] + sizes[c]; j += 32)
+                    Interpolator_t{}.particleToMesh(cols.particle(j, cell), rho, F, layout, coef);
+            });
+        });
+    }
+
     // sorted SoAChunked, interp 1: a warp per cell of the chunks' shell, whose particles all
     //  deposit on the cell's 2^dim nodes. Each lane sums its share of them in registers (4 fields
     //  x 2^dim values), the warp reduce-scatters those (lane L ends with value L's total): one
@@ -388,7 +427,8 @@ public:
         std::uint32_t constexpr static n_values = 4 * n_nodes; // <= 32: one value a lane
         static_assert(n_values <= 32);
 
-        SoAConstSpanParticles<dim, Particles::alloc_mode> const ps{particles};
+        // read only: the columns' views take non const pointers
+        auto const cols = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
         auto const* const starts = particles.starts_data();
         auto const* const sizes  = particles.sizes_data();
         auto const shell         = particles.shell();
@@ -431,20 +471,8 @@ public:
             double v[32] = {};
             for (std::uint32_t j = lane; j < sizes[c]; j += 32)
             {
-                auto const p  = ps.copy(starts[c] + j);
+                auto const p  = cols.particle(starts[c] + j, nodes.lower); // its chunk's cell
                 auto const pw = p.weight();
-                if (pw == 0) // a gap
-                    continue;
-                bool own = true; // else moved since the sort (an in place push, no sync yet)
-                for (std::size_t d = 0; d < dim; ++d)
-                    own = own and p.iCell()[d] == nodes.lower[d];
-                if (!own)
-                { // on its own, as the thread per particle deposit
-                    auto rho = rho_v;
-                    auto F   = flux_v;
-                    Interpolator_t{}.particleToMesh(p, rho, F, layout, coef);
-                    continue;
-                }
                 PrimalStencil st;
                 st.p2m_setup(p, nodes); // starts 0: the cell's nodes
                 auto const& pv = p.v();

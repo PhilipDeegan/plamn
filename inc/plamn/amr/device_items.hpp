@@ -9,6 +9,7 @@
 #if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/def.hpp"
 
@@ -62,11 +63,14 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
         throw std::runtime_error("plamn::amr::device_items: particles not sorted");
     damn::amr::DeviceItems<dim> items{
         p.shell(), p.starts_data(), p.sizes_data(), {}, detail::columns_layout<dim>()};
-    detail::columns_of<dim>(core::components(p), items.columns);
+    detail::columns_of<dim>(
+        core::chunked::DeviceColumns<dim>::of(const_cast<std::remove_const_t<Particles>&>(p)),
+        items.columns); // addresses only
     return items;
 }
 
-// unsorted after: items_appended sorts
+// the arriving items into the array's staged columns, their cells beside (no iCell column):
+//  items_appended places them in their chunks
 template<typename Particles, std::uint32_t gw>
     requires(detail::is_device_chunked<Particles>)
 damn::amr::DeviceItemsOut<Particles::dimension>
@@ -74,15 +78,17 @@ device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
 {
     auto constexpr dim = Particles::dimension;
     auto& p            = *r.particles;
-    auto const was     = p.size();
-    p.resize(was + n); // on the device (mkn::gpu::resize)
+    auto const was     = p.incoming_;
+    p.incoming_ += n;
+    std::apply([&](auto&... col) { (col.resize(p.incoming_), ...); }, p.staged_.as_tuple());
+    for (auto& cells : p.incoming_cells_)
+        cells.resize(p.incoming_);
     damn::amr::DeviceItemsOut<dim> out{{}, detail::columns_layout<dim>(), {}};
-    auto const c = core::components(p);
-    detail::columns_of<dim>(c, out.columns);
+    detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(p.staged_), out.columns);
     for (std::size_t k = 0; k < out.layout.n; ++k)
         out.columns[k] += was * sizeof(double);
     for (std::size_t d = 0; d < dim; ++d)
-        out.cell[d] = &c.iCell[d][0] + was;
+        out.cell[d] = p.incoming_cells_[d].data() + was;
     return out;
 }
 

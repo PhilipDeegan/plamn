@@ -6,6 +6,7 @@
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -541,6 +542,8 @@ template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))
 void items_appended(ParticleResource<Particles, gw>& r)
 {
+    if constexpr (requires { r.particles->incoming_; }) // damn's device items: into their chunks
+        core::chunked::place_incoming_on_device(*r.particles);
     if (!r.particles->sorted()) // appended to, not only inserted into its gaps
         r.particles->sort();
 }

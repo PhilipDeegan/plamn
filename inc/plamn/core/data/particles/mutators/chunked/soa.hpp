@@ -93,6 +93,10 @@ struct SoAChunkedVector
     bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
 
     Super scratch_; // the columns sort() scatters into, then swaps in
+    Super staged_;  // the device sync's movers, out of their slots until placed (a lay out
+                    //  in between swaps scratch_); damn's device items arriving
+    std::array<container_t<int>, dim> incoming_cells_; // those items' cells (no iCell column)
+    std::size_t incoming_ = 0;                         // those items, placed by items_appended
 };
 
 
@@ -332,19 +336,25 @@ private:
         };
         auto const src  = columns(*this);
         auto const dst  = columns(this->scratch_);
-        auto const copy = [=] DAMN_ALL(std::size_t const c) {
+        auto const copy = [=](std::size_t const c) {
             for (std::size_t k = 0; k < n_reals; ++k)
                 for (std::size_t j = 0; j < sizes[c]; ++j)
                     dst.reals[k][to[c] + j] = src.reals[k][from[c] + j];
         };
         if constexpr (gpu)
-        { // a thread per chunk (todo: a block per chunk), queued on the default stream: the
+        { // a block per chunk, its threads striding the chunk; queued on the default stream: the
           //  caller (sort) syncs
-            DAMN_WITH_MKN_GPU(damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>{
-                cells}([=] DAMN_ALL() {
-                if (auto const c = damn::kernel::idx(); c < cells)
-                    copy(c);
-            }));
+            DAMN_WITH_MKN_GPU({
+                using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+                if (cells > 0)
+                    Launcher{cells}([=] DAMN_ALL() {
+                        auto const c = Launcher::block_idx();
+                        for (std::size_t k = 0; k < n_reals; ++k)
+                            for (std::size_t j = Launcher::thread_idx(); j < sizes[c];
+                                 j += Launcher::threads())
+                                dst.reals[k][to[c] + j] = src.reals[k][from[c] + j];
+                    });
+            });
         }
         else
             for (std::size_t c = 0; c < cells; ++c)
