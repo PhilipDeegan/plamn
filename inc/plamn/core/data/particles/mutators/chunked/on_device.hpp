@@ -227,7 +227,7 @@ void move_chunks(Particles_t& dst, Particles_t& src, auto const& take)
             auto const shell     = src.shell();
             auto const dst_shell = dst.shell(); // the shells may differ: keys in dst's
             auto const* starts   = src.starts_.data();
-            auto const* sizes  = src.sizes_.data();
+            auto const* sizes    = src.sizes_.data();
             src.counts_.resize(2, /*copy=*/false);
             auto* const counts = src.counts_.data(); // [0] the particles, [1] a cursor
             damn::core::mem::fill<Particles_t::alloc_mode>(counts, 2, chunk_offset_t{0});
