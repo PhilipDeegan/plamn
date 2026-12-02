@@ -219,8 +219,17 @@ public:
 
     // the cells the chunks cover
     auto shell() const { return damn::core::grow(self().box(), 1); }
-    // the cell of chunk c (flat)
-    std::array<int, dim> shell_cell(std::size_t const c) const { return cell_of_(c); }
+    // the cell of slot i's chunk (a gap: the chunk's before it), walking the chunks: occasional
+    //  access only
+    std::array<int, dim> slot_cell(std::size_t const i) const
+    {
+        std::size_t found       = 0;
+        std::size_t const cells = chunk_count_();
+        for (std::size_t c = 0; c < cells; ++c)
+            if (self().sizes_[c] > 0 and self().starts_[c] <= i)
+                found = c;
+        return cell_of_(found);
+    }
 
     // particles of cell, as {start, size}
     auto cell_range(auto const& cell) const

@@ -69,22 +69,8 @@ decltype(auto) particle_at(auto& particles, std::size_t i)
     }
     throw std::out_of_range("plamn::core::particle_at: past the last cell");
 }
-// a copy: the i-th particle walking the chunks (its cell is its chunk's)
-auto particle_at(SlotCelledParticles_c auto& particles, std::size_t i)
-{
-    auto const cells = particles.shell().size();
-    for (std::size_t c = 0; c < cells; ++c)
-    {
-        std::size_t const n = particles.sizes_[c];
-        if (i < n)
-            return particles.copy(particles.starts_[c] + i, particles.shell_cell(c));
-        i -= n;
-    }
-    throw std::out_of_range("plamn::core::particle_at: past the last chunk");
-}
 decltype(auto) particle_at(auto& particles, std::size_t const i)
-    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>
-             and !SlotCelledParticles_c<decltype(particles)>)
+    requires(!TiledParticles<decltype(particles)> and !PerCellParticles_c<decltype(particles)>)
 {
     return particles[i];
 }
