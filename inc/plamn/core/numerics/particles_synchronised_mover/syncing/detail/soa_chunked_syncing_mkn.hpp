@@ -79,6 +79,116 @@ namespace detail
     // where a slot that changed cell goes
     enum Destination : chunk_offset_t { to_domain = 0, to_level_ghost, to_patch_ghost, dropped };
 
+#if DAMN_HAVE_MKN_GPU_HW
+    // the lanes of a 32 lane group whose pred holds (wave64: the group is the caller's half)
+    inline std::uint32_t ballot32(bool const pred) DAMN_DEV
+    {
+#if MKN_GPU_ROCM
+        return static_cast<std::uint32_t>(__ballot(pred) >> (__lane_id() & 32));
+#else
+        return __ballot_sync(0xffffffffu, pred);
+#endif
+    }
+
+    // mask without its n lowest set bits
+    inline std::uint32_t drop_lowest(std::uint32_t mask, std::uint32_t n) DAMN_DEV
+    {
+        for (; n > 0; --n)
+            mask &= mask - 1;
+        return mask;
+    }
+#endif
+
+    // each dirty chunk's holes (weight 0) in [start, start + kept) filled from its particles past
+    //  start + kept (kept: its particles), its size kept. On the device a warp a chunk: windows of
+    //  32 slots, a ballot of the head's holes and one of the tail's particles, the i-th hole taking
+    //  the i-th particle, a window read again only once used up
+    template<typename Columns>
+    void compact_dirty_chunks(Columns const& s, chunk_offset_t const* const starts,
+                              chunk_offset_t* const sizes, chunk_offset_t const* const dirty,
+                              std::size_t const nc)
+    {
+        auto const is_dirty
+            = [=] DAMN_ALL(std::size_t const c) { return ((dirty[c / 32] >> (c % 32)) & 1u) != 0; };
+#if DAMN_HAVE_MKN_GPU_HW
+        using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+        // a block per dirty word (32 chunks), 8 warps a block, each 4 of its chunks
+        std::uint32_t constexpr static threads = 256, warps = threads / 32;
+        Launcher{(nc + 31) / 32, threads}([=] DAMN_ALL() {
+            auto const t    = Launcher::thread_idx();
+            auto const lane = t % 32;
+            for (std::uint32_t k = t / 32; k < 32; k += warps)
+            {
+                auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
+                if (c >= nc or !is_dirty(c))
+                    continue; // warp uniform
+                std::size_t const b = starts[c], e = b + sizes[c];
+                std::size_t kept = 0;
+                for (std::size_t j = b; j < e; j += 32)
+                    kept += __popc(ballot32(j + lane < e and s.weight[j + lane] != 0));
+                std::size_t const m = b + kept; // [b, m) the particles' after
+                std::size_t hp = b, tp = m;
+                auto holes  = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+                auto movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+                while (hp < m)
+                {
+                    if (holes == 0)
+                    {
+                        hp += 32;
+                        holes = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+                        continue;
+                    }
+                    if (movers == 0)
+                    {
+                        tp += 32;
+                        movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+                        continue;
+                    }
+                    auto const n = static_cast<std::uint32_t>(
+                        __popc(holes) < __popc(movers) ? __popc(holes) : __popc(movers));
+                    if ((holes >> lane) & 1u)
+                        if (auto const r
+                            = static_cast<std::uint32_t>(__popc(holes & ((1u << lane) - 1u)));
+                            r < n)
+                        {
+                            auto const from = tp + (__ffs(drop_lowest(movers, r)) - 1);
+                            s.assign(hp + lane, s, from);
+                            s.filler(from);
+                        }
+                    holes  = drop_lowest(holes, n);
+                    movers = drop_lowest(movers, n);
+                }
+                if (lane == 0)
+                    sizes[c] = static_cast<chunk_offset_t>(kept);
+            }
+        });
+#else // mkn.gpu's CPU backend: a chunk at a time
+        using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        Launcher{nc}([=] DAMN_ALL() {
+            auto const c = damn::kernel::idx();
+            if (c >= nc or !is_dirty(c))
+                return;
+            std::size_t j = starts[c], e = starts[c] + sizes[c];
+            while (j < e)
+            {
+                if (s.weight[j] != 0)
+                {
+                    ++j;
+                    continue;
+                }
+                while (e > j and s.weight[e - 1] == 0)
+                    --e;
+                if (e > j)
+                {
+                    s.assign(j, s, e - 1);
+                    s.filler(--e);
+                }
+            }
+            sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
+        });
+#endif
+    }
+
     // src (the domain, or the level ghosts) after a REF push (its keys): each particle that
     //  changed cell to its array (fates as PostMoveSyncCells'), or dropped; src's chunks that lost
     //  particles compacted; each array's arrivals ranked, reserved, placed
@@ -159,29 +269,8 @@ namespace detail
             });
 
             // 3. the chunks that lost particles (the push's dirty bits) compacted: their holes
-            //  filled from their tails, a thread per chunk
-            Launcher{nc}([=] DAMN_ALL() {
-                auto const c = damn::kernel::idx();
-                if (c >= nc or !((dirty[c / 32] >> (c % 32)) & 1u))
-                    return;
-                std::size_t j = starts[c], e = starts[c] + sizes[c];
-                while (j < e)
-                {
-                    if (s.weight[j] != 0)
-                    {
-                        ++j;
-                        continue;
-                    }
-                    while (e > j and s.weight[e - 1] == 0)
-                        --e;
-                    if (e > j)
-                    {
-                        s.assign(j, s, e - 1);
-                        s.filler(--e);
-                    }
-                }
-                sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
-            });
+            //  filled from their tails
+            compact_dirty_chunks(s, starts, sizes, dirty, nc);
 
             // 4. each destination's arrivals ranked, reserved, placed
             auto* const ranks = movers + n;
