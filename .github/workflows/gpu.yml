@@ -185,12 +185,18 @@ jobs:
     - uses: ./.github/actions/mkn
     - name: mkn profiles for this GPU
       run: |
+        # hip.yaml (hip_thrust's super) holds the flags and a developer's local (/mkn/r) and
+        #  remote (git@github.com, SSH) repositories: CI uses mkn's defaults (~/.maiken/repo,
+        #  https), so a CI copy of both, hip_thrust's super pointed at the copy
         sed -e "s/-DMKN_GPU_CUDA=0/-DMKN_GPU_CUDA=0 --offload-arch=gfx942/" \
-          res/mkn/hip_thrust.yaml > res/mkn/hip_thrust_ci.yaml
-        # the hip profiles' local (/mkn/r) and remote (git@github.com, SSH) repositories are a
-        #  developer's: CI uses mkn's defaults (~/.maiken/repo, https)
-        sed -i -e '/^local:/,+2d' -e '/^remote:/,+2d' res/mkn/hip_thrust_ci.yaml
-        cat res/mkn/hip_thrust_ci.yaml
+          -e '/^local:/,+2d' -e '/^remote:/,+2d' res/mkn/hip.yaml > res/mkn/hip_ci.yaml
+        sed -e 's/^super: hip$/super: hip_ci/' res/mkn/hip_thrust.yaml > res/mkn/hip_thrust_ci.yaml
+        if grep -nE '^(local|remote):|git@github' res/mkn/hip_ci.yaml res/mkn/hip_thrust_ci.yaml; then
+          exit 1
+        fi
+        grep -q 'offload-arch=gfx942' res/mkn/hip_ci.yaml
+        grep -q '^super: hip_ci$' res/mkn/hip_thrust_ci.yaml
+        cat res/mkn/hip_ci.yaml res/mkn/hip_thrust_ci.yaml
     - name: Build/Test core
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/hip_thrust_ci -t 4
