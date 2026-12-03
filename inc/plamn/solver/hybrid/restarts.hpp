@@ -97,7 +97,7 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
     //  flux as stored (coarsened where a finer level was synchronized)
     compute_bulk_velocity<opts>(level);
     level.per_patch(
-        [&](auto& patch) { core::AmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
+        [&](auto& patch) { core::HybridAmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
     restart_loaded_level(model, level); // the closure's state from what was stored
 }
 
