@@ -55,6 +55,8 @@ class LevelSets
 
 public:
     static constexpr std::size_t dimension = opts.dimension;
+    static constexpr auto alloc_mode       = opts.alloc_mode;
+    using Scalar_t                         = Scalar;
     static constexpr bool has_particles    = !std::is_void_v<Particles>;
     using Particles_t = std::conditional_t<has_particles, ParticlesOf<Particles>,
                                            std::type_identity<NoParticles>>::type;
@@ -84,7 +86,7 @@ public:
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
         {
-            arenas_.emplace_back(specs_[s].fields.size(), specs_[s].on_regrid == OnRegrid::move);
+            arenas_.emplace_back(specs_[s].fields.size());
             for (std::size_t f = 0; f < specs_[s].fields.size(); ++f)
             {
                 auto const c = Tiles::index_of(core::centering<dimension>(specs_[s].fields[f].qty));

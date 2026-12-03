@@ -15,20 +15,17 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-
+#include "plamn/models/hybrid/patch.hpp"
+#include "plamn/models/level_transform.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
-
 #include "plamn/simulator/level_accessor.hpp"
-
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "damn/mpi/scope_timing.hpp"
-
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
@@ -39,6 +36,9 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <format>
+#include <ranges>
+#include <vector>
 
 namespace plamn::solver::hybrid
 {
@@ -51,14 +51,30 @@ void fill_ion_borders(auto&& level)
 
 namespace detail
 {
-    // J = curl B on every patch of the level (core::field_transform::on_level: one launch on the
-    // device)
+    // J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
+    //  one launch on the device), per sets (one, but a regrid's patches made apart until settled)
     template<auto electromag, auto opts>
     void ampere_level(auto& level)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::AmpereTransformer{}, level,
-            [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
+        using Patch_t  = HybridModel<opts>::Patch_t;
+        using Sets_t   = Patch_t::Sets_t;
+        using Layouts  = std::vector<typename Patch_t::Layout_t const*>; // by slot
+        using Vector_t = models::level_transform::Vector;
+        std::vector<std::pair<Sets_t*, Layouts>> by_sets;
+        std::string B;
+        level.per_patch([&](auto& patch) {
+            if (B.empty())
+                B = patch.vector_field((patch.*electromag).B);
+            auto* const sets = patch.binding_.sets.get();
+            auto it = std::ranges::find(by_sets, sets, &std::pair<Sets_t*, Layouts>::first);
+            if (it == by_sets.end())
+                it = by_sets.insert(it, {sets, Layouts(sets->slots(), nullptr)});
+            it->second[patch.binding_.index] = &patch.layout;
+        });
+        for (auto& [sets, layouts] : by_sets)
+            models::level_transform::on_sets(
+                core::AmpereTransformer{}, *sets,
+                [&](std::size_t const slot) { return layouts[slot]; }, Vector_t{B}, Vector_t{"J"});
     }
     // the electrons' Ve per patch, one launch for the level on unified memory (their Pe: the
     //  model's closure, pressure_level)
