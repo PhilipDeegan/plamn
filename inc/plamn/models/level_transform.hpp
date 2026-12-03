@@ -6,15 +6,19 @@
 //  (LevelSets::spans), no patch's views: doc/models/level_sets.md
 
 #include "plamn/core/data/field/field.hpp"
+#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
+
+#include "mkn/kul/span.hpp"
 
 #include <array>
 #include <cstddef>
 #include <format>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -193,6 +197,44 @@ void on_level(T const& t, auto& level, auto&& fields_of)
                 on_sets(t, *sets, [&](std::size_t const slot) { return layouts[slot]; }, op...);
             },
             *operands);
+}
+
+// op(values...) at every index of fields_of(patch)'s regions (a tuple of scalar views, one
+//  centering: the same layout, their regions zipped), the first written: an elementwise
+//  operation over the level's values, one buffer a field (LevelFields: one launch on the
+//  device); the free space between patches included, as no patch reads it
+template<typename Patch>
+void on_regions(auto& level, auto&& fields_of, auto const op)
+{
+    using Sets_t = Patch::Sets_t;
+    std::vector<Sets_t*> sets;
+    std::vector<std::string> names;
+    level.per_patch([&](auto& patch) {
+        if (names.empty())
+            std::apply(
+                [&](auto const&... view) { (names.push_back(patch.set_field(view.name())), ...); },
+                fields_of(patch));
+        if (std::ranges::find(sets, patch.binding_.sets.get()) == sets.end())
+            sets.push_back(patch.binding_.sets.get());
+    });
+    for (auto* const s : sets)
+    {
+        auto const region = [&](std::size_t const i) {
+            if (s->where(names[i]).centering != s->where(names[0]).centering)
+                throw std::runtime_error("level_transform::on_regions: " + names[i]
+                                         + " not centered as " + names[0]);
+            auto const r = s->region(names[i]);
+            core::LevelFields<Sets_t::alloc_mode> fields;
+            mkn::kul::Span<double> span{r.data, r.size};
+            fields.add(span);
+            return fields;
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            auto out = region(0);
+            out.transform(op, region(I + 1)...);
+        }(std::make_index_sequence<std::tuple_size_v<decltype(fields_of(std::declval<Patch&>()))>
+                                   - 1>{});
+    }
 }
 
 } // namespace plamn::models::level_transform

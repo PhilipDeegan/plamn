@@ -7,16 +7,16 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/field/field_algorithm.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
+
+#include "plamn/models/level_transform.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
@@ -43,6 +43,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -59,28 +60,17 @@ struct ClosureStage
     double t = 0, dt = 0;
 };
 
-// isothermal: Pe = Ne Te
+// isothermal: Pe = Ne Te, elementwise over the level's regions (Ne and Pe of one centering)
 template<auto opts>
-    requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-             and !core::tiles_fields(opts.layout_mode))
 void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
 {
-    auto constexpr am = opts.alloc_mode;
-    auto const Ne     = core::level_of<am>(
-        level, [](auto& patch, auto& fields) { fields.add(patch.electrons().density()); });
-    core::level_of<am>(level, [](auto& patch, auto& fields) {
-        fields.add(patch.electrons().pressure());
-    }).transform([Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; }, Ne);
-}
-template<auto opts>
-    requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::tiles_fields(opts.layout_mode))
-void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
-{
-    level.per_patch_threaded([Te = closure.Te](auto& patch) {
-        auto& electrons = patch.electrons();
-        core::transform(electrons.density(), electrons.pressure(),
-                        [Te](auto const n) { return n * Te; });
-    });
+    models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+        level,
+        [](auto& patch) {
+            auto& electrons = patch.electrons();
+            return std::tie(electrons.pressure(), electrons.density());
+        },
+        [Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; });
 }
 template<auto opts>
 void seed(core::hybrid::IsothermalClosure const&, auto&, auto const&)

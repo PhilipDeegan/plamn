@@ -4,9 +4,9 @@
 // a hybrid level's step, and the steps that initialize and regrid a level
 //  reuses: doc/solver/hybrid/advance.md
 
+#include "plamn/core/data/electrons/electrons.hpp"
 #include "plamn/core/data/field/field_algorithm.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
@@ -26,7 +26,6 @@
 
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
-#include "damn/core/exec/kernels.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -39,7 +38,6 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
-#include <utility>
 
 namespace plamn::solver::hybrid
 {
@@ -61,28 +59,17 @@ namespace detail
             core::HybridAmpereTransformer{}, level,
             [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
     }
-    // the electrons' Ve per patch, one launch for the level on unified memory (their Pe: the
+    // the electrons' Ve on every tile of the level, from its sets' layouts (their Pe: the
     //  model's closure, pressure_level)
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::tiles_fields(opts.layout_mode))
     void electrons_level(auto& level)
     {
-        auto const item_of
-            = [](auto& patch) { return patch.electrons().make_velocity_item(patch.layout); };
-        using Patch_t = HybridModel<opts>::Patch_t;
-        using Item_t  = decltype(item_of(std::declval<Patch_t&>()));
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) { items.push_back(item_of(patch)); });
-        std::decay_t<decltype(std::declval<Patch_t&>().electrons())>::run_velocity_gpu(items);
-    }
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU
-                 or core::tiles_fields(opts.layout_mode))
-    void electrons_level(auto& level)
-    {
-        level.per_patch_threaded([&](auto& patch) { patch.electrons().update(patch.layout); });
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::ElectronVelocityTransformer{}, level, [](auto& patch) {
+                auto& electrons = patch.electrons();
+                return std::tie(electrons.density(), patch.J, patch.ions.chargeFlux(),
+                                electrons.velocity());
+            });
     }
 
     // Bnew = B - dt curl E on every tile of the level, from its sets' layouts

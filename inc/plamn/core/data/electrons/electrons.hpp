@@ -3,21 +3,14 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/detail/detail.hpp"
-#include "plamn/core/data/grid/grid_tiles.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_velocity_gpu)
 
 #include <array>
-#include <cstddef>
-#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 
@@ -33,6 +26,40 @@ struct VelocityItem
     VecFieldJ_t J;
     VecField_t F, Ve;
     std::array<Box_t, 3> boxes;
+};
+
+// Ve = (sum_s q_s F_s - J) / Ne, Ne the total ion charge density, on Ne's domain box: a field
+//  transformer (core/numerics/field_transform.hpp; a level's: models/level_transform.hpp). The
+//  ion bulk velocity is mass weighted and cannot be used here (the multi species momentum fix)
+struct ElectronVelocityTransformer
+{
+    static auto item(auto const& layout, auto const& Ne, auto const& J, auto const& F,
+                     auto const& Ve)
+    {
+        auto const box = domain_box(layout, Ne);
+        return VelocityItem<std::decay_t<decltype(Ne)>, std::decay_t<decltype(J)>,
+                            std::decay_t<decltype(Ve)>, std::decay_t<decltype(box)>>{
+            Ne, J, F, Ve, {box, box, box}};
+    }
+
+    static void kernel(auto&& run)
+    {
+        using S = HybridQuantity::Scalar;
+        run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
+            if (c == 0)
+                it.Ve(Component::X)(ijk)
+                    = (it.F(Component::X)(ijk) - project<S::Jx, S::Vx>(it.J(Component::X), ijk))
+                      / it.Ne(ijk);
+            else if (c == 1)
+                it.Ve(Component::Y)(ijk)
+                    = (it.F(Component::Y)(ijk) - project<S::Jy, S::Vy>(it.J(Component::Y), ijk))
+                      / it.Ne(ijk);
+            else
+                it.Ve(Component::Z)(ijk)
+                    = (it.F(Component::Z)(ijk) - project<S::Jz, S::Vz>(it.J(Component::Z), ijk))
+                      / it.Ne(ijk);
+        });
+    }
 };
 
 template<typename Ions>
@@ -89,101 +116,6 @@ public:
 
 
     MKN_KUL_FN_SIG_RET VecField& velocity() { return Ve_; }
-
-
-    void computeChargeDensity() {}
-
-
-
-    void static Vxyz(auto const& layout, auto const& Ne, auto&&... args)
-    {
-        // Ve = (sum_s q_s F_s - J) / Ne, with Ne the total ion charge density.
-        // The ion bulk velocity is mass weighted and cannot be used here (the multi species
-        // momentum fix)
-        auto&& [J, F, Ve] = std::forward_as_tuple(args...);
-        auto const& Jx    = J(Component::X);
-        auto const& Jy    = J(Component::Y);
-        auto const& Jz    = J(Component::Z);
-        auto const& Fx    = F(Component::X);
-        auto const& Fy    = F(Component::Y);
-        auto const& Fz    = F(Component::Z);
-        auto& Vex         = Ve(Component::X);
-        auto& Vey         = Ve(Component::Y);
-        auto& Vez         = Ve(Component::Z);
-
-        eval_on_box(Ne, domain_box(layout, Ne), [=] DAMN_ALL(auto const& ijk) mutable {
-            auto const JxOnVx = project<Scalar::Jx, Scalar::Vx>(Jx, ijk);
-            auto const JyOnVy = project<Scalar::Jy, Scalar::Vy>(Jy, ijk);
-            auto const JzOnVz = project<Scalar::Jz, Scalar::Vz>(Jz, ijk);
-
-            Vex(ijk) = (Fx(ijk) - JxOnVx) / Ne(ijk);
-            Vey(ijk) = (Fy(ijk) - JyOnVy) / Ne(ijk);
-            Vez(ijk) = (Fz(ijk) - JzOnVz) / Ne(ijk);
-        });
-    }
-
-    void computeBulkVelocity(Layout const& layout)
-    {
-        check_field(ions_.chargeDensity(), layout);
-        check_tensor_field(ions_.chargeFlux(), layout);
-        check_tensor_field(J_, layout);
-
-        if constexpr (is_field_tile_set_v<Field>)
-            core::tile_exec_with_layout([&](auto&&... args) { Vxyz(args...); },
-                                        ions_.chargeDensity(), J_, ions_.chargeFlux(), Ve_);
-        else
-            Vxyz(layout, ions_.chargeDensity(), J_, ions_.chargeFlux(), Ve_);
-
-        check_tensor_field(Ve_, layout);
-    }
-
-    // GPU_UNIFIED, an item per untiled patch collected across a level (run_velocity_gpu: one
-    //  launch): the patch's views, the charge density's domain box for each Ve component
-    MKN_KUL_FN_SIG_RET auto make_velocity_item(Layout const& layout)
-    {
-        auto const Ne  = untiled_view(ions_.chargeDensity());
-        auto const box = domain_box(layout, ions_.chargeDensity());
-        return VelocityItem<decltype(Ne), decltype(untiled_view(J_)), decltype(untiled_view(Ve_)),
-                            std::decay_t<decltype(box)>>{Ne,
-                                                         untiled_view(J_),
-                                                         untiled_view(ions_.chargeFlux()),
-                                                         untiled_view(Ve_),
-                                                         {box, box, box}};
-    }
-
-    // Vxyz's Ve for every item on the device, one launch (damn's region chunks)
-    static void run_velocity_gpu([[maybe_unused]] auto& items)
-    {
-#if DAMN_HAVE_GPU
-        damn::core::run_region_chunks(items, [] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
-            if (c == 0)
-                it.Ve(Component::X)(ijk)
-                    = (it.F(Component::X)(ijk)
-                       - project<Scalar::Jx, Scalar::Vx>(it.J(Component::X), ijk))
-                      / it.Ne(ijk);
-            else if (c == 1)
-                it.Ve(Component::Y)(ijk)
-                    = (it.F(Component::Y)(ijk)
-                       - project<Scalar::Jy, Scalar::Vy>(it.J(Component::Y), ijk))
-                      / it.Ne(ijk);
-            else
-                it.Ve(Component::Z)(ijk)
-                    = (it.F(Component::Z)(ijk)
-                       - project<Scalar::Jz, Scalar::Vz>(it.J(Component::Z), ijk))
-                      / it.Ne(ijk);
-        });
-#else
-        throw std::runtime_error("electrons: run_velocity_gpu needs a GPU build");
-#endif
-    }
-
-    void computeBulkVelocity(std::size_t const tile_idx)
-        requires(is_field_tile_set_v<Field>)
-    {
-        core::tile_exec_with_layout_at(
-            tile_idx, [&](auto&&... args) { Vxyz(args...); }, ions_.chargeDensity(), J_,
-            ions_.chargeFlux(), Ve_);
-    }
 
 
     auto& getIons() const { return ions_; }
@@ -250,16 +182,6 @@ public:
 
 
 
-    void computeChargeDensity() { fluxComput_.computeChargeDensity(); }
-    MKN_KUL_FN_SIG_RET auto make_velocity_item(auto const& layout)
-    {
-        return fluxComput_.make_velocity_item(layout);
-    }
-    void computeBulkVelocity(auto const& layout_or_tile_idx)
-    {
-        fluxComput_.computeBulkVelocity(layout_or_tile_idx);
-    }
-
 private:
     FluxComputer fluxComput_;
     Field Pe_;
@@ -281,26 +203,8 @@ public:
     }
 
 
-    // Ve; Pe is the model's closure's, for a whole level (solver/hybrid/electron/closures.hpp)
-    void update(Layout const& layout) { update_(layout); }
-    // update_velocity's Ve for a level at once (GPU_UNIFIED, untiled): an item per patch, one
-    //  launch for the items (run_velocity_gpu)
-    MKN_KUL_FN_SIG_RET auto make_velocity_item(Layout const& layout)
-    {
-        return momentModel_.make_velocity_item(layout);
-    }
-    static void run_velocity_gpu(auto& items)
-    {
-        StandardHybridElectronFluxComputer<Ions>::run_velocity_gpu(items);
-    }
-
-    // one tile's worth of work, tiles can be updated concurrently
-    void update(std::size_t const tile_idx)
-        requires(is_field_tile_set_v<Field>)
-    {
-        update_(tile_idx);
-    }
-
+    // Ve: ElectronVelocityTransformer, Pe: the model's closure, for a whole level
+    //  (solver/hybrid/advance.hpp, solver/hybrid/electron/closures.hpp)
 
     //-------------------------------------------------------------------------
     //                  start the ResourcesUser interface
@@ -339,15 +243,6 @@ public:
     MKN_KUL_FN_SIG_RET Field& pressure() { return momentModel_.pressure(); }
 
 private:
-    void update_(auto const& layout_or_tile_idx)
-    {
-        if (!isUsable())
-            throw std::runtime_error("Error - Electron is not usable");
-
-        momentModel_.computeChargeDensity();
-        momentModel_.computeBulkVelocity(layout_or_tile_idx);
-    }
-
     ElectronMomentModel<Ions> momentModel_;
 };
 
