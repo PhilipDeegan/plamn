@@ -1,5 +1,5 @@
 # commits git blame skips (git config blame.ignoreRevsFile .git-blame-ignore-revs; GitHub reads
 #  it as is): formatting only
 
-# clang-format: every C++ file
-06712a60afc8b4782ca1e05bc7b352d027641666
+# clang-format: every C++ file (#179)
+4507020bcbb456d1967e51feb94b74026ea32c8b
