@@ -21,6 +21,7 @@
 #include <span>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace damn::amr
 {
@@ -215,6 +216,7 @@ struct ParticleSplitter
     int stencil = (splitBoxGrowth<Splitter>() + 1) / 2;
     Splitter split{};
 
+    // one at a time
     template<typename Particles, std::uint32_t gw, typename Particle>
     void operator()(ParticleResource<Particles, gw>& dst,
                     damn::core::Box<int, Particles::dimension> const&,
@@ -222,7 +224,34 @@ struct ParticleSplitter
                     std::span<Particle const> const coarse,
                     damn::core::Point<int, Particles::dimension> const& shift) const
     {
-        auto constexpr dim = Particles::dimension;
+        for_each_child_(box, coarse, shift, [&](auto const& child) {
+            dst.particles->emplace_back(child);
+        });
+    }
+
+    // chunked arrays: the children expected per cell, room reserved once, then appended (one at
+    //  a time would reserve per child, a walk over every cell each: refined levels start without
+    //  gaps)
+    template<typename Particles, std::uint32_t gw, typename Particle>
+        requires requires(Particles& ps, std::vector<Particle> const& all) { ps.append_all(all); }
+    void operator()(ParticleResource<Particles, gw>& dst,
+                    damn::core::Box<int, Particles::dimension> const&,
+                    damn::core::Box<int, Particles::dimension> const& box,
+                    std::span<Particle const> const coarse,
+                    damn::core::Point<int, Particles::dimension> const& shift) const
+    {
+        static thread_local std::vector<Particle> children; // reused: no allocation once warm
+        children.clear();
+        for_each_child_(box, coarse, shift, [&](auto const& child) { children.push_back(child); });
+        dst.particles->append_all(children);
+    }
+
+private:
+    // fn(child) for each child of the coarse particles (shifted) in box
+    template<std::size_t dim, typename Particle>
+    void for_each_child_(damn::core::Box<int, dim> const& box, std::span<Particle const> const coarse,
+                         damn::core::Point<int, dim> const& shift, auto&& fn) const
+    {
         struct Buffer // AoS, for the split patterns
         {
             std::array<Particle, Splitter::nbRefinedPart> particles{};
@@ -237,7 +266,7 @@ struct ParticleSplitter
             split(to_fine_grid(parent), parent, children);
             for (auto const& child : children.particles)
                 if (damn::core::isIn(damn::core::Point<int, dim>{child.iCell()}, box))
-                    dst.particles->emplace_back(child);
+                    fn(child);
         }
     }
 };
