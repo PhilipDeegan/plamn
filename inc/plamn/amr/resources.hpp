@@ -277,8 +277,7 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
         { // into their chunks' gaps, one at a time: a particle from each component's stream;
           //  those whose chunk is full after, room reserved once (one by one: a walk over every
           //  cell each)
-            static thread_local std::vector<typename Particles::value_type> full;
-            full.clear();
+            damn::core::ScratchVector<typename Particles::value_type> full; // the thread's, reused
             auto constexpr dim      = Particles::dimension;
             std::byte const* weight = at;
             std::byte const* icell  = weight + n * sizeof(double);
@@ -300,7 +299,7 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
                 if (!particles.insert(p))
                     full.push_back(p);
             }
-            particles.append_all(full); // the chunks without room: reserved once for all
+            particles.append_all(*full); // the chunks without room: reserved once for all
             at = v + n * 3 * sizeof(double);
             return;
         }
@@ -331,8 +330,7 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
     if constexpr (Particles::layout_mode == core::LayoutMode::SoAChunked)
         if (!same and dst.particles->sorted() and dst.particles->has_slack())
         { // into their chunks' gaps; those whose chunk is full after, room reserved once
-            static thread_local std::vector<typename Particles::value_type> full;
-            full.clear();
+            damn::core::ScratchVector<typename Particles::value_type> full; // the thread's, reused
             detail::for_each_selected(
                 *src.particles, box, shift, [&](std::size_t const start, std::size_t const size) {
                     for (std::size_t i = start; i < start + size; ++i)
@@ -344,7 +342,7 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
                             full.push_back(p);
                     }
                 });
-            dst.particles->append_all(full);
+            dst.particles->append_all(*full);
             return;
         }
     auto const n = detail::count_selected(*src.particles, box, shift);

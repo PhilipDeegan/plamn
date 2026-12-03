@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <tuple>
@@ -329,6 +330,8 @@ public:
     // particles whole (their cells known): expected, reserved once, appended
     void append_all(auto const& particles)
     {
+        if (std::empty(particles)) // reserve_arrivals would still walk every cell
+            return;
         for (auto const& p : particles)
             expect_arrival(p.iCell());
         reserve_arrivals();
