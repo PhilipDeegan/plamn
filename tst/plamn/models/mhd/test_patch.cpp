@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -116,6 +117,62 @@ TEST(MHDPatch, underHybridHoldsEOldLast)
         FAIL() << "no coupling storage under a hybrid level";
     else
         EXPECT_EQ(under->E_old.grids[1].data()[0], 2.5);
+}
+
+TEST(MHDPatch, patchesMadeApartSettledInTheLevelsSetsTheirViewsRebound)
+{
+    using Binding  = Patch_t::Binding;
+    auto const box = [](int const x0, int const n) {
+        return ::TestLayout<Layout_t>{damn::core::Box<int, 2>{{x0, 0}, {x0 + n - 1, n - 1}}};
+    };
+    // every value of every grid of the patch: as is (fill), or checked
+    auto const value = [](std::size_t const p, std::size_t const k) { return p * 1e3 + k; };
+    auto const fill  = [&](Patch_t& patch, std::size_t const p) {
+        std::size_t k = 0;
+        patch.for_each_grid([&](auto& g) { g.fill(value(p, k++)); });
+    };
+    auto const check = [&](Patch_t& patch, std::size_t const p) {
+        std::size_t k = 0;
+        patch.for_each_grid([&](auto& g) {
+            auto const v = value(p, k++);
+            EXPECT_TRUE(std::all_of(g.data(), g.data() + g.size(), [&](auto x) { return x == v; }))
+                << g.name();
+        });
+    };
+
+    std::vector const layouts{box(0, 8), box(8, 8), box(16, 8), box(24, 8)};
+    auto const sets = Patch_t::make_sets(1, std::vector<Layout_t>(layouts.begin(), layouts.end()));
+    std::vector<std::unique_ptr<Patch_t>> patches;
+    for (std::size_t i = 0; i < layouts.size(); ++i)
+    {
+        patches.push_back(std::make_unique<Patch_t>(layouts[i], 1, false, Binding{sets, i}));
+        fill(*patches.back(), i);
+    }
+
+    // a regrid: 0 and 2 dropped, a patch larger than either's space made apart, so the level
+    //  packed when it is taken in
+    patches.erase(patches.begin() + 2);
+    patches.erase(patches.begin());
+    auto const apart = Patch_t::make_sets(1, std::vector<Layout_t>{box(32, 11)});
+    patches.push_back(std::make_unique<Patch_t>(box(32, 11), 1, false, Binding{apart, 0}));
+    fill(*patches.back(), 9);
+    auto const* moved = patches[1]->states[0].rho.data();
+
+    Patch_t::Storage::settle(patches, sets);
+    for (auto const& patch : patches)
+        EXPECT_EQ(patch->binding_.sets, sets);
+    EXPECT_NE(patches[1]->states[0].rho.data(), moved); // packed down
+    for (auto const& [i, p] : {std::pair{0, 1}, {1, 3}, {2, 9}})
+    {
+        auto& patch = *patches[i];
+        check(patch, p);
+        EXPECT_EQ(patch.states[0].rho.data(), sets->slice("rho", patch.binding_.index).data);
+        for (std::size_t c = 0; c < 3; ++c) // the views over their grids
+        {
+            EXPECT_EQ(patch.states[0].B[c].data(), patch.states[0].B.grids[c].data());
+            EXPECT_EQ(patch.E[c].data(), patch.E.grids[c].data());
+        }
+    }
 }
 
 } // namespace plamn::models

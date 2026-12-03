@@ -63,6 +63,10 @@ struct MHDPatch
                     patch.store_(Super::componentNames()[1], component_qty_(1)),
                     patch.store_(Super::componentNames()[2], component_qty_(2))}
         {
+            bind();
+        }
+        void bind()
+        {
             for (std::size_t i = 0; i < 3; ++i)
                 (*this)[i].setBuffer(&grids[i]);
         }
@@ -148,6 +152,14 @@ struct MHDPatch
                 for_each_state_grid(*u, nan);
             for_each_state_grid(old, nan);
         }
+    }
+
+    // its storage over its slices where its sets lay them out now, its views over its storage:
+    //  after the sets moved its values (LevelSets::take packing), before it is used
+    void bind()
+    {
+        for_each_grid([&](Storage_t& g) { Storage::restore(g, binding_, layout, g.name()); });
+        for_each_vector_([](VecField& v) { v.bind(); });
     }
 
     MHDPatch(MHDPatch const&)            = delete;
@@ -273,6 +285,29 @@ struct MHDPatch
     std::vector<Storage_t*> grid_table_;
 
 private:
+    // fn(vector) for every vector field of the patch
+    void for_each_vector_(auto&& fn)
+    {
+        for (auto* u : {&old})
+            fn(u->rhoV), fn(u->B), fn(u->V);
+        for (auto& u : states.data)
+            fn(u->rhoV), fn(u->B), fn(u->V);
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_diss})
+            fn(*v);
+        for (auto* faces : {&fluxes, &butcher, &flux_sum})
+            for (auto& f : *faces)
+                fn(f.F_rhoV);
+        for (auto& c : ct)
+            fn(c.vt);
+        if constexpr (hall)
+            for (auto& h : hall_ct)
+                fn(h.jt);
+        for (auto* v : {&external_B, &external_dBdt})
+            if (*v)
+                fn(**v);
+        for_each_coupling_vector(*this, fn);
+    }
+
     Fluxes_t fluxes_(std::string const& d, S const sf, V const vf)
     {
         return Fluxes_t{store_("F_rho_" + d, sf), VecField{*this, "F_rhoV_" + d, vf},
