@@ -15,12 +15,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 namespace plamn::models
 {
 namespace
 {
+    // the tiles these tests expect (a 64 cell patch more than one), whatever the environment
+    bool const premain = [] {
+        setenv("DAMN_TILING_MAX_TILE_SIZE", "10", 1);
+        return true;
+    }();
+
     std::uint32_t constexpr gw = 2;
 
     template<std::size_t dim>
