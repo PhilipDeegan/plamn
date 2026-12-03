@@ -4,7 +4,6 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
@@ -14,10 +13,8 @@
 #include "mkn/kul/for.hpp"
 // #include "particle_initializers/particle_initializer_factory.hpp"
 
-#include <cassert>
 #include <cstddef>
 #include <format>
-#include <functional>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>

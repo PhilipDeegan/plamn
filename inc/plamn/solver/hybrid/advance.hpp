@@ -26,7 +26,6 @@
 
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
-#include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -41,7 +40,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace plamn::solver::hybrid
 {

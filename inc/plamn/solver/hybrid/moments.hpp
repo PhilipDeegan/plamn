@@ -5,12 +5,14 @@
 
 #include "plamn/core/data/field/level_fields.hpp"
 
-#include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include <array>
+#include "phlop/timing/scope.hpp"
+
 #include <cstddef>
+#include <memory>
 #include <tuple>
 
 namespace plamn::solver::hybrid

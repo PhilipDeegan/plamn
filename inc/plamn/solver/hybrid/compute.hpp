@@ -9,10 +9,14 @@
 #include "damn/amr/copy.hpp"
 #include "damn/core/logger.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "phlop/timing/scope.hpp"
+
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace plamn::solver::hybrid
