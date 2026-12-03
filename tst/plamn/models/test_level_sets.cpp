@@ -75,7 +75,7 @@ namespace
                 {
                     auto const s = sets.slice(field.name, a);
                     EXPECT_EQ(s.size, values(layout_of(a), field.qty)) << field.name << " " << a;
-                    EXPECT_EQ(s.data, region.data + sets.start(a, c));
+                    EXPECT_EQ(s.data, region.data + sets.layout(c).offset(0, sets.node(a, c)));
                     EXPECT_TRUE(aligned(s.data));
                     EXPECT_LE(s.data + s.size, region.data + region.size);
                     for (auto const b : slots)
@@ -284,7 +284,7 @@ TEST(LevelSets, a_model_s_sets_by_field_name)
     EXPECT_THROW((Sets{{em(), em()}}), std::runtime_error);
 }
 
-TEST(LevelSets, tiled_each_tile_s_start_in_every_field_of_its_centering)
+TEST(LevelSets, tiled_each_tile_a_span_of_its_patch_s)
 {
     auto constexpr tiled
         = SimOpts{.dimension = 2, .interp_order = 1, .layout_mode = core::LayoutMode::AoSCMTS};
@@ -305,13 +305,24 @@ TEST(LevelSets, tiled_each_tile_s_start_in_every_field_of_its_centering)
             auto const region = sets.region(field.name);
             auto const slice  = sets.slice(field.name, p);
             EXPECT_EQ(slice.size, Grid_t::values(layouts[p], field.qty)); // its tile set's
-            EXPECT_EQ(sets.start(p, 0, c), sets.start(p, c));
-            for (std::size_t t = 1; t < sets.tiles(p).size(); ++t)
+            // each tile its values (ghosts, primal nodes), aligned, after the one before, the
+            //  first where the patch starts
+            auto const spans = sets.spans(field.name);
+            auto const node  = sets.node(p, c);
+            EXPECT_EQ(spans.at(node, 0).data(), slice.data);
+            double const* end = slice.data;
+            for (std::size_t t = 0; t < sets.tiles(p).size(); ++t)
             {
-                EXPECT_GT(sets.start(p, t, c), sets.start(p, t - 1, c));
-                EXPECT_TRUE(aligned(region.data + sets.start(p, t, c)));
-                EXPECT_LT(region.data + sets.start(p, t, c), slice.data + slice.size);
+                auto const tile = spans.at(node, t);
+                EXPECT_EQ(tile.size(),
+                          tile_shape(sets.tiles(p)[t], c, TiledLayout::ghost_width, TilePadding{})
+                              .values());
+                EXPECT_TRUE(aligned(tile.data()));
+                EXPECT_GE(tile.data(), end);
+                end = tile.data() + tile.size();
+                EXPECT_LE(end, slice.data + slice.size);
             }
+            EXPECT_GE(slice.data, region.data);
         }
     }
 }

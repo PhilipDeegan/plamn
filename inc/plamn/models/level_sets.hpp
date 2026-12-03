@@ -1,33 +1,38 @@
 #ifndef PLAMN_MODELS_LEVEL_SETS_HPP
 #define PLAMN_MODELS_LEVEL_SETS_HPP
 
-// a model's sets on a level: an arena per set, every field's region laid out alike, a patch's
-//  (and each of its tiles') start the same in every field of a centering, whatever its set or
-//  quantity; a model with particles: the level's particle arrays, slot for slot:
-//  doc/models/level_sets.md
+// a model's sets on a level: an arena per set, every field's region laid out as its centering's
+//  layout (a patch an offset and a size, a tiled patch its tiles'), the same in every field of the
+//  centering whatever its set or quantity; a model with particles: the level's particle arrays,
+//  slot for slot: doc/models/level_sets.md
 
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
+
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_tile_set.hpp"
 #include "plamn/models/set_spec.hpp"
+
 #include "damn/core/geometry/box.hpp"
+
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/span.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <tuple>
 
 namespace plamn::models
 {
@@ -62,6 +67,9 @@ public:
     using Tiles     = LevelTileSet<dimension, tiled>;
     using Centering = Tiles::Centering;
     using Box_t     = damn::core::Box<int, dimension>;
+    // a centering's layout: its patches (level 0), each its tiles (level 1; untiled: one)
+    using SpanLayout = mkn::kul::NestedSpanLayout<2>;
+    using Spans      = mkn::kul::NestedSpanSet<double, 2>;
 
     static constexpr std::size_t n_centerings = Tiles::n_centerings;
 
@@ -95,17 +103,16 @@ public:
     template<typename Layout>
     void layout(std::vector<Layout> const& layouts)
     {
-        auto const tiles = tiles_(layouts);
-        slots_.assign(layouts.size(), Slot{});
-        std::array<std::size_t, n_centerings> at{};
-        for (std::size_t p = 0; p < layouts.size(); ++p)
-        {
-            set_(slots_[p], tiles, p);
-            for (std::size_t c = 0; c < n_centerings; ++c)
-                slots_[p].start[c] = at[c], at[c] += slots_[p].extent[c];
-        }
-        reserve_(*std::ranges::max_element(at));
-        particles_.resize(slots_.size());
+        auto const patches = patches_(layouts);
+        boxes_.assign(layouts.size(), {});
+        for (auto& laid : laid_)
+            laid.entries.clear();
+        for (std::size_t p = 0; p < patches.size(); ++p)
+            add_(p, patches[p]);
+        for (std::size_t c = 0; c < n_centerings; ++c)
+            build_(c);
+        reserve_(extent_());
+        particles_.resize(slots());
     }
 
     // more patches (a regrid's new ones) in the free space of every set, the patches there
@@ -113,69 +120,80 @@ public:
     template<typename Layout>
     std::optional<std::vector<std::size_t>> place(std::vector<Layout> const& layouts)
     {
-        auto const tiles = tiles_(layouts);
-        std::vector<Slot> incoming(layouts.size());
-        for (std::size_t i = 0; i < layouts.size(); ++i)
-            set_(incoming[i], tiles, i);
-        auto const slots = fit_(incoming);
+        auto const slots = fit_(patches_(layouts));
         if (slots)
-            particles_.resize(slots_.size());
+            particles_.resize(this->slots());
         return slots;
     }
 
-    // the slot's slices free again (a patch gone)
+    // the slot's slices free again (a patch gone): free space in every centering's layout
     void free(std::size_t const slot)
     {
-        slots_[slot].live = false;
+        for (std::size_t c = 0; c < n_centerings; ++c)
+            if (centered_[c])
+            {
+                auto& entries = laid_[c].entries;
+                auto const i  = laid_[c].node[slot];
+                entries[i]    = {none, {laid_[c].layout->size(0, i)}};
+                // merged with the free space either side, none at the end
+                auto const lo = i > 0 and entries[i - 1].slot == none ? i - 1 : i;
+                auto hi       = i + 1;
+                while (hi < entries.size() and entries[hi].slot == none)
+                    ++hi;
+                if (hi == entries.size())
+                    entries.erase(entries.begin() + lo, entries.end());
+                else if (hi - lo > 1)
+                {
+                    auto const from = laid_[c].layout->offset(0, lo);
+                    auto const end
+                        = laid_[c].layout->offset(0, hi - 1) + laid_[c].layout->size(0, hi - 1);
+                    entries.erase(entries.begin() + lo + 1, entries.begin() + hi);
+                    entries[lo] = {none, {end - from}};
+                }
+                build_(c);
+            }
+        boxes_[slot].clear();
         particles_.free(slot);
     }
 
     MKN_KUL_FN_SIG_RET bool used(std::size_t const slot) const
     {
-        return slot < slots_.size() and slots_[slot].live;
+        return slot < boxes_.size() and !boxes_[slot].empty();
     }
-    MKN_KUL_FN_SIG_RET std::size_t slots() const { return slots_.size(); }
+    MKN_KUL_FN_SIG_RET std::size_t slots() const { return boxes_.size(); }
 
     // the patches at those slots of other sets of the same specs (a regrid's new patches, laid
     //  out apart) brought in, a move set's values and their particle arrays with them: into the
     //  free space if they all fit, else every set packed (the patches here moved too, the memory
-    //  grown if need be). Their slots here, in order; a patch here keeps its slot, its start may
-    //  change (start())
+    //  grown if need be). Their slots here, in order; a patch here keeps its slot, its offsets
+    //  may change
     std::vector<std::size_t> take(LevelSets& other, std::vector<std::size_t> const& from)
     {
         if (other.specs_.size() != specs_.size())
             throw std::runtime_error("LevelSets::take: other sets");
-        std::vector<Slot> incoming;
+        std::vector<Patch> incoming;
         for (auto const slot : from)
-            incoming.push_back(other.slots_[slot]);
+            incoming.push_back(other.patch_(slot));
 
         std::vector<std::vector<typename Arena::Move>> moves(arenas_.size());
-        auto const move_in = [&](std::size_t const i, Slot const& to) {
+        auto slots = fit_(incoming);
+        if (!slots)
+            slots = pack_(incoming, moves);
+        for (std::size_t i = 0; i < from.size(); ++i)
             for (std::size_t s = 0; s < arenas_.size(); ++s)
                 for (std::size_t f = 0; f < arenas_[s].fields(); ++f)
                 {
-                    auto const c = centering_(s, f);
-                    auto const from
-                        = other.arenas_[s].slice(f, incoming[i].start[c], incoming[i].size[c]);
-                    moves[s].push_back({f, from.data, to.start[c], from.size});
+                    auto const c      = centering_(s, f);
+                    auto const theirs = other.spans_(s, f).at(other.laid_[c].node[from[i]]);
+                    moves[s].push_back({f, theirs.data(),
+                                        laid_[c].layout->offset(0, laid_[c].node[(*slots)[i]]),
+                                        theirs.size()});
                 }
-        };
-
-        auto slots = fit_(incoming);
-        if (slots)
-            for (std::size_t i = 0; i < slots->size(); ++i)
-                move_in(i, slots_[(*slots)[i]]);
-        else
-        {
-            slots = pack_(incoming, moves);
-            for (std::size_t i = 0; i < slots->size(); ++i)
-                move_in(i, slots_[(*slots)[i]]);
-        }
         auto const capacity = std::max(capacity_, extent_());
         for (std::size_t s = 0; s < arenas_.size(); ++s)
             arenas_[s].move(capacity, moves[s]);
         capacity_ = capacity;
-        particles_.resize(slots_.size());
+        particles_.resize(this->slots());
         particles_.take(other.particles_, from, *slots);
         return *slots;
     }
@@ -205,41 +223,47 @@ public:
         return it->second;
     }
 
-    // where the patch at slot starts in any field of centering c, from its region's start; its
-    //  tile t's start
-    MKN_KUL_FN_SIG_RET std::size_t start(std::size_t const slot, Centering const& c) const
+    // field name's values as its centering's layout: spans(name).at(node(slot, c)) the patch at
+    //  slot, .at(node(slot, c), t) its tile t
+    MKN_KUL_FN_SIG_RET Spans spans(std::string const& name)
     {
-        return slots_[slot].start[Tiles::index_of(c)];
+        auto const w = where(name);
+        return spans_(w.set, w.field);
     }
-    MKN_KUL_FN_SIG_RET std::size_t start(std::size_t const slot, std::size_t const tile,
-                                         Centering const& c) const
+    // the patch at slot's node in centering c's layout
+    MKN_KUL_FN_SIG_RET std::size_t node(std::size_t const slot, Centering const& c) const
     {
-        auto const i = Tiles::index_of(c);
-        return slots_[slot].start[i] + slots_[slot].tiles[i][tile];
+        return laid_[Tiles::index_of(c)].node[slot];
+    }
+    // centering c's layout
+    MKN_KUL_FN_SIG_RET SpanLayout const& layout(Centering const& c) const
+    {
+        return *laid_[Tiles::index_of(c)].layout;
     }
     // the patch at slot's tiles (untiled: its box alone)
     MKN_KUL_FN_SIG_RET std::vector<Box_t> const& tiles(std::size_t const slot) const
     {
-        return slots_[slot].boxes;
+        return boxes_[slot];
     }
 
-    // field name's slice on the patch at slot: its tiles' values (a tiled field's, each aligned)
+    // field name's slice on the patch at slot: its tiles' values (a tiled field's, each aligned:
+    //  its tile set's, GridTileSet::values)
     MKN_KUL_FN_SIG_RET Slice slice(std::string const& name, std::size_t const slot)
     {
-        auto const w = where(name);
-        return arenas_[w.set].slice(w.field, slots_[slot].start[w.centering],
-                                    slots_[slot].size[w.centering]);
+        auto const w    = where(name);
+        auto const span = spans_(w.set, w.field).at(laid_[w.centering].node[slot]);
+        return {span.data(), tiled ? aligned_(span.size()) : span.size()};
     }
-    // field name's region as far as the live slots reach (size()): the patches' slices and the
-    //  space between them, laid out as every other field's
+    // field name's region as far as the patches reach (size()): their slices and the space
+    //  between them
     MKN_KUL_FN_SIG_RET Slice region(std::string const& name)
     {
         auto const w = where(name);
         return arenas_[w.set].slice(w.field, 0, size());
     }
 
-    // values per field region: the furthest any live slot reaches (in any centering), and what
-    //  a region holds without growing
+    // values per field region: the furthest any patch reaches (in any centering), and what a
+    //  region holds without growing
     MKN_KUL_FN_SIG_RET std::size_t size() const { return std::min(extent_(), capacity_); }
     MKN_KUL_FN_SIG_RET std::size_t capacity() const { return capacity_; }
 
@@ -256,14 +280,26 @@ public:
 private:
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
 
-    // a patch's place, per centering: its start in every field's region, its values (size), the
-    //  values it takes there (extent, aligned) and its tiles' starts from its own
-    struct Slot
+    // a patch to lay out: its tiles, and per centering its tiles' values (the layout's leaves)
+    struct Patch
     {
-        bool live = false;
-        std::array<std::size_t, n_centerings> start{}, size{}, extent{};
-        std::array<std::vector<std::size_t>, n_centerings> tiles{};
-        std::vector<Box_t> boxes{};
+        std::vector<Box_t> boxes;
+        std::array<std::vector<std::size_t>, n_centerings> leaves{};
+    };
+    // a node of a centering's layout: a patch's (its slot, its tiles' values) or free space (slot
+    //  none, one leaf)
+    struct Entry
+    {
+        std::size_t slot;
+        std::vector<std::size_t> leaves;
+    };
+    // a centering's layout: its nodes in memory order, each slot's node
+    struct Laid
+    {
+        std::vector<Entry> entries;
+        std::shared_ptr<SpanLayout const> layout = std::make_shared<SpanLayout const>(
+            std::array<std::vector<std::size_t>, 1>{}, std::vector<std::size_t>{}, Arena::align);
+        std::vector<std::size_t> node;
     };
 
     static std::size_t aligned_(std::size_t const n)
@@ -271,34 +307,71 @@ private:
         return (n + Arena::align - 1) / Arena::align * Arena::align;
     }
 
+    // the layouts' patches, their tiles (damn's tiler: LevelTileSet) and their tiles' values per
+    //  centering
     template<typename Layout>
-    static Tiles tiles_(std::vector<Layout> const& layouts)
+    std::vector<Patch> patches_(std::vector<Layout> const& layouts) const
     {
         std::vector<Box_t> boxes;
         for (auto const& l : layouts)
             boxes.push_back(l.cells);
-        return Tiles{boxes, Layout::ghost_width};
+        Tiles const tiles{boxes, Layout::ghost_width};
+        std::vector<Patch> patches(layouts.size());
+        for (std::size_t p = 0; p < layouts.size(); ++p)
+        {
+            auto const t = tiles.tiles(p);
+            patches[p].boxes.assign(t.begin(), t.end());
+            for (std::size_t c = 0; c < n_centerings; ++c)
+                if (centered_[c])
+                    for (std::size_t i = 0; i < t.size(); ++i)
+                        patches[p].leaves[c].push_back(
+                            tiles.shape(Tiles::centering_of(c), p, i).values());
+        }
+        return patches;
     }
 
-    // slot as patch p of tiles, the centerings no field has taking nothing; a tiled field's
-    //  size its tiles' each aligned (its tile set's, GridTileSet::values), untiled its values
-    void set_(Slot& slot, Tiles const& tiles, std::size_t const p) const
+    // the patch at slot, as another's to lay out
+    MKN_KUL_FN_SIG_RET Patch patch_(std::size_t const slot) const
     {
-        slot.live        = true;
-        auto const boxes = tiles.tiles(p);
-        slot.boxes.assign(boxes.begin(), boxes.end());
+        Patch patch{boxes_[slot], {}};
         for (std::size_t c = 0; c < n_centerings; ++c)
+            if (centered_[c])
+                patch.leaves[c] = laid_[c].entries[laid_[c].node[slot]].leaves;
+        return patch;
+    }
+
+    // the patch at slot after every node
+    void add_(std::size_t const slot, Patch const& patch)
+    {
+        if (slot >= boxes_.size())
+            boxes_.resize(slot + 1);
+        boxes_[slot] = patch.boxes;
+        for (std::size_t c = 0; c < n_centerings; ++c)
+            if (centered_[c])
+                laid_[c].entries.push_back({slot, patch.leaves[c]});
+    }
+
+    // centering c's layout from its entries
+    void build_(std::size_t const c)
+    {
+        auto& laid = laid_[c];
+        std::array<std::vector<std::size_t>, 1> fanout;
+        std::vector<std::size_t> leaves;
+        laid.node.assign(boxes_.size(), none);
+        for (std::size_t i = 0; i < laid.entries.size(); ++i)
         {
-            if (!centered_[c])
-                continue;
-            auto const centering = Tiles::centering_of(c);
-            auto const offsets   = tiles.offsets(centering, p);
-            slot.tiles[c].assign(offsets.begin(), offsets.end());
-            slot.extent[c] = tiles.slice(centering, p);
-            slot.size[c]   = tiled ? slot.extent[c]
-                                   : offsets[offsets.size() - 1]
-                                         + tiles.shape(centering, p, boxes.size() - 1).values();
+            fanout[0].push_back(laid.entries[i].leaves.size());
+            leaves.insert(leaves.end(), laid.entries[i].leaves.begin(),
+                          laid.entries[i].leaves.end());
+            if (laid.entries[i].slot != none)
+                laid.node[laid.entries[i].slot] = i;
         }
+        laid.layout = std::make_shared<SpanLayout const>(fanout, leaves, Arena::align);
+    }
+
+    MKN_KUL_FN_SIG_RET Spans spans_(std::size_t const s, std::size_t const f)
+    {
+        return {arenas_[s].slice(f, 0, 0).data, laid_[centering_(s, f)].layout};
     }
 
     MKN_KUL_FN_SIG_RET std::size_t centering_(std::size_t const s, std::size_t const f) const
@@ -306,14 +379,12 @@ private:
         return Tiles::index_of(core::centering<dimension>(specs_[s].fields[f].qty));
     }
 
-    // the furthest any live slot reaches
+    // the furthest any centering's layout reaches, aligned
     MKN_KUL_FN_SIG_RET std::size_t extent_() const
     {
         std::size_t end = 0;
-        for (auto const& slot : slots_)
-            if (slot.live)
-                for (std::size_t c = 0; c < n_centerings; ++c)
-                    end = std::max(end, slot.start[c] + slot.extent[c]);
+        for (auto const& laid : laid_)
+            end = std::max(end, aligned_(laid.layout->size()));
         return end;
     }
 
@@ -324,22 +395,40 @@ private:
         capacity_ = std::max(capacity_, capacity);
     }
 
-    // the lowest start in centering c's layout with n values free from it, none if there is none
-    MKN_KUL_FN_SIG_RET std::size_t first_fit_(std::size_t const c, std::size_t const n) const
+    // values leaves take laid from an aligned offset, the padding between them included
+    static std::size_t packed_(std::vector<std::size_t> const& leaves)
     {
-        std::vector<std::pair<std::size_t, std::size_t>> used; // start, extent
-        for (auto const& slot : slots_)
-            if (slot.live)
-                used.emplace_back(slot.start[c], slot.extent[c]);
-        std::ranges::sort(used);
-        std::size_t at = 0;
-        for (auto const& [o, extent] : used)
-        {
-            if (o >= at + n)
-                return at;
-            at = std::max(at, o + extent);
-        }
-        return capacity_ >= at + n ? at : none;
+        std::size_t end = 0;
+        for (std::size_t i = 0; i < leaves.size(); ++i)
+            end = (i ? aligned_(end) : 0) + leaves[i];
+        return end;
+    }
+
+    // leaves in centering c's first free space they fit (a free node, else after the last within
+    //  the capacity), the slot's: false if none, nothing changed. The nodes after keep their
+    //  offsets: what the free node leaves is free space up to the next
+    bool fit_(std::size_t const c, std::size_t const slot, std::vector<std::size_t> const& leaves)
+    {
+        auto& laid      = laid_[c];
+        auto const& lay = *laid.layout;
+        auto const n    = packed_(leaves);
+        for (std::size_t i = 0; i < laid.entries.size(); ++i)
+            if (laid.entries[i].slot == none)
+            {
+                auto const at = lay.offset(0, i), end = at + lay.size(0, i);
+                if (at + n > end)
+                    continue;
+                laid.entries[i] = {slot, leaves};
+                if (auto const rest = aligned_(at + n); rest < end)
+                    laid.entries.insert(laid.entries.begin() + i + 1, {none, {end - rest}});
+                build_(c);
+                return true;
+            }
+        if (aligned_(lay.size()) + n > capacity_)
+            return false;
+        laid.entries.push_back({slot, leaves});
+        build_(c);
+        return true;
     }
 
     // the n lowest slots no patch uses
@@ -354,66 +443,73 @@ private:
 
     // incoming in the free space, first fit per centering: their slots, or none (nothing
     //  placed) if they do not all fit
-    std::optional<std::vector<std::size_t>> fit_(std::vector<Slot> incoming)
+    std::optional<std::vector<std::size_t>> fit_(std::vector<Patch> const& incoming)
     {
-        auto const slots = free_slots_(incoming.size());
-        if (!slots.empty() and slots.back() >= slots_.size())
-            slots_.resize(slots.back() + 1);
+        auto const before = laid_;
+        auto const boxes  = boxes_;
+        auto const slots  = free_slots_(incoming.size());
         for (std::size_t i = 0; i < incoming.size(); ++i)
         {
+            if (slots[i] >= boxes_.size())
+                boxes_.resize(slots[i] + 1);
+            boxes_[slots[i]] = incoming[i].boxes;
             for (std::size_t c = 0; c < n_centerings; ++c)
-                if (incoming[i].start[c] = first_fit_(c, incoming[i].extent[c]);
-                    incoming[i].start[c] == none)
+                if (centered_[c] and !fit_(c, slots[i], incoming[i].leaves[c]))
                 {
-                    for (std::size_t j = 0; j < i; ++j) // undone
-                        slots_[slots[j]].live = false;
+                    laid_  = before;
+                    boxes_ = boxes;
                     return std::nullopt;
                 }
-            slots_[slots[i]] = std::move(incoming[i]);
         }
+        for (std::size_t c = 0; c < n_centerings; ++c)
+            if (centered_[c])
+                build_(c); // every slot's node, the slots grown
         return slots;
     }
 
-    // every live slot packed down (in each centering's order) and the incoming after them: their
-    //  slots; moves: the live slots' values to their new starts
-    std::vector<std::size_t> pack_(std::vector<Slot> incoming,
+    // every patch packed down (in each centering's order) and the incoming after them: their
+    //  slots; moves: the patches' values to their new offsets
+    std::vector<std::size_t> pack_(std::vector<Patch> const& incoming,
                                    std::vector<std::vector<typename Arena::Move>>& moves)
     {
-        std::array<std::size_t, n_centerings> at{};
         for (std::size_t c = 0; c < n_centerings; ++c)
-        {
-            std::vector<std::size_t> order;
-            for (std::size_t s = 0; s < slots_.size(); ++s)
-                if (slots_[s].live)
-                    order.push_back(s);
-            std::ranges::sort(order, {}, [&](auto const s) { return slots_[s].start[c]; });
-            for (auto const s : order)
+            if (centered_[c])
             {
-                auto& slot = slots_[s];
+                auto& laid = laid_[c];
+                std::vector<Entry> entries;
+                std::vector<std::size_t> from; // the kept nodes' old offsets
+                for (std::size_t i = 0; i < laid.entries.size(); ++i)
+                    if (laid.entries[i].slot != none)
+                        entries.push_back(laid.entries[i]), from.push_back(i);
+                auto const old = laid.layout;
+                laid.entries   = std::move(entries);
+                build_(c);
                 for (std::size_t a = 0; a < arenas_.size(); ++a)
                     for (std::size_t f = 0; f < arenas_[a].fields(); ++f)
                         if (centering_(a, f) == c)
-                            moves[a].push_back({f, arenas_[a].slice(f, slot.start[c], 0).data,
-                                                at[c], slot.size[c]});
-                slot.start[c] = at[c];
-                at[c] += slot.extent[c];
+                        {
+                            Spans const was{arenas_[a].slice(f, 0, 0).data, old};
+                            for (std::size_t i = 0; i < from.size(); ++i)
+                            {
+                                auto const span = was.at(from[i]);
+                                moves[a].push_back(
+                                    {f, span.data(), laid.layout->offset(0, i), span.size()});
+                            }
+                        }
             }
-        }
         auto const slots = free_slots_(incoming.size());
-        if (!slots.empty() and slots.back() >= slots_.size())
-            slots_.resize(slots.back() + 1);
         for (std::size_t i = 0; i < incoming.size(); ++i)
-        {
-            for (std::size_t c = 0; c < n_centerings; ++c)
-                incoming[i].start[c] = at[c], at[c] += incoming[i].extent[c];
-            slots_[slots[i]] = std::move(incoming[i]);
-        }
+            add_(slots[i], incoming[i]);
+        for (std::size_t c = 0; c < n_centerings; ++c)
+            if (centered_[c])
+                build_(c);
         return slots;
     }
 
     std::vector<Spec> specs_;
     std::vector<Arena> arenas_;
-    std::vector<Slot> slots_;
+    std::array<Laid, n_centerings> laid_;
+    std::vector<std::vector<Box_t>> boxes_;     // per slot, its tiles: none, no patch there
     std::array<bool, n_centerings> centered_{}; // per centering: a field has it
     std::unordered_map<std::string, Where> where_;
     std::size_t capacity_ = 0; // values per field region, every set's
