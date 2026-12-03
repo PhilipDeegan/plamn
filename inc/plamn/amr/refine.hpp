@@ -224,9 +224,8 @@ struct ParticleSplitter
                     std::span<Particle const> const coarse,
                     damn::core::Point<int, Particles::dimension> const& shift) const
     {
-        for_each_child_(box, coarse, shift, [&](auto const& child) {
-            dst.particles->emplace_back(child);
-        });
+        for_each_child_(box, coarse, shift,
+                        [&](auto const& child) { dst.particles->emplace_back(child); });
     }
 
     // chunked arrays: the children expected per cell, room reserved once, then appended (one at
@@ -249,7 +248,8 @@ struct ParticleSplitter
 private:
     // fn(child) for each child of the coarse particles (shifted) in box
     template<std::size_t dim, typename Particle>
-    void for_each_child_(damn::core::Box<int, dim> const& box, std::span<Particle const> const coarse,
+    void for_each_child_(damn::core::Box<int, dim> const& box,
+                         std::span<Particle const> const coarse,
                          damn::core::Point<int, dim> const& shift, auto&& fn) const
     {
         struct Buffer // AoS, for the split patterns

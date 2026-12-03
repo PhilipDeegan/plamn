@@ -274,7 +274,11 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
         return;
     if constexpr (Particles::layout_mode == core::LayoutMode::SoAChunked)
         if (particles.sorted() and particles.has_slack())
-        { // into their chunks' gaps, one at a time: a particle from each component's stream
+        { // into their chunks' gaps, one at a time: a particle from each component's stream;
+          //  those whose chunk is full after, room reserved once (one by one: a walk over every
+          //  cell each)
+            static thread_local std::vector<typename Particles::value_type> full;
+            full.clear();
             auto constexpr dim      = Particles::dimension;
             std::byte const* weight = at;
             std::byte const* icell  = weight + n * sizeof(double);
@@ -294,8 +298,9 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
                 for (std::size_t d = 0; d < 3; ++d)
                     std::memcpy(&p.v()[d], v + (d * n + k) * sizeof(double), sizeof(double));
                 if (!particles.insert(p))
-                    particles.push_back(p); // a sort after all of them (items_appended)
+                    full.push_back(p);
             }
+            particles.append_all(full); // the chunks without room: reserved once for all
             at = v + n * 3 * sizeof(double);
             return;
         }
@@ -325,7 +330,9 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
     bool const same = static_cast<void const*>(src.particles) == dst.particles;
     if constexpr (Particles::layout_mode == core::LayoutMode::SoAChunked)
         if (!same and dst.particles->sorted() and dst.particles->has_slack())
-        { // into their chunks' gaps
+        { // into their chunks' gaps; those whose chunk is full after, room reserved once
+            static thread_local std::vector<typename Particles::value_type> full;
+            full.clear();
             detail::for_each_selected(
                 *src.particles, box, shift, [&](std::size_t const start, std::size_t const size) {
                     for (std::size_t i = start; i < start + size; ++i)
@@ -334,9 +341,10 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
                         for (std::size_t d = 0; d < Particles::dimension; ++d)
                             p.iCell()[d] += shift[d];
                         if (!dst.particles->insert(p))
-                            dst.particles->push_back(p); // a sort after all (items_appended)
+                            full.push_back(p);
                     }
                 });
+            dst.particles->append_all(full);
             return;
         }
     auto const n = detail::count_selected(*src.particles, box, shift);

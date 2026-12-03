@@ -80,8 +80,9 @@ jobs:
         include-hidden-files: true
         if-no-files-found: ignore
 
-  # test_layouts in 2D and 3D, a runner per dimension (the python job above has 1D's modules):
-  #  AoSMapped, the reference, and the other CPU layouts
+  # test_layouts in 2D and 3D, a runner per dimension and layout (the python job above has 1D's
+  #  modules): AoSMapped, the reference, and one of the other CPU layouts (test_layouts compares
+  #  the modules built)
   layouts:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
@@ -90,6 +91,7 @@ jobs:
       fail-fast: false
       matrix:
         dim: [2, 3]
+        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked]
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
@@ -97,8 +99,8 @@ jobs:
         damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
         mkn: "true"
     - run: >-
-        KLOG=3 ./mkn.py --dim ${{ matrix.dim }} --layout AoSMapped AoSCMTS SoAChunked
-        AoS4SoAChunked --jobs 4 -- -q -x res/mkn/mpi
+        KLOG=3 ./mkn.py --dim ${{ matrix.dim }} --layout AoSMapped ${{ matrix.layout }} --jobs 4
+        -- -q -x res/mkn/mpi
         -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
     - uses: actions/checkout@v4
       with:
