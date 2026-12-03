@@ -13,6 +13,7 @@
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/moments.hpp"
 
 #include "damn/amr/level_map.hpp"
 #include "damn/core/def.hpp"
@@ -93,9 +94,8 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
         });
     }
     // the mass density and bulk velocity from the populations' (stored); the charge density and
-    //  flux as stored (coarsened where a finer level was synchronized): neither is read nor
-    //  written by computeBulkVelocity
-    level.per_patch([](auto& patch) { patch.ions.computeBulkVelocity(); });
+    //  flux as stored (coarsened where a finer level was synchronized)
+    compute_bulk_velocity<opts>(level);
     level.per_patch(
         [&](auto& patch) { core::AmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
     restart_loaded_level(model, level); // the closure's state from what was stored

@@ -207,12 +207,27 @@ public:
         return {memory_.data() + f * capacity_ + offsets_[i], sizes_[i]};
     }
 
-    // field f's whole region (its capacity: the patches' slices and the space between them)
+    // field f's region as far as the live slots reach (size()): the patches' slices and the space
+    //  between them, for operations over the level's values
     MKN_KUL_FN_SIG_RET Slice region(std::size_t const f)
     {
-        return {memory_.data() + f * capacity_, capacity_};
+        return {memory_.data() + f * capacity_, size()};
     }
 
+    // values per field region: the furthest any live slot's slice reaches (in any field), and what
+    //  a region holds without growing
+    MKN_KUL_FN_SIG_RET std::size_t size() const
+    {
+        std::size_t end = 0;
+        for (std::size_t s = 0; s < live_.size(); ++s)
+            if (live_[s])
+                for (std::size_t f = 0; f < n_fields_; ++f)
+                {
+                    auto const i = s * n_fields_ + f;
+                    end          = std::max(end, offsets_[i] + aligned_(sizes_[i]));
+                }
+        return std::min(end, capacity_);
+    }
     MKN_KUL_FN_SIG_RET std::size_t capacity() const { return capacity_; }
     MKN_KUL_FN_SIG_RET std::size_t fields() const { return n_fields_; }
     MKN_KUL_FN_SIG_RET std::size_t patches() const { return std::ranges::count(live_, true); }
