@@ -1,26 +1,35 @@
 # Level sets
 
 `inc/plamn/models/level_sets.hpp`, a model's declarations (`inc/plamn/models/hybrid/sets.hpp`):
-a model's scalar fields in sets. Each set is one allocation per level: for every field of the set
-a region of the level's capacity for its centering, every local patch's slice of it in order.
-The patches' fields are views into those regions. A model with particles (hybrid) has the
-level's particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
+a model's scalar fields in sets. Each set is one allocation per level (`LevelArena`): a region per
+field, every region of the level's capacity. A model with particles (hybrid) has the level's
+particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
+
+Every region is laid out alike. A patch has a slot, and per centering (primal or dual per
+direction: 2^dim of them) one start: where the patch's values begin in every field of that
+centering, whatever its set or quantity (`LevelSets::start(slot, centering)`), its tiles' starts
+from there (`start(slot, tile, centering)`, the tiles' offsets from `LevelTileSet`). A field's
+slice is its region plus its centering's start, so a patch's views can be made from its slot
+alone, and a regrid that moves a patch changes its starts, not anything per field. Fields of one
+centering hold their patches at the same places: a level wide operation over them walks their
+regions together.
 
 ## What a regrid does
 
-A level stays in one allocation per set. A patch has a slot there (its `Binding`'s index): per
-field, a slice of the field's region, the space between slices free. On regrid, per rank:
+A level stays in one allocation per set. A patch has a slot there (its `Binding`'s index), its
+starts per centering, the space between slices free. On regrid, per rank:
 
 1. the kept patches stay where they are (their slices the regrid's sources, as the dropped
    patches' are while it reads them)
-2. the new patches are placed in the free space, first fit per field (`LevelSets::place`): holes
+2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
    of their own (`regrid_make_`)
 3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
    freed, their space free for the next regrid. A patch made apart stays in its sets (the level
    then in more than one, until those patches are dropped): a bound patch's slices do not move,
-   as its views point at their values. Packing a level (`LevelArena::pack`, `LevelSets::take`:
-   values moved with damn's `SpanMoves`) waits on views bound per visit instead of per patch
+   as its views point at their values. Packing a level (`LevelSets::take`: the starts packed per
+   centering, values moved with damn's `SpanMoves`) waits on views bound per visit instead of
+   per patch
 
 Per set, what the regrid does with the values:
 
