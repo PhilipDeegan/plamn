@@ -212,7 +212,7 @@ std::string Simulator<opts>::summary()
     unsigned long long total = 0;
     for (std::size_t ln = 0; ln < levels_.size(); ++ln)
     {
-        auto& l = levels_[ln];
+        auto& l  = levels_[ln];
         auto& ld = data_(ln);
         // patches, cells, patch ghost cells, level ghost cells, particles
         std::array<unsigned long long, 5> mine{}, all{};

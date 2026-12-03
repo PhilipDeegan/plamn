@@ -44,7 +44,7 @@ public:
     auto static constexpr layout_mode  = opts.layout_mode;
     auto static constexpr storage_mode = opts.storage_mode;
     auto static constexpr type_id      = internals::type_id;
-    auto static inline mon = damn::core::MemoryMonitor{std::string{type_id}};
+    auto static inline mon             = damn::core::MemoryMonitor{std::string{type_id}};
 
     std::string static id() { return std::string{type_id}; }
 
@@ -316,7 +316,8 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
                         oss << "particles_domain is not valid: particle outside tile"
                             << " storage_mode=" << static_cast<int>(o.storage_mode)
                             << " tile_box=" << tile << " bix=" << damn::core::Point{bix}
-                            << " local=" << damn::core::Point{local} << " iCell=" << damn::core::Point{p.iCell()};
+                            << " local=" << damn::core::Point{local}
+                            << " iCell=" << damn::core::Point{p.iCell()};
                         throw std::runtime_error(oss.str());
                     }
                     if (not mkn::kul::array_equals(pc.local_cell(p.iCell()), local))
@@ -326,7 +327,8 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
                                "match its per-cell bucket"
                             << " storage_mode=" << static_cast<int>(o.storage_mode)
                             << " tile_box=" << tile << " bix=" << damn::core::Point{bix}
-                            << " local=" << damn::core::Point{local} << " iCell=" << damn::core::Point{p.iCell()};
+                            << " local=" << damn::core::Point{local}
+                            << " iCell=" << damn::core::Point{p.iCell()};
                         throw std::runtime_error(oss.str());
                     }
                 }
@@ -359,7 +361,7 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
 
 template<auto o>
 void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_box,
-                                   auto const& ghost_box)
+                              auto const& ghost_box)
 {
     std::size_t in_ghost_layer = 0, not_in_ghost_layer = 0, outside_gb = 0;
 
@@ -396,7 +398,8 @@ void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_
                         oss << "particles_ghost is not valid: particle inside domain box"
                             << " storage_mode=" << static_cast<int>(o.storage_mode)
                             << " tile_box=" << tile << " bix=" << damn::core::Point{bix}
-                            << " local=" << damn::core::Point{local} << " iCell=" << damn::core::Point{p.iCell()};
+                            << " local=" << damn::core::Point{local}
+                            << " iCell=" << damn::core::Point{p.iCell()};
                         throw std::runtime_error(oss.str());
                     }
                     if (not mkn::kul::array_equals(pc.local_cell(p.iCell()), local))
@@ -406,7 +409,8 @@ void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_
                                "match its per-cell bucket"
                             << " storage_mode=" << static_cast<int>(o.storage_mode)
                             << " tile_box=" << tile << " bix=" << damn::core::Point{bix}
-                            << " local=" << damn::core::Point{local} << " iCell=" << damn::core::Point{p.iCell()};
+                            << " local=" << damn::core::Point{local}
+                            << " iCell=" << damn::core::Point{p.iCell()};
                         throw std::runtime_error(oss.str());
                     }
                 }

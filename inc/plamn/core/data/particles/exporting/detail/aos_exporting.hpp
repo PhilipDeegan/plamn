@@ -273,8 +273,8 @@ void ParticlesExporter<AoSTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
 // GPU: one block per tile that can hold such particles, see TileSetVector::move_if_on_device
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_domain(Dst& dst, Src& src,
-                                                           damn::core::Box<int, dim> const& domain_box)
+void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_domain(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box)
 {
     src.move_if_on_device(dst, detail::tiles_not_inside(src, domain_box, detail::tile_reach(src)),
                           [=] DAMN_ALL(auto const& p) { return isIn(p, domain_box); });
@@ -283,21 +283,19 @@ void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_domain(Dst& dst, Src& src,
 // GPU: the ghost layer is ghost_box minus domain_box, into the dst tile owning each cell
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                                damn::core::Box<int, dim> const& domain_box,
-                                                                damn::core::Box<int, dim> const& ghost_box)
+void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+    damn::core::Box<int, dim> const& ghost_box)
 {
-    src.move_if_on_device(dst, detail::tiles_not_inside(src, domain_box, detail::tile_reach(src)),
-                          [=] DAMN_ALL(auto const& p) {
-                              return isIn(p, ghost_box) and !isIn(p, domain_box);
-                          });
+    src.move_if_on_device(
+        dst, detail::tiles_not_inside(src, domain_box, detail::tile_reach(src)),
+        [=] DAMN_ALL(auto const& p) { return isIn(p, ghost_box) and !isIn(p, domain_box); });
 }
 
 template<>
 template<typename Dst, typename Src, std::size_t dim, typename Boxes>
-void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                                damn::core::Box<int, dim> const& domain_box,
-                                                                Boxes const& ghost_boxes)
+void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box, Boxes const& ghost_boxes)
 {
     for (auto const& gb : ghost_boxes)
         this->move_in_ghost_layer(dst, src, domain_box, gb);
@@ -306,7 +304,8 @@ void ParticlesExporter<AoSTS, GPU_UNIFIED>::move_in_ghost_layer(Dst& dst, Src& s
 
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoS, CPU>::delete_particles_not_in(Src& src,
+                                                          damn::core::Box<int, dim> const& box)
 {
     auto const kept = std::partition(src.begin(), src.end(),
                                      [&](auto const& p) { return isIn(p.iCell(), box); });
@@ -324,7 +323,8 @@ void ParticlesExporter<AoSMapped, CPU>::delete_particles_not_in(Src& src, Boxes 
 
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSMapped, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSMapped, CPU>::delete_particles_not_in(
+    Src& src, damn::core::Box<int, dim> const& box)
 {
     auto range      = damn::core::makeIndexRange(src);
     auto const kept = src.partition(range, [&](auto const& cell) { return isIn(cell, box); });
@@ -401,7 +401,8 @@ void ParticlesExporter<AoSMapped, GPU_UNIFIED>::delete_particles_not_in(Src& /*s
 
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSTS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSTS, CPU>::delete_particles_not_in(Src& src,
+                                                            damn::core::Box<int, dim> const& box)
 {
     auto const ghost_nbr = (src.ghost_box().shape()[0] - src.box().shape()[0]) / 2;
 
@@ -434,7 +435,8 @@ void ParticlesExporter<AoSTS, CPU>::delete_particles_not_in(Src& src, Boxes cons
         if (tile().size() == 0)
             continue;
 
-        if (auto const tile_gbox = damn::core::grow(*tile, ghost_nbr); tile_gbox * src.box() != tile_gbox)
+        if (auto const tile_gbox = damn::core::grow(*tile, ghost_nbr);
+            tile_gbox * src.box() != tile_gbox)
         { // only patch border tiles
             auto const ranges = partition_particles(tile(), boxes);
             auto const resiz
@@ -467,7 +469,8 @@ void ParticlesExporter<AoSTS, CPU>::delete_particles_in(Src& src, Boxes const& b
 // AoSCMTS: one flat cell-mapped array per tile, see TileSetVector::erase_if
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSCMTS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSCMTS, CPU>::delete_particles_not_in(Src& src,
+                                                              damn::core::Box<int, dim> const& box)
 {
     src.erase_if([&](auto const& p) { return !isIn(p.iCell(), box); });
 }
@@ -498,9 +501,9 @@ void ParticlesExporter<AoSCMTS, CPU>::move_in_domain(Dst& dst, Src& src,
 
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                          damn::core::Box<int, dim> const& domain_box,
-                                                          damn::core::Box<int, dim> const& ghost_box)
+void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+    damn::core::Box<int, dim> const& ghost_box)
 {
     auto const ghost_layer_boxes = ghost_box.remove(domain_box);
     src.erase_if([&](auto const& p) { return isIn(p.iCell(), ghost_layer_boxes); },
@@ -510,9 +513,8 @@ void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
 
 template<>
 template<typename Dst, typename Src, std::size_t dim, typename Boxes>
-void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                          damn::core::Box<int, dim> const& domain_box,
-                                                          Boxes const& ghost_boxes)
+void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box, Boxes const& ghost_boxes)
 {
     for (auto const& gb : ghost_boxes)
         this->move_in_ghost_layer(dst, src, domain_box, gb);
@@ -522,8 +524,8 @@ void ParticlesExporter<AoSCMTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
 // GPU: one block per tile reaching outside box, see TileSetVector::erase_if_on_device
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSTS, GPU_UNIFIED>::delete_particles_not_in(Src& src,
-                                                                    damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSTS, GPU_UNIFIED>::delete_particles_not_in(
+    Src& src, damn::core::Box<int, dim> const& box)
 {
     src.erase_if_on_device(detail::tiles_not_inside(src, box, detail::tile_reach(src)),
                            [=] DAMN_ALL(auto const& p) { return !isIn(p, box); });
@@ -575,7 +577,8 @@ void ParticlesExporter<AoSTS, GPU_UNIFIED>::delete_particles_in(Src& src, Boxes 
 
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSPCTS, CPU>::delete_particles_not_in(Src& src, damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSPCTS, CPU>::delete_particles_not_in(Src& src,
+                                                              damn::core::Box<int, dim> const& box)
 {
     for (auto& tile : src())
     {
@@ -683,9 +686,9 @@ void ParticlesExporter<AoSPCTS, CPU>::move_in_domain(Dst& dst, Src& src,
 
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                          damn::core::Box<int, dim> const& domain_box,
-                                                          damn::core::Box<int, dim> const& ghost_box)
+void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+    damn::core::Box<int, dim> const& ghost_box)
 {
     auto const ghost_layer_boxes = ghost_box.remove(domain_box);
 
@@ -718,9 +721,8 @@ void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
 
 template<>
 template<typename Dst, typename Src, std::size_t dim, typename Boxes>
-void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                          damn::core::Box<int, dim> const& domain_box,
-                                                          Boxes const& ghost_boxes)
+void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box, Boxes const& ghost_boxes)
 {
     for (auto const& gb : ghost_boxes)
         this->move_in_ghost_layer(dst, src, domain_box, gb);
@@ -788,7 +790,7 @@ namespace detail::pc_gpu
                     return;
                 auto* dst_tile = dst().at(damn::core::Point<int, dim>{amr});
                 assert(dst_tile);
-                auto& dcps = (*dst_tile)();
+                auto& dcps       = (*dst_tile)();
                 auto& dst_bucket = dcps(dcps.local_cell(amr));
                 jobs.push_back({&cps, &dcps, &bucket, &dst_bucket, bucket.size()});
             });
@@ -867,8 +869,8 @@ namespace detail::pc_gpu
 
 template<>
 template<typename Src, std::size_t dim>
-void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::delete_particles_not_in(Src& src,
-                                                                      damn::core::Box<int, dim> const& box)
+void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::delete_particles_not_in(
+    Src& src, damn::core::Box<int, dim> const& box)
 {
     ParticlesExporter<AoSPCTS, CPU>{}.delete_particles_not_in(src, box);
 }
@@ -889,29 +891,26 @@ void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::delete_particles_in(Src& src, Boxe
 
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_domain(Dst& dst, Src& src,
-                                                             damn::core::Box<int, dim> const& domain_box)
+void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_domain(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box)
 {
-    detail::pc_gpu::move_cells(dst, src,
-                               [&](auto const& amr) { return isIn(amr, domain_box); });
+    detail::pc_gpu::move_cells(dst, src, [&](auto const& amr) { return isIn(amr, domain_box); });
 }
 
 template<>
 template<typename Dst, typename Src, std::size_t dim>
-void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                                  damn::core::Box<int, dim> const& domain_box,
-                                                                  damn::core::Box<int, dim> const& ghost_box)
+void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
+    damn::core::Box<int, dim> const& ghost_box)
 {
-    detail::pc_gpu::move_cells(dst, src, [&](auto const& amr) {
-        return isIn(amr, ghost_box) and !isIn(amr, domain_box);
-    });
+    detail::pc_gpu::move_cells(
+        dst, src, [&](auto const& amr) { return isIn(amr, ghost_box) and !isIn(amr, domain_box); });
 }
 
 template<>
 template<typename Dst, typename Src, std::size_t dim, typename Boxes>
-void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_ghost_layer(Dst& dst, Src& src,
-                                                                  damn::core::Box<int, dim> const& domain_box,
-                                                                  Boxes const& ghost_boxes)
+void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_ghost_layer(
+    Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box, Boxes const& ghost_boxes)
 {
     detail::pc_gpu::move_cells(dst, src, [&](auto const& amr) {
         return isIn(amr, ghost_boxes) and !isIn(amr, domain_box);

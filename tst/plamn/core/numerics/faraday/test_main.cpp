@@ -21,7 +21,6 @@ using namespace plamn::core;
 
 
 
-
 std::vector<double> read(std::string filename)
 {
     std::ifstream readFile(filename);

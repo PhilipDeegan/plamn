@@ -84,8 +84,7 @@ bool consteval self_excluding_constructible()
     bool constexpr base = std::is_constructible_v<Super, Args&&...>;
     if constexpr (std::tuple_size_v<Tup> > 0)
     {
-        bool constexpr isself
-            = std::is_same_v<std::decay_t<std::tuple_element_t<0, Tup>>, This>;
+        bool constexpr isself = std::is_same_v<std::decay_t<std::tuple_element_t<0, Tup>>, This>;
         return !isself and base;
     }
     else
@@ -99,11 +98,11 @@ enum class ParticleType : std::uint16_t { Domain = 0, Ghost, PatchGhost, LevelGh
 
 struct ParticlesOptions
 {
-    std::size_t dim          = 1;
-    LayoutMode layout_mode   = LayoutMode::AoSMapped;
-    StorageMode storage_mode = StorageMode::VECTOR;
+    std::size_t dim                = 1;
+    LayoutMode layout_mode         = LayoutMode::AoSMapped;
+    StorageMode storage_mode       = StorageMode::VECTOR;
     damn::AllocatorMode alloc_mode = damn::AllocatorMode::CPU;
-    bool _const_             = 0; // sometimes needed
+    bool _const_                   = 0; // sometimes needed
 
     auto constexpr with_layout(LayoutMode const lm) const
     {
@@ -176,8 +175,7 @@ auto make_particle_tracker(auto&&... args) DAMN_ALL
 
 
 template<typename R = std::uint32_t, std::size_t dim>
-auto as_local_cell(std::array<int, dim> const& lower,
-                   std::array<int, dim> const& icell) DAMN_ALL
+auto as_local_cell(std::array<int, dim> const& lower, std::array<int, dim> const& icell) DAMN_ALL
 {
     return mkn::kul::array_minus<R>(icell, lower);
 }
@@ -187,7 +185,8 @@ auto as_local_cell(damn::core::Box<int, dim> const& box, std::array<int, dim> co
     return as_local_cell(box.lower.toArray(), icell);
 }
 template<std::size_t dim>
-auto as_local_cell(damn::core::Box<int, dim> const& box, damn::core::Point<int, dim> const& icell) DAMN_ALL
+auto as_local_cell(damn::core::Box<int, dim> const& box,
+                   damn::core::Point<int, dim> const& icell) DAMN_ALL
 {
     return as_local_cell(box.lower.toArray(), icell.toArray());
 }

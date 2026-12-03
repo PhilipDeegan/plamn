@@ -177,7 +177,7 @@ MKN_KUL_FN_SIG_RET constexpr auto amr_to_local(damn::core::Box<int, dim> const& 
                                                std::uint32_t const gw)
 {
     return damn::core::Box<std::uint32_t, dim>{amr_to_local(cells, amr.lower, gw),
-                                   amr_to_local(cells, amr.upper, gw)};
+                                               amr_to_local(cells, amr.upper, gw)};
 }
 
 template<typename T, std::size_t dim>
@@ -198,7 +198,7 @@ MKN_KUL_FN_SIG_RET constexpr auto local_to_amr(damn::core::Box<int, dim> const& 
                                                std::uint32_t const gw)
 {
     return damn::core::Box<int, dim>{local_to_amr(cells, local.lower, gw),
-                         local_to_amr(cells, local.upper, gw)};
+                                     local_to_amr(cells, local.upper, gw)};
 }
 
 

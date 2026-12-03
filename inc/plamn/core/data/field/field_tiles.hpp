@@ -54,8 +54,8 @@ namespace detail
 // Operator{dst}(src) over two equally shaped local boxes, one contiguous span at a time rather
 // than an ndarray lookup per index
 template<typename Operator, typename Dst, typename Src, std::size_t dim>
-void operate_on_spans(Dst& dst, damn::core::Box<std::uint32_t, dim> const& dst_lcl_box, Src const& src,
-                      damn::core::Box<std::uint32_t, dim> const& src_lcl_box)
+void operate_on_spans(Dst& dst, damn::core::Box<std::uint32_t, dim> const& dst_lcl_box,
+                      Src const& src, damn::core::Box<std::uint32_t, dim> const& src_lcl_box)
 {
     using value_type = Dst::value_type;
 
@@ -101,10 +101,11 @@ void operate_on_spans(Dst& dst, damn::core::Box<std::uint32_t, dim> const& dst_l
         }
     }
     else
-        damn::core::for_each_span(dst_lcl_box, src_lcl_box,
-                      [&](auto const& dst_start, auto const& src_start, std::uint32_t const size) {
-                          on_span(&dst(dst_start), &src(src_start), size);
-                      });
+        damn::core::for_each_span(
+            dst_lcl_box, src_lcl_box,
+            [&](auto const& dst_start, auto const& src_start, std::uint32_t const size) {
+                on_span(&dst(dst_start), &src(src_start), size);
+            });
 }
 
 // the device's queued work (FieldTileSet::zero / fill's async fills, a device vector's async
@@ -131,8 +132,8 @@ public:
     auto constexpr static alloc_mode   = Field_t::alloc_mode;
     auto constexpr static is_c_ordered = Field_t::is_c_ordered;
     using Super                        = damn::core::Box<std::int32_t, dimension>;
-    using value_type                 = Field_t;
-    using type                       = Field_t::type;
+    using value_type                   = Field_t;
+    using type                         = Field_t::type;
 
     // trivially copyable: a device vector of tiles regrows on the device, constructing first
     FieldTile() = default;
@@ -242,7 +243,7 @@ public:
     auto constexpr static alloc_mode = Grid_t::alloc_mode;
 
     FieldTileSet(auto physicalQuantity) DAMN_ALL : Super{{}, nullptr, 0, nullptr, {}},
-                                                         qty_{physicalQuantity}
+                                                   qty_{physicalQuantity}
     {
     }
 
@@ -339,7 +340,8 @@ public:
 
     void sync_inner_ghosts()
     {
-        damn::core::visit_tile_neighbours(super(), [](auto& t0, auto& t1) { sync_ghosts_from_(t0, t1); });
+        damn::core::visit_tile_neighbours(super(),
+                                          [](auto& t0, auto& t1) { sync_ghosts_from_(t0, t1); });
     }
 
     // only writes the ghosts of tile `tile_idx` (reading its neighbours' domains), so distinct
@@ -400,7 +402,8 @@ private:
     // as local boxes of t0 (dst) and t1 (src)
     static auto inner_ghost_overlap_(auto const& t0, auto const& t1)
     {
-        using Box_t   = decltype(damn::core::as_unsigned(shift(t0.ghost_box(), t0.ghost_box().lower * -1)));
+        using Box_t
+            = decltype(damn::core::as_unsigned(shift(t0.ghost_box(), t0.ghost_box().lower * -1)));
         using Boxes_t = std::optional<std::pair<Box_t, Box_t>>;
 
         auto const t0_fb = t0.field_box();
@@ -419,8 +422,9 @@ private:
             if (overlap->lower[d] > overlap->upper[d])
                 return Boxes_t{};
 
-        return Boxes_t{std::pair{damn::core::as_unsigned(shift(*overlap, t0.ghost_box().lower * -1)),
-                                 damn::core::as_unsigned(shift(*overlap, t1.ghost_box().lower * -1))}};
+        return Boxes_t{
+            std::pair{damn::core::as_unsigned(shift(*overlap, t0.ghost_box().lower * -1)),
+                      damn::core::as_unsigned(shift(*overlap, t1.ghost_box().lower * -1))}};
     }
 
     physical_quantity_type qty_;
@@ -440,9 +444,8 @@ class FieldTileSet : public basic::FieldTileSet<Layout_t, Grid_t, Field_t>
 public:
     using Super = basic::FieldTileSet<Layout_t, Grid_t, Field_t>;
 
-    FieldTileSet(std::string const& name, auto physicalQuantity) DAMN_ALL
-        : Super{physicalQuantity},
-          name_{name}
+    FieldTileSet(std::string const& name, auto physicalQuantity) DAMN_ALL : Super{physicalQuantity},
+                                                                            name_{name}
     {
     }
 

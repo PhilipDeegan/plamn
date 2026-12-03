@@ -43,7 +43,8 @@ namespace core
 
 
     template<typename ParticleIterator, typename T, std::size_t dim>
-    auto partitionner(ParticleIterator begin, ParticleIterator end, damn::core::Box<T, dim> const& box)
+    auto partitionner(ParticleIterator begin, ParticleIterator end,
+                      damn::core::Box<T, dim> const& box)
     {
         return partitionner(begin, end, box,
                             [&box](auto const& part) { return isIn(cellAsPoint(part), box); });
@@ -51,9 +52,11 @@ namespace core
 
 
     template<typename ParticleIterator, typename T, std::size_t dim, typename Fn>
-    auto partitionner(ParticleIterator begin, ParticleIterator end, damn::core::Box<T, dim> const& box, Fn&& fn)
+    auto partitionner(ParticleIterator begin, ParticleIterator end,
+                      damn::core::Box<T, dim> const& box, Fn&& fn)
     {
-        return damn::core::BoxRange<damn::core::Box<T, dim>, ParticleIterator>{box, begin, std::partition(begin, end, fn)};
+        return damn::core::BoxRange<damn::core::Box<T, dim>, ParticleIterator>{
+            box, begin, std::partition(begin, end, fn)};
     }
 
     template<typename Particles, typename T, std::size_t dim, typename Fn>

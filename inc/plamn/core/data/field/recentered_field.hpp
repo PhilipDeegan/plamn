@@ -123,7 +123,8 @@ public:
         for (std::size_t d = 0; d < dimension; ++d)
             if (source[d] == QtyCentering::dual and destination[d] == QtyCentering::primal)
                 assert(index[d] > 0 and index[d] < field_.shape()[d]);
-        return project<source, destination>(field_, damn::core::Point<std::size_t, dimension>{index});
+        return project<source, destination>(field_,
+                                            damn::core::Point<std::size_t, dimension>{index});
     }
 
 private:

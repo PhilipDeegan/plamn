@@ -11,21 +11,20 @@
 // built from the same headers, the Dict is used in place, the interpreter kept alive meanwhile
 // (its init functions are python callables)
 
-#include <Python.h> // first, as python asks
+#include "plamn/core/data/grid/layout_defs.hpp"
+
+#include "plamn/simulator/simulator.hpp"
 
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/memory/allocators.hpp"
 #include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
-
-#include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/simulator/simulator.hpp"
 
 #include "highfive/H5File.hpp"
 
 #include <gtest/gtest.h>
-#include <mpi.h>
 
+#include <Python.h> // first, as python asks
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -34,6 +33,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <mpi.h>
 #include <numeric>
 #include <stdexcept>
 #include <string>

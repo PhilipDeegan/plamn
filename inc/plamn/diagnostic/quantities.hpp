@@ -28,9 +28,9 @@ hybrid_quantities(std::vector<std::string> const& population_names)
     using Fields   = std::vector<Field const*>;
     auto const vec = [](auto const& vf) { return Fields{&vf[0], &vf[1], &vf[2]}; };
     std::map<std::string, Accessor<View>> q;
-    q["/EM_B"]                = [=](View const& v) { return vec(v.em.B); };
-    q["/EM_E"]                = [=](View const& v) { return vec(v.em.E); };
-    q["/EM_B0"]               = [=](View const& v) {
+    q["/EM_B"]  = [=](View const& v) { return vec(v.em.B); };
+    q["/EM_E"]  = [=](View const& v) { return vec(v.em.E); };
+    q["/EM_B0"] = [=](View const& v) {
         if (!v.external_B)
             throw std::runtime_error("plamn diagnostics: EM_B0 without an external field");
         return vec(*v.external_B);

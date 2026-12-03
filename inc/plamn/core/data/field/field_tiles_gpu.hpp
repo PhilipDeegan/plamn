@@ -60,15 +60,16 @@ void sync_inner_ghosts_on_device(auto& tiled)
     using Launcher = damn::core::gpu::TileLauncher</*sync=*/true>;
 
     auto const& jobs = [&]() -> auto& {
-        auto& first      = [&]() -> auto& {
+        auto& first = [&]() -> auto& {
             if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(tiled)>>)
                 return tiled;
             else
                 return tiled[0];
         }();
-        using View_t     = std::remove_cvref_t<decltype(first()[0]())>;
-        using Box_t      = damn::core::Box<std::uint32_t, std::remove_cvref_t<decltype(first)>::dimension>;
-        using Job_t      = detail::GhostCopyJob<View_t, Box_t>;
+        using View_t = std::remove_cvref_t<decltype(first()[0]())>;
+        using Box_t
+            = damn::core::Box<std::uint32_t, std::remove_cvref_t<decltype(first)>::dimension>;
+        using Job_t = detail::GhostCopyJob<View_t, Box_t>;
 
         static thread_local damn::core::gpu::Vec_t<Job_t> jobs_; // kept between launches
         jobs_.clear();
@@ -85,7 +86,8 @@ void sync_inner_ghosts_on_device(auto& tiled)
     using Job_t = std::remove_cvref_t<decltype(jobs)>::value_type;
     detail::launch_jobs(jobs, [] DAMN_ALL(Job_t job) {
         Launcher::for_each_index(job.dst_box.size(), [&](auto const i) {
-            job.dst(damn::core::point_at(job.dst_box, i)) = job.src(damn::core::point_at(job.src_box, i));
+            job.dst(damn::core::point_at(job.dst_box, i))
+                = job.src(damn::core::point_at(job.src_box, i));
         });
     });
 #else

@@ -18,7 +18,7 @@ namespace core
         // how many particles loadParticles would load on layout's cells, e.g. a patch's load
         //  balancing weight before it is allocated
         MKN_KUL_FN_SIG_RET virtual std::size_t nbrParticles(Layout const& layout) const = 0;
-        virtual ~ParticleInitializer()                                          = default;
+        virtual ~ParticleInitializer()                                                  = default;
     };
 
 } // namespace core

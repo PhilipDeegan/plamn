@@ -24,11 +24,11 @@ template<auto opts>
 struct UsableIonsDefaultTypes
 {
 public:
-    using PLAMN_Types     = plamn::core::PLAMN_Types<opts>;
-    using Hybrid          = PLAMN_Types::Hybrid;
-    using Layout_t        = Hybrid::Layout_t;
+    using PLAMN_Types = plamn::core::PLAMN_Types<opts>;
+    using Hybrid      = PLAMN_Types::Hybrid;
+    using Layout_t    = Hybrid::Layout_t;
     using Particles_t = Hybrid::Particles_t;
-    using Quantity        = HybridQuantity;
+    using Quantity    = HybridQuantity;
 
     auto constexpr static field_opts = TensorFieldOptions<Hybrid>{};
 
@@ -59,12 +59,12 @@ auto inline pop_dict(std::string const& name, std::size_t const ppc = 0)
 template<typename _defaults>
 class UsableIonsPopulation : public _defaults::IonPopulation_t
 {
-    using Quantity        = _defaults::Quantity;
-    using Layout_t        = _defaults::Layout_t;
-    using VecField_t      = _defaults::VecField_t;
-    using TensorField_t   = _defaults::TensorField_t;
-    using Particles_t = _defaults::Particles_t;
-    using Super           = IonPopulation<Particles_t, VecField_t, TensorField_t>;
+    using Quantity      = _defaults::Quantity;
+    using Layout_t      = _defaults::Layout_t;
+    using VecField_t    = _defaults::VecField_t;
+    using TensorField_t = _defaults::TensorField_t;
+    using Particles_t   = _defaults::Particles_t;
+    using Super         = IonPopulation<Particles_t, VecField_t, TensorField_t>;
 
 
 
@@ -128,9 +128,9 @@ public:
 template<typename _defaults>
 class UsableIons : public Ions<typename _defaults::IonPopulation_t, typename _defaults::Layout_t>
 {
-    using Quantity     = _defaults::Quantity;
-    using Layout_t     = _defaults::Layout_t;
-    using Super        = Ions<typename _defaults::IonPopulation_t, Layout_t>;
+    using Quantity = _defaults::Quantity;
+    using Layout_t = _defaults::Layout_t;
+    using Super    = Ions<typename _defaults::IonPopulation_t, Layout_t>;
 
 
 

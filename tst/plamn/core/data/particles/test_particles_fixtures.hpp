@@ -42,11 +42,11 @@ struct UsableParticlesPopulation
     Particles_t levelGhostParticlesNew = domain_particles;
 
     core::ParticlesPack<Particles_t> particles_pack{name,
-                                                        &domain_particles,
-                                                        &patch_ghost_particles,
-                                                        &level_ghost_particles,
-                                                        &levelGhostParticlesOld,
-                                                        &levelGhostParticlesNew};
+                                                    &domain_particles,
+                                                    &patch_ghost_particles,
+                                                    &level_ghost_particles,
+                                                    &levelGhostParticlesOld,
+                                                    &levelGhostParticlesNew};
 };
 
 
