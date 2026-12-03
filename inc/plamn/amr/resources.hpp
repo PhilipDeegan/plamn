@@ -331,17 +331,17 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
         if (!same and dst.particles->sorted() and dst.particles->has_slack())
         { // into their chunks' gaps; those whose chunk is full after, room reserved once
             damn::core::ScratchVector<typename Particles::value_type> full; // the thread's, reused
-            detail::for_each_selected(
-                *src.particles, box, shift, [&](std::size_t const start, std::size_t const size) {
-                    for (std::size_t i = start; i < start + size; ++i)
-                    {
-                        auto p = src.particles->copy(i);
-                        for (std::size_t d = 0; d < Particles::dimension; ++d)
-                            p.iCell()[d] += shift[d];
-                        if (!dst.particles->insert(p))
-                            full.push_back(p);
-                    }
-                });
+            detail::for_each_selected(*src.particles, box, shift,
+                                      [&](std::size_t const start, std::size_t const size) {
+                                          for (std::size_t i = start; i < start + size; ++i)
+                                          {
+                                              auto p = src.particles->copy(i);
+                                              for (std::size_t d = 0; d < Particles::dimension; ++d)
+                                                  p.iCell()[d] += shift[d];
+                                              if (!dst.particles->insert(p))
+                                                  full.push_back(p);
+                                          }
+                                      });
             dst.particles->append_all(*full);
             return;
         }
