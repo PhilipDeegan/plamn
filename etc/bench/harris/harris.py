@@ -6,6 +6,7 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
+                             [--threads N] [--no-timers] [--plamn DIR]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
 """
@@ -209,7 +210,11 @@ def parent(args):
     for code in codes:
         cwd = out / code
         cwd.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, PHARE_SCOPE_TIMING="1", **counters)
+        env = dict(os.environ, **counters)
+        if not args.no_timers:
+            env["PHARE_SCOPE_TIMING"] = "1"
+        if args.threads > 1:  # a pool per thread: a patch each
+            env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         mpi = ["mpirun", "-n", str(args.np), "--bind-to", "core"] if args.np > 1 else []
         cmd = mpi + [sys.executable, str(Path(__file__).resolve()), "--child", code]
@@ -228,6 +233,7 @@ def parent(args):
 
     print(
         f"\nharris {args.ndim}D, {args.steps} coarse step(s), max {args.levels} levels, {args.np} rank(s)"
+        f", {args.threads} thread(s)"
     )
     print(f"{'code':20} {'levels':>6} {'ppc':>4} {'init s':>9} {'step(s) s':>10}  dropped keywords")
     for r in rows:
@@ -239,6 +245,8 @@ def parent(args):
             f"{r['code']:20} {r['levels']:>6} {r['ppc']:>4} {r['init_s']:>9.3f} {r['steps_s']:>10.3f}  "
             f"{' '.join(r['dropped']) or '-'}"
         )
+    if args.no_timers:
+        return 0 if len(rows) == len(codes) else 1
     phlop = f"PYTHONPATH={PLAMN / 'tpp/damn/tpp/phlop'} python3 -m phlop.timing"
     timers = {r["code"]: out / r["code"] / ".phare/timings/rank.0.txt" for r in rows}
     print("\nscope timers (phlop, perf -v: the counts per scope):")
@@ -254,6 +262,7 @@ def parent(args):
 
 
 def main(argv):
+    global PLAMN
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument(
         "--codes", nargs="+", default=CODES, help="PHARE dirs under /mkn/git/phare, or plamn"
@@ -275,8 +284,18 @@ def main(argv):
     p.add_argument(
         "--tiling-gpu", default=str(TILING_GPU), help="checkout holding the harris tests"
     )
+    p.add_argument(
+        "--threads", type=int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS), a thread each"
+    )
+    p.add_argument(
+        "--no-timers",
+        action="store_true",
+        help="no scope timers: plamn runs a level's patches serially while they time",
+    )
+    p.add_argument("--plamn", default=str(PLAMN), help="the plamn checkout run (its plamn package)")
     p.add_argument("--child", dest="code", default=None, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    PLAMN = Path(args.plamn).resolve()
     return child(args) if args.code else parent(args)
 
 
