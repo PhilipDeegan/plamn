@@ -21,7 +21,7 @@ namespace plamn::models
 // the strategies combine: all off is NoPadding (packed)
 struct TilePadding
 {
-    // the tile's first value on a multiple of this many values (AlignedPadding; 1: packed)
+    // the tile's first value on a multiple of this many values (AlignedPadding; 0 or 1: packed)
     std::uint32_t align = 1;
     // dual directions as long as primal ones, but the outermost, which nothing strides over
     //  (YeePadding): every centering's rows and planes the same pitch, so fields of different

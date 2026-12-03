@@ -158,8 +158,9 @@ private:
         std::vector<Box_t>& operator()() { return tiles_; }
     };
 
-    static std::size_t round_up_(std::size_t const n, std::size_t const align)
+    static std::size_t round_up_(std::size_t const n, std::size_t align)
     {
+        align = std::max<std::size_t>(align, 1); // 0 packed, as 1
         return (n + align - 1) / align * align;
     }
 

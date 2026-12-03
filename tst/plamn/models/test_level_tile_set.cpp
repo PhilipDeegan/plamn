@@ -156,6 +156,21 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
         }
 }
 
+TEST(LevelTileSet, align_zero_is_packed)
+{
+    using Set          = LevelTileSet<2, true>;
+    auto const patches = patches_2d();
+    Set const zero{patches, gw, TilePadding{.align = 0}}, one{patches, gw, TilePadding{.align = 1}};
+    for (std::size_t p = 0; p < patches.size(); ++p)
+        for (std::size_t c = 0; c < Set::n_centerings; ++c)
+        {
+            auto const centering = Set::centering_of(c);
+            EXPECT_EQ(zero.slice(centering, p), one.slice(centering, p));
+            for (std::size_t t = 0; t < zero.tiles(p).size(); ++t)
+                EXPECT_EQ(zero.offsets(centering, p)[t], one.offsets(centering, p)[t]);
+        }
+}
+
 TEST(LevelTileSet, no_patches)
 {
     LevelTileSet<1, true> const set{{}, gw};
