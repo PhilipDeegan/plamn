@@ -86,9 +86,12 @@ double Simulator<opts>::level_bound_(std::size_t const ln, Timestepper::CFL cons
                 level = std::min(
                     level, core::whistler_dt(patch.layout, patch.massDensity, patch.emB, cfl.wave));
                 if (cfl.particles > 0) // no domain particle further than cfl * the cell jump
-                    for (auto const& pop : patch.populations)
+                    for (std::size_t pop = 0; pop < patch.populations.size(); ++pop)
                         level = std::min(
-                            level, core::particles_dt(patch.layout.dx, pop->domain, cfl.particles));
+                            level,
+                            core::particles_dt(patch.layout.dx,
+                                               patch.particles(core::ParticleArray::domain, pop),
+                                               cfl.particles));
             });
     });
     return level;

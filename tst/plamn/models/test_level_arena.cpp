@@ -1,5 +1,6 @@
 // a set laid out on a level's patches, one allocation (models/level_arena.hpp)
 
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/plamn_core.hpp"
 
 #include "plamn/models/hybrid/sets.hpp"
@@ -291,6 +292,57 @@ TEST(LevelSets, a_model_s_sets_by_field_name)
     EXPECT_THROW(std::ignore = sets.where("nothing"), std::runtime_error);
     // a field in two sets is refused
     EXPECT_THROW((Sets{{em(), em()}}), std::runtime_error);
+}
+
+TEST(LevelSets, a_level_s_particle_arrays_slot_for_slot)
+{
+    // the level holds the arrays whatever they are: a vector of ints stands for a particle array
+    using Particles = std::vector<int>;
+    using Sets      = LevelSets<damn::AllocatorMode::CPU, core::HybridQuantity::Scalar, Particles>;
+    using core::ParticleArray;
+    auto const values = [](auto const& l, auto q) {
+        return mkn::kul::math::product(alloc_shape(l, q), std::size_t{1});
+    };
+    auto const make = [](std::size_t const slot) {
+        return [slot](ParticleArray const array, std::size_t const pop) {
+            return Particles{static_cast<int>(slot), static_cast<int>(array),
+                             static_cast<int>(pop)};
+        };
+    };
+
+    std::size_t constexpr pops = 2;
+    Sets sets{{em()}, pops}, apart{{em()}, pops};
+    sets.layout(std::vector{layout(0, 0, 10), layout(10, 0, 10), layout(0, 10, 10)});
+    for (std::size_t slot = 0; slot < 3; ++slot)
+        sets.particles().make(slot, make(slot));
+
+    // a view: where its arrays are, not their address, valid as the vectors grow
+    core::PopulationParticles<Particles> const view{&sets.particles(), 1, 1};
+    auto const* data = view(ParticleArray::level_ghost_old).data();
+    sets.free(2); // two smaller patches in its space: slots 2 and a new one
+    auto const placed = sets.place(std::vector{layout(0, 0, 4), layout(0, 0, 4)}, values);
+    ASSERT_TRUE(placed);
+    auto const slots = placed.value_or(std::vector<std::size_t>{});
+    EXPECT_EQ(slots, (std::vector<std::size_t>{2, 3}));
+    EXPECT_EQ(sets.particles().slots(), 4u);
+    EXPECT_FALSE(sets.particles().made(2)); // made by its patch
+    for (auto const slot : slots)
+        sets.particles().make(slot, make(slot));
+    EXPECT_EQ(view(ParticleArray::level_ghost_old), (Particles{1, 3, 1}));
+    EXPECT_EQ(view(ParticleArray::level_ghost_old).data(), data); // the particles did not move
+
+    // a slot freed: its arrays gone
+    sets.free(0);
+    EXPECT_FALSE(sets.particles().made(0));
+    EXPECT_THROW(std::ignore = sets.particles().at(ParticleArray::domain, 0, 0),
+                 std::runtime_error);
+
+    // a patch taken in from sets apart brings its arrays
+    apart.layout(std::vector{layout(0, 0, 8)});
+    apart.particles().make(0, make(7));
+    EXPECT_EQ(sets.take(apart, {0}), std::vector<std::size_t>{0});
+    EXPECT_EQ(sets.particles().at(ParticleArray::patch_ghost, 0, 1), (Particles{7, 1, 1}));
+    EXPECT_FALSE(apart.particles().made(0));
 }
 
 } // namespace plamn::models

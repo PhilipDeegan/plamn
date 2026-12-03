@@ -3,7 +3,8 @@
 `inc/plamn/models/level_sets.hpp`, a model's declarations (`inc/plamn/models/hybrid/sets.hpp`):
 a model's scalar fields in sets. Each set is one allocation per level: for every field of the set
 a region of the level's capacity for its centering, every local patch's slice of it in order.
-The patches' fields are views into those regions.
+The patches' fields are views into those regions. A model with particles (hybrid) has the
+level's particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
 
 ## What a regrid does
 

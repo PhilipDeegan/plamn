@@ -4,6 +4,8 @@
 // damn's particle copies and refines reach a patch's arrays through accessors, not by name,
 //  each array by role (a wrong one does not compile): doc/amr/particle_access.md
 
+#include "plamn/core/data/particles/level_particles.hpp"
+
 #include "plamn/amr/resources.hpp"
 
 #include "damn/amr/copy.hpp"      // IWYU pragma: keep (ResourcePair: a member's element type)
@@ -21,73 +23,68 @@ struct ResourcePair;
 
 namespace plamn::amr
 {
-template<typename Patch>
-using PopulationData_t = Patch::PopulationData;
+using core::ParticleArray;
 
-template<typename Patch>
-using PopulationArray_t = Patch::Particles_t PopulationData_t<Patch>::*;
+template<ParticleArray array>
+concept ParticleSourceArray = array == ParticleArray::domain or array == ParticleArray::patch_ghost;
 
-template<typename Patch, PopulationArray_t<Patch> array>
-concept ParticleSourceArray
-    = array == &PopulationData_t<Patch>::domain or array == &PopulationData_t<Patch>::patch_ghost;
-
-template<typename Patch, PopulationArray_t<Patch> array>
-concept ParticleDestinationArray = array == &PopulationData_t<Patch>::domain
-                                   or array == &PopulationData_t<Patch>::level_ghost_old
-                                   or array == &PopulationData_t<Patch>::level_ghost_new;
+template<ParticleArray array>
+concept ParticleDestinationArray
+    = array == ParticleArray::domain or array == ParticleArray::level_ghost_old
+      or array == ParticleArray::level_ghost_new;
 
 // the resource names of the arrays (for_each_resource's), for damn's plans; none for
 //  level_ghost
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires(array == &PopulationData_t<Patch>::domain)
+template<typename Patch, ParticleArray array>
+    requires(array == ParticleArray::domain)
 std::string array_name(std::string const& pop)
 {
     return pop + "_domain";
 }
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires(array == &PopulationData_t<Patch>::patch_ghost)
+template<typename Patch, ParticleArray array>
+    requires(array == ParticleArray::patch_ghost)
 std::string array_name(std::string const& pop)
 {
     return pop + "_patch_ghost";
 }
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires(array == &PopulationData_t<Patch>::level_ghost_old)
+template<typename Patch, ParticleArray array>
+    requires(array == ParticleArray::level_ghost_old)
 std::string array_name(std::string const& pop)
 {
     return pop + "_level_ghost_old";
 }
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires(array == &PopulationData_t<Patch>::level_ghost_new)
+template<typename Patch, ParticleArray array>
+    requires(array == ParticleArray::level_ghost_new)
 std::string array_name(std::string const& pop)
 {
     return pop + "_level_ghost_new";
 }
 
 // data: a LevelData's patch data (a patch behind a unique_ptr)
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires ParticleSourceArray<Patch, array>
+template<typename Patch, ParticleArray array>
+    requires ParticleSourceArray<array>
 struct ParticleSource
 {
     std::size_t pop;
     auto operator()(auto const& data) const
     {
         return particle_resource<Patch::particle_ghost_width>(
-            std::as_const(data->populations[pop].get()->*array));
+            std::as_const(data->particles(array, pop)));
     }
 };
 
-template<typename Patch, PopulationArray_t<Patch> array>
-    requires ParticleDestinationArray<Patch, array>
+template<typename Patch, ParticleArray array>
+    requires ParticleDestinationArray<array>
 struct ParticleDestination
 {
     std::size_t pop;
     auto operator()(auto& data) const
     {
-        return particle_resource<Patch::particle_ghost_width>(data->populations[pop].get()->*array);
+        return particle_resource<Patch::particle_ghost_width>(data->particles(array, pop));
     }
 };
 
-template<typename Patch, PopulationArray_t<Patch> src_array, PopulationArray_t<Patch> dst_array>
+template<typename Patch, ParticleArray src_array, ParticleArray dst_array>
 struct ParticleCopyAccess
 {
     ParticleSource<Patch, src_array> src_;
@@ -97,7 +94,7 @@ struct ParticleCopyAccess
     auto dst(auto& data) const { return dst_(data); }
 };
 
-template<typename Patch, PopulationArray_t<Patch> coarse_array, PopulationArray_t<Patch> fine_array>
+template<typename Patch, ParticleArray coarse_array, ParticleArray fine_array>
 struct ParticleRefineAccess
 {
     ParticleSource<Patch, coarse_array> coarse_;
@@ -108,7 +105,7 @@ struct ParticleRefineAccess
     auto fine(auto& data) const { return fine_(data); }
 };
 
-template<typename Patch, PopulationArray_t<Patch> src, PopulationArray_t<Patch> dst>
+template<typename Patch, ParticleArray src, ParticleArray dst>
 struct ParticleCopies
 {
     using Patch_t = Patch;
@@ -126,7 +123,7 @@ struct ParticleCopies
     }
 };
 
-template<typename Patch, PopulationArray_t<Patch> coarse, PopulationArray_t<Patch> fine>
+template<typename Patch, ParticleArray coarse, ParticleArray fine>
 struct ParticleRefines
 {
     using Patch_t = Patch;
@@ -156,20 +153,20 @@ concept ParticleRoute = requires(T const& t) {
 template<typename Patch>
 struct ParticleRoutes
 {
-    using PD = PopulationData_t<Patch>;
-    static_assert(!ParticleSourceArray<Patch, &PD::level_ghost>
-                  and !ParticleDestinationArray<Patch, &PD::level_ghost>);
-    static_assert(!ParticleSourceArray<Patch, &PD::level_ghost_old>
-                  and !ParticleSourceArray<Patch, &PD::level_ghost_new>);
-    static_assert(!ParticleDestinationArray<Patch, &PD::patch_ghost>);
+    using PA = ParticleArray;
+    static_assert(!ParticleSourceArray<PA::level_ghost>
+                  and !ParticleDestinationArray<PA::level_ghost>);
+    static_assert(!ParticleSourceArray<PA::level_ghost_old>
+                  and !ParticleSourceArray<PA::level_ghost_new>);
+    static_assert(!ParticleDestinationArray<PA::patch_ghost>);
 
     // patch ghosts (left their patch) to the domain of the patch owning their cell
-    ParticleCopies<Patch, &PD::patch_ghost, &PD::domain> gather_leaving;
+    ParticleCopies<Patch, PA::patch_ghost, PA::domain> gather_leaving;
     // a coarser level's domain split into a finer level's domain (init, regrid: interior)
-    ParticleRefines<Patch, &PD::domain, &PD::domain> interior_splits;
+    ParticleRefines<Patch, PA::domain, PA::domain> interior_splits;
     // into its level ghosts: at init / regrid / restart (old), a coarse step's end (new)
-    ParticleRefines<Patch, &PD::domain, &PD::level_ghost_old> old_ghost_splits;
-    ParticleRefines<Patch, &PD::domain, &PD::level_ghost_new> new_ghost_splits;
+    ParticleRefines<Patch, PA::domain, PA::level_ghost_old> old_ghost_splits;
+    ParticleRefines<Patch, PA::domain, PA::level_ghost_new> new_ghost_splits;
 
     explicit ParticleRoutes(std::vector<std::string> const& populations)
         : gather_leaving{populations}

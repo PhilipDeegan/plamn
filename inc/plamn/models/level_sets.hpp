@@ -2,7 +2,10 @@
 #define PLAMN_MODELS_LEVEL_SETS_HPP
 
 // a model's sets on a level: an arena per set, laid out together on the level's local patches,
-//  and where each field is by name, for the patches' views: doc/models/level_sets.md
+//  and where each field is by name, for the patches' views; a model with particles: the level's
+//  particle arrays, slot for slot: doc/models/level_sets.md
+
+#include "plamn/core/data/particles/level_particles.hpp"
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/set_spec.hpp"
@@ -15,16 +18,35 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace plamn::models
 {
-template<auto alloc_mode, typename Scalar>
+// Particles: the model's particle arrays' type, void without particles
+template<auto alloc_mode, typename Scalar, typename Particles = void>
 class LevelSets
 {
+    struct NoParticles
+    {
+        explicit NoParticles(std::size_t) {}
+        void resize(std::size_t) {}
+        void free(std::size_t) {}
+        void take(NoParticles&, auto const&, auto const&) {}
+    };
+    template<typename P>
+    struct ParticlesOf
+    {
+        using type = core::LevelParticles<P>;
+    };
+
 public:
+    static constexpr bool has_particles = !std::is_void_v<Particles>;
+    using Particles_t                   = std::conditional_t<has_particles, ParticlesOf<Particles>,
+                                                             std::type_identity<NoParticles>>::type;
+
     using Arena = LevelArena<alloc_mode>;
     using Slice = Arena::Slice;
     using Spec  = SetSpec<Scalar>;
@@ -35,9 +57,11 @@ public:
         std::size_t set, field;
     };
 
-    explicit LevelSets(std::vector<Spec> specs)
+    // pops: the populations of a model with particles
+    explicit LevelSets(std::vector<Spec> specs, std::size_t const pops = 0)
         : specs_{std::move(specs)}
         , arenas_(specs_.size())
+        , particles_{pops}
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
             for (std::size_t f = 0; f < specs_[s].fields.size(); ++f)
@@ -55,6 +79,7 @@ public:
         for (std::size_t s = 0; s < specs_.size(); ++s)
             std::ignore = arenas_[s].layout(specs_[s], layouts, values);
         used_.assign(layouts.size(), true);
+        particles_.resize(used_.size());
     }
 
     template<typename Layout>
@@ -63,6 +88,7 @@ public:
         for (std::size_t s = 0; s < specs_.size(); ++s)
             std::ignore = arenas_[s].layout(specs_[s], layouts);
         used_.assign(layouts.size(), true);
+        particles_.resize(used_.size());
     }
 
     // more patches (a regrid's new ones) in the free space of every set, the patches there
@@ -95,6 +121,7 @@ public:
     {
         for (auto& arena : arenas_)
             arena.free(slot);
+        particles_.free(slot);
         used_[slot] = false;
     }
 
@@ -105,9 +132,10 @@ public:
     MKN_KUL_FN_SIG_RET std::size_t slots() const { return used_.size(); }
 
     // the patches at those slots of other sets of the same specs (a regrid's new patches, laid
-    //  out apart) brought in, a move set's values with them: into the free space if they all fit,
-    //  else every set packed (the patches here moved too, the memory grown if need be). Their
-    //  slots here, in order; a patch here keeps its slot, its slices may move (slice())
+    //  out apart) brought in, a move set's values and their particle arrays with them: into the
+    //  free space if they all fit, else every set packed (the patches here moved too, the memory
+    //  grown if need be). Their slots here, in order; a patch here keeps its slot, its slices may
+    //  move (slice())
     std::vector<std::size_t> take(LevelSets& other, std::vector<std::size_t> const& from)
     {
         if (other.specs_.size() != specs_.size())
@@ -153,6 +181,7 @@ public:
             }
         for (auto const slot : slots)
             use_(slot);
+        particles_.take(other.particles_, from, slots);
         return slots;
     }
 
@@ -188,6 +217,13 @@ public:
         return arenas_[w.set].slice(w.field, slot);
     }
 
+    // the level's particle arrays (a model with particles)
+    MKN_KUL_FN_SIG_RET Particles_t& particles()
+        requires(has_particles)
+    {
+        return particles_;
+    }
+
     MKN_KUL_FN_SIG_RET std::vector<Spec> const& specs() const { return specs_; }
     MKN_KUL_FN_SIG_RET Arena& arena(std::size_t const s) { return arenas_[s]; }
 
@@ -204,7 +240,10 @@ private:
     void use_(std::size_t const slot)
     {
         if (slot >= used_.size())
+        {
             used_.resize(slot + 1, false);
+            particles_.resize(used_.size());
+        }
         used_[slot] = true;
     }
 
@@ -212,6 +251,7 @@ private:
     std::vector<Arena> arenas_;
     std::vector<bool> used_; // per slot: a patch's
     std::unordered_map<std::string, Where> where_;
+    Particles_t particles_;
 };
 
 } // namespace plamn::models
