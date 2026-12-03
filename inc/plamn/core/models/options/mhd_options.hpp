@@ -30,7 +30,7 @@ struct MHDFieldOptions
 template<MHDFieldOptions opts>
 struct MHDOptions
 {
-    using FieldOptions   = decltype(opts);
+    using FieldOptions = decltype(opts);
 
     auto static constexpr field_options     = opts;
     auto static constexpr dimension         = opts.dimension;

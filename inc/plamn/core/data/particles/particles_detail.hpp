@@ -45,9 +45,9 @@ namespace detail
 {
     // void == layout has no impl for this storage mode
     template<auto opts, typename Vector, typename Span>
-    using by_storage = std::conditional_t<opts.storage_mode == StorageMode::VECTOR, Vector,
-                                          std::conditional_t<opts.storage_mode == StorageMode::SPAN,
-                                                             Span, void>>;
+    using by_storage = std::conditional_t<
+        opts.storage_mode == StorageMode::VECTOR, Vector,
+        std::conditional_t<opts.storage_mode == StorageMode::SPAN, Span, void>>;
 
     // tiled / per-cell layouts: a container of Particles of an inner layout
     template<auto opts, LayoutMode inner, template<typename> typename Wrap,

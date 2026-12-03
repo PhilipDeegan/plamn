@@ -200,10 +200,10 @@ struct MoveParticles<LayoutMode::AoSTS>
             auto const n         = tile_particles.size();
             for (std::size_t i = 0; i < n; ++i)
             {
-                auto& p              = tile_particles[i];
-                auto const oldcell   = p.iCell();
-                auto const tile_idx  = particles.tile_of(oldcell);
-                auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
+                auto& p             = tile_particles[i];
+                auto const oldcell  = p.iCell();
+                auto const tile_idx = particles.tile_of(oldcell);
+                auto const newcell  = add_icell(oldcell, offsets[counter % offsets.size()]);
                 ++counter;
                 p.iCell() = newcell;
                 // as MultiBoris: only particles staying in the patch box register; patch
@@ -238,9 +238,9 @@ struct MoveParticles<LayoutMode::AoSPCTS>
                 auto const n         = cell_particles.size();
                 for (std::size_t i = 0; i < n; ++i)
                 {
-                    auto& p              = cell_particles[i];
-                    auto const oldcell   = p.iCell();
-                    auto const newcell   = add_icell(oldcell, offsets[counter % offsets.size()]);
+                    auto& p            = cell_particles[i];
+                    auto const oldcell = p.iCell();
+                    auto const newcell = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     p.iCell() = newcell;
                     TiledParticleTracker<dim> const pt{oldcell, tile_idx};
@@ -355,9 +355,9 @@ struct MoveLevelGhostParticles<LayoutMode::AoSPCTS>
                 auto const n         = cell_particles.size();
                 for (std::size_t i = 0; i < n; ++i)
                 {
-                    auto& p              = cell_particles[i];
-                    auto const oldcell   = p.iCell();
-                    p.iCell()            = add_icell(oldcell, offsets[counter % offsets.size()]);
+                    auto& p            = cell_particles[i];
+                    auto const oldcell = p.iCell();
+                    p.iCell()          = add_icell(oldcell, offsets[counter % offsets.size()]);
                     ++counter;
                     auto const pt
                         = make_particle_tracker<LayoutMode::AoSPCTS, ParticleType::LevelGhost, dim>(

@@ -128,8 +128,8 @@ TEST_F(Ampere1DTest, ampere1DCalculatedOk)
     {
         auto point = coordinate(this->layout, By,
                                 this->layout.localToAMR(damn::core::Point{ix}.as_signed()));
-        By(ix) = std::cos(2 * M_PI / 5. * point[0]);
-        Bz(ix) = std::sin(2 * M_PI / 5. * point[0]);
+        By(ix)     = std::cos(2 * M_PI / 5. * point[0]);
+        Bz(ix)     = std::sin(2 * M_PI / 5. * point[0]);
     }
 
     Ampere_t{}(layout, B, J);

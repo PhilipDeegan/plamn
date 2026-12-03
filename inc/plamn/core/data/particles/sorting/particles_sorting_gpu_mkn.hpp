@@ -136,7 +136,7 @@ public:
         std::vector<int, mkn::gpu::ManagedAllocator<int>> flats(r - l);
         auto fv = flats.data();
         damn::kernel::launch(flats.size(), [=, cf = cell_flattener] DAMN_ALL() {
-            auto idx          = damn::kernel::idx() + l;
+            auto idx                = damn::kernel::idx() + l;
             fv[damn::kernel::idx()] = cf(ps[idx].iCell());
         });
         thrust::device_vector<int> indices(flats.size());

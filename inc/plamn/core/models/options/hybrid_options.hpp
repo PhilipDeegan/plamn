@@ -32,15 +32,15 @@ struct HybridFieldOptions
 template<HybridFieldOptions opts>
 struct HybridOptions
 {
-    using FieldOptions   = decltype(opts);
+    using FieldOptions = decltype(opts);
 
-    auto static constexpr field_options        = opts;
-    auto static constexpr dimension            = opts.dimension;
-    auto static constexpr interp_order         = opts.interp_order;
-    auto static constexpr field_ghost_width    = opts.field_ghost_width;
-    auto static constexpr particle_ghost_width = opts.particle_ghost_width;
+    auto static constexpr field_options              = opts;
+    auto static constexpr dimension                  = opts.dimension;
+    auto static constexpr interp_order               = opts.interp_order;
+    auto static constexpr field_ghost_width          = opts.field_ghost_width;
+    auto static constexpr particle_ghost_width       = opts.particle_ghost_width;
     auto static constexpr particle_allowed_cell_jump = opts.particle_allowed_cell_jump;
-    auto static constexpr nbRefinedPart        = opts.opts.nbRefinedPart;
+    auto static constexpr nbRefinedPart              = opts.opts.nbRefinedPart;
 };
 
 

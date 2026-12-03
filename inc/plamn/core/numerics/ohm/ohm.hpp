@@ -217,8 +217,8 @@ private:
 
 
     template<auto component, typename VecField>
-    auto constant_hyperresistive_(VecField const& J,
-                                  damn::core::Point<std::size_t, VecField::dimension> index) const DAMN_ALL
+    auto constant_hyperresistive_(
+        VecField const& J, damn::core::Point<std::size_t, VecField::dimension> index) const DAMN_ALL
     {
         return -nu * laplacian(layout_, J(component), index);
     }
@@ -237,7 +237,7 @@ private:
             auto const ByOnE = project<Scalar::By, dst>(B(Component::Y), index);
             auto const BzOnE = project<Scalar::Bz, dst>(B(Component::Z), index);
             auto const nOnE  = project<Scalar::rho, dst>(n, index);
-            auto b          = std::sqrt(BxOnE * BxOnE + ByOnE * ByOnE + BzOnE * BzOnE);
+            auto b           = std::sqrt(BxOnE * BxOnE + ByOnE * ByOnE + BzOnE * BzOnE);
 
             return -nu * (b / (nOnE + min_density) + 1) * lvlCoeff
                    * laplacian(layout_, J(component), index);

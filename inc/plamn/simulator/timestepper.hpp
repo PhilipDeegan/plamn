@@ -121,16 +121,16 @@ private:
         return time_      = next;
     }
 
-    TimeStepType mode_   = TimeStepType::constant;
-    double dt_           = 0;
-    double final_time_   = 0;
-    CFL cfl_             = {};
+    TimeStepType mode_           = TimeStepType::constant;
+    double dt_                   = 0;
+    double final_time_           = 0;
+    CFL cfl_                     = {};
     int fine_level_substeps_max_ = 1000;
     int level0_dt_shrink_max_    = 1000;
-    double start_        = 0;
-    double time_         = 0;
-    std::size_t steps_   = 0;
-    double compensation_ = 0; // Kahan: the low order bits the sum lost
+    double start_                = 0;
+    double time_                 = 0;
+    std::size_t steps_           = 0;
+    double compensation_         = 0; // Kahan: the low order bits the sum lost
 };
 
 } // namespace plamn

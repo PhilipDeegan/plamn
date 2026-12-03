@@ -25,7 +25,7 @@ namespace core
     public:
         using field_type                       = VecField::field_type;
         static constexpr std::size_t dimension = VecField::dimension;
-        using particles_type              = Particles;
+        using particles_type                   = Particles;
         using vecfield_type                    = VecField;
         using tensorfield_type                 = TensorField;
 
@@ -70,7 +70,7 @@ namespace core
         MKN_KUL_FN_SIG_RET bool isSettable() const
         {
             return damn::core::isSettable(particles_, particleDensity_, chargeDensity_, flux_,
-                                    momentumTensor_);
+                                          momentumTensor_);
         }
 
         MKN_KUL_FN_SIG_RET auto& domainParticles() const { return particles_.domainParticles(); }

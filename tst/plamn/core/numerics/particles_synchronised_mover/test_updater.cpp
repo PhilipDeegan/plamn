@@ -104,10 +104,10 @@ plamn::initializer::Dict createDict()
 
     dict["simulation"]["algo"]["ion_updater"]["pusher"]["name"] = std::string{"modified_boris"};
 
-    dict["ions"]["nbrPopulations"]                          = std::size_t{2};
-    dict["ions"]["pop0"]["name"]                            = std::string{"protons"};
-    dict["ions"]["pop0"]["mass"]                            = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
+    dict["ions"]["nbrPopulations"]                       = std::size_t{2};
+    dict["ions"]["pop0"]["name"]                         = std::string{"protons"};
+    dict["ions"]["pop0"]["mass"]                         = 1.;
+    dict["ions"]["pop0"]["particle_initializer"]["name"] = std::string{"maxwellian"};
     dict["ions"]["pop0"]["particle_initializer"]["density"]
         = plamn::initializer::init_function<1>(density);
 
@@ -136,9 +136,9 @@ plamn::initializer::Dict createDict()
     dict["ions"]["pop0"]["particle_initializer"]["charge"] = 1.;
     dict["ions"]["pop0"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
 
-    dict["ions"]["pop1"]["name"]                            = std::string{"alpha"};
-    dict["ions"]["pop1"]["mass"]                            = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["name"]    = std::string{"maxwellian"};
+    dict["ions"]["pop1"]["name"]                         = std::string{"alpha"};
+    dict["ions"]["pop1"]["mass"]                         = 1.;
+    dict["ions"]["pop1"]["particle_initializer"]["name"] = std::string{"maxwellian"};
     dict["ions"]["pop1"]["particle_initializer"]["density"]
         = plamn::initializer::init_function<1>(density);
 

@@ -39,7 +39,7 @@ namespace core
         using vecfield_type             = IonPopulation::vecfield_type;
         using Float                     = field_type::type;
         using tensorfield_type          = IonPopulation::tensorfield_type;
-        using particles_type       = IonPopulation::particles_type;
+        using particles_type            = IonPopulation::particles_type;
         using layout_type               = Layout;
         static constexpr auto dimension = Layout::dimension;
 
@@ -256,7 +256,7 @@ namespace core
         MKN_KUL_FN_SIG_RET bool isSettable() const
         {
             auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
-                                             massDensity_, chargeFlux_);
+                                                   massDensity_, chargeFlux_);
             for (auto const& pop : populations_)
                 settable = settable and pop.isSettable();
             return settable;

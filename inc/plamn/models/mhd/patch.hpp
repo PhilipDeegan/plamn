@@ -36,11 +36,11 @@ namespace plamn::models
 template<auto opts>
 struct MHDPatch
 {
-    using Types      = core::PLAMN_Types<opts>::MHD;
-    using Layout_t   = Types::Layout_t;
-    using Grid_t     = Types::Grid_t;
-    using S          = core::MHDQuantity::Scalar;
-    using V          = core::MHDQuantity::Vector;
+    using Types    = core::PLAMN_Types<opts>::MHD;
+    using Layout_t = Types::Layout_t;
+    using Grid_t   = Types::Grid_t;
+    using S        = core::MHDQuantity::Scalar;
+    using V        = core::MHDQuantity::Vector;
 
     // its fields over its slices of the level's sets (models/patch_storage.hpp)
     using Storage    = PatchStorage<opts, Types, S>;

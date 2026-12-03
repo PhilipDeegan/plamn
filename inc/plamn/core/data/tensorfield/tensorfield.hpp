@@ -88,14 +88,12 @@ struct TensorField
     auto constexpr static N                = detail::tensor_field_dim_from_rank<rank>();
     static constexpr std::size_t dimension = Field_t::dimension;
 
-    TensorField(std::array<Field_t, N> const& components) DAMN_ALL : components_{components}
-    {
-    }
+    TensorField(std::array<Field_t, N> const& components) DAMN_ALL : components_{components} {}
 
     TensorField(std::array<Field_t, N>& components) DAMN_ALL : components_{components} {}
-    TensorField() DAMN_ALL = default; // null views if Field_t is a view
-    TensorField(TensorField const& source) DAMN_ALL            = default;
-    TensorField(TensorField&& source) DAMN_ALL                 = default;
+    TensorField() DAMN_ALL                          = default; // null views if Field_t is a view
+    TensorField(TensorField const& source) DAMN_ALL = default;
+    TensorField(TensorField&& source) DAMN_ALL      = default;
     TensorField& operator=(TensorField const& source) DAMN_ALL = default;
     TensorField& operator=(TensorField&& source) DAMN_ALL      = default;
 

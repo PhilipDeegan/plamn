@@ -27,7 +27,7 @@ class ParticleSorter;
 
 #if DAMN_HAVE_MKN_GPU
 #include "particles_sorting_gpu_mkn.hpp" // IWYU pragma: keep
-#else // no impl (yet)
+#else                                    // no impl (yet)
 namespace plamn::core::detail
 {
 template<typename Particles>

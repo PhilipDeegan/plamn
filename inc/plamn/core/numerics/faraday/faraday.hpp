@@ -3,16 +3,19 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-namespace plamn::core {
+namespace plamn::core
+{
 
 // Bnew = B - dt curl(E), one component at one point: curlEc is that component of curl(layout, E)
-struct Faraday {
-  void operator()(auto const& ijk, auto& Bnc, auto const& Bc, auto const& curlEc,
-                  double const dt) const DAMN_ALL {
-    Bnc(ijk) = Bc(ijk) - dt * curlEc(ijk);
-  }
+struct Faraday
+{
+    void operator()(auto const& ijk, auto& Bnc, auto const& Bc, auto const& curlEc,
+                    double const dt) const DAMN_ALL
+    {
+        Bnc(ijk) = Bc(ijk) - dt * curlEc(ijk);
+    }
 };
 
-}  // namespace plamn::core
+} // namespace plamn::core
 
 #endif

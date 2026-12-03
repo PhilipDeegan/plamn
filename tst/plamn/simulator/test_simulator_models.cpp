@@ -52,7 +52,7 @@ namespace
     {
         return [f](initializer::Coordinates const xyz) {
             auto const& x = xyz[0];
-            auto values = mkn::kul::owned_span<double, damn::core::default_span_size_t>(
+            auto values   = mkn::kul::owned_span<double, damn::core::default_span_size_t>(
                 std::vector<double>(x.size(), 0.));
             for (std::size_t i = 0; i < x.size(); ++i)
                 (*values)[i] = f(x[i]);
