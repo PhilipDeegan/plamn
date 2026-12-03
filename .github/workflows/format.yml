@@ -1,7 +1,7 @@
 name: format
 
-# changed C++ lines follow .clang-format (one clang-format version for everyone: results differ
-# between versions)
+# the C++ files a PR touches follow .clang-format, whole (one clang-format version for everyone:
+# results differ between versions)
 
 on:
   pull_request: # not drafts (each job's if): a draft's pushes cost no Actions minutes, being
@@ -32,16 +32,16 @@ jobs:
 
     - run: python -m pip install clang-format==22.1.8
 
-    # exit 0: nothing to change, 1: a diff, other: an error
+    # the C++ files the PR adds or changes, whole: formatting only changed lines aligns them
+    #  differently from formatting the file (assignments, trailing comments line up over a run of
+    #  lines), so every file stays as clang-format leaves it
     - run: |
         mb=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
-        rc=0
-        git clang-format --diff --extensions c,cc,cpp,h,hpp,ipp "$mb" -- inc src tst \
-          > format.diff || rc=$?
-        [ "$rc" -le 1 ] || { cat format.diff; exit "$rc"; }
-        if grep -q '^diff --git' format.diff; then
-          cat format.diff
-          echo "run: git clang-format $mb -- inc src tst"
+        git diff --name-only --diff-filter=ACMR "$mb" HEAD -- inc src tst etc \
+          | grep -E '\.(c|cc|cpp|h|hpp|ipp|cu)$' > changed.txt || true
+        [ -s changed.txt ] || exit 0
+        if ! xargs clang-format --dry-run -Werror < changed.txt; then
+          echo "run: clang-format-22 -i $(tr '\n' ' ' < changed.txt)"
           exit 1
         fi
 

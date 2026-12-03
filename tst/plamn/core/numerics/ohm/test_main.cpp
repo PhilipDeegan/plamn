@@ -65,7 +65,7 @@ struct OhmTest : public ::testing::Test
     static constexpr auto interp = typename TypeInfo::second_type{}();
 
     using HybridTypes = plamn::core::PLAMN_Types<plamn::SimOpts{dim, interp}>::Hybrid;
-    using GridYee                    = HybridTypes::Layout_t;
+    using GridYee     = HybridTypes::Layout_t;
     auto static constexpr field_opts = plamn::core::TensorFieldOptions<HybridTypes>{};
     using UsableVecFieldND           = UsableVecField<field_opts>;
     using Grid_t                     = Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
@@ -209,16 +209,16 @@ struct OhmTest : public ::testing::Test
                             this->layout, n,
                             this->layout.localToAMR(damn::core::Point{ix, iy, iz}.as_signed()));
 
-                        n(ix, iy, iz) = std::cosh(0.5 * point[0]) * std::cosh(0.5 * point[1])
-                                        * std::cosh(0.5 * point[2]);
+                        n(ix, iy, iz)  = std::cosh(0.5 * point[0]) * std::cosh(0.5 * point[1])
+                                         * std::cosh(0.5 * point[2]);
                         Vx(ix, iy, iz) = std::sinh(0.2 * point[0]) * std::sinh(0.2 * point[1])
                                          * std::sinh(0.2 * point[2]);
                         Vy(ix, iy, iz) = std::sinh(0.3 * point[0]) * std::sinh(0.3 * point[1])
                                          * std::sinh(0.3 * point[2]);
                         Vz(ix, iy, iz) = std::sinh(0.4 * point[0]) * std::sinh(0.4 * point[1])
                                          * std::sinh(0.4 * point[2]);
-                        P(ix, iy, iz) = std::cosh(0.5 * point[0]) * std::cosh(0.5 * point[1])
-                                        * std::cosh(0.5 * point[2]);
+                        P(ix, iy, iz)  = std::cosh(0.5 * point[0]) * std::cosh(0.5 * point[1])
+                                         * std::cosh(0.5 * point[2]);
                     }
                     for (auto iz = gsi_d_Z; iz <= gei_d_Z; ++iz)
                     {
@@ -297,7 +297,8 @@ struct OhmTest : public ::testing::Test
 
 
 using OhmTupleInfos
-    = testing::Types<std::pair<damn::core::DimConst<1>, damn::core::InterpConst<1>>, std::pair<damn::core::DimConst<2>, damn::core::InterpConst<1>>,
+    = testing::Types<std::pair<damn::core::DimConst<1>, damn::core::InterpConst<1>>,
+                     std::pair<damn::core::DimConst<2>, damn::core::InterpConst<1>>,
                      std::pair<damn::core::DimConst<3>, damn::core::InterpConst<1>>>;
 
 TYPED_TEST_SUITE(OhmTest, OhmTupleInfos);

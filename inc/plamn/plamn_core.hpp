@@ -83,8 +83,8 @@ struct PLAMN_Types
 
         using Resolver_t = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
-        using Array_t
-            = damn::core::NdArrayVector<dimension, field_value_type, Resolver_t::c_ordering, allocator_mode>;
+        using Array_t = damn::core::NdArrayVector<dimension, field_value_type,
+                                                  Resolver_t::c_ordering, allocator_mode>;
 
         using Grid_t  = Resolver_t::Grid_t;  // layout dependent
         using Field_t = Resolver_t::Field_t; // layout dependent
@@ -95,8 +95,8 @@ struct PLAMN_Types
 
         using Particle_t = Particle<dimension>;
 
-        using Particles_t = Particles<ParticlesOptions{
-            dimension, layout_mode, StorageMode::VECTOR, allocator_mode}>;
+        using Particles_t = Particles<ParticlesOptions{dimension, layout_mode, StorageMode::VECTOR,
+                                                       allocator_mode}>;
 
         using ParticleAoS_t = Particles_t;
 
@@ -118,8 +118,8 @@ struct PLAMN_Types
         using Layout_t                      = PatchLayout<mhd_options>;
         using Resolver_t                    = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
-        using Array_t
-            = damn::core::NdArrayVector<dimension, field_value_type, Resolver_t::c_ordering, allocator_mode>;
+        using Array_t = damn::core::NdArrayVector<dimension, field_value_type,
+                                                  Resolver_t::c_ordering, allocator_mode>;
 
         using Grid_t           = Resolver_t::Grid_t;  // layout dependent
         using Field_t          = Resolver_t::Field_t; // layout dependent

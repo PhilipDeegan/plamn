@@ -50,11 +50,11 @@ struct ParticlesExporter
 
     template<typename Dst, typename Src, std::size_t dim>
     void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
-                            damn::core::Box<int, dim> const& ghost_box);
+                             damn::core::Box<int, dim> const& ghost_box);
 
     template<typename Dst, typename Src, std::size_t dim, typename Boxes>
     void move_in_ghost_layer(Dst& dst, Src& src, damn::core::Box<int, dim> const& domain_box,
-                            Boxes const& ghost_boxes);
+                             Boxes const& ghost_boxes);
 
     // template<typename Src, typename Dst, typename Box_t, typename Refiner, typename Transformer>
     // void operator()(Src const&, Dst&, Box_t const&, Refiner, Transformer);

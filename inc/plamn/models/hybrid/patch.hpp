@@ -185,7 +185,7 @@ struct HybridPatch
             , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
         {
             auto&& [F, M, pd, cd, arrays] = pop.getCompileTimeResourcesViewList();
-            bind(F, flux); // M: over scratch grids when computed (simulator_computed.hpp)
+            bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
             pd.setBuffer(&density);
             cd.setBuffer(&charge_density);
             arrays.setBuffer(&particles);

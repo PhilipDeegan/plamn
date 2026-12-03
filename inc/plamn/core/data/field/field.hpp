@@ -165,7 +165,7 @@ public:
     {
         if constexpr (alloc_mode == damn::AllocatorMode::CPU)
         {
-            DAMN_DEBUG_DO(                                                                 //
+            DAMN_DEBUG_DO(                                                                  //
                 if (!isUsable()) throw std::runtime_error("Field is not usable: " + name_); //
             )
         }
@@ -203,7 +203,8 @@ auto make_field_from(FieldLike_t const& field, Data_t* data)
 
 // an ndarray that knows its physical quantity - excludes plain NdArrayView/NdArrayVector
 template<typename T>
-concept is_field_c = damn::core::is_ndarray_c<T> and HasPhysicalQuantity<std::remove_cvref_t<T> const&>;
+concept is_field_c
+    = damn::core::is_ndarray_c<T> and HasPhysicalQuantity<std::remove_cvref_t<T> const&>;
 
 template<typename T>
 inline constexpr bool is_field_v = is_field_c<T>;

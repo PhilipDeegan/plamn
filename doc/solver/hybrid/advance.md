@@ -60,12 +60,13 @@ longer pushes.
 
 ## Host and device
 
-Each level operation has an overload per memory kind:
+Each level operation has an overload per memory kind. Where the unified memory column says
+untiled, tiled fields in unified memory take the per patch path too:
 
-| Operation | Unified memory (GPU) | Host memory, or tiled fields |
+| Operation | Unified memory (GPU) | Host memory |
 |---|---|---|
-| ion totals (`compute_moments`) | a few kernels for the whole level: zero, each population, then the velocity's division (`Ions::update`'s sums, in its order) | `Ions::update` per patch |
-| Ampere | one launch for the level, its item list kept (an item per patch, or per tile) | per patch (host memory only) |
+| ion totals (`compute_moments`, `solver/hybrid/moments.hpp`) | the same sums (`ion_moments`) over the level's buffers as one, tiled or not: a few kernels for the whole level | the same sums over each patch's buffers, on the pools |
+| Ampere | one launch for the level, its item list kept (an item per patch, or per tile), tiled or not | per patch |
 | electrons' Ve | one launch for the level (untiled) | per patch |
 | Faraday | one launch for the level (untiled) | per patch |
 | Ohm | one launch for the level (untiled) | per patch (tiled: the transformer's tiles path) |

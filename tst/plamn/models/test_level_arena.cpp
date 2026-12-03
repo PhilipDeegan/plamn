@@ -84,6 +84,7 @@ TEST(LevelArena, a_smaller_level_fits_without_growing)
     std::vector const smaller{layout(0, 0, 8), layout(8, 0, 8), layout(0, 8, 8)};
     EXPECT_FALSE(arena.layout(em(), smaller));
     EXPECT_EQ(arena.capacity(), capacity);
+    EXPECT_LT(arena.size(), capacity);       // the regions as large as the smaller level's
     EXPECT_EQ(arena.region(0).data, memory); // the same memory: nothing allocated
     check(arena, em(), smaller);
     EXPECT_THROW(std::ignore = arena.previous(0), std::runtime_error);

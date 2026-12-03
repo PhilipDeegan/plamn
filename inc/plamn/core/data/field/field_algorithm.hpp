@@ -105,7 +105,7 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
         = all(centering(layout, src), [](auto const c) { return c == QtyCentering::primal; });
 
     auto const lcl_src_box = to_local(layout, layout.AMRBoxFor(dst));
-    auto dst_view          = damn::core::make_array_view<c_ordering>(dst.data(), *lcl_src_box.shape());
+    auto dst_view = damn::core::make_array_view<c_ordering>(dst.data(), *lcl_src_box.shape());
 
     auto const lcl_dst_box = [&]() {
         auto box = lcl_src_box;
@@ -115,8 +115,9 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
     }();
 
     if (all_primal)
-        damn::core::for_each_point_zip(lcl_src_box, lcl_dst_box,
-                           [&](auto const& lix, auto const& lix0) { dst_view(lix0) = src(lix); });
+        damn::core::for_each_point_zip(
+            lcl_src_box, lcl_dst_box,
+            [&](auto const& lix, auto const& lix0) { dst_view(lix0) = src(lix); });
 
     else
     {
@@ -131,9 +132,9 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
                 = mkn::kul::ConstArray<QtyCentering, dim>(QtyCentering::primal);
             CompileTimeRecenteredField<source, destination, Field<dim, PQ, D, am>> const primal_src{
                 src, layout};
-            damn::core::for_each_point_zip(lcl_src_box, lcl_dst_box, [&](auto const& lix, auto const& lix0) {
-                dst_view(lix0) = primal_src(*lix);
-            });
+            damn::core::for_each_point_zip(
+                lcl_src_box, lcl_dst_box,
+                [&](auto const& lix, auto const& lix0) { dst_view(lix0) = primal_src(*lix); });
         });
     }
 
@@ -198,8 +199,8 @@ namespace detail
                              auto& jobs)
     {
         for (std::size_t off = 0; off < size; off += average_job_chunk)
-            jobs.push_back({x0 + off, x1 + off, avg + off,
-                            std::min(average_job_chunk, size - off)});
+            jobs.push_back(
+                {x0 + off, x1 + off, avg + off, std::min(average_job_chunk, size - off)});
     }
 } // namespace detail
 
@@ -276,9 +277,8 @@ void run_average_jobs(auto const& jobs)
         auto* const jp = jobs.data();
         Launcher{jobs.size()}([=] DAMN_ALL() mutable {
             auto const& job = jp[Launcher::tile_idx()];
-            Launcher::for_each_index(job.size, [&](auto const i) {
-                job.avg[i] = (job.x0[i] + job.x1[i]) * .5;
-            });
+            Launcher::for_each_index(
+                job.size, [&](auto const i) { job.avg[i] = (job.x0[i] + job.x1[i]) * .5; });
         });
 #else
         throw std::runtime_error("average: GPU_UNIFIED needs a GPU build");

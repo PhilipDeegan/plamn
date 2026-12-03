@@ -215,7 +215,8 @@ std::size_t count_equal(Particles0 const& p0, Particles1 const& p1)
     while (i0 < p0.size() and i1 < p1.size())
     {
         DAMN_LOG_LINE_SS(i0 << " " << i1 << " " << eq);
-        DAMN_LOG_LINE_SS(damn::core::Point{p0[i0].iCell()} << " " << damn::core::Point{p1[i1].iCell()});
+        DAMN_LOG_LINE_SS(damn::core::Point{p0[i0].iCell()} << " "
+                                                           << damn::core::Point{p1[i1].iCell()});
 
         auto const eqr = particle_compare(p0[i0], p1[i1]);
         DAMN_LOG_LINE_SS(eqr.why());
@@ -266,7 +267,8 @@ auto clamp_owner_particles(Particles const& particles)
     for (auto const& tile : tiles)
     {
         auto const take = [&](auto const& p) {
-            if (isIn(p.iCell(), particles.ghost_box()) and tiles.at(damn::core::Point{p.iCell()}) == &tile)
+            if (isIn(p.iCell(), particles.ghost_box())
+                and tiles.at(damn::core::Point{p.iCell()}) == &tile)
                 out.push_back(p);
         };
         if constexpr (Particles::layout_mode == LayoutMode::AoSPCTS) // per-cell buckets
