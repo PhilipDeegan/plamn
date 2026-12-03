@@ -83,3 +83,6 @@ initialization, restarts) is one allocation per set, its patches at slots 0, 1, 
 regrid keeps it in that allocation (What a regrid does). A patch made without a binding (a prototype)
 has sets of its own; the sets live while a patch bound to them does (a `shared_ptr` in its
 binding).
+
+A tiled level's tiles and how each sits in its slice: `LevelTileSet`, its padding per tile in
+[tile_padding.md](tile_padding.md).

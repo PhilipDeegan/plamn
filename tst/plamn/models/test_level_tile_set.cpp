@@ -5,6 +5,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_tile_set.hpp"
+#include "plamn/models/tile_padding.hpp"
 
 #include "damn/core/geometry/box.hpp"
 
@@ -39,7 +40,8 @@ namespace
     template<std::size_t dim, bool tiled>
     void check(LevelTileSet<dim, tiled> const& set, std::vector<Box_t<dim>> const& patches)
     {
-        using Set = LevelTileSet<dim, tiled>;
+        using Set                   = LevelTileSet<dim, tiled>;
+        std::size_t constexpr align = Set::default_padding.align;
         ASSERT_EQ(set.patches(), patches.size());
         for (std::size_t p = 0; p < patches.size(); ++p)
         {
@@ -64,10 +66,10 @@ namespace
                 for (std::size_t t = 0; t < tiles.size(); ++t)
                 {
                     EXPECT_EQ(offsets[t], at);
-                    EXPECT_EQ(offsets[t] % Set::align, 0u);
+                    EXPECT_EQ(offsets[t] % align, 0u);
                     auto const n = mkn::kul::math::product(
                         core::alloc_shape(tiles[t], centering, gw), std::size_t{1});
-                    at += (n + Set::align - 1) / Set::align * Set::align;
+                    at += (n + align - 1) / align * align;
                 }
                 EXPECT_EQ(set.slice(centering, p), at);
             }
@@ -100,6 +102,56 @@ TEST(LevelTileSet, three_dimensions)
     std::vector const patches{Box_t<3>{{0, 0, 0}, {15, 15, 15}}, Box_t<3>{{16, 0, 0}, {47, 23, 9}}};
     check(LevelTileSet<3, true>{patches, gw}, patches);
     check(LevelTileSet<3, false>{patches, gw}, patches);
+}
+
+TEST(LevelTileSet, yee_padding_every_centering_the_same_pitch_but_the_outermost)
+{
+    using Set = LevelTileSet<3, true>;
+    std::vector const patches{Box_t<3>{{0, 0, 0}, {15, 15, 15}}};
+    Set const set{patches, gw, TilePadding{.yee = true}};
+    auto const primal = set.shape(Set::centering_of(0), 0, 0);
+    for (std::size_t c = 0; c < Set::n_centerings; ++c)
+    {
+        auto const shape = set.shape(Set::centering_of(c), 0, 0);
+        EXPECT_EQ(shape.pitch[1], primal.pitch[1]);
+        EXPECT_EQ(shape.pitch[2], primal.pitch[2]);
+        EXPECT_EQ(shape.strides(), primal.strides());
+        EXPECT_EQ(shape.pitch[0], shape.shape[0]); // the outermost not padded
+    }
+    // the tiles back to back, packed: each a tile's pitches long
+    for (std::size_t c = 0; c < Set::n_centerings; ++c)
+    {
+        auto const centering = Set::centering_of(c);
+        std::size_t at       = 0;
+        for (std::size_t t = 0; t < set.tiles(0).size(); ++t)
+        {
+            EXPECT_EQ(set.offsets(centering, 0)[t], at);
+            at += set.shape(centering, 0, t).values();
+        }
+        EXPECT_EQ(set.slice(centering, 0), at);
+    }
+}
+
+TEST(LevelTileSet, padding_per_patch_and_per_tile)
+{
+    using Set          = LevelTileSet<2, true>;
+    auto const patches = patches_2d();
+    auto const padding = [](std::size_t const p, std::size_t const t) {
+        return p == 0 ? TilePadding{} : TilePadding{.align = t % 2 ? 8u : 4u, .row_align = 4};
+    };
+    Set const set{patches, gw, padding};
+    for (std::size_t p = 0; p < patches.size(); ++p)
+        for (std::size_t c = 0; c < Set::n_centerings; ++c)
+        {
+            auto const centering = Set::centering_of(c);
+            for (std::size_t t = 0; t < set.tiles(p).size(); ++t)
+            {
+                auto const want = padding(p, t);
+                EXPECT_EQ(set.padding(p, t), want);
+                EXPECT_EQ(set.offsets(centering, p)[t] % want.align, 0u);
+                EXPECT_EQ(set.shape(centering, p, t).pitch[1] % want.row_align, 0u);
+            }
+        }
 }
 
 TEST(LevelTileSet, no_patches)

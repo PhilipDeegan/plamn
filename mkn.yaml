@@ -140,6 +140,13 @@ profile:
   mode: none
   main: etc/bench/numerics/bench_ohm.cpp
 
+# mixed centering kernels per tile for each tile padding (models/tile_padding.hpp): its header
+- name: bench_tile_padding
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/bench/models/bench_tile_padding.cpp
+
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn
   dep: damn&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
