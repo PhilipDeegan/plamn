@@ -44,13 +44,10 @@ done
 step "python tests: one process each, the 1 and 3 rank cases at the same time (as CI)"
 python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
 
-step "clang-format (changed lines)"
-# git clang-format --diff exits 1 on a diff: under pipefail a pipe into grep would not fail the
-#  step, so the diff is captured, then looked at
-fmt=$(git clang-format-22 --binary clang-format-22 --extensions c,cc,cpp,h,hpp,ipp --diff "$mb" -- inc src tst || true)
-if grep -q "^diff" <<<"$fmt"; then
-  echo "$fmt"
-  echo "clang-format would change files: git clang-format-22 $mb"
+step "clang-format (the files changed, whole: as CI)"
+changed=$(git diff --name-only --diff-filter=ACMR "$mb" -- inc src tst etc | grep -E '\.(c|cc|cpp|h|hpp|ipp|cu)$' || true)
+if [ -n "$changed" ] && ! clang-format-22 --dry-run -Werror $changed; then
+  echo "clang-format would change files: clang-format-22 -i $(echo $changed)"
   exit 1
 fi
 

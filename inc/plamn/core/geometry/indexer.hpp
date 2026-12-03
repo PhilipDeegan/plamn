@@ -23,9 +23,9 @@ namespace plamn::core
 
 struct IndexerOptions
 {
-    using value_type         = int;
+    using value_type               = int;
     damn::AllocatorMode alloc_mode = damn::AllocatorMode::CPU;
-    StorageMode storage_mode = StorageMode::VECTOR;
+    StorageMode storage_mode       = StorageMode::VECTOR;
 
     static constexpr IndexerOptions FROM(auto const& opts)
     {
@@ -100,8 +100,8 @@ template<auto opts>
 struct IndexerStorage<StorageMode::VECTOR, opts>
     : Indexer<IndexerOptions{opts.alloc_mode, StorageMode::SPAN}>
 {
-    using View       = Indexer<IndexerOptions{opts.alloc_mode, StorageMode::SPAN}>;
-    using vec_t      = damn::Vector<std::size_t, opts.alloc_mode>;
+    using View  = Indexer<IndexerOptions{opts.alloc_mode, StorageMode::SPAN}>;
+    using vec_t = damn::Vector<std::size_t, opts.alloc_mode>;
 
     IndexerStorage() = default;
 

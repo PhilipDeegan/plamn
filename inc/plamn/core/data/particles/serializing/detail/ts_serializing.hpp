@@ -37,8 +37,8 @@ struct TiledParticlesSerializing
         static_assert(Dst::alloc_mode == Src::alloc_mode);
         using Particle_t = typename Dst::value_type;
 
-        auto file             = self.open_file_from_start(file_name);
-        auto const nbr_parts  = file.size() / sizeof(Particle_t);
+        auto file            = self.open_file_from_start(file_name);
+        auto const nbr_parts = file.size() / sizeof(Particle_t);
         Particle_t p;
         for (std::size_t i = 0; i < nbr_parts; ++i)
             dst.emplace_back(*file.read(&p, 1));

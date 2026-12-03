@@ -71,8 +71,8 @@ struct HybridModel<opts, true>
     // the computed quantities asked for so far: their scratch grids on every patch, the others
     //  on none. The diagnostics' at setup, any other at its first compute (collective)
     std::set<std::string> requested{};
-    using View_t = decltype(models::view(std::declval<Patch_t&>()));    // what diagnostics read
-    std::map<std::string, diagnostic::Accessor<View_t>> quantities{};   // diagnostics' fields
+    using View_t = decltype(models::view(std::declval<Patch_t&>()));  // what diagnostics read
+    std::map<std::string, diagnostic::Accessor<View_t>> quantities{}; // diagnostics' fields
 
     // the levels from n on gone
     void truncate(std::size_t const n)

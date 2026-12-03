@@ -22,6 +22,7 @@
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/moments.hpp"
 
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_data.hpp"

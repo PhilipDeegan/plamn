@@ -78,7 +78,7 @@ struct GapsTest : public ::testing::Test
     {
         double const all       = static_cast<double>(box.size() * ppc);
         double const on_border = static_cast<double>(border_cells(box) * ppc);
-        auto ps = make_particles<Chunked_t>(layout);
+        auto ps                = make_particles<Chunked_t>(layout);
         std::vector<Particle<dim>> made;
         damn::core::for_each_point(box, [&](auto const& point) {
             for (std::size_t k = 0; k < ppc; ++k)
@@ -287,8 +287,8 @@ TEST_F(Gaps1D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
         auto const [next, _]     = ps.cell_range(Cell_t{x + 1});
         return next - (start + size);
     };
-    EXPECT_EQ(gap_after(0), 4u);     // 20 * 3 / 14, rounded
-    EXPECT_EQ(gap_after(4), 1u);     // its share of the running total: 1 or 2
+    EXPECT_EQ(gap_after(0), 4u);        // 20 * 3 / 14, rounded
+    EXPECT_EQ(gap_after(4), 1u);        // its share of the running total: 1 or 2
     EXPECT_EQ(slots_of(ps), 200u + 20); // the slack exactly
 }
 

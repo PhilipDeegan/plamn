@@ -129,7 +129,7 @@ struct AmpereTileTest : public ::testing::Test
                                                     .layout_mode  = layout_mode,
                                                     .alloc_mode   = alloc_mode};
 
-        using DamnTypes                 = PLAMN_Types<opts>;
+        using DamnTypes                  = PLAMN_Types<opts>;
         using Layout_t                   = DamnTypes::Hybrid::Layout_t;
         using Field_t                    = DamnTypes::Hybrid::Grid_t;
         using Hybrid_t                   = DamnTypes::Hybrid;
@@ -154,7 +154,7 @@ struct AmpereTileTest : public ::testing::Test
         auto constexpr static interp = 1;
         auto constexpr static opts   = SimOpts{.dimension = dim, .interp_order = interp};
 
-        using DamnTypes                 = PLAMN_Types<opts>;
+        using DamnTypes                  = PLAMN_Types<opts>;
         using Layout_t                   = DamnTypes::Hybrid::Layout_t;
         using Hybrid_t                   = DamnTypes::Hybrid;
         auto constexpr static field_opts = TensorFieldOptions<Hybrid_t>{};
@@ -275,8 +275,7 @@ TYPED_TEST(AmpereTileTest, device_ops)
             for (std::size_t c = 0; c < 3; ++c)
                 for (std::size_t ti = 0; ti < host.J[c]().size(); ++ti)
                     for (std::size_t i = 0; i < host.J[c]()[ti]().size(); ++i)
-                        n_synced += host.J[c]()[ti]().data()[i]
-                                    != untouched.J[c]()[ti]().data()[i];
+                        n_synced += host.J[c]()[ti]().data()[i] != untouched.J[c]()[ti]().data()[i];
             if (host.J[0]().size() > 1)
             {
                 EXPECT_GT(n_synced, 0u);

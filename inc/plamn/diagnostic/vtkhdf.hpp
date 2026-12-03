@@ -72,7 +72,7 @@ MKN_KUL_FN_SIG_RET inline std::vector<Diagnostic> diagnostics_from(initializer::
             if (d.contains("n_attributes"))
                 for (std::size_t i = 0; i < d["n_attributes"].template to<std::size_t>(); ++i)
                 {
-                    auto const at = "attribute_" + std::to_string(i);
+                    auto const at     = "attribute_" + std::to_string(i);
                     auto const& value = d[at + "_value"];
                     auto const key    = d[at + "_key"].template to<std::string>();
                     if (auto const* number = std::get_if<double>(&value.data))

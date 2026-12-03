@@ -96,7 +96,7 @@ struct OhmTileTest : public ::testing::Test
                                                     .layout_mode  = layout_mode,
                                                     .alloc_mode   = alloc_mode};
 
-        using DamnTypes                 = PLAMN_Types<opts>;
+        using DamnTypes                  = PLAMN_Types<opts>;
         using Layout_t                   = DamnTypes::Hybrid::Layout_t;
         using Field_t                    = DamnTypes::Hybrid::Grid_t;
         using Hybrid_t                   = DamnTypes::Hybrid;
@@ -129,7 +129,7 @@ struct OhmTileTest : public ::testing::Test
         auto constexpr static interp = 1;
         auto constexpr static opts   = SimOpts{.dimension = dim, .interp_order = interp};
 
-        using DamnTypes                 = PLAMN_Types<opts>;
+        using DamnTypes                  = PLAMN_Types<opts>;
         using Layout_t                   = DamnTypes::Hybrid::Layout_t;
         using Hybrid_t                   = DamnTypes::Hybrid;
         auto constexpr static field_opts = TensorFieldOptions<Hybrid_t>{};

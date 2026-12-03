@@ -40,13 +40,15 @@ namespace core
 
         MKN_KUL_FN_SIG_RET bool isUsable() const
         {
-            return damn::core::isUsable(_domainParticles, _patchGhostParticles, _levelGhostParticles);
+            return damn::core::isUsable(_domainParticles, _patchGhostParticles,
+                                        _levelGhostParticles);
         }
 
 
         MKN_KUL_FN_SIG_RET bool isSettable() const
         {
-            return damn::core::isSettable(_domainParticles, _patchGhostParticles, _levelGhostParticles);
+            return damn::core::isSettable(_domainParticles, _patchGhostParticles,
+                                          _levelGhostParticles);
         }
 
 

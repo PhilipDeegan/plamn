@@ -174,9 +174,7 @@ MKN_KUL_FN_SIG_RET auto operator-(E const& e)
 template<typename Dst, Expr E>
 void assign(Dst& dst, auto const& box, E const& e)
 {
-    auto const fn = [] DAMN_ALL(auto const& ijk, auto& d, auto const& ex) {
-        d(ijk) = ex(ijk);
-    };
+    auto const fn = [] DAMN_ALL(auto const& ijk, auto& d, auto const& ex) { d(ijk) = ex(ijk); };
 
     if constexpr (Dst::alloc_mode == damn::AllocatorMode::CPU)
         damn::core::for_each_point(box, [&](auto const& ijk) { fn(ijk, dst, e); });

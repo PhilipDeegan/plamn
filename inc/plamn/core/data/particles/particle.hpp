@@ -33,22 +33,21 @@ struct Particle
     Particle& operator=(Particle&&)      = default;
 
     Particle(double const& a_weight, std::array<int, dim> const& cell,
-             std::array<double, dim> const& a_delta,
-             std::array<double, 3> const& a_v) DAMN_ALL //
-        : weight_{a_weight}
-        , iCell_{cell}
-        , delta_{a_delta}
-        , v_{a_v}
+             std::array<double, dim> const& a_delta, std::array<double, 3> const& a_v) DAMN_ALL //
+        : weight_{a_weight},
+          iCell_{cell},
+          delta_{a_delta},
+          v_{a_v}
     {
     }
 
 
     template<typename Particle_t>
     Particle(Particle_t const& p) DAMN_ALL //
-        : weight_{p.weight()}
-        , iCell_{p.iCell()}
-        , delta_{p.delta()}
-        , v_{p.v()}
+        : weight_{p.weight()},
+          iCell_{p.iCell()},
+          delta_{p.delta()},
+          v_{p.v()}
     {
     }
 

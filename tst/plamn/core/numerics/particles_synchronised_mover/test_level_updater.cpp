@@ -75,15 +75,15 @@ struct LevelRun
     auto constexpr static opts    = SimOpts{
         .dimension = dim, .layout_mode = Param::layout_mode, .alloc_mode = Param::alloc_mode};
 
-    using CoreTypes   = PLAMN_Types<opts>::Hybrid;
-    using Layout_t    = CoreTypes::Layout_t;
-    using Ions_t      = UsableIons_t<opts>;
-    using EM_t        = UsableElectromag<TensorFieldOptions<CoreTypes>{}>;
-    using Patch_t     = test::HybridPatch<Ions_t, EM_t>;
-    using Particles_t = Patch_t::Model_t::particles_type;
-    using AoS_t       = ParticlesAoS<dim>;
-    using Box_t       = damn::core::Box<int, dim>;
-    using Point_t     = damn::core::Point<int, dim>;
+    using CoreTypes           = PLAMN_Types<opts>::Hybrid;
+    using Layout_t            = CoreTypes::Layout_t;
+    using Ions_t              = UsableIons_t<opts>;
+    using EM_t                = UsableElectromag<TensorFieldOptions<CoreTypes>{}>;
+    using Patch_t             = test::HybridPatch<Ions_t, EM_t>;
+    using Particles_t         = Patch_t::Model_t::particles_type;
+    using AoS_t               = ParticlesAoS<dim>;
+    using Box_t               = damn::core::Box<int, dim>;
+    using Point_t             = damn::core::Point<int, dim>;
     using Boxing_t            = MoverBoxing_t<Particles_t, Layout_t>;
     auto constexpr static pgw = Layout_t::options.particle_ghost_width;
 

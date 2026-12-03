@@ -39,10 +39,10 @@ template<typename Ions>
 class StandardHybridElectronFluxComputer
 {
 public:
-    using VecField   = Ions::vecfield_type;
-    using Field      = Ions::field_type;
-    using Layout     = Ions::layout_type;
-    using Scalar     = std::decay_t<decltype(Layout::options)>::FieldOptions::Scalar;
+    using VecField = Ions::vecfield_type;
+    using Field    = Ions::field_type;
+    using Layout   = Ions::layout_type;
+    using Scalar   = std::decay_t<decltype(Layout::options)>::FieldOptions::Scalar;
 
     StandardHybridElectronFluxComputer(Ions& ions, VecField& J)
         : ions_{ions}
@@ -270,9 +270,9 @@ private:
 template<typename Ions>
 class Electrons
 {
-    using VecField   = Ions::vecfield_type;
-    using Field      = Ions::field_type;
-    using Layout     = Ions::layout_type;
+    using VecField = Ions::vecfield_type;
+    using Field    = Ions::field_type;
+    using Layout   = Ions::layout_type;
 
 public:
     Electrons(plamn::initializer::Dict const& dict, Ions& ions, VecField& J)

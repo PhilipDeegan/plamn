@@ -22,8 +22,8 @@ struct HybridPatch
 
     struct Model
     {
-        using particles_type = Ions_t::particles_type;
-        using electromag_type     = EM::Super;
+        using particles_type  = Ions_t::particles_type;
+        using electromag_type = EM::Super;
 
         Model(auto&&... args)
             : state{args...}
@@ -76,11 +76,11 @@ namespace plamn::test
 template<typename Patches, typename ArgsGetter>
 struct UsableModelAccessor
 {
-    using Patch_t      = Patches::value_type;
-    using Model_t      = Patch_t::Model_t;
-    using Layout_t     = Patch_t::Layout_t;
-    using State_t      = std::decay_t<decltype(std::declval<Patch_t>().model.state)>;
-    using Args_t       = detail::resolve_args_t<ArgsGetter>;
+    using Patch_t  = Patches::value_type;
+    using Model_t  = Patch_t::Model_t;
+    using Layout_t = Patch_t::Layout_t;
+    using State_t  = std::decay_t<decltype(std::declval<Patch_t>().model.state)>;
+    using Args_t   = detail::resolve_args_t<ArgsGetter>;
 
     explicit UsableModelAccessor(Patches& p, ArgsGetter getter = detail::default_no_args)
         : patches{p}

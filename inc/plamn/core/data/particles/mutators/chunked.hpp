@@ -962,8 +962,8 @@ template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::sort()
 {
     DAMN_LOG_SCOPE(2, "SoAChunked::sort");
-    auto static constexpr gpu  = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    using Op                   = damn::core::Operators<chunk_offset_t, /*atomic=*/gpu, /*GPU=*/gpu>;
+    auto static constexpr gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+    using Op                  = damn::core::Operators<chunk_offset_t, /*atomic=*/gpu, /*GPU=*/gpu>;
     [[maybe_unused]] auto static constexpr none
         = std::numeric_limits<chunk_offset_t>::max(); // a gap's slot
 
@@ -1035,7 +1035,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
       //  running total of the cells' weights a scan of them, its rounding the host's (the sum's
       //  grouping aside), the budget kept
         DAMN_WITH_MKN_GPU({
-            using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+            using Launcher       = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
             auto* const capacity = s.gaps_.data(); // particles + gap per cell, scanned to starts
             s.counts_.resize(1, /*copy=*/false);
             auto* const border_n = s.counts_.data(); // the slack domain's border cells' particles

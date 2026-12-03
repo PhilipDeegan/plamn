@@ -42,12 +42,12 @@ struct TensorFieldOptions
 template<auto opts>
 struct UsableTensorFieldImpl
 {
-    using Options      = decltype(opts);
-    using Layout_t     = Options::Layout_t;
-    using Grid_t       = Options::Grid_t;
-    using Field_t      = Options::Field_t;
-    using Quantity     = decltype(Layout_t::options)::FieldOptions::Quantity; // Hybrid or MHD
-    using Super_t      = TensorField<Field_t, Quantity, opts.rank>;
+    using Options  = decltype(opts);
+    using Layout_t = Options::Layout_t;
+    using Grid_t   = Options::Grid_t;
+    using Field_t  = Options::Field_t;
+    using Quantity = decltype(Layout_t::options)::FieldOptions::Quantity; // Hybrid or MHD
+    using Super_t  = TensorField<Field_t, Quantity, opts.rank>;
 };
 
 

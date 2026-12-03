@@ -346,7 +346,6 @@ private:
     //  divergence free
     void refine_mhd_level_ghosts_(std::size_t ln, std::size_t s, double t);
 
-    auto const& computed_for_(std::string const& key) const;
 
     void setup_diagnostics_();
     // only >= 0: that level only, the others written empty
@@ -363,7 +362,7 @@ private:
         std::string dir;
         bool phareh5   = false;    // else pharevtkhdf
         bool overwrite = false;    // pyphare's mode "overwrite": truncated at the first dump only
-        int fine_dump_lvl_max = 0;        // levels 1 to it dumped at their substeps, 0: none
+        int fine_dump_lvl_max = 0; // levels 1 to it dumped at their substeps, 0: none
         std::vector<diagnostic::Diagnostic> list;
 #if DAMN_HAS_HIGHFIVE
         std::map<std::string, std::unique_ptr<damn::hdf5::h5::HighFiveFile>> files; // open ones

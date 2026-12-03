@@ -311,8 +311,8 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
     DAMN_LOG_SCOPE(1, "Simulator::dump_phareh5_");
 #if DAMN_HAS_HIGHFIVE
     using namespace damn::hdf5;
-    namespace ph5     = diagnostic::phareh5;
-    using Float       = Diagnostics::Float;
+    namespace ph5 = diagnostic::phareh5;
+    using Float   = Diagnostics::Float;
 
     bool const particles = diag.type == "particle";
     // fn(the quantity's fields on a patch of the model's)

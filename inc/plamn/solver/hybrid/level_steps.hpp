@@ -137,7 +137,7 @@ template<auto opts>
 void synchronize(HybridModel<opts> const& model, auto&& level, double const t)
 {
     DAMN_LOG_SCOPE(1, "Simulator::synchronize_");
-    auto coarse = level.coarser();
+    auto coarse             = level.coarser();
     static auto const E     = amr::vector_pairs("EM_E", "EM_E"),
                       avg_E = amr::vector_pairs("EMAvg_E", "EM_fluxSum_E");
 

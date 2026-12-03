@@ -102,11 +102,11 @@ TYPED_TEST_SUITE(ParticlesDataTest, ParticlesDatas, );
 
 TYPED_TEST(ParticlesDataTest, works)
 {
-    using Test            = TypeParam;
+    using Test        = TypeParam;
     using Particles_t = typename TestFixture::Particles_t;
-    using Partitioner     = ParticlesPartitioner<Particles_t::alloc_mode, Particles_t>;
-    auto& middle          = this->middle;
-    auto& particles       = middle.domainParticles;
+    using Partitioner = ParticlesPartitioner<Particles_t::alloc_mode, Particles_t>;
+    auto& middle      = this->middle;
+    auto& particles   = middle.domainParticles;
 
     for (std::size_t i = 0; i < particles.size(); ++i)
     {
@@ -135,11 +135,11 @@ TYPED_TEST(ParticlesDataTest, works)
 
 TYPED_TEST(ParticlesDataTest, worksVector)
 {
-    using Test            = TypeParam;
+    using Test        = TypeParam;
     using Particles_t = typename TestFixture::Particles_t;
-    using Partitioner     = ParticlesPartitioner<Particles_t::alloc_mode, Particles_t>;
-    auto& middle          = this->middle;
-    auto& particles       = middle.domainParticles;
+    using Partitioner = ParticlesPartitioner<Particles_t::alloc_mode, Particles_t>;
+    auto& middle      = this->middle;
+    auto& particles   = middle.domainParticles;
 
     for (std::size_t i = 0; i < particles.size(); ++i)
     {

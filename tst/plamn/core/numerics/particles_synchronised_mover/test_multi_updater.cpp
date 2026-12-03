@@ -10,6 +10,8 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp" // IWYU pragma: keep
 
+#include "plamn/solver/hybrid/moments.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "tst/plamn/amr/resources_manager/test_resources_manager_fixtures.hpp"
@@ -155,8 +157,9 @@ void update(UpdaterMode mode, Patches& patches)
                 if (mode == UpdaterMode::all) // moves only, the domain deposit follows
                     deposit_domain<Layout_t::dimension, Layout_t::options.interp_order>(ions,
                                                                                         layout_);
-                ions.computeChargeDensity();
-                ions.computeBulkVelocity();
+                using Ions_t = std::remove_cvref_t<decltype(ions)>;
+                plamn::solver::hybrid::ion_moments<Ions_t::particles_type::alloc_mode>(
+                    ions, [&](auto&& fn) { fn(ions); });
             }
         }
     }
