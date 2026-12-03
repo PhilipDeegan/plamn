@@ -9,7 +9,7 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/ions/ion_population/particle_pack.hpp"
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
@@ -78,7 +78,7 @@ struct HybridPatch
 
     // its fields over its slices of the level's sets (models/patch_storage.hpp)
     using Qty       = core::HybridQuantity::Scalar;
-    using Storage   = PatchStorage<opts, Types, Qty>;
+    using Storage   = PatchStorage<opts, Types, Qty, Particles_t>;
     using Field_t   = Storage::Field_t;
     using Storage_t = Storage::Storage_t;
     using Sets_t    = Storage::Sets_t;
@@ -109,7 +109,8 @@ struct HybridPatch
                                              std::vector<Layout_t> const& layouts,
                                              bool const over_mhd = false)
     {
-        return Storage::make_sets(set_specs(dict, over_mhd), layouts);
+        return Storage::make_sets(set_specs(dict, over_mhd), layouts,
+                                  dict["ions"]["nbrPopulations"].template to<std::size_t>());
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
@@ -173,35 +174,21 @@ struct HybridPatch
     using ElectronTensor_t = ElectronComponents<typename Types::SymTensorField_t, 6>;
     using ElectronField    = std::variant<Storage_t, ElectronVector_t, ElectronTensor_t>;
 
-    // one population's data
+    // one population's data: its moments' storage, where its particle arrays are in the
+    //  level's (LevelSets::particles)
     struct PopulationData
     {
-        PopulationData(HybridPatch& patch, auto& pop, Layout_t const& layout)
+        PopulationData(HybridPatch& patch, auto& pop, std::size_t const index)
             : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
             , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
-            , domain{core::make_particles<Particles_t>(layout)}
-            , patch_ghost{core::make_particles<Particles_t>(layout)}
-            , level_ghost{core::make_particles<Particles_t>(layout)}
-            , level_ghost_old{core::make_particles<Particles_t>(layout)}
-            , level_ghost_new{core::make_particles<Particles_t>(layout)}
-            , pack{pop.name(),   &domain,          &patch_ghost,
-                   &level_ghost, &level_ghost_old, &level_ghost_new}
+            , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
         {
-            auto&& [F, M, pd, cd, particles] = pop.getCompileTimeResourcesViewList();
-            if constexpr (core::is_chunked(Particles_t::layout_mode))
-            { // the domain's chunks with gaps between them (mutators/chunked.hpp): changes
-              //  of cell without a sort (on the device: the push's ChunkMove codes, the device
-              //  resettle), the gaps the arrival room (core::over_alloc_fraction,
-              //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
-                static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-                domain.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
-                                 layout.cells, border);
-            }
+            auto&& [F, M, pd, cd, arrays] = pop.getCompileTimeResourcesViewList();
             bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
             pd.setBuffer(&density);
             cd.setBuffer(&charge_density);
-            particles.setBuffer(&pack);
+            arrays.setBuffer(&particles);
         }
 
         PopulationData(PopulationData const&) = delete;
@@ -209,9 +196,25 @@ struct HybridPatch
 
         Storage_t density, charge_density;
         Stores<3> flux;
-        Particles_t domain, patch_ghost, level_ghost, level_ghost_old, level_ghost_new;
-        core::ParticlesPack<Particles_t> pack;
+        core::PopulationParticles<Particles_t> particles;
     };
+
+    // a new array of the patch's: the domain's chunks with gaps between them (chunked layouts,
+    //  mutators/chunked.hpp): changes of cell without a sort (on the device: the push's ChunkMove
+    //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction,
+    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
+    static Particles_t make_particles_(Layout_t const& layout, core::ParticleArray const array)
+    {
+        auto particles = core::make_particles<Particles_t>(layout);
+        if constexpr (core::is_chunked(Particles_t::layout_mode))
+            if (array == core::ParticleArray::domain)
+            {
+                static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
+                particles.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
+                                    layout.cells, border);
+            }
+        return particles;
+    }
 
     // in the patch's particle ghost box, periodic images included: the cells other patches
     //  cover, and those another patch holding them owns (the nearest): their level ghost
@@ -276,8 +279,11 @@ struct HybridPatch
         cd.setBuffer(&chargeDensity);
         md.setBuffer(&massDensity);
         bind(cF, chargeFlux);
-        for (auto& pop : ions)
-            populations.emplace_back(std::make_unique<PopulationData>(*this, pop, layout));
+        binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
+            return make_particles_(layout, array);
+        });
+        for (std::size_t i = 0; auto& pop : ions)
+            populations.emplace_back(std::make_unique<PopulationData>(*this, pop, i++));
 
         // the electrons copy the ions and J views: made once those point at data
         electrons_.emplace(dict["electrons"], ions, J);
@@ -357,6 +363,13 @@ struct HybridPatch
     HybridPatch& operator=(HybridPatch&&)      = delete;
 
     MKN_KUL_FN_SIG_RET auto& electrons() { return *electrons_; }
+
+    // population pop's array on the patch
+    MKN_KUL_FN_SIG_RET Particles_t& particles(core::ParticleArray const array,
+                                              std::size_t const pop)
+    {
+        return binding_.sets->particles().at(array, binding_.index, pop);
+    }
 
     Layout_t layout;
     // where its fields are (the sets kept alive while it is)

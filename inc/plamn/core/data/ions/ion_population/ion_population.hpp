@@ -3,7 +3,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "particle_pack.hpp"
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
@@ -38,7 +38,6 @@ namespace core
             , momentumTensor_{name_ + "_momentumTensor", HybridQuantity::Tensor::M}
             , particleDensity_{name_ + "_particleDensity", HybridQuantity::Scalar::rho}
             , chargeDensity_{name_ + "_chargeDensity", HybridQuantity::Scalar::rho}
-            , particles_{name_}
             , particleInitializerInfo_{initializer["particle_initializer"]}
         {
         }
@@ -73,37 +72,26 @@ namespace core
                                           momentumTensor_);
         }
 
-        MKN_KUL_FN_SIG_RET auto& domainParticles() const { return particles_.domainParticles(); }
-        MKN_KUL_FN_SIG_RET auto& domainParticles() { return particles_.domainParticles(); }
-
-        MKN_KUL_FN_SIG_RET auto& patchGhostParticles() const
+        // its arrays on the patch, in the level's (core::LevelParticles)
+        MKN_KUL_FN_SIG_RET Particles& domainParticles() const
         {
-            return particles_.patchGhostParticles();
+            return particles_(ParticleArray::domain);
         }
-        MKN_KUL_FN_SIG_RET auto& patchGhostParticles() { return particles_.patchGhostParticles(); }
-
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticles() const
+        MKN_KUL_FN_SIG_RET Particles& patchGhostParticles() const
         {
-            return particles_.levelGhostParticles();
+            return particles_(ParticleArray::patch_ghost);
         }
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticles() { return particles_.levelGhostParticles(); }
-
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticlesOld()
+        MKN_KUL_FN_SIG_RET Particles& levelGhostParticles() const
         {
-            return particles_.levelGhostParticlesOld();
+            return particles_(ParticleArray::level_ghost);
         }
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticlesOld() const
+        MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesOld() const
         {
-            return particles_.levelGhostParticlesOld();
+            return particles_(ParticleArray::level_ghost_old);
         }
-
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticlesNew()
+        MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesNew() const
         {
-            return particles_.levelGhostParticlesNew();
-        }
-        MKN_KUL_FN_SIG_RET auto& levelGhostParticlesNew() const
-        {
-            return particles_.levelGhostParticlesNew();
+            return particles_(ParticleArray::level_ghost_new);
         }
 
         MKN_KUL_FN_SIG_RET field_type const& particleDensity() const { return particleDensity_; }
@@ -158,7 +146,7 @@ namespace core
         TensorField momentumTensor_;
         field_type particleDensity_;
         field_type chargeDensity_;
-        ParticlesPack<Particles> particles_;
+        PopulationParticles<Particles> particles_;
         plamn::initializer::Dict const& particleInitializerInfo_;
     };
 } // namespace core

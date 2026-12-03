@@ -4,6 +4,7 @@
 // a hybrid patch's resources as damn's schedules see them, by name, in a fixed order: the same on
 //  every patch of the model (grid_table): doc/models/hybrid/patch.md
 
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 
 #include "plamn/amr/resources.hpp"
@@ -16,6 +17,7 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -59,9 +61,10 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     fn("Pe", *patch.electronPressure);
     patch.for_each_electron_grid(fn);
 
-    for (auto& pop : patch.populations)
+    for (std::size_t i = 0; auto& ion_pop : patch.ions)
     {
-        auto const& name = pop->pack._name;
+        auto const& name = ion_pop.name();
+        auto& pop        = patch.populations[i++];
         fn(name + "_density", pop->density);
         fn(name + "_charge_density", pop->charge_density);
         detail::vector_grids(name + "_flux", pop->flux, fn);
@@ -91,19 +94,22 @@ void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
         amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
     });
 
-    for (auto& pop : patch.populations)
+    using core::ParticleArray;
+    std::array<std::pair<ParticleArray, char const*>, core::particle_array_kinds> constexpr arrays{{
+        {ParticleArray::domain, "_domain"},
+        {ParticleArray::patch_ghost, "_patch_ghost"},
+        {ParticleArray::level_ghost, "_level_ghost"},
+        {ParticleArray::level_ghost_old, "_level_ghost_old"},
+        {ParticleArray::level_ghost_new, "_level_ghost_new"},
+    }};
+    for (std::size_t i = 0; auto& pop : patch.ions)
     {
-        auto const& name     = pop->pack._name;
-        auto domain          = amr::particle_resource<pgw>(pop->domain);
-        auto patch_ghost     = amr::particle_resource<pgw>(pop->patch_ghost);
-        auto level_ghost     = amr::particle_resource<pgw>(pop->level_ghost);
-        auto level_ghost_old = amr::particle_resource<pgw>(pop->level_ghost_old);
-        auto level_ghost_new = amr::particle_resource<pgw>(pop->level_ghost_new);
-        fn(name + "_domain", domain);
-        fn(name + "_patch_ghost", patch_ghost);
-        fn(name + "_level_ghost", level_ghost);
-        fn(name + "_level_ghost_old", level_ghost_old);
-        fn(name + "_level_ghost_new", level_ghost_new);
+        for (auto const& [array, suffix] : arrays)
+        {
+            auto resource = amr::particle_resource<pgw>(patch.particles(array, i));
+            fn(pop.name() + suffix, resource);
+        }
+        ++i;
     }
 }
 
@@ -127,12 +133,13 @@ template<auto opts>
 void for_each_resource(RestartPatch<HybridPatch<opts>>& r, auto&& fn)
 {
     for_each_resource(*r.patch, fn);
-    for (auto& pop : r.patch->populations)
-        if constexpr (core::SlotCelledParticles_c<decltype(pop->domain)>)
+    using Particles_t = HybridPatch<opts>::Particles_t;
+    if constexpr (core::SlotCelledParticles_c<Particles_t>)
+        for (std::size_t i = 0; auto& pop : r.patch->ions)
         {
-            amr::ChunkCountsResource<std::decay_t<decltype(pop->domain)>> counts{
-                std::addressof(pop->domain)};
-            fn(pop->pack._name + "_domain_counts", counts);
+            amr::ChunkCountsResource<Particles_t> counts{
+                std::addressof(r.patch->particles(core::ParticleArray::domain, i++))};
+            fn(pop.name() + "_domain_counts", counts);
         }
 }
 
