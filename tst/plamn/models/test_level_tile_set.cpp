@@ -3,6 +3,7 @@
 
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
 #include "plamn/models/level_tile_set.hpp"
 
 #include "damn/core/geometry/box.hpp"
@@ -29,7 +30,10 @@ namespace
         return {Box_t<2>{{0, 0}, {9, 9}}, Box_t<2>{{10, 0}, {49, 29}}, Box_t<2>{{0, 30}, {63, 63}}};
     }
 
-    std::size_t cells(auto const& box) { return mkn::kul::math::product(box.shape(), std::size_t{1}); }
+    std::size_t cells(auto const& box)
+    {
+        return mkn::kul::math::product(box.shape(), std::size_t{1});
+    }
 
     // each patch's tiles cover it, one after another in its slice, aligned, the slice their sum
     template<std::size_t dim, bool tiled>
@@ -44,7 +48,8 @@ namespace
             std::size_t covered = 0;
             for (auto const& tile : tiles)
             {
-                EXPECT_TRUE(damn::core::isIn(tile.lower, patches[p]) and damn::core::isIn(tile.upper, patches[p]));
+                EXPECT_TRUE(damn::core::isIn(tile.lower, patches[p])
+                            and damn::core::isIn(tile.upper, patches[p]));
                 covered += cells(tile);
             }
             EXPECT_EQ(covered, cells(patches[p])); // the tiler's tiles do not overlap
