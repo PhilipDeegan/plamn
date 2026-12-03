@@ -3,13 +3,20 @@
 //  strategies (damn #110) should offer, and their defaults. One core. Per tile:
 //   curl_x   Jx = d_y Bz - d_z By      Jx (dual, primal, primal), By (d, p, d), Bz (d, d, p)
 //   to_dual  Ez = (n(k) + n(k + 1)) / 2  a primal moment onto the dual rows of Ez (p, p, d)
+//   add      Ez += n at the same index: an elementwise op across centerings (n one longer along
+//            z, its last value per row unread), four ways: a loop; mkn.avx UnSpan per row
+//            (unaligned loads); per row scalar until both are aligned, then aligned
+//            AsymmetricSpan (mkn.avx Grid's way); mkn.avx AsymmetricGrid over the tile (one index
+//            for both: the same strides, Yee padding only)
 //  and, flat over the level's slices (padding included, as level operations run):
 //   scale    Bx, By, Bz *= a
-//  Per case: the fastest and the median of PLAMN_REPEATS (default 10) after one untimed call, the
-//  values allocated for the six fields against packed, and a checksum of Jx's and Ez's bits (the
-//  same for every padding: the same values computed).
+//  Per case: the fastest of PLAMN_REPEATS (default 10) after one untimed call, in ms; the values
+//  allocated for the six fields against packed; a checksum of Jx's and Ez's bits (the same for
+//  every padding: the same values computed), and per add way whether its Ez is the loop's
+//  (y / n, - when not run).
 //
-//   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4
+//   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4 \
+//     -w mkn.avx
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
 //  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: DAMN_TILING_MAX_TILE_SIZE etc.
 
@@ -21,6 +28,11 @@
 
 #include "damn/core/geometry/box.hpp"
 
+#if defined(MKN_WITH_MKN_AVX) // mkn -w mkn.avx: the add ways on avx lanes
+#include "mkn/avx/grid.hpp"
+#include "mkn/avx/span.hpp"
+#include "mkn/avx/vector.hpp"
+#endif
 #include "mkn/kul/env.hpp"
 
 #include <algorithm>
@@ -146,6 +158,60 @@ __attribute__((noinline)) void scale(double* __restrict v, std::size_t const n, 
         v[i] *= a;
 }
 
+// a row of Ez and of n at the same (i, j): each field's own strides
+void per_row(double* E, double const* n, Shape const& se, Shape const& sn, auto&& fn)
+{
+    auto const te = se.strides(), tn = sn.strides();
+    for (std::uint32_t i = 0; i < se.shape[0]; ++i)
+        for (std::uint32_t j = 0; j < se.shape[1]; ++j)
+            fn(E + i * te[0] + j * te[1], n + i * tn[0] + j * tn[1], se.shape[2]);
+}
+
+__attribute__((noinline)) void add_loop(double* E, double const* n, Shape const& se,
+                                        Shape const& sn)
+{
+    per_row(E, n, se, sn, [](double* __restrict e, double const* __restrict v, std::uint32_t len) {
+        for (std::uint32_t k = 0; k < len; ++k)
+            e[k] += v[k];
+    });
+}
+
+#if defined(MKN_WITH_MKN_AVX)
+__attribute__((noinline)) void add_unspan(double* E, double const* n, Shape const& se,
+                                          Shape const& sn)
+{
+    per_row(E, n, se, sn, [](double* e, double const* v, std::uint32_t len) {
+        mkn::avx::UnSpan<double> row{e, len};
+        // UnSpan<double const> does not compile as the right hand side (no friend access)
+        row += mkn::avx::UnSpan<double>{const_cast<double*>(v), len};
+    });
+}
+
+__attribute__((noinline)) void add_peel(double* E, double const* n, Shape const& se,
+                                        Shape const& sn)
+{
+    per_row(E, n, se, sn, [](double* e, double const* v, std::uint32_t len) {
+        std::uint32_t k = 0;
+        for (; k < len and !(mkn::avx::is_aligned(e + k) and mkn::avx::is_aligned(v + k)); ++k)
+            e[k] += v[k];
+        if (k < len)
+        {
+            mkn::avx::AsymmetricSpan<double> row{e + k, len - k};
+            row += mkn::avx::AsymmetricSpan<double const>{v + k, len - k};
+        }
+    });
+}
+
+// over the whole tile with Ez's pitches for both: only when n's strides are Ez's
+__attribute__((noinline)) void add_grid(double* E, double const* n, Shape const& se)
+{
+    std::array<std::size_t, 3> const shape{se.pitch[2], se.pitch[1], se.pitch[0]}; // x fastest
+    mkn::avx::AsymmetricGrid<double, 3> e{E, shape};
+    mkn::avx::AsymmetricGrid<double const, 3> const v{n, shape};
+    (e >> 0) += (v >> 0);
+}
+#endif
+
 std::uint64_t bits_of(double const* v, Shape const& s, std::uint64_t h)
 {
     auto const st = s.strides();
@@ -192,6 +258,7 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
         Named{"yee", {.yee = true}},
         Named{"yee, starts 64 B", {.align = 8, .yee = true}},
         Named{"rows 64 B", {.align = 8, .row_align = 8}},
+        Named{"yee, rows 64 B", {.align = 8, .yee = true, .row_align = 8}},
     };
     std::size_t packed_values = 0;
     for (auto const& [name, padding] : paddings)
@@ -224,6 +291,62 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
                 scale(f->data.get(), f->values, 1.0000001);
         });
 
+        // Ez += n four ways, each from the same Ez (to_dual's), its result against the loop's
+        bool const same_strides = [&] {
+            bool same = true;
+            per_tile([&](auto const p, auto const t) {
+                auto const se = set.shape(Ez.centering, p, t), sn = set.shape(n.centering, p, t);
+                same = same and se.strides() == sn.strides() and se.pitch[0] == sn.pitch[0];
+            });
+            return same;
+        }();
+        auto const add_with = [&](auto&& add) {
+            per_tile([&](auto const p, auto const t) {
+                add(Ez.tile(set, p, t), n.tile(set, p, t), set.shape(Ez.centering, p, t),
+                    set.shape(n.centering, p, t));
+            });
+        };
+        auto const add_bits = [&](auto&& add) {
+            per_tile([&](auto const p, auto const t) {
+                to_dual(Ez.tile(set, p, t), n.tile(set, p, t), set.shape(Ez.centering, p, t),
+                        set.shape(n.centering, p, t));
+            });
+            add_with(add);
+            std::uint64_t h = 0;
+            per_tile([&](auto const p, auto const t) {
+                h = bits_of(Ez.tile(set, p, t), set.shape(Ez.centering, p, t), h);
+            });
+            return h;
+        };
+        auto const grid
+            = [](double* E, double const* v, Shape const& se, Shape const&) { add_grid(E, v, se); };
+        std::array<double, 4> add_ms{};
+        std::array<char, 4> add_ok{'-', '-', '-', '-'};
+        std::uint64_t add_ref = 0;
+        auto const add_case   = [&](std::size_t const i, auto&& add) {
+            auto const h = add_bits(add);
+            if (i == 0)
+                add_ref = h;
+            add_ok[i] = h == add_ref ? 'y' : 'n';
+            add_ms[i] = timed(repeats, [&] { add_with(add); }).min;
+        };
+        add_case(0, add_loop);
+#if defined(MKN_WITH_MKN_AVX)
+        add_case(1, add_unspan);
+#endif
+#if defined(MKN_WITH_MKN_AVX)
+        add_case(2, add_peel);
+#endif
+#if defined(MKN_WITH_MKN_AVX)
+        if (same_strides)
+            add_case(3, grid);
+#endif
+
+        // to_dual's Ez again for the checksum
+        per_tile([&](auto const p, auto const t) {
+            to_dual(Ez.tile(set, p, t), n.tile(set, p, t), set.shape(Ez.centering, p, t),
+                    set.shape(n.centering, p, t));
+        });
         std::uint64_t h = 0;
         per_tile([&](auto const p, auto const t) {
             h = bits_of(Jx.tile(set, p, t), set.shape(Jx.centering, p, t), h);
@@ -237,11 +360,16 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
         std::size_t n_tiles = 0;
         for (std::size_t p = 0; p < set.patches(); ++p)
             n_tiles += set.tiles(p).size();
-        std::printf(
-            "%-6s %-8s %6zu  %-17s %+6.1f %%  %9.3f %9.3f  %9.3f %9.3f  %9.3f %9.3f  %016llx\n",
-            label, tiled ? "tiled" : "untiled", n_tiles, name,
-            100. * (static_cast<double>(values) / packed_values - 1), curl.min, curl.median,
-            dual.min, dual.median, flat.min, flat.median, static_cast<unsigned long long>(h));
+        std::printf("%-6s %-8s %6zu  %-17s %+6.1f %%  %8.3f %8.3f %8.3f  %8.3f %8.3f %8.3f ", label,
+                    tiled ? "tiled" : "untiled", n_tiles, name,
+                    100. * (static_cast<double>(values) / packed_values - 1), curl.min, dual.min,
+                    flat.min, add_ms[0], add_ms[1], add_ms[2]);
+        if (add_ok[3] != '-')
+            std::printf("%8.3f", add_ms[3]);
+        else
+            std::printf("%8s", "-");
+        std::printf("  %016llx %c%c%c%c\n", static_cast<unsigned long long>(h), add_ok[0],
+                    add_ok[1], add_ok[2], add_ok[3]);
     }
 }
 
@@ -262,9 +390,9 @@ int main()
 {
     std::size_t const repeats = mkn::kul::env::get_as("PLAMN_REPEATS", std::size_t{10});
     std::string const only    = mkn::kul::env::get_as("PLAMN_BENCH_CASE", std::string{});
-    std::printf("%-6s %-8s %6s  %-17s %8s  %19s  %19s  %19s  %s\n", "level", "tiles", "tiles",
-                "padding", "values", "curl_x min/med ms", "to_dual min/med ms", "scale min/med ms",
-                "checksum");
+    std::printf("%-6s %-8s %6s  %-17s %8s  %8s %8s %8s  %8s %8s %8s %8s  %-16s %s\n", "level",
+                "tiles", "tiles", "padding", "values", "curl_x", "to_dual", "scale", "add",
+                "unspan", "peel", "grid", "checksum", "add ok");
     struct Case
     {
         char const* name;
@@ -272,7 +400,8 @@ int main()
         int cells;
     };
     for (auto const& [name, patches, cells] :
-         {Case{"cache", 4, 24}, Case{"dram", 32, 64}}) // ~1 MB, ~500 MB for the six fields (past L3)
+         {Case{"cache", 4, 24},
+          Case{"dram", 32, 64}}) // ~1 MB, ~500 MB for the six fields (past L3)
     {
         if (!only.empty() and only != name)
             continue;
