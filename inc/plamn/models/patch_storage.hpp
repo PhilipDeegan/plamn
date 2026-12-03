@@ -81,6 +81,23 @@ struct PatchStorage
         auto const slice = binding.sets->slice(field, binding.index);
         return Storage_t{view_name, qty, slice.data, alloc_shape(layout, qty)};
     }
+
+    // a level's patches after a regrid (patches: its unique_ptrs): the slots of its sets no
+    //  patch is at any more freed (the dropped patches', their slices read by the regrid until
+    //  now). A patch made apart (its sets did not fit) stays there: a bound patch's slices do not
+    //  move, its views point at them (doc/models/level_sets.md)
+    static void settle(auto& patches, std::shared_ptr<Sets_t> const& sets)
+    {
+        if (!sets)
+            return;
+        std::vector<bool> kept(sets->slots(), false);
+        for (auto const& patch : patches)
+            if (patch->binding_.sets == sets)
+                kept[patch->binding_.index] = true;
+        for (std::size_t slot = 0; slot < kept.size(); ++slot)
+            if (sets->used(slot) and !kept[slot])
+                sets->free(slot);
+    }
 };
 
 } // namespace plamn::models

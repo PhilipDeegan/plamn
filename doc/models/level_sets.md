@@ -7,8 +7,21 @@ The patches' fields are views into those regions.
 
 ## What a regrid does
 
-From the old and the new level's boxes (per rank) each set is laid out on the new patches, grown
-only when the new level does not fit its capacity. Then, per set:
+A level stays in one allocation per set. A patch has a slot there (its `Binding`'s index): per
+field, a slice of the field's region, the space between slices free. On regrid, per rank:
+
+1. the kept patches stay where they are (their slices the regrid's sources, as the dropped
+   patches' are while it reads them)
+2. the new patches are placed in the free space, first fit per field (`LevelSets::place`): holes
+   left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
+   of their own (`regrid_make_`)
+3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
+   freed, their space free for the next regrid. A patch made apart stays in its sets (the level
+   then in more than one, until those patches are dropped): a bound patch's slices do not move,
+   as its views point at their values. Packing a level (`LevelArena::pack`, `LevelSets::take`:
+   values moved with damn's `SpanMoves`) waits on views bound per visit instead of per patch
+
+Per set, what the regrid does with the values:
 
 | `OnRegrid` | What |
 |---|---|
@@ -66,7 +79,7 @@ together on the level's local patches, a field found by its name. A patch, hybri
 made with a `Binding` (its level's sets, its place there, `models/patch_storage.hpp`): each of
 its fields is over its slice (`Storage_t`: a `Field` view, or a `GridTileSet` over it when
 tiled), named as the core view it backs. A level allocated whole (`allocate_level_`:
-initialization, restarts) is one allocation per set; a regrid lays its new patches out in one
-(`regrid_make_`), the kept patches keeping theirs. A patch made without a binding (a prototype)
+initialization, restarts) is one allocation per set, its patches at slots 0, 1, ... in order; a
+regrid keeps it in that allocation (What a regrid does). A patch made without a binding (a prototype)
 has sets of its own; the sets live while a patch bound to them does (a `shared_ptr` in its
 binding).

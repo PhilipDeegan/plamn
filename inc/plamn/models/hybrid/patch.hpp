@@ -71,7 +71,7 @@ struct HybridPatch
     static constexpr core::MoverSpec mover_spec = core::mover_spec<Particles_t>();
     static constexpr bool per_patch_mover       = core::caller_threads_patches<mover_spec>;
     using Boxing_t                              = core::MoverBoxing_t<Particles_t, Layout_t>;
-    using Box_t    = damn::core::Box<int, dimension>;
+    using Box_t                                 = damn::core::Box<int, dimension>;
 
     template<std::size_t N>
     using Grids = std::array<Grid_t, N>;
@@ -462,8 +462,9 @@ namespace detail
     }
 } // namespace detail
 
-// what a domain deposit sums into, zeroed per sets object (a cluster of patches: today a level's,
-//  and a regrid's new patches'), not per patch: every population set, one fill each
+// what a domain deposit sums into, zeroed per sets object (a cluster of patches: a level's, and
+//  a regrid's new patches' when they did not fit it), not per patch: every population set, one
+//  fill each
 template<auto opts>
 void zero_domain_moments(auto& level)
 {
