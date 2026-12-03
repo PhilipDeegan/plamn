@@ -14,8 +14,8 @@
 #include <cstddef>
 #include <string>
 #include <tuple>
-#include <utility>
 #include <type_traits>
+#include <utility>
 
 namespace plamn::models::level_transform
 {

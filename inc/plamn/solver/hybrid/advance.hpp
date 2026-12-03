@@ -15,29 +15,34 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/level_transform.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
+
 #include "plamn/simulator/level_accessor.hpp"
+
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <memory>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <format>
-#include <ranges>
 #include <vector>
 
 namespace plamn::solver::hybrid
