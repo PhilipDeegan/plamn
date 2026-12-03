@@ -36,4 +36,5 @@ and for memory and threads:
 - python tests have no import side effects: code runs in test cases or under `__main__`
 - includes in `.clang-format`'s groups: plamn modules in dependency order (initializer, core, amr,
   models, diagnostic, solver, simulator), tests and benches, damn, third party, gtest, system;
-  iwyu's fixes do not keep the order, so `git clang-format` after `iwyu_fix`
+  iwyu's fixes do not keep the order, so `clang-format-22 -i` on the files it changed after
+  `iwyu_fix`; every file stays as clang-format leaves it, whole (CI checks the files a PR touches)
