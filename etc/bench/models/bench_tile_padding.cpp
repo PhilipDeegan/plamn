@@ -7,7 +7,7 @@
 //            z, its last value per row unread), five ways: a loop; mkn.avx UnSpan per row
 //            (unaligned loads); per row scalar until both are aligned, then aligned
 //            AsymmetricSpan; mkn.avx AsymmetricGrid (the same, as a grid) and UnGrid (unaligned)
-//            over the tile, each field's own pitches (mkn.avx with mkn/mkn.avx#26)
+//            over the tile, each field's own pitches
 //  and, flat over the level's slices (padding included, as level operations run):
 //   scale    Bx, By, Bz *= a
 //  Per case: the fastest of PLAMN_REPEATS (default 10) after one untimed call, in ms; the values
@@ -16,7 +16,7 @@
 //  (y / n, - when not run).
 //
 //   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4 \
-//     -w mkn.avx#grid_unaligned  (mkn/mkn.avx#26 until merged)
+//     -w mkn.avx
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
 //  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: DAMN_TILING_MAX_TILE_SIZE etc.
 
@@ -261,8 +261,6 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
         Named{"starts 64 B", {.align = 8}},
         Named{"yee", {.yee = true}},
         Named{"yee, starts 64 B", {.align = 8, .yee = true}},
-        Named{"rows 64 B", {.align = 8, .row_align = 8}},
-        Named{"yee, rows 64 B", {.align = 8, .yee = true, .row_align = 8}},
     };
     std::size_t packed_values = 0;
     for (auto const& [name, padding] : paddings)

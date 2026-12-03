@@ -12,7 +12,9 @@ one value for every tile. Its default keeps the layout from before: tile starts 
 |---|---|---|
 | `align` | `AlignedPadding` | the tile's first value on a multiple of this many values |
 | `yee` | `YeePadding` | dual directions padded to the primal length, except the outermost: every centering then has the same row and plane pitch |
-| `row_align` | rows padded | the innermost pitch rounded up to a multiple of this many values |
+
+Rows padded to a multiple of the lane width were measured too (the rows 64 B cases below), lost
+everywhere and have no use for correctness, so they are not an option.
 
 `TileShape` gives a tile's `shape` (its values, ghosts included) and its `pitch` (the values
 allocated), and `strides()` follows from the pitch. Views and kernels index through the strides,
@@ -32,7 +34,7 @@ so a padded tile reads like a packed one.
 
 Every padding gives the same checksum, and every add way the loop's Ez on every layout. Times are in ms: the
 fastest of 10, on one core of a Ryzen 9 9955HX3D (AVX-512) in power-saver mode, built with clang
-`-O3 -march=native -w mkn.avx#grid_unaligned` (mkn/mkn.avx#26). Tiled means damn's default tiles, at most 10 cells per side.
+`-O3 -march=native -w mkn.avx`. Tiled means damn's default tiles, at most 10 cells per side.
 
 | Level | Tiles | Padding | Values | curl_x | to_dual | scale | add: loop | UnSpan | peel | AsymmetricGrid | UnGrid |
 |---|---|---|---|---|---|---|---|---|---|---|---|

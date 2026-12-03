@@ -137,7 +137,7 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
     using Set          = LevelTileSet<2, true>;
     auto const patches = patches_2d();
     auto const padding = [](std::size_t const p, std::size_t const t) {
-        return p == 0 ? TilePadding{} : TilePadding{.align = t % 2 ? 8u : 4u, .row_align = 4};
+        return p == 0 ? TilePadding{} : TilePadding{.align = t % 2 ? 8u : 4u, .yee = p == 2};
     };
     Set const set{patches, gw, padding};
     for (std::size_t p = 0; p < patches.size(); ++p)
@@ -149,7 +149,9 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
                 auto const want = padding(p, t);
                 EXPECT_EQ(set.padding(p, t), want);
                 EXPECT_EQ(set.offsets(centering, p)[t] % want.align, 0u);
-                EXPECT_EQ(set.shape(centering, p, t).pitch[1] % want.row_align, 0u);
+                auto const shape = set.shape(centering, p, t);
+                EXPECT_EQ(shape.pitch[1] > shape.shape[1],
+                          want.yee and centering[1] == core::QtyCentering::dual);
             }
         }
 }

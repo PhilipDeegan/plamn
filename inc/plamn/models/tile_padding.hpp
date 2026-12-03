@@ -27,8 +27,6 @@ struct TilePadding
     //  (YeePadding): every centering's rows and planes the same pitch, so fields of different
     //  centerings keep their relative alignment row after row
     bool yee = false;
-    // the innermost direction (the rows) padded to a multiple of this many values (1: none)
-    std::uint32_t row_align = 1;
 
     MKN_KUL_FN_SIG_RET constexpr bool operator==(TilePadding const&) const = default;
 };
@@ -71,8 +69,6 @@ tile_shape(damn::core::Box<int, dim> const& tile,
         for (std::size_t d = 1; d < dim; ++d)
             if (centering[d] == core::QtyCentering::dual)
                 ++s.pitch[d];
-    auto& row = s.pitch[dim - 1];
-    row       = (row + padding.row_align - 1) / padding.row_align * padding.row_align;
     return s;
 }
 
