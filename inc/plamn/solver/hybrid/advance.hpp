@@ -9,7 +9,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
@@ -35,15 +34,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <format>
 #include <memory>
-#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace plamn::solver::hybrid
 {
@@ -57,29 +53,13 @@ void fill_ion_borders(auto&& level)
 namespace detail
 {
     // J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
-    //  one launch on the device), per sets (one, but a regrid's patches made apart until settled)
+    //  one launch on the device)
     template<auto electromag, auto opts>
     void ampere_level(auto& level)
     {
-        using Patch_t  = HybridModel<opts>::Patch_t;
-        using Sets_t   = Patch_t::Sets_t;
-        using Layouts  = std::vector<typename Patch_t::Layout_t const*>; // by slot
-        using Vector_t = models::level_transform::Vector;
-        std::vector<std::pair<Sets_t*, Layouts>> by_sets;
-        std::string B;
-        level.per_patch([&](auto& patch) {
-            if (B.empty())
-                B = patch.vector_field((patch.*electromag).B);
-            auto* const sets = patch.binding_.sets.get();
-            auto it = std::ranges::find(by_sets, sets, &std::pair<Sets_t*, Layouts>::first);
-            if (it == by_sets.end())
-                it = by_sets.insert(it, {sets, Layouts(sets->slots(), nullptr)});
-            it->second[patch.binding_.index] = &patch.layout;
-        });
-        for (auto& [sets, layouts] : by_sets)
-            models::level_transform::on_sets(
-                core::AmpereTransformer{}, *sets,
-                [&](std::size_t const slot) { return layouts[slot]; }, Vector_t{B}, Vector_t{"J"});
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::HybridAmpereTransformer{}, level,
+            [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
     }
     // the electrons' Ve per patch, one launch for the level on unified memory (their Pe: the
     //  model's closure, pressure_level)
@@ -105,20 +85,20 @@ namespace detail
         level.per_patch_threaded([&](auto& patch) { patch.electrons().update(patch.layout); });
     }
 
-    // Bnew = B - dt curl E on every patch of the level
+    // Bnew = B - dt curl E on every tile of the level, from its sets' layouts
     template<auto B_to, auto opts>
     void faraday_level(auto& level, auto const& E_of, double const dt)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
             core::FaradayTransformer{dt}, level,
             [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
     }
 
-    // E from Ohm's law on every patch of the level
+    // E from Ohm's law on every tile of the level, from its sets' layouts
     template<auto electromag, auto opts>
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
             core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
                 auto& em = patch.*electromag;
                 return std::tie(patch.electrons().density(), patch.electrons().velocity(),

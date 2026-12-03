@@ -12,10 +12,15 @@
 
 #include <array>
 #include <cstddef>
+#include <format>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace plamn::models::level_transform
 {
@@ -133,6 +138,61 @@ void on_sets(T const& t, Sets& sets, auto&& layout_of, auto const&... operands)
         }
     }
     core::field_transform::run<Sets::alloc_mode>(t, items);
+}
+
+namespace detail
+{
+    // a patch's view as an operand: a vector's (components [0..2]) or a scalar's
+    template<typename View>
+    using operand_t = std::conditional_t<requires(View& v) { v[0].name(); }, Vector, Scalar>;
+
+    auto operand(auto const& patch, auto const& view)
+    {
+        if constexpr (std::is_same_v<operand_t<std::remove_cvref_t<decltype(view)>>, Vector>)
+            return Vector{patch.vector_field(view)};
+        else
+            return Scalar{patch.set_field(view.name())};
+    }
+
+    template<typename Tuple>
+    struct operands;
+
+    template<typename... Views>
+    struct operands<std::tuple<Views...>>
+    {
+        using type = std::tuple<operand_t<std::remove_cvref_t<Views>>...>;
+    };
+} // namespace detail
+
+// t over every tile of a level's patches, fields_of(patch) their fields as
+//  field_transform::on_level's (a tuple of references, the same fields on every patch): their
+//  sets' fields by name, the views made from the sets' layouts; per sets (one, but a regrid's
+//  patches made apart until settled)
+template<typename Patch, typename T>
+void on_level(T const& t, auto& level, auto&& fields_of)
+{
+    using Sets_t   = Patch::Sets_t;
+    using Layouts  = std::vector<typename Patch::Layout_t const*>; // by slot
+    using Operands = detail::operands<decltype(fields_of(std::declval<Patch&>()))>::type;
+    std::vector<std::pair<Sets_t*, Layouts>> by_sets;
+    std::optional<Operands> operands;
+    level.per_patch([&](auto& patch) {
+        if (!operands)
+            operands.emplace(
+                std::apply([&](auto&... view) { return Operands{detail::operand(patch, view)...}; },
+                           fields_of(patch)));
+        auto* const sets = patch.binding_.sets.get();
+        auto it          = std::ranges::find(by_sets, sets, &std::pair<Sets_t*, Layouts>::first);
+        if (it == by_sets.end())
+            it = by_sets.insert(by_sets.end(), {sets, Layouts(sets->slots(), nullptr)});
+        it->second[patch.binding_.index] = &patch.layout;
+    });
+    for (auto& [sets, layouts] : by_sets)
+        std::apply(
+            [&](auto const&... op) {
+                on_sets(t, *sets, [&](std::size_t const slot) { return layouts[slot]; }, op...);
+            },
+            *operands);
 }
 
 } // namespace plamn::models::level_transform
