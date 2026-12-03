@@ -8,13 +8,17 @@
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "damn/core/geometry/box.hpp"
-
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+namespace damn::core
+{
+template<typename Type, std::size_t dim>
+struct Box;
+} // namespace damn::core
 
 namespace plamn::models
 {

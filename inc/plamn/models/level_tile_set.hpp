@@ -5,7 +5,6 @@
 //  the patch box alone), and per centering each tile's place in the patch's slice of a field:
 //  doc/models/level_sets.md
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/tile_padding.hpp"
@@ -16,7 +15,6 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "mkn/kul/math.hpp"
 #include "mkn/kul/span.hpp"
 
 #include <algorithm>
