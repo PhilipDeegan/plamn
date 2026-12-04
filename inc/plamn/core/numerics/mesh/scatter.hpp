@@ -135,6 +135,12 @@ void nodes_of(K const k, J const j, auto const& f, auto const& stencil, double c
     requires(dims<c, 3>)
 DAMN_ALL;
 
+// the fields of a walk are distinct: they are written through restrict pointers
+template<std::size_t n>
+constexpr bool distinct(std::array<void const*, n> const& data) DAMN_ALL;
+// shapes compared element by element: std::array's == is a memcmp, which device code lacks
+constexpr bool same_shape(auto const& a, auto const& b) DAMN_ALL;
+
 // the walk of the group entry i leads (its members m...), all of centering c and scale base:
 //  their fields from the leader's corner, with its strides (one centering: one shape)
 template<typename Sink, typename Spec_t, std::size_t i, std::size_t... m>
@@ -341,6 +347,24 @@ DAMN_ALL
     }
 }
 
+constexpr bool same_shape(auto const& a, auto const& b) DAMN_ALL
+{
+    for (std::size_t d = 0; d < a.size(); ++d)
+        if (a[d] != b[d])
+            return false;
+    return true;
+}
+
+template<std::size_t n>
+constexpr bool distinct(std::array<void const*, n> const& data) DAMN_ALL
+{
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = i + 1; j < n; ++j)
+            if (data[i] == data[j])
+                return false;
+    return true;
+}
+
 template<typename Sink, typename Spec_t, std::size_t i, std::size_t... m>
 DAMN_ALWAYS_INLINE void group(std::index_sequence<m...>, auto const& entries, auto const& stencil,
                               auto const& particle, double const coef, auto& fields) DAMN_ALL
@@ -350,7 +374,9 @@ DAMN_ALWAYS_INLINE void group(std::index_sequence<m...>, auto const& entries, au
     auto constexpr k       = std::index_sequence<members.first[m]...>{};
     auto& lead             = std::get<i>(fields);
     auto const offset      = corner<c>(lead, stencil);
-    assert(((std::get<members.first[m]>(fields).shape() == lead.shape()) and ...));
+    assert((same_shape(std::get<members.first[m]>(fields).shape(), lead.shape()) and ...));
+    assert(distinct(std::array<void const*, sizeof...(m)>{
+        static_cast<void const*>(std::get<members.first[m]>(fields).data())...}));
     nodes_of<Sink, typename Spec_t::Entries_t, c>(
         k, std::make_index_sequence<sizeof...(m)>{}, factors(k, entries, particle), stencil,
         std::get<i>(entries).scale(particle, coef), strides<c>(lead.shape()),

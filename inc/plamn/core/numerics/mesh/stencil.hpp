@@ -11,8 +11,10 @@
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace plamn::core::mesh
 {
@@ -108,7 +110,10 @@ DAMN_ALWAYS_INLINE void Stencil<dim, order>::set(auto const& iCell, auto const& 
     for (std::size_t d = 0; d < dim; ++d)
     {
         auto const shift = start_left_shift<order, centering>(delta[d]);
-        starts[c][d]     = iCell[d] - shift;
+        auto const start = iCell[d] - shift;
+        // a start is a patch local node index: a patch of 65535 cells in a direction would overflow
+        assert(start >= 0 and start <= std::numeric_limits<typename Starts::value_type>::max());
+        starts[c][d] = static_cast<typename Starts::value_type>(start);
         // from delta alone: (iCell + delta) - start would round at the magnitude of the local
         //  index, the weights of a particle would depend on where its patch starts
         Weights<order>::compute(delta[d] + (shift - offset), weights[c][d]);

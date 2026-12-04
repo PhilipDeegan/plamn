@@ -8,8 +8,9 @@ solver's time loop, its outputs, the pusher). Per layout code only traverses par
 
 ## Stencil
 
-`mesh::Stencil<dim, order, centerings>`: for each centering the spec uses (primal / dual per
-direction), the start index and the `order + 1` weights per direction. The position comes from
+`mesh::Stencil<dim, order>`: per centering (primal, dual) the start index and the `order + 1`
+weights per direction; `mesh::set<spec.centerings()>(stencil, to_local, particle)` sets only the
+centerings the spec uses. The position comes from
 `delta` alone (`delta + (shift - offset)`, `shift - offset` exact), so a particle's weights do not
 depend on where its patch or tile starts. The origin is a parameter: a layout (`to_local`), a box
 (a tile's ghost box), or a cell's nodes (a warp's or AVX lanes' per cell sums).
@@ -26,9 +27,10 @@ A deposit spec is a list of entries, one per field:
 
 The value written at a node is `((scale * Wx) * Wy) * Wz`, then `* factor` when there is one.
 Entries with the same centering and the same scale share one walk of the stencil (the density
-and the flux components on its nodes); a gather spec is a list of `{centering, field}`, summed as
-`sum_x(sum_y(sum_z f Wz) Wy) Wx`. Gather and scatter of one centering walk the same stencil:
-they are transposes of each other by construction.
+and the flux components on its nodes). A gather spec is a list of `read<centering>()` entries;
+the fields go to `mesh::gather` in the spec's order (to `mesh::scatter` too), each summed as
+`sum_x(sum_y(sum_z f Wz) Wy) Wx`. Gather and scatter of one centering walk the same stencil: they
+are transposes of each other by construction.
 
 The time loop's deposit (density and the flux on E's nodes), the outputs' (density and flux on
 the moment nodes) and the momentum tensor (`scale = (vi vj w) mass`, six entries) are specs; the
@@ -36,29 +38,34 @@ gather of E and B at the particle is one too.
 
 ## Sinks
 
-A scatter writes through a sink:
+A scatter writes through a sink. Only the field sink exists so far; the others are the next
+step:
 
-| sink            | where                                          | traversal                       |
-|-----------------|------------------------------------------------|---------------------------------|
-| field           | the field, plain or atomic (`Operators`)       | any                             |
-| tile stage      | a tile's footprint in shared memory, flushed   | block per tile (GPU)            |
-| warp registers  | a cell's footprint, reduce-scattered, flushed  | warp per cell (GPU, sorted)     |
-| AVX lanes       | a cell's footprint per lane, summed, flushed   | per cell batches (CPU, sorted)  |
+| sink                     | where                                         | traversal                      |
+| ------------------------ | --------------------------------------------- | ------------------------------ |
+| field                    | the field, plain or atomic (`Operators`)      | any                            |
+| tile stage (planned)     | a tile's footprint in shared memory, flushed  | block per tile (GPU)           |
+| warp registers (planned) | a cell's footprint, reduce-scattered, flushed | warp per cell (GPU, sorted)    |
+| AVX lanes (planned)      | a cell's footprint per lane, summed, flushed  | per cell batches (CPU, sorted) |
 
-Sinks are sized from the spec (its entries and their centerings' footprints), not for a fixed
-four fields. At order 1 a primal direction's footprint from one cell is its 2 nodes, a dual
-direction's 3 (which 2 depends on `delta < .5`): the union a cell's particles reach.
+The planned sinks are sized from the spec (its entries and their centerings' footprints), not
+for a fixed four fields. At order 1 a primal direction's footprint from one cell is its 2 nodes, a
+dual direction's 3 (which 2 depends on `delta < .5`): the union a cell's particles reach.
 
 ## Floating point
 
 Rounding is the code's, not the compiler's: with FMA contraction (g++'s C++ default, with
 `-march=native`) a product may or may not be fused with its sum, differently per inlined copy of a
 loop. So every node update is an explicit `mul_add` (`core/utilities/fixed_fma.hpp`, `std::fma`
-where there is FMA hardware), and no compile flags are needed:
+where there is FMA hardware: `PLAMN_HAVE_FAST_FMA`), and no compile flags are needed. With FMA
+hardware:
 
 - plain sink: `node = fma(w, W_last, node)`, or `fma(w W_last, factor, node)` with a factor;
 - gather: each term fused with its sum, `z = fma(f, Wz, z)`, then y, then x;
 - atomic sink: the product rounded, then added (an atomic add cannot fuse).
+
+Without it `mul_add` is `a * b + c`, unfused, and `scatterRoundsByOneRule` skips its node by node
+check.
 
 `tst/plamn/core/numerics/mesh/test_mesh_ops.cpp` pins the rule node by node, and compares with
 the interpolator's kernels (bit equal through atomics, ulps apart otherwise: those round as the

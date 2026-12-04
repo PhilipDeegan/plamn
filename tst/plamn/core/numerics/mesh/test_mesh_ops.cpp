@@ -130,6 +130,14 @@ struct MeshOpsTest : public ::testing::Test
     // a scaled tolerance: the largest value's ulps
     void near(auto const& a, auto const& b, std::string const& name) const
     {
+        // std::max drops a NaN difference, the maximum would miss it
+        for (std::size_t i = 0; i < a.size(); ++i)
+            if (not std::isfinite(a.data()[i]) or not std::isfinite(b.data()[i]))
+            {
+                ADD_FAILURE() << name << " not finite at node " << i << ": " << a.data()[i]
+                              << " vs " << b.data()[i];
+                return;
+            }
         EXPECT_LE(max_diff(a, b), 1e-14 * max_abs(a)) << name;
         std::cout << name << " max diff " << max_diff(a, b) << '\n';
     }
