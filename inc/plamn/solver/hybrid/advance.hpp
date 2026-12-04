@@ -132,14 +132,15 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
 
 namespace plamn::solver::hybrid::detail
 {
-// one patch's moments deposited by its layout's depositor: what (DomainDeposit, ...) as
+// one patch's moments deposited by its layout's depositor: type and alpha as
 //  core::ParticlesDepositor takes it
 template<auto opts>
-void deposit_patch(auto& patch, auto const what)
+void deposit_patch(auto& patch, core::ParticleType const type, double const alpha = 0)
 {
     using Patch_t = HybridModel<opts>::Patch_t;
     simulator::PatchAccessor<Patch_t, &Patch_t::em> accessor{patch};
-    core::ParticlesDepositor<Patch_t::depositor_spec, decltype(accessor)>{accessor}(what).join();
+    core::ParticlesDepositor<Patch_t::depositor_spec, decltype(accessor)>{accessor}(type, alpha)
+        .join();
 }
 
 // the level ghost particles split from the coarser level at both ends of its step, weighted
@@ -156,7 +157,7 @@ void deposit_level_ghosts(auto& level, double const t)
                                  + std::to_string(alpha));
     alpha = std::clamp(alpha, 0., 1.);
     level.per_patch_threaded(
-        [&](auto& patch) { deposit_patch<opts>(patch, core::LevelGhostsInTime{alpha}); });
+        [&](auto& patch) { deposit_patch<opts>(patch, core::ParticleType::LevelGhost, alpha); });
 }
 
 namespace detail
@@ -214,7 +215,7 @@ namespace detail
         level.per_patch([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
-            hybrid::detail::deposit_patch<opts>(patch, core::DomainDeposit{});
+            hybrid::detail::deposit_patch<opts>(patch, core::ParticleType::Domain);
         });
     }
     // host memory: zeroed per sets object, deposited per patch
@@ -226,7 +227,7 @@ namespace detail
         level.per_patch_threaded([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
-            hybrid::detail::deposit_patch<opts>(patch, core::DomainDeposit{});
+            hybrid::detail::deposit_patch<opts>(patch, core::ParticleType::Domain);
         });
     }
 } // namespace detail

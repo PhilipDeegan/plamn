@@ -4,7 +4,6 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
-#include <type_traits>
 
 namespace plamn
 {
@@ -23,25 +22,12 @@ namespace core
     }
 
 
-    struct DomainDeposit
+    // the domain particles or the (old) level ghosts, whole patch, or only into tile tile_idx of
+    //  tiled moments
+    template<ParticleType type>
+        requires(type == ParticleType::Domain or type == ParticleType::LevelGhost)
+    void depositParticles(auto& ions, auto& layout, auto interpolate, auto const&... tile_idx)
     {
-    };
-
-    struct LevelGhostDeposit
-    {
-    };
-
-
-    // whole patch, or only into tile tile_idx of tiled moments
-    template<typename DepositTag>
-    void depositParticles(auto& ions, auto& layout, auto interpolate, DepositTag,
-                          auto const&... tile_idx)
-    {
-        static_assert(std::is_same_v<DepositTag, DomainDeposit>
-                      or std::is_same_v<DepositTag, LevelGhostDeposit>);
-
-        auto constexpr type = std::is_same_v<DepositTag, DomainDeposit> ? ParticleType::Domain
-                                                                        : ParticleType::LevelGhost;
         for (auto& pop : ions)
         {
             auto& particleDensity = pop.particleDensity();

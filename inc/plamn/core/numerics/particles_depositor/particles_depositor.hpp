@@ -9,8 +9,8 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 
 #include <cstddef>
+#include <stdexcept>
 #include <tuple>
-#include <type_traits>
 
 namespace plamn::core
 {
@@ -29,29 +29,30 @@ public:
     {
     }
 
-    // DomainDeposit: the domain particles; LevelGhostDeposit: the old level ghosts
-    template<typename Tag>
-        requires(std::is_same_v<Tag, DomainDeposit> or std::is_same_v<Tag, LevelGhostDeposit>)
-    ParticlesDepositor& operator()(Tag const tag)
+    // Domain: the domain particles. LevelGhost: the level ghosts split from the coarser level at
+    //  both ends of its step, weighted linearly in time: the old by 1 - alpha, the new by alpha
+    ParticlesDepositor& operator()(ParticleType const type, double const alpha = 0)
     {
-        for_each_patch_([&](auto& ions, auto const& layout) {
-            depositParticles(ions, layout, Interpolating_t{}, tag);
-        });
-        return *this;
-    }
-
-    ParticlesDepositor& operator()(LevelGhostsInTime const in_time)
-    {
-        for_each_patch_([&](auto& ions, auto const& layout) {
-            Interpolating_t interpolate;
-            for (auto& pop : ions)
-            {
-                interpolate(pop.levelGhostParticlesOld(), pop.particleDensity(), pop.flux(), layout,
-                            1. - in_time.alpha);
-                interpolate(pop.levelGhostParticlesNew(), pop.particleDensity(), pop.flux(), layout,
-                            in_time.alpha);
-            }
-        });
+        if (type == ParticleType::Domain)
+            for_each_patch_([&](auto& ions, auto const& layout) {
+                depositParticles<ParticleType::Domain>(ions, layout, Interpolating_t{});
+            });
+        else if (type == ParticleType::LevelGhost)
+            for_each_patch_([&](auto& ions, auto const& layout) {
+                Interpolating_t interpolate;
+                for (auto& pop : ions)
+                {
+                    interpolate.template particleToMesh<ParticleType::LevelGhost>(
+                        pop.levelGhostParticlesOld(), layout, pop.particleDensity(), pop.flux(),
+                        1. - alpha);
+                    if (alpha != 0)
+                        interpolate.template particleToMesh<ParticleType::LevelGhost>(
+                            pop.levelGhostParticlesNew(), layout, pop.particleDensity(), pop.flux(),
+                            alpha);
+                }
+            });
+        else
+            throw std::invalid_argument{"ParticlesDepositor: Domain or LevelGhost particles"};
         return *this;
     }
 
