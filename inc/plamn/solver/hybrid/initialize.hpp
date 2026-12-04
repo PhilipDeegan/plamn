@@ -9,8 +9,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/electromag_initializer.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
@@ -57,12 +55,8 @@ void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
 
     // moments from the particles, completed across patch borders
     models::zero_domain_moments<opts>(level);
-    level.per_patch([&](auto& patch) {
-        core::depositParticles(
-            patch.ions, patch.layout,
-            core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
-            core::DomainDeposit{});
-    });
+    level.per_patch(
+        [&](auto& patch) { detail::deposit_patch<opts, core::ParticleType::Domain>(patch); });
     fill_ion_borders(level);
     compute_moments<opts>(level);
 
@@ -114,10 +108,8 @@ void refined_moments(HybridModel<opts> const&, auto&& level)
 {
     models::zero_domain_moments<opts>(level);
     level.per_patch([&](auto& patch) {
-        using Deposit_t
-            = core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>;
-        core::depositParticles(patch.ions, patch.layout, Deposit_t{}, core::DomainDeposit{});
-        core::depositParticles(patch.ions, patch.layout, Deposit_t{}, core::LevelGhostDeposit{});
+        detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+        detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, 0.); // the step's start
     });
     fill_ion_borders(level);
     compute_moments<opts>(level);

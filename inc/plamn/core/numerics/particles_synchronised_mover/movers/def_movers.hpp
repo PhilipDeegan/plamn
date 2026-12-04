@@ -4,7 +4,7 @@
 // what the movers share:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/particles/particles_layout.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 
@@ -28,9 +28,9 @@ void deposit_domain(auto& ions, auto const& layout)
     using Pop_t       = std::decay_t<decltype(*std::begin(ions))>;
     using Particles_t = std::decay_t<decltype(std::declval<Pop_t&>().domainParticles())>;
     resetMoments(ions);
-    depositParticles(ions, layout,
-                     DepositInterpolating<dim, interp_order, Particles_t::alloc_mode>{},
-                     DomainDeposit{}); // tiles too
+    depositParticles<ParticleType::Domain>(
+        ions, layout,
+        DepositInterpolating<dim, interp_order, Particles_t::alloc_mode>{}); // tiles too
 }
 
 // a REF push not followed by its sync (MoveSpec sync false): a chunked array's record of its

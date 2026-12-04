@@ -296,8 +296,10 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         } // end pop loop
 
         assert(no_nans(ions.velocity()(Component::X)));
-        plamn::core::depositParticles(ions, layout, interpolator, plamn::core::DomainDeposit{});
-        plamn::core::depositParticles(ions, layout, interpolator, plamn::core::LevelGhostDeposit{});
+        plamn::core::depositParticles<plamn::core::ParticleType::Domain>(ions, layout,
+                                                                         interpolator);
+        plamn::core::depositParticles<plamn::core::ParticleType::LevelGhost>(ions, layout,
+                                                                             interpolator);
         sumTileBorders();
         assert(no_nans(ions.velocity()(Component::X)));
 

@@ -14,6 +14,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/utilities/variants.hpp"
 #include "plamn/plamn_core.hpp"
@@ -68,10 +69,11 @@ struct HybridPatch
     using Electrons_t  = Types::Electrons_t;
     // the push's: its mover's spec, the caller threads the patches (AoSMapped) or the mover does
     //  (solver/hybrid/advance.hpp)
-    static constexpr core::MoverSpec mover_spec = core::mover_spec<Particles_t>();
-    static constexpr bool per_patch_mover       = core::caller_threads_patches<mover_spec>;
-    using Boxing_t                              = core::MoverBoxing_t<Particles_t, Layout_t>;
-    using Box_t                                 = damn::core::Box<int, dimension>;
+    static constexpr core::MoverSpec mover_spec         = core::mover_spec<Particles_t>();
+    static constexpr bool per_patch_mover               = core::caller_threads_patches<mover_spec>;
+    static constexpr core::DepositorSpec depositor_spec = core::depositor_spec<Particles_t>();
+    using Boxing_t = core::MoverBoxing_t<Particles_t, Layout_t>;
+    using Box_t    = damn::core::Box<int, dimension>;
 
     template<std::size_t N>
     using Grids = std::array<Grid_t, N>;
