@@ -31,6 +31,15 @@ DAMN_ALWAYS_INLINE T mul_add(T const a, T const b, T const c) DAMN_ALL
 #endif
 }
 
+// a*b + c*d, c*d fused and a*b rounded first: the compiler may fuse either product, differently
+//  in a vectorised loop and its scalar remainder (two copies of a node shared between patches end
+//  1 ulp apart)
+template<typename T>
+DAMN_ALWAYS_INLINE T sum_of_products(T const a, T const b, T const c, T const d) DAMN_ALL
+{
+    return mul_add(c, d, a * b);
+}
+
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_UTILITIES_FIXED_FMA_HPP

@@ -31,6 +31,7 @@
 
 #include "gtest/gtest.h"
 
+#include <cmath>
 #include <cstddef>
 
 
@@ -195,6 +196,48 @@ auto run(auto& self)
 TYPED_TEST(OhmTileTest, dispatch)
 {
     run(*this);
+}
+
+// uniform fields: every node's E the same to the bit, whichever loop (vectorised or its scalar
+//  remainder) computed it. v and b: values the two orders of fusing a*b + c*d round apart
+template<std::size_t dim>
+void ideal_term_rounds_the_same_at_every_node()
+{
+    using Patch_t = OhmTileTest<
+        TestParam<dim, LayoutMode::AoSMapped, damn::AllocatorMode::CPU>>::ContiguousPatch;
+    double constexpr v[3] = {1.79, 0.17, 1.78}, b[3] = {0.8, 0.64, 0.6};
+    for (std::size_t c = 0; c < 3; ++c) // E_c = -v_a b_b + v_b b_a
+    {
+        auto const a = (c + 1) % 3, d = (c + 2) % 3;
+        ASSERT_NE(std::fma(v[d], b[a], -v[a] * b[d]), std::fma(-v[a], b[d], v[d] * b[a])) << c;
+    }
+
+    TestLayout<typename Patch_t::Layout_t> const layout{33};
+    Patch_t patch{layout};
+    patch.n.fill(1.);
+    patch.P.fill(1.);
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        patch.V[c].fill(v[c]);
+        patch.em.B[c].fill(b[c]);
+        patch.J[c].fill(0.);
+    }
+    ref_do(patch);
+
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        auto const& E  = patch.emNew.E[c];
+        auto const box = domain_box(patch.layout, E);
+        auto const ref = E(box.lower);
+        damn::core::for_each_point(box, [&](auto const& ijk) { EXPECT_EQ(ref, E(ijk)) << c; });
+    }
+}
+
+TEST(Ohm, idealTermRoundsTheSameAtEveryNode)
+{
+    ideal_term_rounds_the_same_at_every_node<1>();
+    ideal_term_rounds_the_same_at_every_node<2>();
+    ideal_term_rounds_the_same_at_every_node<3>();
 }
 
 } // namespace plamn::core
