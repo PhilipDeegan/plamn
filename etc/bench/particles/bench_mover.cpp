@@ -107,6 +107,15 @@ struct Case
         return patches;
     }
 
+    // false: a push in place needs its sync (def_movers.hpp unsort_unsynced)
+    static constexpr bool cells_in_slots_()
+    {
+        if constexpr (requires { Particles_t::cells_in_slots; })
+            return Particles_t::cells_in_slots;
+        else
+            return true;
+    }
+
     template<MoveSpec spec, DepositSpec deposit = DepositSpec{}>
     void run(Patches& patches) const
     {
@@ -128,6 +137,9 @@ struct Case
     {
         if constexpr (per_patch and not spec.copy and not spec.sync)
             return; // AoSMapped: its in place push syncs as it goes
+        else if constexpr (not spec.copy and not spec.sync and not cells_in_slots_())
+            return; // chunked: its crossers are the only record of their new cells, see
+                    //  unsort_unsynced
         else if constexpr (layout_mode == LayoutMode::AoSTS and spec.sync)
             return; // a test layout: its sync sorts by hand, slow by design
         else
