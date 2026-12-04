@@ -4,7 +4,6 @@
 // what a depositor is for, and what it deposits beyond moments.hpp's DomainDeposit and
 //  LevelGhostDeposit: doc/core/numerics/particles_depositor/particles_depositor.md
 
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
 #include <cstdint>
@@ -16,6 +15,8 @@ enum class AllocatorMode : std::uint16_t;
 
 namespace plamn::core
 {
+enum class LayoutMode : std::uint16_t;
+
 // what a depositor is for: its particles' layout and memory, how it runs (exec.serial: the
 //  patches one after another on the calling thread)
 struct DepositorSpec

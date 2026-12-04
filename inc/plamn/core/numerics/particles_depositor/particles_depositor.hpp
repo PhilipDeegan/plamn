@@ -4,7 +4,6 @@
 // deposits the moments (density, flux) of a level's ion populations from their particles, a
 //  depositor per particle layout: doc/core/numerics/particles_depositor/particles_depositor.md
 
-#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
