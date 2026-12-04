@@ -2,6 +2,8 @@ name: GPU
 
 # CUDA and ROCm builds/tests on simulated GPUs (https://github.com/pantheongpu/pantheonsim), on
 #  GitHub's standard runners. Slow: run on merges to master and on demand, not on pull requests.
+#  On demand: a dispatch, or a push to any branch whose last commit's message holds [[do-gpu]]
+#  (every job) or [[do-gpu:<job>]] (cuda, cuda_layouts or rocm); other pushes skip every job.
 #  In ghcr.io/0xz/hpc-containers' cuda / rocm images (latest; pin to :<flavor>-<sha> if one breaks): the toolkit, PantheonSim (vgpu, its
 #  shared cudart shim), Open MPI built for the GPU and parallel HDF5 (subfiling) in /opt
 #  damn is private: checked out where mkn looks for it (tpp/damn) with a read-only deploy key
@@ -12,7 +14,7 @@ concurrency:
 
 on:
   push:
-    branches: [master]
+    branches: ["**"]
   workflow_dispatch:
     inputs:
       job:
@@ -32,7 +34,11 @@ jobs:
   #  cannot decode sm_120's named barriers with register operands, which cub's DeviceScan uses
   #  (pantheongpu/pantheonsim#758); VGPU_GPU picks the simulated card
   cuda:
-    if: ${{ contains(fromJSON('["all", "cuda"]'), github.event.inputs.job || 'all') }}
+    if: >-
+      ${{ (github.event_name != 'push' || github.ref == 'refs/heads/master'
+          || contains(github.event.head_commit.message, '[[do-gpu]]')
+          || contains(github.event.head_commit.message, '[[do-gpu:cuda]]'))
+        && contains(fromJSON('["all", "cuda"]'), github.event.inputs.job || 'all') }}
     name: cuda (clang 22, CUDA 13.5, simulated H100)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:cuda
@@ -79,7 +85,11 @@ jobs:
   #  GPU ones with clang through the same mpicxx. The CPU modules first: CPU and GPU builds share
   #  damn's bin/
   cuda_layouts:
-    if: ${{ contains(fromJSON('["all", "cuda_layouts"]'), github.event.inputs.job || 'all') }}
+    if: >-
+      ${{ (github.event_name != 'push' || github.ref == 'refs/heads/master'
+          || contains(github.event.head_commit.message, '[[do-gpu]]')
+          || contains(github.event.head_commit.message, '[[do-gpu:cuda_layouts]]'))
+        && contains(fromJSON('["all", "cuda_layouts"]'), github.event.inputs.job || 'all') }}
     name: cuda layouts (simulated H100)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:cuda
@@ -167,7 +177,11 @@ jobs:
   # ROCm on a simulated AMD MI300X (gfx942), hipcc and rocThrust from the image's ROCm
   #  (res/mkn/hip_thrust.yaml, thrust is used only if its headers are found)
   rocm:
-    if: ${{ contains(fromJSON('["all", "rocm"]'), github.event.inputs.job || 'all') }}
+    if: >-
+      ${{ (github.event_name != 'push' || github.ref == 'refs/heads/master'
+          || contains(github.event.head_commit.message, '[[do-gpu]]')
+          || contains(github.event.head_commit.message, '[[do-gpu:rocm]]'))
+        && contains(fromJSON('["all", "rocm"]'), github.event.inputs.job || 'all') }}
     name: rocm (hipcc, ROCm 7.14, simulated MI300X)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:rocm
