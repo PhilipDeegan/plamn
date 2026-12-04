@@ -1,7 +1,9 @@
 """the decomposition log's busy time against the particles (test_load_balancing's level): a
 timing test, so run alone, outside the main loop (phlop: tst/plamn/python/.phlop.exec.yaml's
-timing phase, --phases timing --tags timing), a neighbour's preemptions not in its times:
+timing phase, --phases timing --tags timing), a neighbour's preemptions not in its times.
+From the plamn root (tst/plamn/python on the path for test_load_balancing):
 
+    export PYTHONPATH=.:$PHARE/pyphare:tst/plamn/python
     python3 -m tst.plamn.python.test_busy_time
     mpirun -n 3 python3 -m tst.plamn.python.test_busy_time
 """
