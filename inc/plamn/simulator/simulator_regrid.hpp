@@ -315,12 +315,14 @@ void Simulator<opts>::rebalance_(double const t)
     auto const weigh = [this](int const ln, std::vector<Box_t> const& boxes) {
         return particle_weights_(ln, boxes);
     };
-    damn::amr::Decompose<dimension> const in{.topology   = topology_,
-                                             .weigh      = weigh,
-                                             .patch_size = patch_size_,
-                                             .partition  = "levels",
-                                             .block      = rebalance_block,
-                                             .level_size = level_size_};
+    damn::amr::Decompose<dimension> in{.topology   = topology_,
+                                       .weigh      = weigh,
+                                       .patch_size = patch_size_,
+                                       .partition  = "levels",
+                                       .block      = rebalance_block,
+                                       .level_size = level_size_};
+    if (smallest_patch_)
+        in.smallest = *smallest_patch_;
     DAMN_SUPER_DEBUG_DO(auto const debug_before = rebalance_state_();)
     auto const old0 = hierarchy_.levels[0];
     // "finest" / "aligned": every level decomposed together (their boxes known: clustered_), on

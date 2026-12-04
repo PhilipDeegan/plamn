@@ -48,8 +48,9 @@ class DataWranglerTest(unittest.TestCase):
     def setUp(self):
         ph.global_vars.sim = None
         ph.clearDict()
-        sim = alfven1d.config(cells=CELLS, time_step_nbr=10, final_time=0.1)
-        sim.largest_patch_size = (PATCH,)
+        sim = alfven1d.config(
+            cells=CELLS, time_step_nbr=10, final_time=0.1, patch=PATCH
+        )
         self.simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
         self.cpp = self.simulator.cpp_sim
 

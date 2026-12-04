@@ -274,6 +274,8 @@ class Chopper:
         self.ratio = int(getattr(sim, "refinement_ratio", 2))
         size = getattr(sim, "largest_patch_size", None)
         self.patch_size = _per_dim(size if size is not None else 2**30, self.ndim)
+        smallest = getattr(sim, "smallest_patch_size", None)
+        self.smallest = None if smallest is None else _per_dim(smallest, self.ndim)
         model = sim.model
         self.ppc = sum(
             model.model_dict[p]["nbrParticlesPerCell"] for p in model.populations
@@ -294,7 +296,7 @@ class Chopper:
         out = []
         for b in boxes:
             lower, upper = _box(b)
-            out += chop(lower, upper, size, gran, self.mode)
+            out += chop(lower, upper, size, gran, self.mode, self.smallest)
         return out
 
     def _cell_weight(self, ln):

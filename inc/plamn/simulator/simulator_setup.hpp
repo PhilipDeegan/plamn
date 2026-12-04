@@ -134,6 +134,13 @@ void Simulator<opts>::setup_()
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
         pretag_enabled_ = std::string_view{env} == "1";
+    if (amr.contains("smallest_patch_size"))
+    {
+        auto const smallest = amr["smallest_patch_size"].template to<std::vector<int>>();
+        smallest_patch_.emplace();
+        for (std::size_t i = 0; i < dimension; ++i)
+            (*smallest_patch_)[i] = smallest[i];
+    }
     if (amr.contains("largest_patch_size"))
     {
         auto const largest = amr["largest_patch_size"].template to<std::vector<int>>();

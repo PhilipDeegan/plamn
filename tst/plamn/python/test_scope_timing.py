@@ -38,8 +38,7 @@ SCOPES = [
 def config():
     ph.global_vars.sim = None
     ph.clearDict()
-    sim = alfven1d.config(cells=CELLS, time_step_nbr=STEPS, final_time=STEPS * 0.01)
-    sim.largest_patch_size = (PATCH,)
+    sim = alfven1d.config(cells=CELLS, time_step_nbr=STEPS, final_time=STEPS * 0.01, patch=PATCH)
     return sim
 
 

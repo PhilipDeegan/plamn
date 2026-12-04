@@ -1148,6 +1148,8 @@ private:
 
 
     std::array<int, dimension> patch_size_{};
+    // smallest_patch_size: damn::amr::Decompose::smallest, its default if unset
+    std::optional<std::array<int, dimension>> smallest_patch_;
     // per level, without largest_patch_size: a patch is at most the level's domain
     //  (level 0's cells on a refined level cut its boxes in 2^dim per level)
     std::vector<std::array<int, dimension>> level_size_;
