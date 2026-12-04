@@ -32,7 +32,9 @@ jobs:
         -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
 
   # plamn runs pyphare's python against plamn's modules: pyphare from PhilipDeegan/PHARE's wrangler
-  #  (pyphare master plus the live DataWrangler's python accessors)
+  #  (pyphare master plus the live DataWrangler's python accessors). A runner per group of tests,
+  #  each building only the modules its tests import; the regexes (phlop's -r, on the command)
+  #  partition the tests: a new test file runs in hybrid unless a group's regex takes it
   python:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
@@ -40,46 +42,55 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pyphare: [wrangler]
+        include:
+        - group: hybrid
+          modules: --dim 1 2
+          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*chunked)).*tst\.plamn\.python\.'
+        - group: mhd # test_watch draws a hybrid run too
+          modules: --dim 1
+          more: --mhd --hall false true
+          regex: 'tst\.plamn\.python\.(test_mhd_|test_watch)'
+        - group: coupled # MHD under hybrid levels
+          modules: --dim 1
+          more: --coupled --dim 1
+          regex: 'tst\.plamn\.python\.test_coupled'
+        - group: chunked # test_restarts' chunked cases
+          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked
+          regex: 'tst\.plamn\.python\.test_restarts .*chunked'
+    name: python (${{ matrix.group }})
+    env:
+      MKN_ARGS: >-
+        -q -x res/mkn/mpi -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
       with:
         damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
         mkn: "true"
-    # the python modules, with the same settings as above (C++20, also for mkn's own modules)
-    - run: >-
-        KLOG=3 ./mkn.py --dim 1 2 --jobs 4 -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    - run: >-
-        KLOG=3 ./mkn.py --mhd --no-etc --jobs 4 --hall false true -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    # MHD under hybrid levels (test_coupled)
-    - run: >-
-        KLOG=3 ./mkn.py --coupled --no-etc --dim 1 --jobs 4 -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    # the chunked layouts (test_restarts' chunked cases)
-    - run: >-
-        KLOG=3 ./mkn.py --no-etc --dim 1 --layout SoAChunked AoS4SoAChunked --jobs 4 -- -q
-        -x res/mkn/mpi -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+    # the python modules, with the same settings as core's (C++20, also for mkn's own modules)
+    - run: KLOG=3 ./mkn.py ${{ matrix.modules }} --jobs 4 -- ${{ env.MKN_ARGS }}
+    - if: matrix.more
+      run: KLOG=3 ./mkn.py ${{ matrix.more }} --no-etc --jobs 4 -- ${{ env.MKN_ARGS }}
     - uses: actions/checkout@v4
       with:
         repository: PhilipDeegan/PHARE
-        ref: ${{ matrix.pyphare }}
+        ref: wrangler
         path: phare
         sparse-checkout: pyphare
     - run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
-    # the timing tests (wall time) after, each alone: tst/plamn/python/.phlop.exec.yaml
-    - run: |
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi -r '${{ matrix.regex }}'
+    # the timing tests (wall time) after, each alone: tst/plamn/python/.phlop.exec.yaml; on the
+    #  hybrid runner only, they need its modules
+    - if: matrix.group == 'hybrid'
+      run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
     # a failing test's output, kept by phlop under .phlop/ (a hidden directory: include-hidden-files)
     - if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: phlop-logs-${{ matrix.pyphare }}
+        name: phlop-logs-${{ matrix.group }}
         path: .phlop/
         include-hidden-files: true
         if-no-files-found: ignore
