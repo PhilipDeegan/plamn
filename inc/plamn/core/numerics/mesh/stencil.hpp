@@ -1,0 +1,153 @@
+#ifndef PLAMN_CORE_NUMERICS_MESH_STENCIL_HPP
+#define PLAMN_CORE_NUMERICS_MESH_STENCIL_HPP
+
+// a particle's stencil: per direction the start index and the order + 1 weights of the nodes it
+//  reaches, for primal and for dual nodes: doc/core/numerics/mesh_ops.md
+
+#include "plamn/core/models/quantities/quantity.hpp"
+
+#include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/point.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace plamn::core::mesh
+{
+
+// the weights of the order + 1 nodes, the first at relative position 0
+template<std::size_t order>
+struct Weights;
+
+template<>
+struct Weights<1>
+{
+    DAMN_ALWAYS_INLINE static void compute(double const pos, std::array<double, 2>& w) DAMN_ALL
+    {
+        w[1] = pos;
+        w[0] = 1. - w[1];
+    }
+};
+
+template<>
+struct Weights<2>
+{
+    DAMN_ALWAYS_INLINE static void compute(double const pos, std::array<double, 3>& w) DAMN_ALL
+    {
+        auto const delta = 1. - pos;
+        auto const coef1 = 0.5 + delta;
+        auto const coef3 = 0.5 - delta;
+        w[0]             = 0.5 * coef1 * coef1;
+        w[1]             = 0.75 - delta * delta;
+        w[2]             = 0.5 * coef3 * coef3;
+    }
+};
+
+template<>
+struct Weights<3>
+{
+    DAMN_ALWAYS_INLINE static void compute(double const pos, std::array<double, 4>& w) DAMN_ALL
+    {
+        constexpr double _4_over_3 = 4. / 3.;
+        constexpr double _2_over_3 = 2. / 3.;
+
+        auto const index     = 0. - pos; // as start index 0 - pos: not -pos (the sign of a zero)
+        auto const coef1     = 1. + 0.5 * index;
+        auto const coef2     = index + 1;
+        auto const coef3     = index + 2;
+        auto const coef4     = 1. - 0.5 * (index + 3);
+        auto const coef2_sq  = coef2 * coef2;
+        auto const coef2_cub = coef2_sq * coef2;
+        auto const coef3_sq  = coef3 * coef3;
+        auto const coef3_cub = coef3_sq * coef3;
+
+        w[0] = _4_over_3 * coef1 * coef1 * coef1;
+        w[1] = _2_over_3 - coef2_sq - 0.5 * coef2_cub;
+        w[2] = _2_over_3 - coef3_sq + 0.5 * coef3_cub;
+        w[3] = _4_over_3 * coef4 * coef4 * coef4;
+    }
+};
+
+
+// the nodes left of the particle's cell the stencil starts at
+template<std::size_t order, QtyCentering centering>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift([[maybe_unused]] double const delta) DAMN_ALL
+{
+    static_assert(order > 0 and order < 4);
+    constexpr bool primal = centering == QtyCentering::primal;
+    if constexpr (order == 1)
+        return primal ? 0 : (delta < .5 ? 1 : 0);
+    else if constexpr (order == 2)
+        return primal ? (delta < .5 ? 1 : 0) : 1;
+    else
+        return primal ? 1 : (delta < .5 ? 2 : 1);
+}
+
+
+template<std::size_t dim_, std::size_t order_>
+struct Stencil
+{
+    auto static constexpr dim   = dim_;
+    auto static constexpr order = order_;
+    auto static constexpr size  = order + 1; // nodes per direction
+
+    using Starts    = std::array<std::uint16_t, dim>;
+    using Weights_t = std::array<std::array<double, size>, dim>;
+
+    // the start indices and weights of centering, index[QtyCentering]
+    std::array<Starts, 2> starts;
+    std::array<Weights_t, 2> weights;
+
+    // the nodes of centering for a particle in cell iCell (local: to_local(amr cell)) at delta
+    template<QtyCentering centering>
+    DAMN_ALWAYS_INLINE void set(auto const& iCell, auto const& delta) DAMN_ALL
+    {
+        // dual nodes sit half a cell right of primal ones
+        auto constexpr offset = centering == QtyCentering::dual ? .5 : 0.;
+        auto constexpr c      = static_cast<std::size_t>(centering);
+        for (std::size_t d = 0; d < dim; ++d)
+        {
+            auto const shift = start_left_shift<order, centering>(delta[d]);
+            starts[c][d]     = iCell[d] - shift;
+            // from delta alone: (iCell + delta) - start would round at the magnitude of the local
+            //  index, the weights of a particle would depend on where its patch starts
+            Weights<order>::compute(delta[d] + (shift - offset), weights[c][d]);
+        }
+    }
+
+    template<QtyCentering c>
+    MKN_KUL_FN_SIG_RET auto const& start(std::size_t const d) const DAMN_ALL
+    {
+        return starts[static_cast<std::size_t>(c)][d];
+    }
+    template<QtyCentering c>
+    MKN_KUL_FN_SIG_RET auto const& weight(std::size_t const d) const DAMN_ALL
+    {
+        return weights[static_cast<std::size_t>(c)][d];
+    }
+};
+
+// what to set: the centerings a spec reads or writes
+struct Centerings
+{
+    bool primal = false, dual = false;
+};
+
+// the stencil of a particle for the centerings asked, its cell local through to_local (a layout's,
+//  or minus a box's lower corner)
+template<Centerings which>
+DAMN_ALWAYS_INLINE void set(auto& stencil, auto const& to_local, auto const& particle) DAMN_ALL
+{
+    auto const iCell  = to_local(damn::core::Point{particle.iCell()});
+    auto const& delta = particle.delta();
+    if constexpr (which.dual)
+        stencil.template set<QtyCentering::dual>(iCell, delta);
+    if constexpr (which.primal)
+        stencil.template set<QtyCentering::primal>(iCell, delta);
+}
+
+} // namespace plamn::core::mesh
+
+#endif // PLAMN_CORE_NUMERICS_MESH_STENCIL_HPP

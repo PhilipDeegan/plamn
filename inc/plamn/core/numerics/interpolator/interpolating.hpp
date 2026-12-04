@@ -364,12 +364,6 @@ public:
     }
 
 #if DAMN_HAVE_MKN_GPU_HW
-    // the stencil's per direction weights, for a kernel laying out its own sums
-    struct PrimalStencil : Interpolator_t
-    {
-        using Interpolator_t::primal_weights_;
-    };
-
     // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
     //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
     //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
@@ -473,14 +467,15 @@ public:
             {
                 auto const p  = cols.particle(starts[c] + j, nodes.lower); // its chunk's cell
                 auto const pw = p.weight();
-                PrimalStencil st;
+                Interpolator_t st;
                 st.p2m_setup(p, nodes); // starts 0: the cell's nodes
                 auto const& pv = p.v();
                 mkn::kul::for_N<n_nodes>([&](auto in) {
                     std::uint32_t constexpr n = in();
                     double s                  = pw;
                     mkn::kul::for_N<dim>([&](auto id) {
-                        s *= st.primal_weights_[id()][(n >> (dim - 1 - id())) & 1];
+                        s *= st.stencil().template weight<QtyCentering::primal>(
+                            id())[(n >> (dim - 1 - id())) & 1];
                     });
                     v[n * 4 + 0] += s;
                     v[n * 4 + 1] += s * pv[0];

@@ -311,11 +311,7 @@ struct TileDeposit
     }
 
     // the simulator's per direction stencil start (local to the box given p2m_setup) and weights
-    struct Stencil : Interpolator_t
-    {
-        using Interpolator_t::primal_startIndex_;
-        using Interpolator_t::primal_weights_;
-    };
+    using Stencil = Interpolator_t;
 
     // a warp per window of W^dim cells, no shared memory. A cell's particles deposit on a fixed set
     //  of (primal) nodes per direction, the union of their stencils: iCell..iCell+1 at interp 1,
@@ -409,14 +405,18 @@ struct TileDeposit
                         double u[dim][side];
                         mkn::kul::for_N<dim>([&](auto id) {
                             std::size_t constexpr d = id();
-                            auto const off          = static_cast<int>(st.primal_startIndex_[d]);
+                            auto const off          = static_cast<int>(
+                                st.stencil().template start<QtyCentering::primal>(d));
                             mkn::kul::for_N<side>([&](auto in) {
                                 int constexpr n = in();
                                 double x        = 0;
                                 mkn::kul::for_N<side - support + 1>([&](auto io) {
                                     int constexpr o = io();
                                     if constexpr (n - o >= 0 and n - o < static_cast<int>(support))
-                                        x = off == o ? st.primal_weights_[d][n - o] : x;
+                                        x = off == o ? st.stencil()
+                                                           .template weight<QtyCentering::primal>(
+                                                               d)[n - o]
+                                                     : x;
                                 });
                                 u[d][n] = x;
                             });
