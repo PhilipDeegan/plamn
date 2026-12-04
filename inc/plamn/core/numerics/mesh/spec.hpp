@@ -12,11 +12,9 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
 namespace plamn::core::mesh
 {
-
 template<std::size_t dim>
 using Centering = std::array<QtyCentering, dim>;
 
@@ -39,25 +37,12 @@ struct Deposit
     Factor factor{};
 };
 
-template<auto centering, typename Scale, typename Factor = NoFactor>
-constexpr auto deposit(Scale, Factor = {})
-{
-    return Deposit<centering, Scale, Factor>{};
-}
-
 // a gathered field: its value at the particle
 template<auto centering_>
 struct Read
 {
     auto static constexpr centering = centering_;
 };
-
-template<auto centering>
-constexpr auto read()
-{
-    return Read<centering>{};
-}
-
 
 // the entries of a gather or a scatter, in the order of the fields given to it
 template<typename... Entries>
@@ -70,16 +55,7 @@ struct Spec
     using Entry = std::tuple_element_t<i, Entries_t>;
 
     // the centerings the stencil needs
-    static constexpr Centerings centerings()
-    {
-        Centerings out;
-        auto const add = [&](auto const& c) {
-            for (auto const cd : c)
-                (cd == QtyCentering::primal ? out.primal : out.dual) = true;
-        };
-        (add(Entries::centering), ...);
-        return out;
-    }
+    static constexpr Centerings centerings();
 
     // entry j walks with entry i: deposits of the same centering and the same scale
     template<std::size_t i, std::size_t j>
@@ -87,38 +63,91 @@ struct Spec
         requires(requires {
             typename Entry<i>::Scale_t;
             typename Entry<j>::Scale_t;
-        })
-    {
-        return Entry<i>::centering == Entry<j>::centering
-               and std::is_same_v<typename Entry<i>::Scale_t, typename Entry<j>::Scale_t>;
-    }
+        });
     template<std::size_t i, std::size_t j>
-    static constexpr bool fused() // reads: one walk each
-    {
-        return false;
-    }
+    static constexpr bool fused(); // reads: one walk each
 
     // the entries walking with entry i: i and the later ones fused with it, and their count
     template<std::size_t i>
-    static constexpr auto members()
-    {
-        return []<std::size_t... j>(std::index_sequence<j...>) {
-            std::array<std::size_t, size> out{};
-            std::size_t n = 0;
-            ((j == i or (j > i and fused<i, j>()) ? (out[n++] = j, 0) : 0), ...);
-            return std::pair{out, n};
-        }(std::make_index_sequence<size>{});
-    }
+    static constexpr auto members();
 
     // entry i leads its walk: no earlier entry it fuses with
     template<std::size_t i>
-    static constexpr bool leads()
-    {
-        return []<std::size_t... j>(std::index_sequence<j...>) {
-            return (... and not fused<j, i>());
-        }(std::make_index_sequence<i>{});
-    }
+    static constexpr bool leads();
 };
+
+template<auto centering, typename Scale, typename Factor = NoFactor>
+constexpr auto deposit(Scale, Factor = {});
+
+template<auto centering>
+constexpr auto read();
+
+template<typename... Entries>
+constexpr auto spec(Entries...);
+
+
+template<typename... Entries>
+constexpr Centerings Spec<Entries...>::centerings()
+{
+    Centerings out;
+    auto const add = [&](auto const& c) {
+        for (auto const cd : c)
+            (cd == QtyCentering::primal ? out.primal : out.dual) = true;
+    };
+    (add(Entries::centering), ...);
+    return out;
+}
+
+template<typename... Entries>
+template<std::size_t i, std::size_t j>
+constexpr bool Spec<Entries...>::fused()
+    requires(requires {
+        typename Entry<i>::Scale_t;
+        typename Entry<j>::Scale_t;
+    })
+{
+    return Entry<i>::centering == Entry<j>::centering
+           and std::is_same_v<typename Entry<i>::Scale_t, typename Entry<j>::Scale_t>;
+}
+template<typename... Entries>
+template<std::size_t i, std::size_t j>
+constexpr bool Spec<Entries...>::fused()
+{
+    return false;
+}
+
+template<typename... Entries>
+template<std::size_t i>
+constexpr auto Spec<Entries...>::members()
+{
+    return []<std::size_t... j>(std::index_sequence<j...>) {
+        std::array<std::size_t, size> out{};
+        std::size_t n = 0;
+        ((j == i or (j > i and fused<i, j>()) ? (out[n++] = j, 0) : 0), ...);
+        return std::pair{out, n};
+    }(std::make_index_sequence<size>{});
+}
+
+template<typename... Entries>
+template<std::size_t i>
+constexpr bool Spec<Entries...>::leads()
+{
+    return []<std::size_t... j>(std::index_sequence<j...>) {
+        return (... and not fused<j, i>());
+    }(std::make_index_sequence<i>{});
+}
+
+template<auto centering, typename Scale, typename Factor>
+constexpr auto deposit(Scale, Factor)
+{
+    return Deposit<centering, Scale, Factor>{};
+}
+
+template<auto centering>
+constexpr auto read()
+{
+    return Read<centering>{};
+}
 
 template<typename... Entries>
 constexpr auto spec(Entries...)
