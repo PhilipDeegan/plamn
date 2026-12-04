@@ -20,8 +20,12 @@ STEPS = 150
 def run(largest_patch_size):
     ph.global_vars.sim = None
     ph.clearDict()
-    sim = alfven1d.config(cells=CELLS, time_step_nbr=STEPS, final_time=STEPS * 0.01)
-    sim.largest_patch_size = (largest_patch_size,)
+    sim = alfven1d.config(
+        cells=CELLS,
+        time_step_nbr=STEPS,
+        final_time=STEPS * 0.01,
+        patch=largest_patch_size,
+    )
     simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
     cpp = simulator.cpp_sim
 

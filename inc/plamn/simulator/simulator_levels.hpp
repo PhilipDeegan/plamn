@@ -66,14 +66,17 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     if constexpr (Models_t::hybrid_on)
         if (near_band < 0)
             near_band = static_cast<int>(solver::HybridModel<opts>::Patch_t::particle_ghost_width);
-    return {.topology   = topology_,
-            .weigh      = weigh,
-            .patch_size = patch_size_,
-            .partition  = partition,
-            .spill      = lb_.spill,
-            .block      = rebalance_block,
-            .level_size = level_size_,
-            .near_band  = std::max(near_band, 0)};
+    damn::amr::Decompose<dimension> in{.topology   = topology_,
+                                       .weigh      = weigh,
+                                       .patch_size = patch_size_,
+                                       .partition  = partition,
+                                       .spill      = lb_.spill,
+                                       .block      = rebalance_block,
+                                       .level_size = level_size_,
+                                       .near_band  = std::max(near_band, 0)};
+    if (smallest_patch_)
+        in.smallest = *smallest_patch_;
+    return in;
 }
 
 // level ln from its boxes (that level's cells): planned_[ln] if decomposed with the others

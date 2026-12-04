@@ -3,12 +3,13 @@
 import numpy as np
 
 
-def config(cells=50, time_step_nbr=10, final_time=0.1):
+def config(cells=50, time_step_nbr=10, final_time=0.1, patch=None):
+    """patch: the smallest and largest patch, cells (None: the domain, one patch)"""
     import plamn.backend.phare as ph
 
     sim = ph.Simulation(
-        smallest_patch_size=cells,
-        largest_patch_size=cells,
+        smallest_patch_size=patch or cells,
+        largest_patch_size=patch or cells,
         time_step_nbr=time_step_nbr,
         final_time=final_time,
         cells=cells,

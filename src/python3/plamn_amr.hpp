@@ -118,13 +118,15 @@ void declare_amr(nb::module_& m)
 
     m.def(("chop_" + d).c_str(),
           [](IntArray<dim> const& lower, IntArray<dim> const& upper, IntArray<dim> const& size,
-             int const granularity, std::string const& mode) {
+             int const granularity, std::string const& mode,
+             std::optional<IntArray<dim>> const& smallest) {
               auto const box = to_box<dim>(lower, upper);
               std::vector<damn::core::Box<int, dim>> boxes;
               if (mode == "chop")
                   boxes = damn::amr::chop(box, size);
               else if (mode == "even")
-                  boxes = damn::amr::chop_evenly(box, size, granularity);
+                  boxes = damn::amr::chop_evenly(box, size, granularity,
+                                                 smallest.value_or(IntArray<dim>{}));
               else
                   throw std::runtime_error("plamn chop: mode " + mode + ": chop or even");
               std::vector<PyBox<dim>> out;
@@ -133,8 +135,11 @@ void declare_amr(nb::module_& m)
                   out.push_back(from_box(b));
               return out;
           },
+          nb::arg("lower"), nb::arg("upper"), nb::arg("size"), nb::arg("granularity"),
+          nb::arg("mode"), nb::arg("smallest") = nb::none(),
           "box lower..upper cut into patches of at most size cells: mode 'chop' (from the lower "
-          "corner) or 'even' (cells shared evenly in units of granularity, SAMRAI's on one rank)");
+          "corner) or 'even' (cells shared evenly in units of granularity, SAMRAI's on one rank; "
+          "none under smallest cells where the box is that wide, as the simulator's)");
 
     m.def(("tile_cells_" + d).c_str(),
           [](std::vector<PyBox<dim>> const& boxes) {
@@ -282,54 +287,59 @@ template<std::size_t dim>
 void declare_decompose(nb::module_& m)
 {
     auto const d = std::to_string(dim);
-    m.def(("decompose_" + d).c_str(),
-          [](IntArray<dim> const& domain_lower, IntArray<dim> const& domain_upper,
-             std::array<bool, dim> const& periodic, int const ratio,
-             std::vector<std::vector<PyPatch<dim>>> const& levels, int const from,
-             std::vector<std::vector<PyBox<dim>>> const& boxes,
-             std::vector<int> const& node_of_rank, std::vector<int> const& numa_of_rank,
-             IntArray<dim> const& patch_size, std::string const& partition, double const spill,
-             int const block, bool const cut, std::vector<IntArray<dim>> const& level_size,
-             std::vector<IntArray<dim>> const& under_size, nb::object const& weigh,
-             std::map<std::string, double> const& costs, std::vector<double> const& ppc) {
-              auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
-              auto const topology = topology_of(node_of_rank, numa_of_rank);
-              damn::amr::Decompose<dim> in{.topology   = topology,
-                                           .weigh      = weigh_of<dim>(weigh, costs, ppc),
-                                           .patch_size = patch_size,
-                                           .partition  = partition,
-                                           .spill      = spill,
-                                           .block      = block,
-                                           .cut        = cut,
-                                           .level_size = level_size,
-                                           .under_size = under_size};
-              std::vector<std::vector<damn::core::Box<int, dim>>> bs(boxes.size());
-              for (std::size_t k = 0; k < boxes.size(); ++k)
-                  for (auto const& [lo, up] : boxes[k])
-                      bs[k].push_back(to_box<dim>(lo, up));
-              std::vector<std::vector<PyPatch<dim>>> out;
-              for (auto const& level : damn::amr::decompose(h, from, bs, in))
-              {
-                  auto& o = out.emplace_back();
-                  for (auto const& p : level.patches)
-                      o.emplace_back(p.box.lower.toArray(), p.box.upper.toArray(), p.rank);
-              }
-              return out;
-          },
-          nb::arg("domain_lower"), nb::arg("domain_upper"), nb::arg("periodic"), nb::arg("ratio"),
-          nb::arg("levels"), nb::arg("from_level"), nb::arg("boxes"), nb::arg("node_of_rank"),
-          nb::arg("numa_of_rank") = std::vector<int>{}, nb::arg("patch_size"),
-          nb::arg("partition") = "levels", nb::arg("spill") = -1., nb::arg("block") = 8,
-          nb::arg("cut") = true, nb::arg("level_size") = std::vector<IntArray<dim>>{},
-          nb::arg("under_size") = std::vector<IntArray<dim>>{}, nb::arg("weigh") = nb::none(),
-          nb::arg("costs") = std::map<std::string, double>{},
-          nb::arg("ppc")   = std::vector<double>{},
-          "damn::amr::decompose, as a run does it: levels from_level, from_level + 1, ... from "
-          "boxes (each level's cells), on `levels` (the hierarchy so far, (lower, upper, rank) per "
-          "patch: the fixed coarser levels and, partition 'keep', the ones replaced); partition "
-          "levels | keep | finest | aligned. Weights: weigh(ln, boxes) if given, else costs "
-          "(particle, cell, ghost_cell, patch, reach) over cells times ppc[ln] particles. Returns "
-          "each new level's (lower, upper, rank)");
+    m.def(
+        ("decompose_" + d).c_str(),
+        [](IntArray<dim> const& domain_lower, IntArray<dim> const& domain_upper,
+           std::array<bool, dim> const& periodic, int const ratio,
+           std::vector<std::vector<PyPatch<dim>>> const& levels, int const from,
+           std::vector<std::vector<PyBox<dim>>> const& boxes, std::vector<int> const& node_of_rank,
+           std::vector<int> const& numa_of_rank, IntArray<dim> const& patch_size,
+           std::string const& partition, double const spill, int const block, bool const cut,
+           std::vector<IntArray<dim>> const& level_size,
+           std::vector<IntArray<dim>> const& under_size, nb::object const& weigh,
+           std::map<std::string, double> const& costs, std::vector<double> const& ppc,
+           std::optional<IntArray<dim>> const& smallest) {
+            auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
+            auto const topology = topology_of(node_of_rank, numa_of_rank);
+            damn::amr::Decompose<dim> in{.topology   = topology,
+                                         .weigh      = weigh_of<dim>(weigh, costs, ppc),
+                                         .patch_size = patch_size,
+                                         .partition  = partition,
+                                         .spill      = spill,
+                                         .block      = block,
+                                         .cut        = cut,
+                                         .level_size = level_size,
+                                         .under_size = under_size};
+            if (smallest)
+                in.smallest = *smallest;
+            std::vector<std::vector<damn::core::Box<int, dim>>> bs(boxes.size());
+            for (std::size_t k = 0; k < boxes.size(); ++k)
+                for (auto const& [lo, up] : boxes[k])
+                    bs[k].push_back(to_box<dim>(lo, up));
+            std::vector<std::vector<PyPatch<dim>>> out;
+            for (auto const& level : damn::amr::decompose(h, from, bs, in))
+            {
+                auto& o = out.emplace_back();
+                for (auto const& p : level.patches)
+                    o.emplace_back(p.box.lower.toArray(), p.box.upper.toArray(), p.rank);
+            }
+            return out;
+        },
+        nb::arg("domain_lower"), nb::arg("domain_upper"), nb::arg("periodic"), nb::arg("ratio"),
+        nb::arg("levels"), nb::arg("from_level"), nb::arg("boxes"), nb::arg("node_of_rank"),
+        nb::arg("numa_of_rank") = std::vector<int>{}, nb::arg("patch_size"),
+        nb::arg("partition") = "levels", nb::arg("spill") = -1., nb::arg("block") = 8,
+        nb::arg("cut") = true, nb::arg("level_size") = std::vector<IntArray<dim>>{},
+        nb::arg("under_size") = std::vector<IntArray<dim>>{}, nb::arg("weigh") = nb::none(),
+        nb::arg("costs") = std::map<std::string, double>{}, nb::arg("ppc") = std::vector<double>{},
+        nb::arg("smallest") = nb::none(),
+        "damn::amr::decompose, as a run does it: levels from_level, from_level + 1, ... from "
+        "boxes (each level's cells), on `levels` (the hierarchy so far, (lower, upper, rank) per "
+        "patch: the fixed coarser levels and, partition 'keep', the ones replaced); partition "
+        "levels | keep | finest | aligned. Weights: weigh(ln, boxes) if given, else costs "
+        "(particle, cell, ghost_cell, patch, reach) over cells times ppc[ln] particles; smallest: "
+        "the smallest patch (damn's default, 3, if none). Returns each new level's (lower, "
+        "upper, rank)");
 }
 
 template<std::size_t dim>
