@@ -81,6 +81,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -425,6 +426,16 @@ private:
             decomposition_.busy_of(ln, ld.patches[i].box)
                 += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         }
+    }
+
+    // seconds[i]: level ln's patch i's work, into the decomposition log's busy time (if timed)
+    void busy_(std::size_t const ln, std::span<double const> const seconds)
+    {
+        if (!decomposition_.timing)
+            return;
+        auto& ld = data_(ln);
+        for (std::size_t i = 0; i < seconds.size(); ++i)
+            decomposition_.busy_of(ln, ld.patches[i].box) += seconds[i];
     }
 
     // fn touches only its patch and never python; serial while scope timing (phlop's timer
@@ -1011,6 +1022,8 @@ private:
         void per_patch(auto&& fn) { self.per_patch_(ln, fn); }
         // fn touching only its patch, never python: on damn's pools (per_patch_threaded_)
         void per_patch_threaded(auto&& fn) { self.per_patch_threaded_(ln, fn); }
+        // work done over the level at once: seconds[i] patch i's (the decomposition log's)
+        void busy(std::span<double const> const seconds) { self.busy_(ln, seconds); }
         void copy(auto const how, std::string const& key) { self.copy_(ln, how, key); }
         void copy(auto const how, amr::ParticleRoute auto const& copies)
         {

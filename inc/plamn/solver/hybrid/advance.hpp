@@ -28,6 +28,7 @@
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/mpi/scope_timing.hpp"
 
 #include "phlop/timing/scope.hpp"
 
@@ -141,6 +142,28 @@ void deposit_patch(auto& patch, auto const... args)
     depositor.template operator()<type>(args...).join();
 }
 
+// a level's moments deposited by its layout's depositor (the domain particles' zeroes them first):
+//  type and its arguments as core::ParticlesDepositor takes them; each patch's time into the
+//  decomposition log's busy time. Under scope timing (phlop: one thread a rank) exec.serial
+template<auto opts, core::ParticleType type>
+void deposit_level(auto& level, auto const... args)
+{
+    using Patch_t       = HybridModel<opts>::Patch_t;
+    using LevelData_t   = HybridModel<opts>::LevelData_t;
+    auto constexpr spec = Patch_t::depositor_spec;
+    simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::em> accessor{level.data()};
+    auto const deposit = [&]<core::DepositorSpec spec_>() {
+        core::ParticlesDepositor<spec_, decltype(accessor)> depositor{accessor};
+        depositor.template operator()<type>(args...).join();
+        level.busy(depositor.seconds());
+    };
+    if (damn::mpi::scope_timing_active())
+        deposit.template operator()<core::DepositorSpec{spec.layout, spec.alloc,
+                                                        core::ExecSpec{spec.exec.backend, true}}>();
+    else
+        deposit.template operator()<spec>();
+}
+
 // the level ghost particles split from the coarser level at both ends of its step, weighted
 // linearly in time: each held by one patch, deposited once,
 // before the border sums complete every patch's copy
@@ -203,30 +226,27 @@ void average(auto& level, double const t, double const dt)
 
 namespace detail
 {
-    // every patch's domain particles deposited (after the exchange), the moments zeroed first:
-    //  unified memory, the whole level's at once (one kernel), then the device deposits
+    // every patch's domain particles deposited (after the exchange), their patch ghosts dropped:
+    //  AoSMapped on the host a patch a pool (per_patch_threaded), the others as the level's
+    //  depositor does (deposit_level: device memory one kernel a patch, host SoAChunked one work
+    //  graph)
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     void deposit_domains(auto& level)
     {
-        models::zero_domain_moments<opts>(level);
-        level.per_patch([](auto& patch) {
-            for (auto& pop : patch.ions)
-                pop.patchGhostParticles().clear();
-            hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-        });
-    }
-    // host memory: zeroed per sets object, deposited per patch
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU)
-    void deposit_domains(auto& level)
-    {
-        models::zero_domain_moments<opts>(level);
-        level.per_patch_threaded([](auto& patch) {
-            for (auto& pop : patch.ions)
-                pop.patchGhostParticles().clear();
-            hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-        });
+        using Patch_t = HybridModel<opts>::Patch_t;
+        if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
+            level.per_patch_threaded([](auto& patch) {
+                for (auto& pop : patch.ions)
+                    pop.patchGhostParticles().clear();
+                hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+            });
+        else
+        {
+            for (auto& patch : level.data().data)
+                for (auto& pop : patch->ions)
+                    pop.patchGhostParticles().clear();
+            deposit_level<opts, core::ParticleType::Domain>(level);
+        }
     }
 } // namespace detail
 

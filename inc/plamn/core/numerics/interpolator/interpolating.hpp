@@ -213,6 +213,32 @@ public:
         interp_(particles, rhoP, flux, layout, coef);
     }
 
+    // the particles of cells only (within the chunks' shell) of a sorted host SoAChunked array,
+    //  cell by cell (cell_range; order 1 weight 1: cell_deposit_sorted): its deposit, or a work
+    //  graph's piece of it (core/numerics/particles_depositor)
+    template<typename Particles>
+    void particleToMesh_cells(Particles const& particles, auto const& layout, auto& rhoP,
+                              auto& flux, auto const& cells, double const coef)
+        requires(Particles::alloc_mode == damn::AllocatorMode::CPU
+                 and Particles::layout_mode == LayoutMode::SoAChunked)
+    {
+        DAMN_ASSERT(particles.sorted());
+#if defined(MKN_WITH_MKN_AVX)
+        if constexpr (interpOrder == 1)
+            if (coef == 1.)
+            {
+                cell_deposit_sorted<mkn::avx::Options::N<double>()>(particles, rhoP, flux, layout,
+                                                                    cells);
+                return;
+            }
+#endif
+        damn::core::for_each_point(cells, [&](auto const& cell) {
+            auto const [b, size] = particles.cell_range(cell);
+            for (std::size_t i = b; i < b + size; ++i)
+                interp_.particleToMesh(particles.copy(i, cell), rhoP, flux, layout, coef);
+        });
+    }
+
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& /*layout: the tiles'*/, auto& rhoP,
                         auto& flux, double coef = 1.)
@@ -273,16 +299,15 @@ public:
         {
             if constexpr (is_soa(Particles::layout_mode))
             {
-#if defined(MKN_WITH_MKN_AVX)
+                // the domain particles sorted; the level ghosts appended, not sorted
                 if constexpr (Particles::layout_mode == LayoutMode::SoAChunked
-                              and alloc_mode == damn::AllocatorMode::CPU and interpOrder == 1)
-                    if (particles.sorted() and coef == 1.)
+                              and alloc_mode == damn::AllocatorMode::CPU)
+                    if (particles.sorted())
                     {
-                        cell_deposit_sorted<mkn::avx::Options::N<double>()>(particles, rhoP, flux,
-                                                                            layout);
+                        particleToMesh_cells(particles, layout, rhoP, flux, particles.shell(),
+                                             coef);
                         return;
                     }
-#endif
                 if constexpr (Particles::layout_mode == LayoutMode::SoAChunked)
                     per_particle(particles, [&](auto const& p) {
                         interp_.particleToMesh(p, rhoP, flux, layout, coef);
