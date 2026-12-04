@@ -7,6 +7,7 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
+#include "plamn/core/utilities/fixed_fma.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -94,7 +95,7 @@ private:
             auto const byOnEx = project<Scalar::By, Scalar::Ex>(By, index);
             auto const bzOnEx = project<Scalar::Bz, Scalar::Ex>(Bz, index);
 
-            return -vyOnEx * bzOnEx + vzOnEx * byOnEx;
+            return sum_of_products(-vyOnEx, bzOnEx, vzOnEx, byOnEx);
         }
 
         if constexpr (component == Component::Y)
@@ -109,7 +110,7 @@ private:
             auto const bxOnEy = project<Scalar::Bx, Scalar::Ey>(Bx, index);
             auto const bzOnEy = project<Scalar::Bz, Scalar::Ey>(Bz, index);
 
-            return -vzOnEy * bxOnEy + vxOnEy * bzOnEy;
+            return sum_of_products(-vzOnEy, bxOnEy, vxOnEy, bzOnEy);
         }
 
         if constexpr (component == Component::Z)
@@ -124,7 +125,7 @@ private:
             auto const bxOnEz = project<Scalar::Bx, Scalar::Ez>(Bx, index);
             auto const byOnEz = project<Scalar::By, Scalar::Ez>(By, index);
 
-            return -vxOnEz * byOnEz + vyOnEz * bxOnEz;
+            return sum_of_products(-vxOnEz, byOnEz, vyOnEz, bxOnEz);
         }
     }
 
