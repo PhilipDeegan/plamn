@@ -10,9 +10,9 @@
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
@@ -131,6 +131,16 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
 
 namespace plamn::solver::hybrid::detail
 {
+// one patch's moments deposited by its layout's depositor: what (DomainDeposit, ...) as
+//  core::ParticlesDepositor takes it
+template<auto opts>
+void deposit_patch(auto& patch, auto const what)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    simulator::PatchAccessor<Patch_t, &Patch_t::em> accessor{patch};
+    core::ParticlesDepositor<Patch_t::depositor_spec, decltype(accessor)>{accessor}(what).join();
+}
+
 // the level ghost particles split from the coarser level at both ends of its step, weighted
 // linearly in time: each held by one patch, deposited once,
 // before the border sums complete every patch's copy
@@ -144,16 +154,8 @@ void deposit_level_ghosts(auto& level, double const t)
         throw std::runtime_error("plamn Simulator: level ghost time interpolation coefficient "
                                  + std::to_string(alpha));
     alpha = std::clamp(alpha, 0., 1.);
-    level.per_patch_threaded([&](auto& patch) {
-        core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode> interpolate;
-        for (auto& pop : patch.ions)
-        {
-            interpolate(pop.levelGhostParticlesOld(), pop.particleDensity(), pop.flux(),
-                        patch.layout, 1. - alpha);
-            interpolate(pop.levelGhostParticlesNew(), pop.particleDensity(), pop.flux(),
-                        patch.layout, alpha);
-        }
-    });
+    level.per_patch_threaded(
+        [&](auto& patch) { deposit_patch<opts>(patch, core::LevelGhostsInTime{alpha}); });
 }
 
 namespace detail
@@ -211,10 +213,7 @@ namespace detail
         level.per_patch([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
-            core::depositParticles(
-                patch.ions, patch.layout,
-                core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
-                core::DomainDeposit{});
+            hybrid::detail::deposit_patch<opts>(patch, core::DomainDeposit{});
         });
     }
     // host memory: zeroed per sets object, deposited per patch
@@ -226,10 +225,7 @@ namespace detail
         level.per_patch_threaded([](auto& patch) {
             for (auto& pop : patch.ions)
                 pop.patchGhostParticles().clear();
-            core::depositParticles(
-                patch.ions, patch.layout,
-                core::DepositInterpolating<opts.dimension, opts.interp_order, opts.alloc_mode>{},
-                core::DomainDeposit{});
+            hybrid::detail::deposit_patch<opts>(patch, core::DomainDeposit{});
         });
     }
 } // namespace detail
