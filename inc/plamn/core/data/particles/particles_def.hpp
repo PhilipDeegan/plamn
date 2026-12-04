@@ -74,6 +74,14 @@ MKN_KUL_FN_SIG_RET auto DAMN_ALL isIn(Particle const& particle,
 template<typename P>
 concept TiledParticles = is_tiled(std::decay_t<P>::layout_mode);
 
+// deposits the flux on the E nodes with the gather's weights (ion population fluxE): Ohm then
+//  reads the ions' chargeFluxE; the other layouts give it the moment nodes' charge flux
+//  (averaged to the E nodes). One layout at a time until all deposit it
+bool constexpr deposits_fluxE(LayoutMode lm)
+{
+    return lm == LayoutMode::AoSMapped;
+}
+
 // for a forwarding constructor: a self-type first argument (e.g. a non-const This&) excluded,
 //  else it is an exact match beating the copy constructor's This const&
 template<typename This, typename Super, typename... Args>

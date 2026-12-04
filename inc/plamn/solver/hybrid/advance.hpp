@@ -93,14 +93,30 @@ namespace detail
             [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
     }
 
+    // the ion flux Ohm reads: on the E nodes where the layout deposits it (deposits_fluxE),
+    //  else on the moment nodes
+    template<auto opts>
+        requires(core::deposits_fluxE(opts.layout_mode))
+    auto& ohm_flux(auto& patch)
+    {
+        return patch.ions.chargeFluxE();
+    }
+    template<auto opts>
+        requires(not core::deposits_fluxE(opts.layout_mode))
+    auto& ohm_flux(auto& patch)
+    {
+        return patch.ions.chargeFlux();
+    }
+
     // E from Ohm's law on every patch of the level
     template<auto electromag, auto opts>
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
         core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
+            core::OhmTransformer<core::deposits_fluxE(opts.layout_mode)>{*model.ohm}, level,
+            [](auto& patch) {
                 auto& em = patch.*electromag;
-                return std::tie(patch.electrons().density(), patch.electrons().velocity(),
+                return std::tie(patch.electrons().density(), ohm_flux<opts>(patch),
                                 patch.electrons().pressure(), em.B, patch.J, em.E);
             });
     }

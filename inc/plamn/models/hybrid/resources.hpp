@@ -57,6 +57,7 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
 
     fn("ions_charge_density", patch.chargeDensity);
     detail::vector_grids("ions_charge_flux", patch.chargeFlux, fn);
+    detail::vector_grids("ions_charge_fluxE", patch.chargeFluxE, fn);
 
     fn("Pe", *patch.electronPressure);
     patch.for_each_electron_grid(fn);
@@ -68,6 +69,7 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
         fn(name + "_density", pop->density);
         fn(name + "_charge_density", pop->charge_density);
         detail::vector_grids(name + "_flux", pop->flux, fn);
+        detail::vector_grids(name + "_fluxE", pop->fluxE, fn);
     }
     if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
         for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)

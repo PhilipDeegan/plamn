@@ -143,6 +143,7 @@ void ParticlesSynchronisedMover<spec, Accessor_t>::move_copy_(auto& view,
         double const coef1 = pop.charge() * 0.5 * dt / pop.mass();
         auto& rho          = pop.particleDensity();
         auto& flux         = pop.flux();
+        auto& fluxE        = pop.fluxE();
 
         // in batches (a thread's buffer, in cache), three passes each: the first half step, the
         //  fields with the acceleration and the second half step (those kept to the front), the
@@ -171,7 +172,10 @@ void ParticlesSynchronisedMover<spec, Accessor_t>::move_copy_(auto& view,
                         batch[k++] = batch[j];
                 }
                 for (std::size_t j = 0; j < k; ++j)
+                {
                     interp.particleToMesh(batch[j], rho, flux, layout);
+                    interp.fluxE_to_mesh(batch[j], fluxE, layout);
+                }
             }
         };
 
