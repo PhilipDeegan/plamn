@@ -60,17 +60,13 @@ longer pushes.
 
 ## Host and device
 
-Each level operation has an overload per memory kind. Where the unified memory column says
-untiled, tiled fields in unified memory take the per patch path too:
+The field operations run over the level's sets (`models/level_transform.hpp`), not over the
+patches' views, the same code for both memory kinds:
 
-| Operation | Unified memory (GPU) | Host memory |
-|---|---|---|
-| ion totals (`compute_moments`, `solver/hybrid/moments.hpp`) | the same sums (`ion_moments`) over the level's buffers as one, tiled or not: a few kernels for the whole level | the same sums over each patch's buffers, on the pools |
-| Ampere | one launch for the level, its item list kept (an item per patch, or per tile), tiled or not | per patch |
-| electrons' Ve | one launch for the level (untiled) | per patch |
-| Faraday | one launch for the level (untiled) | per patch |
-| Ohm | one launch for the level (untiled) | per patch (tiled: the transformer's tiles path) |
-| average | one kernel for the whole level | per patch |
-| domain deposits | the moments zeroed in one kernel, then the device deposits | per patch |
+| Operation | How |
+|---|---|
+| Ampere, Faraday (the step's and the reflux's), Ohm, electrons' Ve | `on_level`: an item per tile (untiled: per patch) from the sets' layouts; device: one launch for the level, host: the items in turn |
+| ion totals (`compute_moments`, `ion_moments_of`), average, flux sum, isothermal Pe | `on_regions` / `per_sets`: elementwise over each set's regions (one buffer a field, the free space between patches too); device: a kernel per pass |
+| domain deposits | the moments zeroed per sets object, then per patch (the device deposits, or the pools) |
 
 The item lists are `static thread_local` and cleared per call, so nothing is allocated once warm.

@@ -4,7 +4,6 @@
 // a hybrid level and its coarser hybrid level around the finer level's substeps:
 //  doc/solver/hybrid/level_steps.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -14,11 +13,14 @@
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 
+#include "plamn/models/level_transform.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
@@ -26,6 +28,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -101,23 +104,13 @@ void last_step(HybridModel<opts> const&, auto&& level)
 
 // the finest level's share of the coarser level's reflux, per substep: the time average of E over
 //  them (coarser finer levels accumulate theirs when synchronized)
-void accumulate_flux_sum(auto&& level, double const coef)
+template<auto opts>
+void accumulate_flux_sum(HybridModel<opts> const&, auto&& level, double const coef)
 {
-    level.per_patch([&](auto& patch) {
-        for (std::size_t i = 0; i < 3; ++i)
-        { // the same tiling: their buffers pair up
-            static thread_local std::vector<double const*> avg; // patches run concurrently
-            avg.clear();
-            core::for_each_buffer(std::as_const(patch.avgE[i]),
-                                  [&](auto const* data, auto) { avg.push_back(data); });
-            std::size_t b = 0;
-            core::for_each_buffer(patch.fluxSumE[i], [&](auto* sum, auto const values) {
-                auto const* a = avg[b++];
-                for (std::size_t k = 0; k < values; ++k)
-                    sum[k] += coef * a[k];
-            });
-        }
-    });
+    for (std::size_t i = 0; i < 3; ++i)
+        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+            level, [i](auto& patch) { return std::tie(patch.fluxSumE[i], patch.emAvg.E[i]); },
+            [coef] DAMN_ALL(double& sum, double const avg) { sum += coef * avg; });
 }
 
 // the charge density and charge flux; their ghosts are the caller's
@@ -149,12 +142,12 @@ void synchronize(HybridModel<opts> const& model, auto&& level, double const t)
     level.coarsen(amr::ElectricFieldCoarsener{}, avg_E);
     coarse.copy(damn::amr::fill_ghosts, "EMAvg_E");
     auto const dt = level.coarse_dt();
-    coarse.per_patch([&](auto& patch) {
-        core::FaradayTransformer{}(patch.layout, patch.Bold, patch.emAvg.E, patch.em.B, dt);
-    });
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        core::FaradayTransformer{dt}, coarse,
+        [](auto& patch) { return std::tie(patch.Bold, patch.emAvg.E, patch.em.B); });
     coarse.fill_magnetic_ghosts("EM_B", t);
     if (coarse.number() > 0)
-        accumulate_flux_sum(coarse, coarse.substep_weight());
+        accumulate_flux_sum(model, coarse, coarse.substep_weight());
 
     // ghosts after the coarsening
     coarse.fill_electric_ghosts("EM_E", t);

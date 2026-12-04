@@ -5,8 +5,6 @@
 //  reuses: doc/solver/hybrid/advance.md
 
 #include "plamn/core/data/electrons/electrons.hpp"
-#include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
@@ -26,6 +24,7 @@
 
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -170,36 +169,23 @@ void deposit_level_ghosts(auto& level, double const t)
 
 namespace detail
 {
-    // a patch's electromag (em, emPred or emAvg): B then E, component by component
-    template<auto member>
-    inline constexpr auto electromag_of = [](auto& patch, auto& fields) {
-        fields.add((patch.*member).B);
-        fields.add((patch.*member).E);
-    };
-
-    // emAvg = average(em, emPred): unified memory, the whole level's at once (one kernel)
+    // emAvg = average(em, emPred), over the level's regions component by component
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     void average_electromag(auto& level)
     {
-        using Patch_t     = HybridModel<opts>::Patch_t;
-        auto constexpr am = opts.alloc_mode;
-        auto const em     = core::level_of<am>(level, electromag_of<&Patch_t::em>);
-        auto const pred   = core::level_of<am>(level, electromag_of<&Patch_t::emPred>);
-        core::level_of<am>(level, electromag_of<&Patch_t::emAvg>).average(em, pred);
-    }
-    // host memory: per patch
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU)
-    void average_electromag(auto& level)
-    {
-        level.per_patch_threaded([](auto& patch) {
-            for (std::size_t i = 0; i < 3; ++i)
-            {
-                core::average(patch.em.B[i], patch.emPred.B[i], patch.emAvg.B[i]);
-                core::average(patch.em.E[i], patch.emPred.E[i], patch.emAvg.E[i]);
-            }
-        });
+        auto const average = [&](auto const get) {
+            models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+                level,
+                [&](auto& patch) {
+                    return std::tie(get(patch.emAvg), get(patch.em), get(patch.emPred));
+                },
+                [] DAMN_ALL(double& avg, double const a, double const b) { avg = (a + b) * .5; });
+        };
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            average([i](auto& em) -> auto& { return em.B[i]; });
+            average([i](auto& em) -> auto& { return em.E[i]; });
+        }
     }
 } // namespace detail
 
