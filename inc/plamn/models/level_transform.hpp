@@ -150,6 +150,11 @@ namespace detail
     template<typename View>
     using operand_t = std::conditional_t<requires(View& v) { v[0].name(); }, Vector, Scalar>;
 
+    // a field the patch has no view of, by its set field name
+    Scalar operand(auto const&, Scalar const& field)
+    {
+        return field;
+    }
     auto operand(auto const& patch, auto const& view)
     {
         if constexpr (std::is_same_v<operand_t<std::remove_cvref_t<decltype(view)>>, Vector>)
@@ -169,9 +174,9 @@ namespace detail
 } // namespace detail
 
 // t over every tile of a level's patches, fields_of(patch) their fields as
-//  field_transform::on_level's (a tuple of references, the same fields on every patch): their
-//  sets' fields by name, the views made from the sets' layouts; per sets (one, but a regrid's
-//  patches made apart until settled)
+//  field_transform::on_level's (a tuple of references, or Scalar{set field}: the same fields on
+//  every patch): their sets' fields by name, the views made from the sets' layouts; per sets
+//  (one, but a regrid's patches made apart until settled)
 template<typename Patch, typename T>
 void on_level(T const& t, auto& level, auto&& fields_of)
 {
@@ -182,9 +187,9 @@ void on_level(T const& t, auto& level, auto&& fields_of)
     std::optional<Operands> operands;
     level.per_patch([&](auto& patch) {
         if (!operands)
-            operands.emplace(
-                std::apply([&](auto&... view) { return Operands{detail::operand(patch, view)...}; },
-                           fields_of(patch)));
+            operands.emplace(std::apply(
+                [&](auto&&... view) { return Operands{detail::operand(patch, view)...}; },
+                fields_of(patch)));
         auto* const sets = patch.binding_.sets.get();
         auto it          = std::ranges::find(by_sets, sets, &std::pair<Sets_t*, Layouts>::first);
         if (it == by_sets.end())
