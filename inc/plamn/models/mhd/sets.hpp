@@ -67,7 +67,7 @@ namespace detail
 // the sets of an MHD patch with n_states states: what a regrid moves as its resources do
 //  (models/mhd/resources.hpp), a step's own remapped; under_hybrid: the finest MHD level's, a
 //  hybrid level over it; external: the input's external field
-MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states, bool const hall,
+MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states,
                                                 bool const under_hybrid         = false,
                                                 ExternalFieldSet const external = {})
 {
@@ -114,20 +114,9 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states, bool
         }
         out.push_back(set);
     }
-    out.push_back(Set{"mhd_dissipation", OnRegrid::remap}
+    out.push_back(Set{"mhd_non_ideal", OnRegrid::remap}
                       .vector("J", qtys(Vector::J))
-                      .vector("E_diss", qtys(Vector::E)));
-    if (hall)
-    {
-        Set set{"mhd_hall_ct", OnRegrid::remap};
-        for (std::size_t d = 0; d < 3; ++d)
-        {
-            std::string const axis = detail::axes[d];
-            set.vector("ct_jt_" + axis, qtys(detail::vector_fluxes[d]))
-                .scalar("ct_rhot_" + axis, detail::scalar_fluxes[d]);
-        }
-        out.push_back(set);
-    }
+                      .vector("E_nonideal", qtys(Vector::E)));
     add_external_field(out, external, qtys(Vector::B));
     // the coupling's E at the step's start: moved, as the patch's resources do
     if (under_hybrid)
