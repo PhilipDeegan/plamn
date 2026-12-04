@@ -44,6 +44,9 @@ done
 step "python tests: one process each, the 1 and 3 rank cases at the same time (as CI)"
 python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
 
+step "timing tests: each alone, after (tst/plamn/python/.phlop.exec.yaml's timing phase)"
+python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
+
 step "clang-format (the files changed, whole: as CI)"
 changed=$(git diff --name-only --diff-filter=ACMR "$mb" -- inc src tst etc | grep -E '\.(c|cc|cpp|h|hpp|ipp|cu)$' || true)
 if [ -n "$changed" ] && ! clang-format-22 --dry-run -Werror $changed; then

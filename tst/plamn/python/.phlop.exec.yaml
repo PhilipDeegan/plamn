@@ -1,5 +1,15 @@
 # every test runs once in its own process; the files below also run on 3 ranks with --tags mpi
-# (CI)
+# (CI). The timing phase's tests measure wall time: tagged timing, so not in the main loop, and
+# run alone (cores: 4, the whole of CI's -c 4) by their own step:
+#   python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
+
+phases:
+  - name: timing
+    tags: [timing]
+    cores: 4
+    test_busy_time.py:
+      - {}
+      - prefix: "mpirun --oversubscribe -n 3"
 
 test_load_balancing.py:
   - {}
