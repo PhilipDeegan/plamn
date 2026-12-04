@@ -1,0 +1,36 @@
+#ifndef PLAMN_CORE_UTILITIES_FIXED_FMA_HPP
+#define PLAMN_CORE_UTILITIES_FIXED_FMA_HPP
+
+// sums of products rounded by one rule, not the compiler's: with FMA contraction (gcc's default for
+//  C++, with -march=native) a product may or may not be fused with its sum, differently per inlined
+//  copy of a loop, so the same deposit or gather ends an ulp apart in different call sites
+
+#include "damn/core/def/damn_config.hpp"
+
+#include <cmath>
+
+namespace plamn::core
+{
+
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__) || defined(__FP_FAST_FMA)            \
+    || defined(FP_FAST_FMA) || defined(__FMA__)
+#define PLAMN_HAVE_FAST_FMA 1
+#else
+#define PLAMN_HAVE_FAST_FMA 0
+#endif
+
+// a*b + c fused; without FMA hardware the plain expression (nothing to fuse, and std::fma would be
+//  a slow library call)
+template<typename T>
+DAMN_ALWAYS_INLINE T mul_add(T const a, T const b, T const c) DAMN_ALL
+{
+#if PLAMN_HAVE_FAST_FMA
+    return std::fma(a, b, c);
+#else
+    return a * b + c;
+#endif
+}
+
+} // namespace plamn::core
+
+#endif // PLAMN_CORE_UTILITIES_FIXED_FMA_HPP
