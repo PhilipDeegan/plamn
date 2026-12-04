@@ -62,7 +62,9 @@ hardware:
 
 - plain sink: `node = fma(w, W_last, node)`, or `fma(w W_last, factor, node)` with a factor;
 - gather: each term fused with its sum, `z = fma(f, Wz, z)`, then y, then x;
-- atomic sink: the product rounded, then added (an atomic add cannot fuse).
+- atomic sink: the product rounded, then added (an atomic add cannot fuse);
+- the stencil's weights: every product summed through `mul_add` too (else two deposits of one
+  particle, each with its own inlined `set`, may get weights an ulp apart).
 
 Without it `mul_add` is `a * b + c`, unfused, and `scatterRoundsByOneRule` skips its node by node
 check.
