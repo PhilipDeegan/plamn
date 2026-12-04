@@ -4,7 +4,7 @@
 // what the movers share:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/particles/particles_layout.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 

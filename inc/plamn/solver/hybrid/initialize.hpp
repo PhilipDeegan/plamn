@@ -9,7 +9,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/electromag_initializer.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
