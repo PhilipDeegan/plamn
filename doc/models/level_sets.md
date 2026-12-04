@@ -67,7 +67,7 @@ per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 | `mhd_old` | `rho_old`, `rhoV_old`, `B_old`, `Etot_old`, `V_old`, `P_old` | move |
 | `mhd_E` | `E`, `butcherE` | move |
 | `mhd_butcher`, `mhd_flux_sum` | the butcher fluxes, the summed fluxes per face direction, `E_sum` | move |
-| `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
+| `mhd_fluxes`, `mhd_ct`, `mhd_non_ideal` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_nonideal` | remap |
 | `external_field` | `EM_B0`, `EM_dB0dt` when time dependent (no set without an external field) | remap |
 | `mhd_coupling` | `E_old`, E at the step's start: the finest MHD level's only, a hybrid level over it (`under_hybrid`) | move |
 

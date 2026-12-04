@@ -84,17 +84,8 @@ struct MHDPatch
     using Fluxes_t = core::MHDFaceFluxes<Storage_t, VecField>;
     using CT_t     = core::MHDFaceCT<Storage_t, VecField>;
 
-    // Hall MHD (the build's opts.Hall): the faces' current and rho averages (jt, rhot) the
-    //  constrained transport reads, per face direction; in no other build
+    // Hall MHD (the build's opts.Hall): its E is in the non ideal E
     auto static constexpr hall = opts.Hall;
-    struct HallCT
-    {
-        VecField jt;
-        Storage_t rhot;
-    };
-    struct NoHall
-    {
-    };
 
     // states[s]: a scheme's states, made at the patch's making
     struct States
@@ -119,7 +110,7 @@ struct MHDPatch
                                              bool const under_hybrid         = false,
                                              ExternalFieldSet const external = {})
     {
-        return Storage::make_sets(mhd::sets(n_states, hall, under_hybrid, external), layouts);
+        return Storage::make_sets(mhd::sets(n_states, under_hybrid, external), layouts);
     }
 
     // binding: where its fields are, in its level's sets; none: sets of its own (one patch).
@@ -191,7 +182,7 @@ struct MHDPatch
         vector(butcherE);
         vector(flux_sum_E);
         vector(J);
-        vector(E_diss);
+        vector(E_nonideal);
         for (auto* faces : {&fluxes, &butcher, &flux_sum})
             for (auto& f : *faces)
             {
@@ -205,12 +196,6 @@ struct MHDPatch
             for (auto* g : {&c.aL, &c.aR, &c.dL, &c.dR})
                 fn(*g);
         }
-        if constexpr (hall)
-            for (auto& h : hall_ct)
-            {
-                vector(h.jt);
-                fn(h.rhot);
-            }
         for (auto* v : {&external_B, &external_dBdt})
             if (*v)
                 vector(**v);
@@ -245,12 +230,12 @@ struct MHDPatch
                                      fluxes_("sum_y", S::ScalarFlux_y, V::VecFlux_y),
                                      fluxes_("sum_z", S::ScalarFlux_z, V::VecFlux_z)};
     VecField flux_sum_E{*this, "E_sum", V::E};
-    // resistive MHD (MHDSteps: eta > 0): J = curl B, the dissipative E = eta J; Hall: J too
-    VecField J{*this, "J", V::J}, E_diss{*this, "E_diss", V::E};
+    // non ideal MHD (resistive, hyper resistive, Hall): J = curl B and the non ideal E on the
+    //  edges (MHDSteps)
+    VecField J{*this, "J", V::J}, E_nonideal{*this, "E_nonideal", V::E};
     // the input's external field (core/models/external_field.hpp): B0, and dB0/dt when it
     //  depends on time, from the external_field set; none without one
     std::optional<VecField> external_B, external_dBdt;
-    std::conditional_t<hall, std::array<HallCT, 3>, NoHall> hall_ct = hall_ct_();
 
     // under a hybrid level: E at the step's start, its E ghosts interpolate in time between it
     //  and E (simulator/coupling.hpp)
@@ -293,20 +278,6 @@ private:
         return Fluxes_t{store_("F_rho_" + d, sf), VecField{*this, "F_rhoV_" + d, vf},
                         store_("F_Etot_" + d, sf)};
     }
-    auto hall_ct_()
-    {
-        if constexpr (hall)
-        {
-            auto const one = [&](std::string const& d, S const sf, V const vf) {
-                return HallCT{VecField{*this, "ct_jt_" + d, vf}, store_("ct_rhot_" + d, sf)};
-            };
-            return std::array{one("x", S::ScalarFlux_x, V::VecFlux_x),
-                              one("y", S::ScalarFlux_y, V::VecFlux_y),
-                              one("z", S::ScalarFlux_z, V::VecFlux_z)};
-        }
-        else
-            return NoHall{};
-    }
     CT_t ct_(std::string const& d, S const sf, V const vf)
     {
         return CT_t{VecField{*this, "ct_vt_" + d, vf}, store_("ct_aL_" + d, sf),
@@ -320,7 +291,7 @@ private:
             for (auto& g : v.grids)
                 fn(g);
         };
-        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_diss})
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_nonideal})
             vector(*v);
         for (auto* faces : {&fluxes, &butcher, &flux_sum})
             for (auto& f : *faces)
@@ -335,12 +306,6 @@ private:
             for (auto* g : {&c.aL, &c.aR, &c.dL, &c.dR})
                 fn(*g);
         }
-        if constexpr (hall)
-            for (auto& h : hall_ct)
-            {
-                vector(h.jt);
-                fn(h.rhot);
-            }
     }
 };
 

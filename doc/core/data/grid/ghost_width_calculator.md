@@ -40,7 +40,7 @@ interpolate the mesh. It is rounded up to even, see [Even widths](#even-widths).
 
 - the extra layer: Ampere computes `J` on the ghost box shrunk by one, so `J` is only valid on
   `ghost_width - 1` layers, while the reconstruction reads it out to the stencil width;
-- there is no hyper-resistivity layer: the dissipative electric field takes its Laplacian on `J`
+- there is no hyper-resistivity layer: the non ideal electric field takes its Laplacian on `J`
   at its native edge location, and the flux contributions project it to the face, so they stay
   within the reconstruction reach.
 

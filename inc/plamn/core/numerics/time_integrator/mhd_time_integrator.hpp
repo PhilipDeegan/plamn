@@ -5,7 +5,7 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/constrained_transport/upwind_ct.hpp"
+#include "plamn/core/numerics/constrained_transport/hall_electric_field.hpp"
 #include "plamn/core/numerics/constrained_transport/upwind_ct_transformer.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
@@ -89,7 +89,8 @@ class MHDSteps
 {
 public:
     // dissipation: the resistivity eta, the hyper resistivity nu and its mode (0, 0: ideal); with
-    //  either, J and the dissipative E (eta J - nu' laplacian J) are the patch's (J, E_diss)
+    //  either, or Hall (the patch's hall), J and the non ideal E (eta J - nu' laplacian J
+    //  + (J x B) / rho) are the patch's (J, E_nonideal)
     explicit MHDSteps(double const gamma,
                       OhmInfo const& dissipation = {0., 0., HyperMode::constant})
         : gamma_{gamma}
@@ -97,57 +98,40 @@ public:
     {
     }
 
-    // rhoV and Etot from V and P again; Hall: J every time
+    // rhoV and Etot from V and P again; non ideal (Hall, dissipation): J and its E every time
     void compute_fluxes(auto& level, std::size_t const s, double const t) const
     {
         level.per_patch([&](auto& p) {
             auto constexpr static dim  = std::decay_t<decltype(p.layout)>::dimension;
             auto constexpr static hall = std::decay_t<decltype(p)>::hall;
+            bool const non_ideal       = hall or dissipative_();
             auto& u                    = p.states[s];
             PrimitiveConservativeTransformer const pc{gamma_};
             GodunovTransformer<Reconstruction, Riemann> const godunov{gamma_};
 
             pc.to_primitive(p.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
-            if (hall or dissipative_()) // J = curl B
+            if (non_ideal) // J = curl B
+            {
                 AmpereTransformer{}(p.layout, u.B, p.J);
-            if (dissipative_())
-                dissipative_E_(p, u);
+                non_ideal_E_<hall>(p, u);
+            }
             mkn::kul::for_N<dim>([&](auto d) {
                 auto& f = p.fluxes[d];
                 auto& c = p.ct[d];
-                if constexpr (hall)
-                {
-                    auto& h = p.hall_ct[d];
-                    godunov.template hall<d>(p.layout, u.rho, u.V, u.B, u.P, p.J, f.F_rho, f.F_rhoV,
-                                             f.F_Etot, c.vt, c.aL, c.aR, c.dL, c.dR, h.jt, h.rhot);
-                }
-                else
-                    godunov.template operator()<d>(p.layout, u.rho, u.V, u.B, u.P, f.F_rho,
-                                                   f.F_rhoV, f.F_Etot, c.vt, c.aL, c.aR, c.dL,
-                                                   c.dR);
-                if (dissipative_())
-                    dissipative_fluxes_<d>(p, u.B);
+                godunov.template operator()<d>(p.layout, u.rho, u.V, u.B, u.P, f.F_rho, f.F_rhoV,
+                                               f.F_Etot, c.vt, c.aL, c.aR, c.dL, c.dR);
+                if (non_ideal)
+                    non_ideal_fluxes_<d>(p, u.B);
             });
             pc.to_conservative(p.layout, u.rho, u.V, u.B, u.P, u.rhoV, u.Etot);
             auto& [x, y, z] = p.ct;
-            if constexpr (hall)
-            {
-                auto const face = [&](auto const& c, auto const& h) { // Grid overloads operator&
-                    return CTFace{
-                        c.vt, c.aL, c.aR, c.dL, c.dR, std::addressof(h.jt), std::addressof(h.rhot)};
-                };
-                auto& [hx, hy, hz] = p.hall_ct;
-                UpwindCTTransformer<Reconstruction>{}.hall(p.layout, u.B, face(x, hx), face(y, hy),
-                                                           face(z, hz), p.E);
-            }
-            else
-                UpwindCTTransformer<Reconstruction>{}(p.layout, u.B, x.vt, x.aL, x.aR, x.dL, x.dR,
-                                                      y.vt, y.aL, y.aR, y.dL, y.dR, z.vt, z.aL,
-                                                      z.aR, z.dL, z.dR, p.E);
-            if (dissipative_()) // E += the dissipative E, every component on its domain box
+            UpwindCTTransformer<Reconstruction>{}(p.layout, u.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt,
+                                                  y.aL, y.aR, y.dL, y.dR, z.vt, z.aL, z.aR, z.dL,
+                                                  z.dR, p.E);
+            if (non_ideal) // E += the non ideal E, every component on its domain box
                 for (std::size_t c = 0; c < 3; ++c)
                     damn::core::for_each_point(domain_box(p.layout, p.E[c]), [&](auto const& ijk) {
-                        p.E[c](ijk) += p.E_diss[c](ijk);
+                        p.E[c](ijk) += p.E_nonideal[c](ijk);
                     });
         });
         level.fill_electric_ghosts(t);
@@ -264,10 +248,11 @@ private:
         return hyper.template operator()<false>();
     }
 
-    // the dissipative E on each E component's domain box:
-    //  e = eta J - coef laplacian(J), coef nu (constant) or nu dx^2 (|B| / rho + 1) (spatial: dx
-    //  the smallest mesh size, B and rho projected onto the E component), in the fixed order
-    void dissipative_E_(auto& p, auto const& u) const
+    // the non ideal E on each E component's domain box, in the fixed order:
+    //  e = eta J - coef laplacian(J) + hall, coef nu (constant) or nu dx^2 (|B| / rho + 1)
+    //  (spatial: dx the smallest mesh size, B and rho projected onto the E component)
+    template<bool hall>
+    void non_ideal_E_(auto& p, auto const& u) const
     {
         using S       = MHDQuantity::Scalar;
         using Layout  = std::decay_t<decltype(p.layout)>;
@@ -276,7 +261,7 @@ private:
             mkn::kul::for_N<3>([&](auto ci) {
                 auto constexpr static c  = ci();
                 auto constexpr static Ec = c == 0 ? S::Ex : c == 1 ? S::Ey : S::Ez;
-                auto& E                  = p.E_diss[c];
+                auto& E                  = p.E_nonideal[c];
                 auto const& J            = p.J[c];
                 auto const coef          = [&](auto const& i) {
                     if constexpr (mode == HyperMode::constant)
@@ -298,6 +283,8 @@ private:
                         e += diss_.eta * J(ijk);
                     if constexpr (hyper)
                         e -= coef(i) * laplacian(p.layout, J, i);
+                    if constexpr (hall)
+                        e += hall_E<c>(p.J, u.B, u.rho, i);
                     E(ijk) = e;
                 });
             });
@@ -314,15 +301,15 @@ private:
         return index;
     }
 
-    // the dissipative E's work on the face fluxes of direction d (over the faces'
-    //  domain box): F_Etot gets E x B along the face's
-    //  normal, projected onto the face (B is evolved by Faraday: no F_B)
+    // the non ideal E's work on the face fluxes of direction d (over the faces' domain box):
+    //  F_Etot gets E x B along the face's normal, projected onto the face (B is evolved by
+    //  Faraday: no F_B)
     template<std::size_t d>
-    static void dissipative_fluxes_(auto& p, auto const& B)
+    static void non_ideal_fluxes_(auto& p, auto const& B)
     {
         using S       = MHDQuantity::Scalar;
         using Layout  = std::decay_t<decltype(p.layout)>;
-        auto const& E = p.E_diss;
+        auto const& E = p.E_nonideal;
         auto& f       = p.fluxes[d];
         damn::core::for_each_point(domain_box(p.layout, f.F_rho), [&](auto const& ijk) {
             auto const i = index_<Layout::dimension>(ijk);

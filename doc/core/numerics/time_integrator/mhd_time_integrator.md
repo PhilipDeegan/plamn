@@ -36,9 +36,9 @@ tasks is still to do.
 
 - `compute_fluxes(level, s, t)`: from `states[s]`, to primitive, Godunov per direction, to
   conservative (rhoV and Etot are recomputed from V and P), constrained
-  transport; then E's ghosts. A Hall patch (`Patch::hall`, fixed by the build) computes J every
-  time, and the Godunov faces and the constrained transport include the Hall term
-  (`GodunovTransformer::hall`, `UpwindCTTransformer::hall`).
+  transport; then E's ghosts. A non ideal patch (Hall, `Patch::hall`, fixed by the build; or
+  dissipation) computes J and the non ideal E every time (below); the Godunov faces and the
+  constrained transport are ideal.
 - `euler_using(level, si, so, E_of, fluxes_of, t, dt)`: `states[so] = states[si] - dt div(F)`,
   B by Faraday with E, then `states[so]`'s ghosts. `E_of` and `fluxes_of` select the E and the
   fluxes used: the last computed, or the butcher sums. `so` may be `si`.
@@ -50,20 +50,41 @@ tasks is still to do.
 - `rk_blend(level, dst, {w_j, s_j}...)`: `states[dst] = sum_j w_j states[s_j]` on the domain,
   no ghosts.
 
-## Dissipation
+## Non ideal E
 
-With a resistivity `eta` or a hyper resistivity `nu`, J and the dissipative E are the patch's
-`J` and `E_diss` (`DissipativeElectricField`):
+With Hall, a resistivity `eta` or a hyper resistivity `nu`, J and the non ideal E are the
+patch's `J` and `E_nonideal`, on the edges:
 
 $$
-E_{diss} = \eta J - c \nabla^2 J, \qquad
+E_{nonideal} = \eta J - c \nabla^2 J + E_{Hall}, \qquad
 c = \begin{cases} \nu & \text{constant} \\ \nu\, \Delta x^2 \left(\frac{|B|}{\rho} + 1\right) & \text{spatial} \end{cases}
 $$
 
-with `dx` the smallest mesh size and B and rho projected onto the E component.
-The dissipative E also works on the face fluxes (`dissipative_contributions`): `F_Etot` gets
-E x B along the face's normal, projected onto the face. There is no `F_B`: B is evolved by
+with `dx` the smallest mesh size and B and rho projected onto the E component, in that order.
+
+The Hall term (`constrained_transport/hall_electric_field.hpp`) is `(J x B) / rho` in an energy
+neutral form: each product `J_a B_b / rho` is formed on the face that stores `B_b` (J and rho
+projected there), then averaged to the edge,
+
+$$
+E_{Hall,c} = P_{B_b \to E_c}\left(\frac{P(J_a) B_b}{P(\rho)}\right)
+           - P_{B_a \to E_c}\left(\frac{P(J_b) B_a}{P(\rho)}\right), \quad (c, a, b) \text{ cyclic}
+$$
+
+so the two components `B_b` enters share one coefficient `B_b / rho` and their work cancels:
+the sum over the edges of `J . E_Hall` is 0 (test: `test_hall_electric_field.cpp`). With
+uniform B and rho it is the plain edge projection. The Riemann solvers solve ideal MHD only; no
+current is reconstructed to the faces.
+
+The non ideal E is added to the constrained transport E (in 1D `E_x` is only this: the
+constrained transport gives 0) and works on the face fluxes (`non_ideal_fluxes_`): `F_Etot`
+gets E x B along the face's normal, projected onto the face. There is no `F_B`: B is evolved by
 Faraday.
+
+Hall makes the grid scale operator stiffer: with uniform B, a time step
+`dt <= rho_I rho / (|B| sum_d 4 / dx_d^2)`, `rho_I` the integrator's imaginary reach (TVDRK3
+`sqrt(3)`, SSPRK4_5 3.278). Euler and TVDRK2 have none: Hall without hyper resistivity is
+unstable at the grid scale with them, for any time step.
 
 ## Integrators
 
