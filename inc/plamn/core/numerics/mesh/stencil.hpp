@@ -71,18 +71,42 @@ struct Weights<3>
 };
 
 
-// the nodes left of the particle's cell the stencil starts at
-template<std::size_t order, QtyCentering centering>
-MKN_KUL_FN_SIG_RET constexpr int start_left_shift([[maybe_unused]] double const delta) DAMN_ALL
+// the nodes left of the particle's cell the stencil starts at, per order and centering
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const) DAMN_ALL
+    requires(order == 1 and c == QtyCentering::primal)
 {
-    static_assert(order > 0 and order < 4);
-    constexpr bool primal = centering == QtyCentering::primal;
-    if constexpr (order == 1)
-        return primal ? 0 : (delta < .5 ? 1 : 0);
-    else if constexpr (order == 2)
-        return primal ? (delta < .5 ? 1 : 0) : 1;
-    else
-        return primal ? 1 : (delta < .5 ? 2 : 1);
+    return 0;
+}
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const delta) DAMN_ALL
+    requires(order == 1 and c == QtyCentering::dual)
+{
+    return delta < .5 ? 1 : 0;
+}
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const delta) DAMN_ALL
+    requires(order == 2 and c == QtyCentering::primal)
+{
+    return delta < .5 ? 1 : 0;
+}
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const) DAMN_ALL
+    requires(order == 2 and c == QtyCentering::dual)
+{
+    return 1;
+}
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const) DAMN_ALL
+    requires(order == 3 and c == QtyCentering::primal)
+{
+    return 1;
+}
+template<std::size_t order, QtyCentering c>
+MKN_KUL_FN_SIG_RET constexpr int start_left_shift(double const delta) DAMN_ALL
+    requires(order == 3 and c == QtyCentering::dual)
+{
+    return delta < .5 ? 2 : 1;
 }
 
 
@@ -135,6 +159,21 @@ struct Centerings
     bool primal = false, dual = false;
 };
 
+namespace detail
+{
+    template<bool wanted, QtyCentering c>
+    DAMN_ALWAYS_INLINE void set_if(auto& stencil, auto const& iCell, auto const& delta) DAMN_ALL
+        requires wanted
+    {
+        stencil.template set<c>(iCell, delta);
+    }
+    template<bool wanted, QtyCentering c>
+    DAMN_ALWAYS_INLINE void set_if(auto&, auto const&, auto const&) DAMN_ALL
+        requires(not wanted)
+    {
+    }
+} // namespace detail
+
 // the stencil of a particle for the centerings asked, its cell local through to_local (a layout's,
 //  or minus a box's lower corner)
 template<Centerings which>
@@ -142,10 +181,8 @@ DAMN_ALWAYS_INLINE void set(auto& stencil, auto const& to_local, auto const& par
 {
     auto const iCell  = to_local(damn::core::Point{particle.iCell()});
     auto const& delta = particle.delta();
-    if constexpr (which.dual)
-        stencil.template set<QtyCentering::dual>(iCell, delta);
-    if constexpr (which.primal)
-        stencil.template set<QtyCentering::primal>(iCell, delta);
+    detail::set_if<which.dual, QtyCentering::dual>(stencil, iCell, delta);
+    detail::set_if<which.primal, QtyCentering::primal>(stencil, iCell, delta);
 }
 
 } // namespace plamn::core::mesh

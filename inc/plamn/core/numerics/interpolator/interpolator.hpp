@@ -76,12 +76,9 @@ namespace hybrid_specs
 
     // one of moments' fields: 0 the density, c the flux's component c - 1
     template<std::size_t dim, std::size_t idx>
-    auto constexpr moment = [] {
-        if constexpr (idx == 0)
-            return mesh::spec(mesh::deposit<primal<dim>>(Weight{}));
-        else
-            return mesh::spec(mesh::deposit<primal<dim>>(Weight{}, V<idx - 1>{}));
-    }();
+    auto constexpr moment = mesh::spec(mesh::deposit<primal<dim>>(Weight{}, V<idx - 1>{}));
+    template<std::size_t dim>
+    auto constexpr moment<dim, 0> = mesh::spec(mesh::deposit<primal<dim>>(Weight{}));
 
     // xx xy xz yy yz zz, coef the mass
     template<std::size_t dim>

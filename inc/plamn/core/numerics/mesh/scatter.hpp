@@ -61,18 +61,48 @@ namespace detail
         return stencil.template weight<c[d]>(d);
     }
 
+    template<auto c, std::size_t n>
+    concept dims = c.size() == n;
+
     // node offset of the stencil's corner in a field of centering c
     template<auto c>
     DAMN_ALWAYS_INLINE std::size_t corner(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 1>
     {
-        auto constexpr dim = std::tuple_size_v<std::decay_t<decltype(c)>>;
-        if constexpr (dim == 1)
-            return &field(start_of<c, 0>(stencil)) - field.data();
-        else if constexpr (dim == 2)
-            return &field(start_of<c, 0>(stencil), start_of<c, 1>(stencil)) - field.data();
-        else
-            return &field(start_of<c, 0>(stencil), start_of<c, 1>(stencil), start_of<c, 2>(stencil))
-                   - field.data();
+        return &field(start_of<c, 0>(stencil)) - field.data();
+    }
+    template<auto c>
+    DAMN_ALWAYS_INLINE std::size_t corner(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 2>
+    {
+        return &field(start_of<c, 0>(stencil), start_of<c, 1>(stencil)) - field.data();
+    }
+    template<auto c>
+    DAMN_ALWAYS_INLINE std::size_t corner(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 3>
+    {
+        return &field(start_of<c, 0>(stencil), start_of<c, 1>(stencil), start_of<c, 2>(stencil))
+               - field.data();
+    }
+
+    // a C ordered field's x and y strides (unused below the dimension)
+    template<auto c>
+    DAMN_ALWAYS_INLINE std::array<std::size_t, 2> strides(auto const&) DAMN_ALL
+        requires dims<c, 1>
+    {
+        return {0, 0};
+    }
+    template<auto c>
+    DAMN_ALWAYS_INLINE std::array<std::size_t, 2> strides(auto const& shape) DAMN_ALL
+        requires dims<c, 2>
+    {
+        return {shape[1], 0};
+    }
+    template<auto c>
+    DAMN_ALWAYS_INLINE std::array<std::size_t, 2> strides(auto const& shape) DAMN_ALL
+        requires dims<c, 3>
+    {
+        return {shape[1] * shape[2], shape[2]};
     }
 
     // one entry at a node: the weight product so far times the last weight, then its factor's
@@ -80,11 +110,16 @@ namespace detail
     template<typename Sink, bool has_factor>
     DAMN_ALWAYS_INLINE void node_add(auto& node, double const factor, double const w,
                                      double const last) DAMN_ALL
+        requires has_factor
     {
-        if constexpr (has_factor)
-            Sink::add(node, w * last, factor);
-        else
-            Sink::add(node, w, last);
+        Sink::add(node, w * last, factor);
+    }
+    template<typename Sink, bool has_factor>
+    DAMN_ALWAYS_INLINE void node_add(auto& node, double const, double const w,
+                                     double const last) DAMN_ALL
+        requires(not has_factor)
+    {
+        Sink::add(node, w, last);
     }
 
     // the entries K... (factors J...) at node at of their fields (nodes..., one each)
@@ -102,11 +137,15 @@ namespace detail
     //  compiler) change the particle, each would be reloaded at every node
     template<typename Entry>
     DAMN_ALWAYS_INLINE double factor_of(Entry const& entry, auto const& particle) DAMN_ALL
+        requires Entry::has_factor
     {
-        if constexpr (Entry::has_factor)
-            return entry.factor(particle);
-        else
-            return 0.;
+        return entry.factor(particle);
+    }
+    template<typename Entry>
+    DAMN_ALWAYS_INLINE double factor_of(Entry const&, auto const&) DAMN_ALL
+        requires(not Entry::has_factor)
+    {
+        return 0.;
     }
     template<std::size_t... K>
     DAMN_ALWAYS_INLINE auto factors(std::index_sequence<K...>, auto const& entries,
@@ -115,56 +154,58 @@ namespace detail
         return std::array<double, sizeof...(K)>{factor_of(std::get<K>(entries), particle)...};
     }
 
-    // one walk for the entries K..., all of centering c and scale base: ((base Wx) Wy) Wz at a
-    //  node (the last product in the sink), then each one's factor. No lambdas per node:
-    //  always_inline does not reach them, they would be a call per node
-    template<typename Sink, auto c, typename K, typename... T>
-    DAMN_ALWAYS_INLINE void walk(K const k, auto const& stencil, double const base,
-                                 auto const& particle, std::size_t const xStride,
-                                 std::size_t const yStride, auto const& entries,
-                                 T* __restrict... nodes) DAMN_ALL
+    // the nodes of a walk, ((base Wx) Wy) Wz at each (the last product in the sink). No lambdas
+    //  per node: always_inline does not reach them, they would be a call per node
+    template<typename Sink, typename Entries, auto c, typename K, typename J, typename... T>
+    DAMN_ALWAYS_INLINE void nodes_of(K const k, J const j, auto const& f, auto const& stencil,
+                                     double const base, std::array<std::size_t, 2> const,
+                                     T* __restrict... nodes) DAMN_ALL
+        requires dims<c, 1>
     {
-        using Entries_t    = std::decay_t<decltype(entries)>;
-        auto constexpr dim = c.size();
-        auto constexpr j   = std::make_index_sequence<sizeof...(T)>{};
-        auto const f       = factors(k, entries, particle);
-        auto const& xw     = weights_of<c, 0>(stencil);
-        if constexpr (dim == 1)
+        auto const& xw = weights_of<c, 0>(stencil);
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
+            write<Sink, Entries>(k, j, f, ix, base, xw[ix], nodes...);
+    }
+    template<typename Sink, typename Entries, auto c, typename K, typename J, typename... T>
+    DAMN_ALWAYS_INLINE void nodes_of(K const k, J const j, auto const& f, auto const& stencil,
+                                     double const base, std::array<std::size_t, 2> const st,
+                                     T* __restrict... nodes) DAMN_ALL
+        requires dims<c, 2>
+    {
+        auto const& xw = weights_of<c, 0>(stencil);
+        auto const& yw = weights_of<c, 1>(stencil);
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
         {
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
-                write<Sink, Entries_t>(k, j, f, ix, base, xw[ix], nodes...);
+            auto const line = ix * st[0];
+            auto const x    = base * xw[ix];
+            for (std::size_t iy = 0; iy < yw.size(); ++iy)
+                write<Sink, Entries>(k, j, f, line + iy, x, yw[iy], nodes...);
         }
-        else if constexpr (dim == 2)
+    }
+    template<typename Sink, typename Entries, auto c, typename K, typename J, typename... T>
+    DAMN_ALWAYS_INLINE void nodes_of(K const k, J const j, auto const& f, auto const& stencil,
+                                     double const base, std::array<std::size_t, 2> const st,
+                                     T* __restrict... nodes) DAMN_ALL
+        requires dims<c, 3>
+    {
+        auto const& xw = weights_of<c, 0>(stencil);
+        auto const& yw = weights_of<c, 1>(stencil);
+        auto const& zw = weights_of<c, 2>(stencil);
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
         {
-            auto const& yw = weights_of<c, 1>(stencil);
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
+            auto const x = base * xw[ix];
+            for (std::size_t iy = 0; iy < yw.size(); ++iy)
             {
-                auto const line = ix * xStride;
-                auto const x    = base * xw[ix];
-                for (std::size_t iy = 0; iy < yw.size(); ++iy)
-                    write<Sink, Entries_t>(k, j, f, line + iy, x, yw[iy], nodes...);
-            }
-        }
-        else
-        {
-            auto const& yw = weights_of<c, 1>(stencil);
-            auto const& zw = weights_of<c, 2>(stencil);
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
-            {
-                auto const x = base * xw[ix];
-                for (std::size_t iy = 0; iy < yw.size(); ++iy)
-                {
-                    auto const line = ix * xStride + iy * yStride;
-                    auto const xy   = x * yw[iy];
-                    for (std::size_t iz = 0; iz < zw.size(); ++iz)
-                        write<Sink, Entries_t>(k, j, f, line + iz, xy, zw[iz], nodes...);
-                }
+                auto const line = ix * st[0] + iy * st[1];
+                auto const xy   = x * yw[iy];
+                for (std::size_t iz = 0; iz < zw.size(); ++iz)
+                    write<Sink, Entries>(k, j, f, line + iz, xy, zw[iz], nodes...);
             }
         }
     }
 
-    // the walk of the group entry i leads (its members m...): their fields from the leader's
-    //  corner, with its strides (one centering: one shape)
+    // the walk of the group entry i leads (its members m...), all of centering c and scale base:
+    //  their fields from the leader's corner, with its strides (one centering: one shape)
     template<typename Sink, typename Spec_t, std::size_t i, std::size_t... m>
     DAMN_ALWAYS_INLINE void group(std::index_sequence<m...>, auto const& entries,
                                   auto const& stencil, auto const& particle, double const coef,
@@ -172,30 +213,29 @@ namespace detail
     {
         constexpr auto members = Spec_t::template members<i>();
         auto constexpr c       = Spec_t::template Entry<i>::centering;
+        auto constexpr k       = std::index_sequence<members.first[m]...>{};
         auto& lead             = std::get<i>(fields);
         auto const offset      = corner<c>(lead, stencil);
-        auto const& shape      = lead.shape();
-        std::size_t xStride = 0, yStride = 0;
-        if constexpr (c.size() == 2)
-            xStride = shape[1];
-        else if constexpr (c.size() == 3)
-        {
-            yStride = shape[2];
-            xStride = shape[1] * yStride;
-        }
-        assert(((std::get<members.first[m]>(fields).shape() == shape) and ...));
-        walk<Sink, c>(std::index_sequence<members.first[m]...>{}, stencil,
-                      std::get<i>(entries).scale(particle, coef), particle, xStride, yStride,
-                      entries, (std::get<members.first[m]>(fields).data() + offset)...);
+        assert(((std::get<members.first[m]>(fields).shape() == lead.shape()) and ...));
+        nodes_of<Sink, typename Spec_t::Entries_t, c>(
+            k, std::make_index_sequence<sizeof...(m)>{}, factors(k, entries, particle), stencil,
+            std::get<i>(entries).scale(particle, coef), strides<c>(lead.shape()),
+            (std::get<members.first[m]>(fields).data() + offset)...);
     }
 
     template<typename Sink, typename Spec_t, std::size_t i>
     DAMN_ALWAYS_INLINE void lead(auto const& entries, auto const& stencil, auto const& particle,
                                  double const coef, auto& fields) DAMN_ALL
+        requires(Spec_t::template leads<i>())
     {
-        if constexpr (Spec_t::template leads<i>())
-            group<Sink, Spec_t, i>(std::make_index_sequence<Spec_t::template members<i>().second>{},
-                                   entries, stencil, particle, coef, fields);
+        group<Sink, Spec_t, i>(std::make_index_sequence<Spec_t::template members<i>().second>{},
+                               entries, stencil, particle, coef, fields);
+    }
+    template<typename Sink, typename Spec_t, std::size_t i>
+    DAMN_ALWAYS_INLINE void lead(auto const&, auto const&, auto const&, double const,
+                                 auto&) DAMN_ALL
+        requires(not Spec_t::template leads<i>()) // walked with the entry it fuses with
+    {
     }
 
     template<typename Sink, typename Spec_t, std::size_t... i>

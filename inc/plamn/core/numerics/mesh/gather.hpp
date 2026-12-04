@@ -22,62 +22,60 @@ namespace detail
 {
     template<auto c>
     DAMN_ALWAYS_INLINE double gather_one(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 1>
     {
-        auto constexpr dim = c.size();
-        auto const& xw     = weights_of<c, 0>(stencil);
-        if constexpr (dim == 1)
-        {
-            auto const x0 = start_of<c, 0>(stencil);
-            double out    = 0.;
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
-                out = mul_add(field(x0 + ix), xw[ix], out);
-            return out;
-        }
-        else if constexpr (dim == 2)
-        {
-            auto const& yw            = weights_of<c, 1>(stencil);
-            std::size_t const xStride = field.shape()[1];
-            auto const* const at      = field.data() + corner<c>(field, stencil);
-            double out                = 0.;
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
-            {
-                auto const* line = at + ix * xStride;
-                double y         = 0.;
-                for (std::size_t iy = 0; iy < yw.size(); ++iy)
-                    y = mul_add(line[iy], yw[iy], y);
-                out = mul_add(y, xw[ix], out);
-            }
-            return out;
-        }
-        else
-        {
-            auto const& yw            = weights_of<c, 1>(stencil);
-            auto const& zw            = weights_of<c, 2>(stencil);
-            auto const& shape         = field.shape();
-            std::size_t const yStride = shape[2];
-            std::size_t const xStride = shape[1] * yStride;
-            auto const* const at      = field.data() + corner<c>(field, stencil);
-            double out                = 0.;
-            for (std::size_t ix = 0; ix < xw.size(); ++ix)
-            {
-                double y = 0.;
-                for (std::size_t iy = 0; iy < yw.size(); ++iy)
-                {
-                    auto const* line = at + ix * xStride + iy * yStride;
-                    double z         = 0.;
-                    for (std::size_t iz = 0; iz < zw.size(); ++iz)
-                        z = mul_add(line[iz], zw[iz], z);
-                    y = mul_add(z, yw[iy], y);
-                }
-                out = mul_add(y, xw[ix], out);
-            }
-            return out;
-        }
+        auto const& xw = weights_of<c, 0>(stencil);
+        auto const x0  = start_of<c, 0>(stencil);
+        double out     = 0.;
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
+            out = mul_add(field(x0 + ix), xw[ix], out);
+        return out;
     }
-} // namespace detail
+    template<auto c>
+    DAMN_ALWAYS_INLINE double gather_one(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 2>
+    {
+        auto const& xw       = weights_of<c, 0>(stencil);
+        auto const& yw       = weights_of<c, 1>(stencil);
+        auto const st        = strides<c>(field.shape());
+        auto const* const at = field.data() + corner<c>(field, stencil);
+        double out           = 0.;
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
+        {
+            auto const* line = at + ix * st[0];
+            double y         = 0.;
+            for (std::size_t iy = 0; iy < yw.size(); ++iy)
+                y = mul_add(line[iy], yw[iy], y);
+            out = mul_add(y, xw[ix], out);
+        }
+        return out;
+    }
+    template<auto c>
+    DAMN_ALWAYS_INLINE double gather_one(auto const& field, auto const& stencil) DAMN_ALL
+        requires dims<c, 3>
+    {
+        auto const& xw       = weights_of<c, 0>(stencil);
+        auto const& yw       = weights_of<c, 1>(stencil);
+        auto const& zw       = weights_of<c, 2>(stencil);
+        auto const st        = strides<c>(field.shape());
+        auto const* const at = field.data() + corner<c>(field, stencil);
+        double out           = 0.;
+        for (std::size_t ix = 0; ix < xw.size(); ++ix)
+        {
+            double y = 0.;
+            for (std::size_t iy = 0; iy < yw.size(); ++iy)
+            {
+                auto const* line = at + ix * st[0] + iy * st[1];
+                double z         = 0.;
+                for (std::size_t iz = 0; iz < zw.size(); ++iz)
+                    z = mul_add(line[iz], zw[iz], z);
+                y = mul_add(z, yw[iy], y);
+            }
+            out = mul_add(y, xw[ix], out);
+        }
+        return out;
+    }
 
-namespace detail
-{
     template<typename Spec_t, std::size_t... i>
     DAMN_ALWAYS_INLINE auto gather(std::index_sequence<i...>, auto const& stencil,
                                    auto const& fields) DAMN_ALL

@@ -81,20 +81,21 @@ struct Spec
         return out;
     }
 
-    // entry j walks with entry i: the same centering and the same scale (deposits)
+    // entry j walks with entry i: deposits of the same centering and the same scale
     template<std::size_t i, std::size_t j>
     static constexpr bool fused()
+        requires(requires {
+            typename Entry<i>::Scale_t;
+            typename Entry<j>::Scale_t;
+        })
     {
-        using A = Entry<i>;
-        using B = Entry<j>;
-        if constexpr (requires {
-                          typename A::Scale_t;
-                          typename B::Scale_t;
-                      })
-            return A::centering == B::centering
-                   and std::is_same_v<typename A::Scale_t, typename B::Scale_t>;
-        else
-            return false;
+        return Entry<i>::centering == Entry<j>::centering
+               and std::is_same_v<typename Entry<i>::Scale_t, typename Entry<j>::Scale_t>;
+    }
+    template<std::size_t i, std::size_t j>
+    static constexpr bool fused() // reads: one walk each
+    {
+        return false;
     }
 
     // the entries walking with entry i: i and the later ones fused with it, and their count
