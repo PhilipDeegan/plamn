@@ -5,6 +5,7 @@
 //  reaches, for primal and for dual nodes: doc/core/numerics/mesh_ops.md
 
 #include "plamn/core/models/quantities/quantity.hpp"
+#include "plamn/core/utilities/fixed_fma.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -53,7 +54,9 @@ struct Centerings
 template<Centerings which>
 void set(auto& stencil, auto const& to_local, auto const& particle) DAMN_ALL;
 
-// the weights of the order + 1 nodes at pos from the first
+// the weights of the order + 1 nodes at pos from the first: every product summed through mul_add,
+//  else each inlined copy of set may fuse differently (utilities/fixed_fma.hpp) and two
+//  deposits of one particle get weights an ulp apart
 template<std::size_t order>
 struct Weights;
 
@@ -161,7 +164,7 @@ struct Weights<2>
         auto const coef1 = 0.5 + delta;
         auto const coef3 = 0.5 - delta;
         w[0]             = 0.5 * coef1 * coef1;
-        w[1]             = 0.75 - delta * delta;
+        w[1]             = mul_add(-delta, delta, 0.75);
         w[2]             = 0.5 * coef3 * coef3;
     }
 };
@@ -174,19 +177,15 @@ struct Weights<3>
         constexpr double _4_over_3 = 4. / 3.;
         constexpr double _2_over_3 = 2. / 3.;
 
-        auto const index     = 0. - pos; // as start index 0 - pos: not -pos (the sign of a zero)
-        auto const coef1     = 1. + 0.5 * index;
-        auto const coef2     = index + 1;
-        auto const coef3     = index + 2;
-        auto const coef4     = 1. - 0.5 * (index + 3);
-        auto const coef2_sq  = coef2 * coef2;
-        auto const coef2_cub = coef2_sq * coef2;
-        auto const coef3_sq  = coef3 * coef3;
-        auto const coef3_cub = coef3_sq * coef3;
+        auto const index = 0. - pos; // as start index 0 - pos: not -pos (the sign of a zero)
+        auto const coef1 = mul_add(0.5, index, 1.);
+        auto const coef2 = index + 1;
+        auto const coef3 = index + 2;
+        auto const coef4 = mul_add(-0.5, index + 3, 1.);
 
         w[0] = _4_over_3 * coef1 * coef1 * coef1;
-        w[1] = _2_over_3 - coef2_sq - 0.5 * coef2_cub;
-        w[2] = _2_over_3 - coef3_sq + 0.5 * coef3_cub;
+        w[1] = mul_add(-0.5, coef2 * coef2 * coef2, mul_add(-coef2, coef2, _2_over_3));
+        w[2] = mul_add(0.5, coef3 * coef3 * coef3, mul_add(-coef3, coef3, _2_over_3));
         w[3] = _4_over_3 * coef4 * coef4 * coef4;
     }
 };
