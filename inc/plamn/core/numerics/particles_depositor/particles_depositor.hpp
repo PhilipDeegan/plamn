@@ -9,7 +9,6 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 
 #include <cstddef>
-#include <stdexcept>
 #include <tuple>
 
 namespace plamn::core
@@ -29,30 +28,34 @@ public:
     {
     }
 
-    // Domain: the domain particles. LevelGhost: the level ghosts split from the coarser level at
-    //  both ends of its step, weighted linearly in time: the old by 1 - alpha, the new by alpha
-    ParticlesDepositor& operator()(ParticleType const type, double const alpha = 0)
+    // the domain particles
+    template<ParticleType type>
+        requires(type == ParticleType::Domain)
+    ParticlesDepositor& operator()()
     {
-        if (type == ParticleType::Domain)
-            for_each_patch_([&](auto& ions, auto const& layout) {
-                depositParticles<ParticleType::Domain>(ions, layout, Interpolating_t{});
-            });
-        else if (type == ParticleType::LevelGhost)
-            for_each_patch_([&](auto& ions, auto const& layout) {
-                Interpolating_t interpolate;
-                for (auto& pop : ions)
-                {
-                    interpolate.template particleToMesh<ParticleType::LevelGhost>(
-                        pop.levelGhostParticlesOld(), layout, pop.particleDensity(), pop.flux(),
-                        1. - alpha);
-                    if (alpha != 0)
-                        interpolate.template particleToMesh<ParticleType::LevelGhost>(
-                            pop.levelGhostParticlesNew(), layout, pop.particleDensity(), pop.flux(),
-                            alpha);
-                }
-            });
-        else
-            throw std::invalid_argument{"ParticlesDepositor: Domain or LevelGhost particles"};
+        for_each_patch_([](auto& ions, auto const& layout) {
+            depositParticles<ParticleType::Domain>(ions, layout, Interpolating_t{});
+        });
+        return *this;
+    }
+
+    // the level ghosts split from the coarser level at both ends of its step, weighted linearly
+    //  in time: the old by 1 - alpha, the new by alpha
+    template<ParticleType type>
+        requires(type == ParticleType::LevelGhost)
+    ParticlesDepositor& operator()(double const alpha)
+    {
+        for_each_patch_([&](auto& ions, auto const& layout) {
+            Interpolating_t interpolate;
+            for (auto& pop : ions)
+            {
+                interpolate.template particleToMesh<type>(pop.levelGhostParticlesOld(), layout,
+                                                          pop.particleDensity(), pop.flux(),
+                                                          1. - alpha);
+                interpolate.template particleToMesh<type>(pop.levelGhostParticlesNew(), layout,
+                                                          pop.particleDensity(), pop.flux(), alpha);
+            }
+        });
         return *this;
     }
 

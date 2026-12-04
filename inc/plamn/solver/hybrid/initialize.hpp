@@ -57,7 +57,7 @@ void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
     // moments from the particles, completed across patch borders
     models::zero_domain_moments<opts>(level);
     level.per_patch(
-        [&](auto& patch) { detail::deposit_patch<opts>(patch, core::ParticleType::Domain); });
+        [&](auto& patch) { detail::deposit_patch<opts, core::ParticleType::Domain>(patch); });
     fill_ion_borders(level);
     compute_moments<opts>(level);
 
@@ -109,8 +109,8 @@ void refined_moments(HybridModel<opts> const&, auto&& level)
 {
     models::zero_domain_moments<opts>(level);
     level.per_patch([&](auto& patch) {
-        detail::deposit_patch<opts>(patch, core::ParticleType::Domain);
-        detail::deposit_patch<opts>(patch, core::ParticleType::LevelGhost);
+        detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+        detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, 0.); // the step's start
     });
     fill_ion_borders(level);
     compute_moments<opts>(level);
