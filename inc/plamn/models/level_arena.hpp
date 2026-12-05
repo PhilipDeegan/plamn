@@ -77,7 +77,7 @@ public:
         if (moves_)
             for (auto const& m : moves)
                 if (auto* const dst = to + m.field * stride + m.to; m.size and m.from != dst)
-                    spans.push_back({{const_cast<double*>(m.from), m.size}, {dst, m.size}});
+                    spans.push_back({{m.from, m.size}, {dst, m.size}});
         if (!spans.empty())
             damn::core::mem::SpanMoves<double, spec>{std::move(spans)}().join();
         if (grows)
