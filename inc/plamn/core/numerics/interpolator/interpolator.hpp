@@ -16,7 +16,6 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include <array>
 #include <cstddef>
@@ -37,16 +36,6 @@ struct InterpolatorSpec
 {
     std::size_t dim = 0, order = 0;
     bool atomic = false;
-};
-
-// InterpolatorSpecs from values: Interpolator<Interpolator_rt::resolve(dim, order)>
-struct Interpolator_rt
-{
-    static consteval InterpolatorSpec resolve(std::size_t const dim, std::size_t const order,
-                                              bool const atomic = false);
-    // a deposit's into memory of alloc_mode: atomic adds on the device (unified memory)
-    static consteval InterpolatorSpec resolve(std::size_t const dim, std::size_t const order,
-                                              damn::AllocatorMode const alloc_mode);
 };
 
 template<InterpolatorSpec interp_spec>
@@ -102,6 +91,16 @@ public:
     void operator()(ParticleRange&& particleRange, auto& momentumTensor, auto const& layout,
                     double mass = 1.);
 };
+
+// a template of InterpolatorSpec from values: Interpolator_rt::resolve<dim, order[, atomic]>
+template<template<InterpolatorSpec> class T>
+struct InterpolatorResolver
+{
+    template<std::size_t dim, std::size_t order, bool atomic = false>
+    using resolve = T<InterpolatorSpec{dim, order, atomic}>;
+};
+using Interpolator_rt               = InterpolatorResolver<Interpolator>;
+using MomentumTensorInterpolator_rt = InterpolatorResolver<MomentumTensorInterpolator>;
 
 } // namespace plamn::core
 
@@ -164,16 +163,6 @@ auto constexpr momentum_tensor = mesh::spec(mesh::deposit<primal<dim>>(Weight{},
 
 namespace plamn::core
 {
-consteval InterpolatorSpec Interpolator_rt::resolve(std::size_t const dim, std::size_t const order,
-                                                    bool const atomic)
-{
-    return {dim, order, atomic};
-}
-consteval InterpolatorSpec Interpolator_rt::resolve(std::size_t const dim, std::size_t const order,
-                                                    damn::AllocatorMode const alloc_mode)
-{
-    return {dim, order, alloc_mode == damn::AllocatorMode::GPU_UNIFIED};
-}
 
 template<InterpolatorSpec interp_spec>
 DAMN_ALWAYS_INLINE auto Interpolator<interp_spec>::m2p(auto const& particle, auto const& Em,
