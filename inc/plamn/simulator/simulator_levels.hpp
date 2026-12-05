@@ -210,11 +210,7 @@ auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& 
     std::shared_ptr<Sets_t> apart;
     if (!layouts.empty())
     {
-        if (auto placed = sets ? sets->place(layouts,
-                                             [](auto const& l, auto const q) {
-                                                 return Patch_t::Storage::slice_values(l, q);
-                                             })
-                               : std::nullopt)
+        if (auto placed = sets ? sets->place(layouts) : std::nullopt)
             slots = std::move(*placed);
         else
         {
