@@ -36,8 +36,9 @@ In `value_` the lane loop is outermost and the nodes' loops are unrolled inside 
 trip counts), so the compiler vectorises over the lanes. With the lane loop innermost, gcc
 vectorised the 2 or 3 nodes instead, 2 wide.
 
-`CellGatherV` is the same on `mkn::avx` lanes (built with `-w mkn.avx`): the same union and
-weights (the dual ones by select, exact) and the same sums per lane.
+`CellGatherV<dim, Lanes>` is the same on a lanes policy (`utilities/lanes.hpp`: plain, or
+`mkn::avx`'s with `-w mkn.avx`): the same union and weights (the dual ones by select, exact) and
+the same sums per lane. `CellDepositV<dim, Lanes>` below too.
 
 ## Deposit: CellDepositV
 
