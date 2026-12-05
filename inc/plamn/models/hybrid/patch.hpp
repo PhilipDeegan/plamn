@@ -41,7 +41,9 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -121,6 +123,9 @@ struct HybridPatch
     // set's field named view_name (a view's own name, as setBuffer checks)
     Storage_t store_(std::string const& set_name, std::string const& view_name, Qty const qty)
     {
+        if (auto const [it, in] = fields_.try_emplace(view_name, set_name);
+            !in and it->second != set_name)
+            throw std::runtime_error("HybridPatch: " + view_name + " over two fields");
         return Storage::store(binding_, layout, set_name, view_name, qty);
     }
     Storage_t store_(auto const& view, std::string const& set_name)
@@ -162,7 +167,6 @@ struct HybridPatch
                 return patch.store_(component, component, view[i].physicalQuantity());
             })}
         {
-            bind(view, stores);
         }
         ElectronComponents(ElectronComponents const&)            = delete;
         ElectronComponents(ElectronComponents&&)                 = delete;
@@ -189,11 +193,6 @@ struct HybridPatch
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
             , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
         {
-            auto&& [F, M, pd, cd, arrays] = pop.getCompileTimeResourcesViewList();
-            bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
-            pd.setBuffer(&density);
-            cd.setBuffer(&charge_density);
-            arrays.setBuffer(&particles);
         }
 
         PopulationData(PopulationData const&) = delete;
@@ -259,46 +258,30 @@ struct HybridPatch
         , oldB{like_("EM_B_old", core::HybridQuantity::B())}
         , fluxSumE{like_("EM_fluxSum_E", core::HybridQuantity::E())}
     {
-        bind(em.E, emE);
-        bind(em.B, emB);
-        bind(emPred.E, predE);
-        bind(emPred.B, predB);
-        bind(emAvg.E, avgE);
-        bind(emAvg.B, avgB);
-        bind(J, Jxyz);
-        bind(Bold, oldB);
         if (binding_.sets->has("EM_B0_x"))
         {
             external_Bxyz.emplace(like_("EM_B0", core::HybridQuantity::B()));
-            bind(external_B.emplace("EM_B0", core::HybridQuantity::Vector::B), *external_Bxyz);
+            external_B.emplace("EM_B0", core::HybridQuantity::Vector::B);
         }
         if (binding_.sets->has("EM_dB0dt_x"))
         {
             external_dBdtxyz.emplace(like_("EM_dB0dt", core::HybridQuantity::B()));
-            bind(external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B),
-                 *external_dBdtxyz);
+            external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B);
         }
 
-        auto&& [bV, M, cd, md, cF] = ions.getCompileTimeResourcesViewList();
-        bind(bV, bulkVelocity); // M: over scratch grids when computed
-        cd.setBuffer(&chargeDensity);
-        md.setBuffer(&massDensity);
-        bind(cF, chargeFlux);
         binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
             return make_particles_(layout, array);
         });
         for (std::size_t i = 0; auto& pop : ions)
             populations.emplace_back(std::make_unique<PopulationData>(*this, pop, i++));
 
-        // the electrons copy the ions and J views: made once those point at data
+        // the electrons copy the ions and J views: bound with the patch's (bind_views_)
         electrons_.emplace(dict["electrons"], ions, J);
         auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
         auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
         auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
         electronVelocity.emplace(stores_(ve, "Ve"));
         electronPressure.emplace(store_(pressure, "Pe"));
-        bind(ve, *electronVelocity);
-        pressure.setBuffer(&*electronPressure);
 
         // the electrons' own fields, as the input's closure declares them: the same on every
         //  patch (a fixed grid order, grid_table)
@@ -328,6 +311,8 @@ struct HybridPatch
                         auto const* name = hybrid::mhd_prim_names[i];
                         return store_(name, name, core::HybridQuantity::Scalar::AllDual);
                     }));
+
+        bind_views_();
 
         // debug: every value NaN until set, so a point nothing filled is found (Simulator's
         //  check_set_) rather than read
@@ -362,6 +347,28 @@ struct HybridPatch
                 fn(g);
     }
 
+    // its storage over the slot's slices where its sets lay them out now, its views over its
+    //  storage: after the sets moved its values (LevelSets::take packing), before it is used
+    void bind()
+    {
+        for_each_grid(
+            [&](Storage_t& g) { Storage::restore(g, binding_, layout, fields_.at(g.name())); });
+        for (std::size_t i = 0; auto& pop : populations)
+            pop->particles = {&binding_.sets->particles(), binding_.index, i++};
+        bind_views_();
+    }
+
+    // the sets' field a view of the patch is over (a vector's: its components' less _x)
+    MKN_KUL_FN_SIG_RET std::string const& set_field(std::string const& view_name) const
+    {
+        return fields_.at(view_name);
+    }
+    MKN_KUL_FN_SIG_RET std::string vector_field(auto const& view) const
+    {
+        auto const& x = set_field(view[0].name());
+        return x.substr(0, x.size() - 2);
+    }
+
     HybridPatch(HybridPatch const&)            = delete;
     HybridPatch(HybridPatch&&)                 = delete;
     HybridPatch& operator=(HybridPatch const&) = delete;
@@ -379,6 +386,8 @@ struct HybridPatch
     Layout_t layout;
     // where its fields are (the sets kept alive while it is)
     Binding binding_;
+    // each storage's field in the sets, by its (view's) name: before the storage, made with it
+    std::unordered_map<std::string, std::string> fields_;
 
     // views
     Electromag_t em, emPred, emAvg;
@@ -458,6 +467,57 @@ struct HybridPatch
     std::vector<Storage_t*> grid_table_;
 
 private:
+    // every view over its storage (the electrons' copies of the ions and J views too)
+    void bind_views_()
+    {
+        bind(em.E, emE);
+        bind(em.B, emB);
+        bind(emPred.E, predE);
+        bind(emPred.B, predB);
+        bind(emAvg.E, avgE);
+        bind(emAvg.B, avgB);
+        bind(J, Jxyz);
+        bind(Bold, oldB);
+        if (external_B)
+            bind(*external_B, *external_Bxyz);
+        if (external_dBdt)
+            bind(*external_dBdt, *external_dBdtxyz);
+        bind_ions_(ions);
+
+        auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
+        auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
+        auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
+        bind_ions_(ions_);
+        bind(J_, Jxyz);
+        bind(ve, *electronVelocity);
+        pressure.setBuffer(&*electronPressure);
+        for (auto& field : electron_fields)
+            std::visit(
+                core::overloads{[](Storage_t&) {},
+                                [](auto& components) { bind(components.view, components.stores); }},
+                field);
+    }
+
+    // ions' views over the patch's ion storage (M, the momentum tensor: over scratch grids when
+    //  computed, solver/hybrid/computed.hpp)
+    void bind_ions_(Ions_t& of)
+    {
+        auto&& [bV, M, cd, md, cF] = of.getCompileTimeResourcesViewList();
+        bind(bV, bulkVelocity);
+        cd.setBuffer(&chargeDensity);
+        md.setBuffer(&massDensity);
+        bind(cF, chargeFlux);
+        for (std::size_t i = 0; auto& pop : of)
+        {
+            auto& data                      = *populations[i++];
+            auto&& [F, PM, pd, pcd, arrays] = pop.getCompileTimeResourcesViewList();
+            bind(F, data.flux);
+            pd.setBuffer(&data.density);
+            pcd.setBuffer(&data.charge_density);
+            arrays.setBuffer(&data.particles);
+        }
+    }
+
     std::optional<Electrons_t> electrons_;
 };
 

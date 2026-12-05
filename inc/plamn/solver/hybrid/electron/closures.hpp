@@ -7,16 +7,14 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/vecfield/vecfield_component.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/untiled.hpp"
+
+#include "plamn/models/level_transform.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
@@ -24,8 +22,6 @@
 #include "damn/amr/level_map.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
-#include "damn/core/exec/kernels/region_chunks.hpp"
-#include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/mpi/mpi_utils.hpp"
@@ -43,7 +39,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -59,28 +55,17 @@ struct ClosureStage
     double t = 0, dt = 0;
 };
 
-// isothermal: Pe = Ne Te
+// isothermal: Pe = Ne Te, elementwise over the level's regions (Ne and Pe of one centering)
 template<auto opts>
-    requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-             and !core::tiles_fields(opts.layout_mode))
 void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
 {
-    auto constexpr am = opts.alloc_mode;
-    auto const Ne     = core::level_of<am>(
-        level, [](auto& patch, auto& fields) { fields.add(patch.electrons().density()); });
-    core::level_of<am>(level, [](auto& patch, auto& fields) {
-        fields.add(patch.electrons().pressure());
-    }).transform([Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; }, Ne);
-}
-template<auto opts>
-    requires(opts.alloc_mode == damn::AllocatorMode::CPU or core::tiles_fields(opts.layout_mode))
-void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
-{
-    level.per_patch_threaded([Te = closure.Te](auto& patch) {
-        auto& electrons = patch.electrons();
-        core::transform(electrons.density(), electrons.pressure(),
-                        [Te](auto const n) { return n * Te; });
-    });
+    models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+        level,
+        [](auto& patch) {
+            auto& electrons = patch.electrons();
+            return std::tie(electrons.pressure(), electrons.density());
+        },
+        [Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; });
 }
 template<auto opts>
 void seed(core::hybrid::IsothermalClosure const&, auto&, auto const&)
@@ -91,101 +76,68 @@ namespace polytropic
 {
     using C = core::hybrid::PolytropicClosure;
 
-    // the plain views a polytropic kernel works on, one patch (device copyable: basic:: views,
-    //  arrays), and the box its points run over
+    // the plain views a polytropic kernel works on, one tile (untiled: patch; device copyable:
+    //  basic:: views, arrays), and the box its points run over
     template<typename F, typename Box, std::size_t dim>
     struct Item
     {
         F Ne, Pe, s_old, s, tmp;
         std::array<F, 3> Ve;
         std::array<double, dim> inv_dx;
-        std::array<Box, 1> boxes; // what run_region_chunks iterates
+        std::array<Box, 1> boxes;
+    };
+    template<typename F, typename Box, std::size_t dim>
+    Item(F, F, F, F, F, std::array<F, 3>, std::array<double, dim>, std::array<Box, 1>)
+        -> Item<F, Box, dim>;
+
+    // an Item of fields (Ne, Pe, s_old, s, tmp) and Ve's components over box
+    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields);
+
+    // kernel(item, point) as a field transformer (models/level_transform.hpp): over a tile's
+    //  domain, or (ghosts) all its nodes
+    template<typename Kernel>
+    struct Transformer
+    {
+        bool ghosts;
+        Kernel k;
+
+        auto item(auto const& layout, auto const& Ne, auto const& Pe, auto const& s_old,
+                  auto const& s, auto const& tmp, auto const& Ve) const
+        {
+            return make_item(Ve, core::inverse_mesh_size(layout),
+                             ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe), Ne, Pe, s_old,
+                             s, tmp);
+        }
+
+        void kernel(auto&& run) const
+        {
+            run([k = k] DAMN_ALL(auto& it, auto const, auto const& p) { k(it, p); });
+        }
     };
 
-    // the item of untiled fields (a patch's, or untiled copies of a tiled patch's) over the
-    //  patch's domain, or (ghosts) all its nodes
-    auto make_item(auto const& layout, bool const ghosts, auto& Ne, auto& Pe, auto& s_old, auto& s,
-                   auto& tmp, auto& vx, auto& vy, auto& vz)
+    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
     {
-        auto constexpr dim = std::decay_t<decltype(layout)>::dimension;
-        auto const box     = ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe);
-        using F            = decltype(core::untiled_view(Ne));
-        return Item<F, std::decay_t<decltype(box)>, dim>{
-            core::untiled_view(Ne),
-            core::untiled_view(Pe),
-            core::untiled_view(s_old),
-            core::untiled_view(s),
-            core::untiled_view(tmp),
-            {core::untiled_view(vx), core::untiled_view(vy), core::untiled_view(vz)},
-            core::inverse_mesh_size(layout),
-            {box}};
+        using core::Component;
+        return Item{std::forward<decltype(fields)>(fields)...,
+                    std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
+                    std::array{box}};
     }
 
-    // fn(untiled...) with the fields untiled: a tiled one as a copy of its tiles (written back
-    //  after), an untiled one itself
-    void untiled_all(auto&& fn)
-    {
-        fn();
-    }
-    void untiled_all(auto&& fn, auto& field, auto&... fields)
-    {
-        amr::modify_untiled(
-            field, [&](auto& u) { untiled_all([&](auto&... us) { fn(u, us...); }, fields...); });
-    }
-
-    // fn(field...) with the patch's fields a polytropic kernel reads and writes
-    void with_fields(auto& patch, auto&& fn)
-    {
-        auto& electrons = patch.electrons();
-        auto& Ve        = electrons.velocity();
-        fn(electrons.density(), electrons.pressure(), *patch.electron_scalar(C::step),
-           *patch.electron_scalar(C::subcycle), *patch.electron_scalar(C::scratch), Ve[0], Ve[1],
-           Ve[2]);
-    }
-
-    // kernel(item, point) at every point of every patch of the level, over the domains (or, with
-    //  ghosts, every node): unified memory (untiled) one launch for the level (damn's region
-    //  chunks, the item list kept), else per patch on the pool (tiled: on untiled copies)
+    // kernel(item, point) at every point of every tile of the level, over the domains (or, with
+    //  ghosts, every node), from the level's sets
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::tiles_fields(opts.layout_mode))
     void run(auto& level, bool const ghosts, auto const kernel)
     {
-        using Patch_t = HybridModel<opts>::Patch_t;
-        using Item_t  = decltype(make_item(std::declval<Patch_t&>().layout, false,
-                                           std::declval<Patch_t&>().electrons().density(),
-                                           std::declval<Patch_t&>().electrons().pressure(),
-                                           *std::declval<Patch_t&>().electron_scalar(0),
-                                           *std::declval<Patch_t&>().electron_scalar(0),
-                                           *std::declval<Patch_t&>().electron_scalar(0),
-                                           std::declval<Patch_t&>().electrons().velocity()[0],
-                                           std::declval<Patch_t&>().electrons().velocity()[1],
-                                           std::declval<Patch_t&>().electrons().velocity()[2]));
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) {
-            with_fields(
-                patch, [&](auto&... f) { items.push_back(make_item(patch.layout, ghosts, f...)); });
-        });
-        damn::core::run_region_chunks(
-            items, [=] DAMN_ALL(auto& it, auto const, auto const& p) { kernel(it, p); });
-    }
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU
-                 or core::tiles_fields(opts.layout_mode))
-    void run(auto& level, bool const ghosts, auto const kernel)
-    {
-        level.per_patch_threaded([&](auto& patch) {
-            with_fields(patch, [&](auto&... fields) {
-                untiled_all(
-                    [&](auto&... u) {
-                        auto item = make_item(patch.layout, ghosts, u...);
-                        damn::core::for_each_point(item.boxes[0],
-                                                   [&](auto const& p) { kernel(item, p); });
-                    },
-                    fields...);
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            Transformer<decltype(kernel)>{ghosts, kernel}, level, [](auto& patch) {
+                using models::level_transform::Scalar;
+                auto& electrons = patch.electrons();
+                return std::tuple_cat(std::tie(electrons.density(), electrons.pressure()),
+                                      std::make_tuple(Scalar{C::names[C::step]},
+                                                      Scalar{C::names[C::subcycle]},
+                                                      Scalar{C::names[C::scratch]}),
+                                      std::tie(electrons.velocity()));
             });
-        });
     }
 
     // patch ghosts, then (refined levels) level ghosts: the coarser level's Se_old and Se

@@ -4,17 +4,17 @@
 // a hybrid level's step, and the steps that initialize and regrid a level
 //  reuses: doc/solver/hybrid/advance.md
 
-#include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/electrons/electrons.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+
+#include "plamn/models/level_transform.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
@@ -24,7 +24,7 @@
 
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
-#include "damn/core/exec/kernels.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
@@ -38,7 +38,6 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
-#include <utility>
 
 namespace plamn::solver::hybrid
 {
@@ -51,53 +50,42 @@ void fill_ion_borders(auto&& level)
 
 namespace detail
 {
-    // J = curl B on every patch of the level (core::field_transform::on_level: one launch on the
-    // device)
+    // J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
+    //  one launch on the device)
     template<auto electromag, auto opts>
     void ampere_level(auto& level)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::AmpereTransformer{}, level,
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::HybridAmpereTransformer{}, level,
             [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
     }
-    // the electrons' Ve per patch, one launch for the level on unified memory (their Pe: the
+    // the electrons' Ve on every tile of the level, from its sets' layouts (their Pe: the
     //  model's closure, pressure_level)
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::tiles_fields(opts.layout_mode))
     void electrons_level(auto& level)
     {
-        auto const item_of
-            = [](auto& patch) { return patch.electrons().make_velocity_item(patch.layout); };
-        using Patch_t = HybridModel<opts>::Patch_t;
-        using Item_t  = decltype(item_of(std::declval<Patch_t&>()));
-        static thread_local damn::core::gpu::Vec_t<Item_t> items;
-        items.clear();
-        level.per_patch([&](auto& patch) { items.push_back(item_of(patch)); });
-        std::decay_t<decltype(std::declval<Patch_t&>().electrons())>::run_velocity_gpu(items);
-    }
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU
-                 or core::tiles_fields(opts.layout_mode))
-    void electrons_level(auto& level)
-    {
-        level.per_patch_threaded([&](auto& patch) { patch.electrons().update(patch.layout); });
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+            core::ElectronVelocityTransformer{}, level, [](auto& patch) {
+                auto& electrons = patch.electrons();
+                return std::tie(electrons.density(), patch.J, patch.ions.chargeFlux(),
+                                electrons.velocity());
+            });
     }
 
-    // Bnew = B - dt curl E on every patch of the level
+    // Bnew = B - dt curl E on every tile of the level, from its sets' layouts
     template<auto B_to, auto opts>
     void faraday_level(auto& level, auto const& E_of, double const dt)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
             core::FaradayTransformer{dt}, level,
             [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
     }
 
-    // E from Ohm's law on every patch of the level
+    // E from Ohm's law on every tile of the level, from its sets' layouts
     template<auto electromag, auto opts>
     void ohm_level(HybridModel<opts> const& model, auto& level)
     {
-        core::field_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
             core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
                 auto& em = patch.*electromag;
                 return std::tie(patch.electrons().density(), patch.electrons().velocity(),
@@ -182,36 +170,23 @@ void deposit_level_ghosts(auto& level, double const t)
 
 namespace detail
 {
-    // a patch's electromag (em, emPred or emAvg): B then E, component by component
-    template<auto member>
-    inline constexpr auto electromag_of = [](auto& patch, auto& fields) {
-        fields.add((patch.*member).B);
-        fields.add((patch.*member).E);
-    };
-
-    // emAvg = average(em, emPred): unified memory, the whole level's at once (one kernel)
+    // emAvg = average(em, emPred), over the level's regions component by component
     template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     void average_electromag(auto& level)
     {
-        using Patch_t     = HybridModel<opts>::Patch_t;
-        auto constexpr am = opts.alloc_mode;
-        auto const em     = core::level_of<am>(level, electromag_of<&Patch_t::em>);
-        auto const pred   = core::level_of<am>(level, electromag_of<&Patch_t::emPred>);
-        core::level_of<am>(level, electromag_of<&Patch_t::emAvg>).average(em, pred);
-    }
-    // host memory: per patch
-    template<auto opts>
-        requires(opts.alloc_mode == damn::AllocatorMode::CPU)
-    void average_electromag(auto& level)
-    {
-        level.per_patch_threaded([](auto& patch) {
-            for (std::size_t i = 0; i < 3; ++i)
-            {
-                core::average(patch.em.B[i], patch.emPred.B[i], patch.emAvg.B[i]);
-                core::average(patch.em.E[i], patch.emPred.E[i], patch.emAvg.E[i]);
-            }
-        });
+        auto const average = [&](auto const get) {
+            models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+                level,
+                [&](auto& patch) {
+                    return std::tie(get(patch.emAvg), get(patch.em), get(patch.emPred));
+                },
+                [] DAMN_ALL(double& avg, double const a, double const b) { avg = (a + b) * .5; });
+        };
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            average([i](auto& em) -> auto& { return em.B[i]; });
+            average([i](auto& em) -> auto& { return em.E[i]; });
+        }
     }
 } // namespace detail
 

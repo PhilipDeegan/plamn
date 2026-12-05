@@ -9,6 +9,7 @@ setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMIN
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                            [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                            [--plamn-layouts AoSMapped SoAChunked] [--np N]
+                           [--threads N] [--no-timers] [--plamn DIR]
 ```
 
 ## The runs
@@ -25,6 +26,11 @@ threading on PHARE master) are dropped, and said so.
 
 One process per code: each has its own pyphare on PYTHONPATH (a PHARE checkout's `build/` and
 `pyphare/`; plamn: its root (the plamn package) and PHARE master's pyphare, patched).
+
+`--threads N`: N thread pools per rank (`PHARE_THREAD_POOLS`), a thread each: a level's patches
+a pool each. `--no-timers`: no scope timers, as plamn runs a level's patches serially while they
+time (threads against ranks need it). `--plamn DIR`: the plamn checkout run (its `plamn` package),
+to compare branches.
 
 ## Reading the timers
 

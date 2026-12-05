@@ -109,7 +109,7 @@ void refined_moments(HybridModel<opts> const&, auto&& level)
 
     // J from B; E was refined
     level.per_patch(
-        [&](auto& patch) { core::AmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
+        [&](auto& patch) { core::HybridAmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
 }
 
 // a refined level from its coarser level at t: B, E and the particles, the level ghost particles

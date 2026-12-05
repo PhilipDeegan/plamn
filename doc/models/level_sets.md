@@ -38,11 +38,12 @@ in each centering's layout, the space between them free. On regrid, per rank:
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
    of their own (`regrid_make_`)
 3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
-   freed, their space free for the next regrid. A patch made apart stays in its sets (the level
-   then in more than one, until those patches are dropped): a bound patch's slices do not move,
-   as its views point at their values. Packing a level (`LevelSets::take`: the layouts packed per
-   centering, values moved with damn's `SpanMoves`) waits on views bound per visit instead of
-   per patch
+   freed, their space free for the next regrid; the patches made apart taken in
+   (`LevelSets::take`), every value and their particle arrays with them: into the free space if
+   they fit, else the level packed (the layouts packed per centering, values moved with damn's
+   `SpanMoves`, the memory grown if need be). The level is in one allocation per set again, and
+   every patch is bound where its slices now are (`bind()`: its storage and views, the
+   electrons' copies of the ions and J views too)
 
 Per set, what the regrid does with the values:
 

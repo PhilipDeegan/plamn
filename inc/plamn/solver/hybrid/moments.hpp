@@ -5,31 +5,38 @@
 
 #include "plamn/core/data/field/level_fields.hpp"
 
+#include "plamn/models/level_transform.hpp"
+
+#include "plamn/solver/hybrid/model.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include "phlop/timing/scope.hpp"
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 namespace plamn::solver::hybrid
 {
-// the moments of every Ions visit(fn) calls fn with, their buffers as one set; pops: an Ions to
-//  read the populations' charge and mass from (every Ions' the same, populated or not); charge:
-//  also the charge density (each population's included) and charge flux. All primal: a
-//  population's scalars and vector components are views of the same shapes, a kernel per
-//  population on the device, the first assigning, the last dividing by the mass density
+// the moments of Ions, of(get) the LevelFields of get(ions)'s values (get: an Ions' view); pops:
+//  an Ions to read the populations' charge and mass from; charge: also the charge density (each
+//  population's included) and charge flux. All primal: a population's scalars and vector
+//  components of the same shapes, a kernel per population on the device, the first assigning,
+//  the last dividing by the mass density
 template<auto alloc_mode, bool charge = true>
-void ion_moments(auto const& pops, auto const& visit)
+void ion_moments_of(auto const& pops, auto const& of)
 {
-    using T        = double;
-    using Fields_t = core::LevelFields<alloc_mode>;
-    auto const of  = [&](auto const get) { return core::fields_of<alloc_mode>(visit, get); };
-    auto const components
-        = [&](auto const get) { return core::components_of<alloc_mode>(visit, get); };
+    using T               = double;
+    using Fields_t        = core::LevelFields<alloc_mode>;
+    auto const components = [&](auto const get) {
+        return [&]<std::size_t... c>(std::index_sequence<c...>) {
+            return std::array{of([&](auto& x) -> auto& { return get(x)[c]; })...};
+        }(std::make_index_sequence<3>{});
+    };
 
     auto r = of([](auto& ions) -> auto& { return ions.massDensity(); });
     auto v = components([](auto& ions) -> auto& { return ions.velocity(); });
@@ -78,26 +85,25 @@ void ion_moments(auto const& pops, auto const& visit)
     }
 }
 
+// the moments of every Ions visit(fn) calls fn with, their buffers as one set
+template<auto alloc_mode, bool charge = true>
+void ion_moments(auto const& pops, auto const& visit)
+{
+    ion_moments_of<alloc_mode, charge>(
+        pops, [&](auto const get) { return core::fields_of<alloc_mode>(visit, get); });
+}
+
 namespace detail
 {
-    // on the device the level's buffers as one, on the host each patch's on damn's pools
+    // over the level's sets: a set's regions, one buffer a field
     template<auto opts, bool charge>
     void ion_moments_level(auto& level)
     {
-        auto constexpr am = opts.alloc_mode;
-        if constexpr (am == damn::AllocatorMode::GPU_UNIFIED)
-        {
-            auto const& patches = level.data().data;
-            if (patches.empty())
-                return;
-            ion_moments<am, charge>(patches.front()->ions, [&](auto&& fn) {
-                level.per_patch([&](auto& patch) { fn(patch.ions); });
-            });
-        }
-        else
-            level.per_patch_threaded([](auto& patch) {
-                ion_moments<am, charge>(patch.ions, [&](auto&& fn) { fn(patch.ions); });
-            });
+        using Patch_t = HybridModel<opts>::Patch_t;
+        models::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
+            ion_moments_of<opts.alloc_mode, charge>(
+                patch.ions, [&](auto const get) { return region(get(patch.ions)); });
+        });
     }
 } // namespace detail
 

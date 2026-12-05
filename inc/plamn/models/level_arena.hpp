@@ -41,10 +41,8 @@ public:
         std::size_t to, size;
     };
 
-    // moves: a move set's values go where its patches go on a regrid
-    LevelArena(std::size_t const fields, bool const moves)
+    explicit LevelArena(std::size_t const fields)
         : n_fields_{fields}
-        , moves_{moves}
     {
     }
 
@@ -74,10 +72,9 @@ public:
         std::size_t const stride = grows ? capacity : capacity_;
 
         std::vector<damn::core::mem::SpanMove<double>> spans;
-        if (moves_)
-            for (auto const& m : moves)
-                if (auto* const dst = to + m.field * stride + m.to; m.size and m.from != dst)
-                    spans.push_back({{m.from, m.size}, {dst, m.size}});
+        for (auto const& m : moves)
+            if (auto* const dst = to + m.field * stride + m.to; m.size and m.from != dst)
+                spans.push_back({{m.from, m.size}, {dst, m.size}});
         if (!spans.empty())
             damn::core::mem::SpanMoves<double, spec>{std::move(spans)}().join();
         if (grows)
@@ -96,7 +93,6 @@ public:
 
     MKN_KUL_FN_SIG_RET std::size_t capacity() const { return capacity_; }
     MKN_KUL_FN_SIG_RET std::size_t fields() const { return n_fields_; }
-    MKN_KUL_FN_SIG_RET bool moves() const { return moves_; }
 
     // the memory before the last growth, until released: field f's region in it
     MKN_KUL_FN_SIG_RET Slice previous(std::size_t const f)
@@ -122,7 +118,6 @@ private:
     Memory memory_, previous_;
     std::size_t capacity_ = 0, previous_capacity_ = 0; // values per field region
     std::size_t n_fields_ = 0;
-    bool moves_           = false;
 };
 
 } // namespace plamn::models

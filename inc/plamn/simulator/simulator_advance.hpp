@@ -286,8 +286,9 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     if (ln > 0 and ln + 1 == levels_.size())
         step_model_(
             ln,
-            [&](auto&) {
-                solver::hybrid::accumulate_flux_sum(level_services_(ln), substep_weight_(ln));
+            [&](auto& model) {
+                solver::hybrid::accumulate_flux_sum(model, level_services_(ln),
+                                                    substep_weight_(ln));
             },
             [&](auto& model, auto level) {
                 solver::mhd::accumulate_flux_sum(model, level, substep_weight_(ln));

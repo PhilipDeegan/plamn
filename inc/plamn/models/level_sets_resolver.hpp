@@ -5,6 +5,7 @@
 //  leaves in one centering and the values they take. LevelSets only uses these names:
 //  doc/models/level_sets.md
 
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/models/level_arena.hpp"
@@ -48,6 +49,10 @@ struct LevelSetsResolver<opts, false>
     static std::shared_ptr<SpanLayout const> layout(std::vector<Leaves> const& nodes);
     // a patch's slice from its node's span of n values
     static std::size_t slice_size(std::size_t const n);
+    // the patch at node's tile t, of spans (untiled: t 0, the patch)
+    static Spans::span_type span(Spans const& spans, std::size_t const node, std::size_t const t);
+    // the tile box's layout, of the patch's (untiled: the patch's)
+    static auto tile_layout(auto const& patch_layout, auto const& box);
 };
 
 // tiled: a patch its tiles' spans, each aligned
@@ -67,6 +72,8 @@ struct LevelSetsResolver<opts, true>
     static std::shared_ptr<SpanLayout const> layout(std::vector<Leaves> const& nodes);
     // a tiled field's slice ends aligned, as its tile set's (GridTileSet::values)
     static std::size_t slice_size(std::size_t const n);
+    static Spans::span_type span(Spans const& spans, std::size_t const node, std::size_t const t);
+    static auto tile_layout(auto const& patch_layout, auto const& box);
 };
 
 } // namespace plamn::models
@@ -108,6 +115,17 @@ std::size_t LevelSetsResolver<opts, false>::slice_size(std::size_t const n)
 {
     return n;
 }
+template<auto opts>
+auto LevelSetsResolver<opts, false>::span(Spans const& spans, std::size_t const node,
+                                          std::size_t const) -> Spans::span_type
+{
+    return spans.at(node);
+}
+template<auto opts>
+auto LevelSetsResolver<opts, false>::tile_layout(auto const& patch_layout, auto const&)
+{
+    return patch_layout;
+}
 
 template<auto opts>
 auto LevelSetsResolver<opts, true>::leaves(Tiles const& tiles, std::size_t const c,
@@ -148,6 +166,17 @@ template<auto opts>
 std::size_t LevelSetsResolver<opts, true>::slice_size(std::size_t const n)
 {
     return detail::aligned(n, align);
+}
+template<auto opts>
+auto LevelSetsResolver<opts, true>::span(Spans const& spans, std::size_t const node,
+                                         std::size_t const t) -> Spans::span_type
+{
+    return spans.at(node, t);
+}
+template<auto opts>
+auto LevelSetsResolver<opts, true>::tile_layout(auto const& patch_layout, auto const& box)
+{
+    return core::sub_layout(patch_layout, box);
 }
 
 } // namespace plamn::models

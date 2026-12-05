@@ -1,12 +1,11 @@
 #ifndef PLAMN_CORE_NUMERICS_FIELD_TRANSFORM_HPP
 #define PLAMN_CORE_NUMERICS_FIELD_TRANSFORM_HPP
 
-// where field transformers run (field_transform::on_patch / on_tile / on_level). A transformer
-// gives what
-//  one region needs (t.item(layout, views...): plain views, derived operands, a box per
-//  component) and its point operation (t.kernel(run): run(k), k(item, component, point) device
-//  copyable); the regions (a patch, or each tile of a tiled one) and how they run (host loops, or
-//  one device launch for a patch or a whole level) are decided here only
+// where field transformers run (field_transform::on_patch / on_tile; over a level's sets:
+//  models/level_transform.hpp). A transformer gives what one region needs (t.item(layout,
+//  views...): plain views, derived operands, a box per component) and its point operation
+//  (t.kernel(run): run(k), k(item, component, point) device copyable); how the regions' items run
+//  (host loops, or one device launch) is decided here only
 
 #include "plamn/core/data/field/field_tiles.hpp"
 
@@ -15,12 +14,12 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <format>
-#include <tuple>
+#include <span>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace plamn::core
@@ -92,16 +91,6 @@ namespace field_transform
         region_layout(std::declval<Layout const&>(), std::declval<F0&>(), 0),
         region_view(std::declval<F0&>(), 0), region_view(std::declval<F&>(), 0)...));
 
-    // item_t of a tuple of field references (on_level's fields_of)
-    template<typename T, typename Layout, typename Tuple>
-    struct tuple_item;
-
-    template<typename T, typename Layout, typename F0, typename... F>
-    struct tuple_item<T, Layout, std::tuple<F0, F...>>
-    {
-        using type = item_t<T, Layout, std::remove_reference_t<F0>, std::remove_reference_t<F>...>;
-    };
-
     // GPU_UNIFIED without a device (mkn.gpu's CPU backend) is host memory: the host loops
     template<auto alloc>
     bool constexpr on_device_v = DAMN_HAVE_GPU and alloc == damn::AllocatorMode::GPU_UNIFIED;
@@ -148,6 +137,34 @@ namespace field_transform
                                                    [&](auto const& ijk) { k(item, c, ijk); });
         });
     }
+    // run, each item's seconds added to seconds[slot_of[i]] (the decomposition log's busy time):
+    //  on the host item by item; one device launch has no time per item, it only runs
+    template<auto alloc, typename T>
+    void run_timed(T const& t, auto& items, std::span<std::size_t const> const slot_of,
+                   std::span<double> const seconds)
+        requires(!on_device_v<alloc>)
+    {
+        for (std::size_t i = 0; i < items.size(); ++i)
+        {
+            auto const t0 = std::chrono::steady_clock::now();
+            t.kernel([&](auto const k) {
+                auto& item = items[i];
+                for (std::size_t c = 0; c < item.boxes.size(); ++c)
+                    damn::core::for_each_point(item.boxes[c],
+                                               [&](auto const& ijk) { k(item, c, ijk); });
+            });
+            seconds[slot_of[i]]
+                += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        }
+    }
+    template<auto alloc, typename T>
+    void run_timed(T const& t, auto& items, std::span<std::size_t const> const,
+                   std::span<double> const)
+        requires(on_device_v<alloc>)
+    {
+        run<alloc>(t, items);
+    }
+
     // t over one patch: its every region, the first field deciding the regions
     template<typename T, typename Layout, typename F0, typename... F>
     void on_patch(T const& t, Layout const& layout, F0&& f0, F&&... fields)
@@ -172,33 +189,6 @@ namespace field_transform
         items.push_back(
             t.item(tile_layout(f0, ti), region_view(f0, ti), region_view(fields, ti)...));
         run<alloc>(t, items);
-    }
-
-    // t over every patch of a level, fields_of(patch) its fields (a tuple of references): device
-    //  memory one launch for the level, host memory a patch per thread. fields_of only selects:
-    //  a transform inside it would clear the thread's item list the level's launch is collecting
-    template<typename Patch, typename T>
-    void on_level(T const& t, auto& level, auto&& fields_of)
-    {
-        using Fields_t = decltype(fields_of(std::declval<Patch&>()));
-        auto constexpr alloc
-            = alloc_mode_of<std::tuple_element_t<0, std::remove_cvref_t<Fields_t>>>();
-        if constexpr (on_device_v<alloc>)
-        {
-            using Item_t = typename tuple_item<T, typename Patch::Layout_t,
-                                               std::remove_cvref_t<Fields_t>>::type;
-            auto& items  = item_list<alloc, Item_t>();
-            items.clear();
-            level.per_patch([&](auto& patch) {
-                std::apply([&](auto&&... f) { append_items(t, patch.layout, items, f...); },
-                           fields_of(patch));
-            });
-            run<alloc>(t, items);
-        }
-        else
-            level.per_patch_threaded([&](auto& patch) {
-                std::apply([&](auto&&... f) { on_patch(t, patch.layout, f...); }, fields_of(patch));
-            });
     }
 
 } // namespace field_transform
