@@ -40,7 +40,7 @@ class ParallelParticlesSynchronisedMover
 {
     static constexpr auto dimension    = Layout::dimension;
     static constexpr auto interp_order = Layout::options.interp_order;
-    using Interpolator_t               = Interpolator<dimension, interp_order, /*atomic=*/false>;
+    using Interpolator_t               = Interpolator<{.dim = dimension, .order = interp_order}>;
     using Interpolating_t              = Interpolating<dimension, interp_order, /*atomic=*/false>;
 
 public:

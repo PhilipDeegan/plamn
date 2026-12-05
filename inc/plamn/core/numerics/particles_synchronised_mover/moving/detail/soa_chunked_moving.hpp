@@ -89,11 +89,12 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
     static void move_gpu_copy([[maybe_unused]] auto& in, [[maybe_unused]] auto const i)
     {
 #if DAMN_HAVE_MKN_GPU
-        using Layout_t  = Super::Layout_t;
-        using Deposit_t = core::Interpolator<dim, Layout_t::options.interp_order, /*atomic=*/true>;
-        auto view       = in.accessor[i];
-        auto [ions, em] = view.args;
-        auto const emv  = untiled_view(em);
+        using Layout_t    = Super::Layout_t;
+        using Deposit_t   = core::Interpolator<{
+            .dim = dim, .order = Layout_t::options.interp_order, .atomic = true}>;
+        auto view         = in.accessor[i];
+        auto [ions, em]   = view.args;
+        auto const emv    = untiled_view(em);
         auto const layout = view.layout;
         auto const halfdt = in.mesh(layout.dx, in.dt);
         auto const ghostBox
