@@ -14,6 +14,7 @@
 #include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/env.hpp"
+#include "mkn/kul/span.hpp"
 
 #include "gtest/gtest.h"
 
@@ -23,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -126,6 +128,7 @@ namespace
 
 TEST(LevelSets, a_patch_starts_alike_in_every_field_of_a_centering)
 {
+    static_assert(std::is_same_v<Sets::Spans, mkn::kul::NestedSpanSet<double, 1>>); // untiled
     Sets sets{hybrid::sets({"protons", "alpha"}, core::hybrid::IsothermalClosure{})};
     std::vector const layouts{layout(0, 0, 10), layout(10, 0, 7), layout(0, 10, 13)};
     sets.layout(layouts);
@@ -323,7 +326,7 @@ TEST(LevelSets, tiled_each_tile_a_span_of_its_patch_s)
         = SimOpts{.dimension = 2, .interp_order = 1, .layout_mode = core::LayoutMode::AoSCMTS};
     using TiledSets = LevelSets<tiled, Scalar>;
     using Grid_t    = core::PLAMN_Types<tiled>::Hybrid::Grid_t;
-    static_assert(TiledSets::tiled);
+    static_assert(std::is_same_v<TiledSets::Spans, mkn::kul::NestedSpanSet<double, 2>>);
 
     TiledSets sets{{em()}};
     using TiledLayout = core::PLAMN_Types<tiled>::Hybrid::Layout_t;

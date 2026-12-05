@@ -6,17 +6,24 @@ field, every region of the level's capacity. A model with particles (hybrid) has
 particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
 
 Every region is laid out as its centering's layout (primal or dual per direction: 2^dim of
-them), the same in every field of that centering whatever its set or quantity: a
-`mkn::kul::NestedSpanLayout<2>`, its nodes the patches, their leaves the patches' tiles (untiled:
-one, so a patch is an offset and a size). A leaf is its tile's values, its alloc shape (ghosts,
-the primal directions' extra node, `tile_shape`), each leaf aligned. A field's values are a
-`NestedSpanSet` over its region (`LevelSets::spans(name)`): `.at(node)` the patch, `.at(node, t)`
-its tile t, `node(slot, centering)` a patch's node. A patch's views can then be made from its
+them), the same in every field of that centering whatever its set or quantity. What a patch is in
+a layout is `LevelSetsResolver`'s, per case; `LevelSets` uses only its names (`SpanLayout`,
+`Spans`, a patch's `Leaves`):
+
+| fields   | layout                              | a patch                                  |
+|----------|-------------------------------------|------------------------------------------|
+| untiled  | `mkn::kul::NestedSpanLayout<1>`     | a span: an offset and a size             |
+| tiled    | `mkn::kul::NestedSpanLayout<2>`     | a node, its tiles the leaves             |
+
+A leaf is a tile's values (untiled: the patch's), its alloc shape (ghosts, the primal directions'
+extra node, `tile_shape`), each leaf aligned. A field's values are a `NestedSpanSet` over its
+region (`LevelSets::spans(name)`): `.at(node)` the patch (tiled: `.at(node, t)` its tile t),
+`node(slot, centering)` a patch's node. A patch's views can then be made from its
 slot alone, and a regrid that moves a patch changes its centerings' layouts, not anything per
 field. Fields of one centering hold their patches at the same places: a level wide operation
 over them walks their regions together.
 
-A layout's nodes are in memory order, free space between patches a node of its own (one leaf): a
+A layout's nodes are in memory order, free space between patches a node of its own: a
 freed patch's node becomes free space (merged with its neighbours'), a placed patch takes the
 first free node it fits, what it leaves free space up to the next node, so no other patch moves.
 

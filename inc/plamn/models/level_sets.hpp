@@ -2,22 +2,20 @@
 #define PLAMN_MODELS_LEVEL_SETS_HPP
 
 // a model's sets on a level: an arena per set, every field's region laid out as its centering's
-//  layout (a patch an offset and a size, a tiled patch its tiles'), the same in every field of the
+//  layout (each patch's place: LevelSetsResolver per case), the same in every field of the
 //  centering whatever its set or quantity; a model with particles: the level's particle arrays,
 //  slot for slot: doc/models/level_sets.md
 
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
-#include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/models/level_arena.hpp"
-#include "plamn/models/level_tile_set.hpp"
+#include "plamn/models/level_sets_resolver.hpp"
 #include "plamn/models/set_spec.hpp"
 
 #include "damn/core/geometry/box.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "mkn/kul/span.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,8 +34,9 @@
 
 namespace plamn::models
 {
-// opts: the simulation's (its dimension, allocator, whether fields are tiled); Particles: the
-//  model's particle arrays' type, void without particles
+// opts: the simulation's (its dimension, allocator, and through LevelSetsResolver what its patches
+//  lay out: level_sets_resolver_t); Particles: the model's particle arrays' type, void without
+//  particles
 template<auto opts, typename Scalar, typename Particles = void>
 class LevelSets
 {
@@ -56,20 +55,19 @@ class LevelSets
 
 public:
     static constexpr std::size_t dimension = opts.dimension;
-    static constexpr bool tiled            = core::tiles_fields(opts.layout_mode);
     static constexpr bool has_particles    = !std::is_void_v<Particles>;
     using Particles_t = std::conditional_t<has_particles, ParticlesOf<Particles>,
                                            std::type_identity<NoParticles>>::type;
 
-    using Arena     = LevelArena<opts.alloc_mode>;
-    using Slice     = Arena::Slice;
-    using Spec      = SetSpec<Scalar>;
-    using Tiles     = LevelTileSet<dimension, tiled>;
-    using Centering = Tiles::Centering;
-    using Box_t     = damn::core::Box<int, dimension>;
-    // a centering's layout: its patches (level 0), each its tiles (level 1; untiled: one)
-    using SpanLayout = mkn::kul::NestedSpanLayout<2>;
-    using Spans      = mkn::kul::NestedSpanSet<double, 2>;
+    using Arena      = LevelArena<opts.alloc_mode>;
+    using Slice      = Arena::Slice;
+    using Spec       = SetSpec<Scalar>;
+    using Resolver   = level_sets_resolver_t<opts>;
+    using Tiles      = Resolver::Tiles;
+    using Centering  = Tiles::Centering;
+    using Box_t      = damn::core::Box<int, dimension>;
+    using SpanLayout = Resolver::SpanLayout; // a centering's: its patches, in memory order
+    using Spans      = Resolver::Spans;
 
     static constexpr std::size_t n_centerings = Tiles::n_centerings;
 
@@ -135,7 +133,7 @@ public:
                 auto& entries = laid_[c].entries;
                 auto const i  = laid_[c].node[slot];
                 // up to the next node's aligned start: the padding is free space too
-                entries[i] = {none, {aligned_(laid_[c].layout->size(0, i))}};
+                entries[i] = {none, Resolver::free_space(aligned_(laid_[c].layout->size(0, i)))};
                 // merged with the free space either side, none at the end
                 auto const lo = i > 0 and entries[i - 1].slot == none ? i - 1 : i;
                 auto hi       = i + 1;
@@ -149,7 +147,7 @@ public:
                     auto const end  = laid_[c].layout->offset(0, hi - 1)
                                       + aligned_(laid_[c].layout->size(0, hi - 1));
                     entries.erase(entries.begin() + lo + 1, entries.begin() + hi);
-                    entries[lo] = {none, {end - from}};
+                    entries[lo] = {none, Resolver::free_space(end - from)};
                 }
                 build_(c);
             }
@@ -225,7 +223,7 @@ public:
     }
 
     // field name's values as its centering's layout: spans(name).at(node(slot, c)) the patch at
-    //  slot, .at(node(slot, c), t) its tile t
+    //  slot
     MKN_KUL_FN_SIG_RET Spans spans(std::string const& name)
     {
         auto const w = where(name);
@@ -241,19 +239,18 @@ public:
     {
         return *laid_[Tiles::index_of(c)].layout;
     }
-    // the patch at slot's tiles (untiled: its box alone)
+    // the patch at slot's tile boxes (LevelTileSet's)
     MKN_KUL_FN_SIG_RET std::vector<Box_t> const& tiles(std::size_t const slot) const
     {
         return boxes_[slot];
     }
 
-    // field name's slice on the patch at slot: its tiles' values (a tiled field's, each aligned:
-    //  its tile set's, GridTileSet::values)
+    // field name's slice on the patch at slot
     MKN_KUL_FN_SIG_RET Slice slice(std::string const& name, std::size_t const slot)
     {
         auto const w    = where(name);
         auto const span = spans_(w.set, w.field).at(laid_[w.centering].node[slot]);
-        return {span.data(), tiled ? aligned_(span.size()) : span.size()};
+        return {span.data(), Resolver::slice_size(span.size())};
     }
     // field name's region as far as the patches reach (size()): their slices and the space
     //  between them
@@ -281,34 +278,31 @@ public:
 private:
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
 
-    // a patch to lay out: its tiles, and per centering its tiles' values (the layout's leaves)
+    using Leaves = Resolver::Leaves;
+
+    // a patch to lay out: its tiles, and per centering its leaves
     struct Patch
     {
         std::vector<Box_t> boxes;
-        std::array<std::vector<std::size_t>, n_centerings> leaves{};
+        std::array<Leaves, n_centerings> leaves{};
     };
-    // a node of a centering's layout: a patch's (its slot, its tiles' values) or free space (slot
-    //  none, one leaf)
+    // a node of a centering's layout: a patch's (its slot, its leaves) or free space (slot none)
     struct Entry
     {
         std::size_t slot;
-        std::vector<std::size_t> leaves;
+        Leaves leaves;
     };
     // a centering's layout: its nodes in memory order, each slot's node
     struct Laid
     {
         std::vector<Entry> entries;
-        std::shared_ptr<SpanLayout const> layout = std::make_shared<SpanLayout const>(
-            std::array<std::vector<std::size_t>, 1>{}, std::vector<std::size_t>{}, Arena::align);
+        std::shared_ptr<SpanLayout const> layout = Resolver::layout({});
         std::vector<std::size_t> node;
     };
 
-    static std::size_t aligned_(std::size_t const n)
-    {
-        return (n + Arena::align - 1) / Arena::align * Arena::align;
-    }
+    static std::size_t aligned_(std::size_t const n) { return detail::aligned(n, Arena::align); }
 
-    // the layouts' patches, their tiles (damn's tiler: LevelTileSet) and their tiles' values per
+    // the layouts' patches, their tiles (damn's tiler: LevelTileSet) and their leaves per
     //  centering
     template<typename Layout>
     std::vector<Patch> patches_(std::vector<Layout> const& layouts) const
@@ -324,9 +318,7 @@ private:
             patches[p].boxes.assign(t.begin(), t.end());
             for (std::size_t c = 0; c < n_centerings; ++c)
                 if (centered_[c])
-                    for (std::size_t i = 0; i < t.size(); ++i)
-                        patches[p].leaves[c].push_back(
-                            tiles.shape(Tiles::centering_of(c), p, i).values());
+                    patches[p].leaves[c] = Resolver::leaves(tiles, c, p);
         }
         return patches;
     }
@@ -356,18 +348,15 @@ private:
     void build_(std::size_t const c)
     {
         auto& laid = laid_[c];
-        std::array<std::vector<std::size_t>, 1> fanout;
-        std::vector<std::size_t> leaves;
+        std::vector<Leaves> nodes;
         laid.node.assign(boxes_.size(), none);
         for (std::size_t i = 0; i < laid.entries.size(); ++i)
         {
-            fanout[0].push_back(laid.entries[i].leaves.size());
-            leaves.insert(leaves.end(), laid.entries[i].leaves.begin(),
-                          laid.entries[i].leaves.end());
+            nodes.push_back(laid.entries[i].leaves);
             if (laid.entries[i].slot != none)
                 laid.node[laid.entries[i].slot] = i;
         }
-        laid.layout = std::make_shared<SpanLayout const>(fanout, leaves, Arena::align);
+        laid.layout = Resolver::layout(nodes);
     }
 
     MKN_KUL_FN_SIG_RET Spans spans_(std::size_t const s, std::size_t const f)
@@ -396,23 +385,14 @@ private:
         capacity_ = std::max(capacity_, capacity);
     }
 
-    // values leaves take laid from an aligned offset, the padding between them included
-    static std::size_t packed_(std::vector<std::size_t> const& leaves)
-    {
-        std::size_t end = 0;
-        for (std::size_t i = 0; i < leaves.size(); ++i)
-            end = (i ? aligned_(end) : 0) + leaves[i];
-        return end;
-    }
-
     // leaves in centering c's first free space they fit (a free node, else after the last within
     //  the capacity), the slot's: false if none, nothing changed. The nodes after keep their
     //  offsets: what the free node leaves is free space up to the next
-    bool fit_(std::size_t const c, std::size_t const slot, std::vector<std::size_t> const& leaves)
+    bool fit_(std::size_t const c, std::size_t const slot, Leaves const& leaves)
     {
         auto& laid      = laid_[c];
         auto const& lay = *laid.layout;
-        auto const n    = packed_(leaves);
+        auto const n    = Resolver::packed(leaves);
         for (std::size_t i = 0; i < laid.entries.size(); ++i)
             if (laid.entries[i].slot == none)
             {
@@ -421,7 +401,8 @@ private:
                     continue;
                 laid.entries[i] = {slot, leaves};
                 if (auto const rest = aligned_(at + n); rest < end)
-                    laid.entries.insert(laid.entries.begin() + i + 1, {none, {end - rest}});
+                    laid.entries.insert(laid.entries.begin() + i + 1,
+                                        {none, Resolver::free_space(end - rest)});
                 build_(c);
                 return true;
             }
