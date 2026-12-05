@@ -346,6 +346,15 @@ public:
         self().write_slot_(claim_(Chunks<dim>::flat(shell(), cell)), particle);
     }
 
+    // the particles in cell's chunk (0: outside the shell)
+    MKN_KUL_FN_SIG_RET std::size_t chunk_size(auto const& cell) const;
+    // that's chunk of cell (another array of this type: a neighbour tile's, its ring holding the
+    //  cell) into reserved slots here (expect_arrivals(cell, its size) and reserve_arrivals()
+    //  first): copied whole, column by column, not particle by particle
+    void take_chunk(Derived const& that, auto const& cell);
+    // cell's chunk emptied, its slots gaps (its particles taken by the tile owning the cell)
+    void clear_chunk(auto const& cell);
+
     // counting sort by cell over shell(), the particles moved whole, chunks laid out with the
     //  slack's gaps between them (weight 0 slots, dropped: gaps)
     void sort();
@@ -742,6 +751,50 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
     return laid_out;
 }
 
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+std::size_t ChunkedOps<Derived, dim, alloc_mode>::chunk_size(auto const& cell) const
+{
+    damn::core::Point<int, dim> p;
+    for (std::size_t d = 0; d < dim; ++d)
+        p[d] = cell[d];
+    auto const shell = this->shell();
+    return isIn(p, shell) ? self().sizes_[Chunks<dim>::flat(shell, p)] : 0;
+}
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::take_chunk(Derived const& that, auto const& cell)
+{
+    auto& s      = self();
+    auto const c = Chunks<dim>::flat(shell(), cell);
+    auto const k = static_cast<std::size_t>(that.sizes_[Chunks<dim>::flat(that.shell(), cell)]);
+    if (k == 0)
+        return;
+    auto const from = static_cast<std::size_t>(that.starts_[Chunks<dim>::flat(that.shell(), cell)]);
+    // the reserved slots: the head's first (before the chunk), then the tail's (after it)
+    auto const head = std::min<std::size_t>(k, s.head_room_[c]);
+    DAMN_ASSERT(k - head <= s.tail_room_[c]);
+    s.starts_[c] -= static_cast<chunk_offset_t>(head);
+    s.head_room_[c] -= static_cast<chunk_offset_t>(head);
+    s.copy_slots_from_(s.starts_[c], that, from, head);
+    s.copy_slots_from_(s.starts_[c] + s.sizes_[c] + head, that, from + head, k - head);
+    s.tail_room_[c] -= static_cast<chunk_offset_t>(k - head);
+    s.sizes_[c] += static_cast<chunk_offset_t>(k);
+    s.total_size_ += k;
+}
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::clear_chunk(auto const& cell)
+{
+    auto& s       = self();
+    auto const c  = Chunks<dim>::flat(shell(), cell);
+    auto const n  = static_cast<std::size_t>(s.sizes_[c]);
+    auto const at = static_cast<std::size_t>(s.starts_[c]);
+    for (std::size_t i = at; i < at + n; ++i)
+        s.set_weight_(i, 0);
+    s.sizes_[c] = 0;
+    s.total_size_ -= n;
+}
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::expect_arrivals(auto const& cell, std::size_t const k)

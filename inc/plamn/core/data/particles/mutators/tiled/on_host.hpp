@@ -476,36 +476,90 @@ bool TileSetVector<Inner_t>::resettle(auto const& keep, auto&& leave)
     requires(chunked)
 {
     DAMN_LOG_SCOPE(3, "TileSetVector::resettle");
-    // per tile, its arrivals from the others (the thread's: patches resettle at once)
-    static thread_local std::vector<std::vector<Particle_t>> into;
-    into.resize(tiles_.size());
-    for (auto& arrivals : into)
+    // per tile, the kept ones beyond every ring (rare: a push moves a particle a cell at most)
+    static thread_local std::vector<std::vector<Particle_t>> further;
+    further.resize(tiles_.size());
+    for (auto& arrivals : further)
         arrivals.clear();
     bool laid_out = false;
-    for (auto& tile : tiles_)
-    {
-        auto const idx   = tile.idx();
-        auto const shell = tile().shell();
-        // a cell of the box: its owner's. Outside it (the ghost layer: current level ghosts,
-        //  replaced at the coarser step's end, never deposited) any tile whose chunks reach it
-        auto const here = [&](auto const& cell) {
-            if (isIn(cell, this->box_))
-                return this->tile_of(cell) == idx;
-            return isIn(cell, shell);
-        };
-        laid_out = tile().resettle([&](auto const& cell) { return keep(cell) and here(cell); },
-                                   [&](auto const& p) {
-                                       if (keep(p.iCell()))
-                                           into[this->tile_of(p.iCell())].push_back(p);
-                                       else
-                                           leave(p);
-                                   })
-                   or laid_out;
-    }
-    for (std::size_t i = 0; i < tiles_.size(); ++i)
-        tiles_[i]().append_all(into[i]);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        laid_out
+            = resettle_tile(t, keep, leave,
+                            [&](auto const& p) { further[this->tile_of(p.iCell())].push_back(p); })
+              or laid_out;
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        expect_from_rings(t);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        take_from_rings(t);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        clear_rings(t);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        tiles_[t]().append_all(further[t]);
     on_appended();
     return laid_out;
+}
+
+template<typename Inner_t>
+bool TileSetVector<Inner_t>::resettle_tile(std::size_t const t, auto const& keep, auto&& leave,
+                                           auto&& further)
+    requires(chunked)
+{
+    auto& tile       = tiles_[t]();
+    auto const shell = tile.shell();
+    // not kept here: kept but beyond the shell (further), or not kept at all (leave)
+    return tile.resettle(
+        [&](auto const& cell) {
+            return keep(cell) and isIn(damn::core::Point<int, dim>{cell}, shell);
+        },
+        [&](auto const& p) {
+            if (keep(p.iCell()))
+                further(p);
+            else
+                leave(p);
+        });
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::expect_from_rings(std::size_t const t)
+    requires(chunked)
+{
+    auto& tile    = tiles_[t]();
+    bool expected = false;
+    for (std::size_t n = 0; n < tiles_.size(); ++n)
+        if (n != t)
+            if (auto const cells = core_(t) * tiles_[n]().shell())
+                damn::core::for_each_point(*cells, [&](auto const& cell) {
+                    if (auto const k = tiles_[n]().chunk_size(cell))
+                        tile.expect_arrivals(cell, k), expected = true;
+                });
+    if (expected)
+        tile.reserve_arrivals();
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::take_from_rings(std::size_t const t)
+    requires(chunked)
+{
+    auto& tile = tiles_[t]();
+    for (std::size_t n = 0; n < tiles_.size(); ++n)
+        if (n != t)
+            if (auto const cells = core_(t) * tiles_[n]().shell())
+                damn::core::for_each_point(
+                    *cells, [&](auto const& cell) { tile.take_chunk(tiles_[n](), cell); });
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::clear_rings(std::size_t const t)
+    requires(chunked)
+{
+    // the ring's cells in the box (their owners took them); outside it, the ghost layer's stay
+    auto& tile       = tiles_[t]();
+    auto const owned = core_(t);
+    if (auto const cells = tile.shell() * this->box_)
+        damn::core::for_each_point(*cells, [&](auto const& cell) {
+            if (!isIn(damn::core::Point<int, dim>{cell}, owned))
+                tile.clear_chunk(cell);
+        });
 }
 
 template<typename Inner_t>

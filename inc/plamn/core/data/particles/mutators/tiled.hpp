@@ -344,11 +344,30 @@ public:
         requires(chunked);
     void begin_crossers()
         requires(chunked);
-    // after a push recorded each tile's crossers (add_crosser): those keep(cell) stay, in their
-    //  tile if it owns the cell, else appended to the tile that does; the others to
-    //  leave(particle). Returns whether a tile laid itself out again
+    // after a push recorded each tile's crossers (add_crosser): those keep(cell) stay, the others
+    //  to leave(particle): each tile's resettle_tile, then the ring settle. Returns whether a tile
+    //  laid itself out again
     bool resettle(auto const& keep, auto&& leave)
         requires(chunked);
+    // tile t's resettle: the crossers keep(cell) within its chunks' cells stay in its chunks (a
+    //  crosser into a neighbour tile's cell lands in t's ring: a tile's array covers its cells
+    //  and the particle ghost width around them), those kept further out to further(particle),
+    //  the others to leave
+    bool resettle_tile(std::size_t t, auto const& keep, auto&& leave, auto&& further)
+        requires(chunked);
+    // the ring settle, after every tile's resettle_tile: each tile takes the chunks of the cells
+    //  it owns from its neighbours' rings, whole. Three passes, each finished by every tile before
+    //  the next (a tile reads its neighbours' rings): room for them (expect_from_rings), the
+    //  copies (take_from_rings), each tile's ring inside the box emptied (clear_rings)
+    void expect_from_rings(std::size_t t)
+        requires(chunked);
+    void take_from_rings(std::size_t t)
+        requires(chunked);
+    void clear_rings(std::size_t t)
+        requires(chunked);
+    // tile t's own cells: its box, not its array's (which reaches over its neighbours' cells,
+    //  the ring: the particle ghost width around it)
+    MKN_KUL_FN_SIG_RET box_t core_(std::size_t const t) const { return tiles_[t]; }
     // particles whole (their cells known), each into the tile owning its cell
     void append_all(auto const& particles)
         requires(chunked);

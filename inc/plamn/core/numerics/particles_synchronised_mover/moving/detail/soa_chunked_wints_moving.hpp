@@ -116,10 +116,12 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // the post push sync over the level's tiles, on the push's graph (a tile writes only its
-    //  own): each tile's resettle keeps the crossers it owns, the others to its outboxes (domain
-    //  and level ghost leavers apart: their fates differ); then each tile takes from its patch's
-    //  outboxes those it owns; the patch's leavers into its patch ghosts. The fates are
-    //  post_move_sync's (PostMoveSyncCells)
+    //  own), a pass at a time: each tile's resettle keeps the crossers within its chunks (its ring
+    //  too: a crosser into a neighbour tile's cell), the others to its outboxes (domain and level
+    //  ghost apart: their fates differ); the ring settle (the owners take their cells' ring
+    //  chunks whole: room, copies, rings emptied); each tile takes from its patch's outboxes those
+    //  it owns; the patch's leavers into its patch ghosts. The fates are post_move_sync's
+    //  (PostMoveSyncCells)
     template<MoveSpec spec>
     static void sync_level(auto& accessor, auto const& boxings)
     {
@@ -144,21 +146,36 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                 auto& pop = pop_of(view);
                 PostMoveSyncCells const cells{boxings.at(view.patchID())};
                 auto const t = g.tile[b];
-                g.out_domain[b].clear(), g.out_ghost[b].clear();
-                resettle_tile_(
-                    pop.domainParticles(), t, [&](auto const& c) { return cells.owned(c); },
-                    g.out_domain[b]);
-                resettle_tile_(
-                    pop.levelGhostParticles(), t,
-                    [&](auto const& c) { return cells.keep_level_ghost(c); }, g.out_ghost[b]);
+                auto& od     = g.out_domain[b];
+                auto& og     = g.out_ghost[b];
+                od.clear(), og.clear();
+                auto const to_d = [&](auto const& p) { od.push_back(p); };
+                auto const to_g = [&](auto const& p) { og.push_back(p); };
+                pop.domainParticles().resettle_tile(
+                    t, [&](auto const& c) { return cells.owned(c); }, to_d, to_d);
+                pop.levelGhostParticles().resettle_tile(
+                    t, [&](auto const& c) { return cells.keep_level_ghost(c); }, to_g, to_g);
             });
-            g.graph.run([&](std::size_t const b, auto const&) { // each tile's arrivals
+            g.graph.run([&](std::size_t const b, auto const&) { // room for their ring cells
+                auto view = accessor[g.patch[b]];
+                auto& pop = pop_of(view);
+                pop.domainParticles().expect_from_rings(g.tile[b]);
+                pop.levelGhostParticles().expect_from_rings(g.tile[b]);
+            });
+            g.graph.run([&](std::size_t const b, auto const&) { // the ring chunks copied
+                auto view = accessor[g.patch[b]];
+                auto& pop = pop_of(view);
+                pop.domainParticles().take_from_rings(g.tile[b]);
+                pop.levelGhostParticles().take_from_rings(g.tile[b]);
+            });
+            g.graph.run([&](std::size_t const b, auto const&) { // rings emptied, arrivals
                 auto view = accessor[g.patch[b]];
                 auto& pop = pop_of(view);
                 PostMoveSyncCells const cells{boxings.at(view.patchID())};
-                auto& domain  = pop.domainParticles();
-                auto& ghosts  = pop.levelGhostParticles();
-                auto const t  = g.tile[b];
+                auto& domain = pop.domainParticles();
+                auto& ghosts = pop.levelGhostParticles();
+                auto const t = g.tile[b];
+                domain.clear_rings(t), ghosts.clear_rings(t);
                 auto& into_d  = g.in_domain[b];
                 auto& into_g  = g.in_ghost[b];
                 auto const& f = g.first;
@@ -209,20 +226,6 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
 private:
-    // tile t's resettle: keep(cell) and its cell this tile's (in the box: its owner's, outside:
-    //  within its chunks' shell), the others to out
-    static void resettle_tile_(auto& tiles, std::size_t const t, auto const& keep, auto& out)
-    {
-        auto& tile       = tiles()[t]();
-        auto const shell = tile.shell();
-        auto const& box  = tiles.box();
-        auto const here  = [&](auto const& cell) {
-            return isIn(cell, box) ? tiles.tile_of(cell) == t : isIn(cell, shell);
-        };
-        tile.resettle([&](auto const& cell) { return keep(cell) and here(cell); },
-                      [&](auto const& p) { out.push_back(p); });
-    }
-
     // what a push keeps between steps (the thread's): the graph rebuilt without allocating once
     //  grown, the weights' layout kept while the tiling is
     struct Graph
