@@ -16,14 +16,10 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/span.hpp"
-
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>

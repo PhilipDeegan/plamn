@@ -9,15 +9,23 @@
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
-#include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
+namespace damn::core
+{
+template<typename Type, std::size_t dim>
+struct Box;
+} // namespace damn::core
+
 namespace plamn::core
 {
+template<auto layout_mde, auto alloc_mde>
+struct ParticlesExporter;
 
 template<>
 struct ParticlesExporter<LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU>
