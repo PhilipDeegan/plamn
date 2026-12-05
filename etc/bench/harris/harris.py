@@ -179,6 +179,13 @@ def plot_fields(simulator, out, code):
             hier.plot2d(qty=q, filename=str(out / f"{code}_{q}.png"), plot_patches=True)
 
 
+def positive_int(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{value}: at least 1")
+    return value
+
+
 def perf_env():
     """phlop's per scope hardware counters (PHLOP_PERF_LIGHT, PHLOP_PERF_CTX): exact counts per
     scope, no sampling. The codes' perf_light scopes count with them (plamn: mkn.py --scope-flags
@@ -211,10 +218,12 @@ def parent(args):
         cwd = out / code
         cwd.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, **counters)
-        if not args.no_timers:
+        if args.no_timers:  # not inherited either: timing serialises a level's patches
+            env.pop("PHARE_SCOPE_TIMING", None)
+        else:
             env["PHARE_SCOPE_TIMING"] = "1"
-        if args.threads > 1:  # a pool per thread: a patch each
-            env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
+        # a pool per thread (a patch each), set for 1 too: the environment's would win
+        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         mpi = ["mpirun", "-n", str(args.np), "--bind-to", "core"] if args.np > 1 else []
         cmd = mpi + [sys.executable, str(Path(__file__).resolve()), "--child", code]
@@ -285,7 +294,7 @@ def main(argv):
         "--tiling-gpu", default=str(TILING_GPU), help="checkout holding the harris tests"
     )
     p.add_argument(
-        "--threads", type=int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS), a thread each"
+        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS), a thread each"
     )
     p.add_argument(
         "--no-timers",

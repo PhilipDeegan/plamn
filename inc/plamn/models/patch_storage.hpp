@@ -80,8 +80,9 @@ struct PatchStorage
         auto const slice = binding.sets->slice(field, binding.index);
         auto const name  = storage.name();
         auto const qty   = storage.physicalQuantity();
-        std::destroy_at(&storage);
-        std::construct_at(&storage, name, layout, qty,
+        // std::addressof: the grid's operator& gives its field's address
+        std::destroy_at(std::addressof(storage));
+        std::construct_at(std::addressof(storage), name, layout, qty,
                           typename Grid_t::Memory{slice.data, slice.size});
     }
     static void restore(Storage_t& storage, Binding const& binding, Layout_t const&,
