@@ -292,16 +292,13 @@ private:
             fn(u->rhoV), fn(u->B), fn(u->V);
         for (auto& u : states.data)
             fn(u->rhoV), fn(u->B), fn(u->V);
-        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_diss})
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_nonideal})
             fn(*v);
         for (auto* faces : {&fluxes, &butcher, &flux_sum})
             for (auto& f : *faces)
                 fn(f.F_rhoV);
         for (auto& c : ct)
             fn(c.vt);
-        if constexpr (hall)
-            for (auto& h : hall_ct)
-                fn(h.jt);
         for (auto* v : {&external_B, &external_dBdt})
             if (*v)
                 fn(**v);
