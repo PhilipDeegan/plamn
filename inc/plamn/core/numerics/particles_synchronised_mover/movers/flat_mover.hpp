@@ -9,6 +9,7 @@
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
@@ -130,15 +131,24 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::update(
 
     if constexpr (spec.deposit)
     {
-        reset_moments();
         DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::updatePopulations::deposit");
+        // the domain's on the level's work graph where the layout deposits there (it zeroes
+        //  the moments first), the patch ghosts a patch at a time after
+        static constexpr auto dspec = depositor_spec<Particles_t>();
+        if constexpr (deposits_on_graph<dspec>)
+            ParticlesDepositor<dspec, std::remove_reference_t<decltype(accessor)>>{accessor}
+                .template operator()<ParticleType::Domain>()
+                .join();
+        else
+            reset_moments();
         per_patch(accessor, [&](auto& view) {
             auto const& layout = boxings.at(view.patchID()).layout;
             Interpolating_t interp;
             for (auto& pop : std::get<0>(view.args))
             {
-                interp.particleToMesh(pop.domainParticles(), layout, pop.particleDensity(),
-                                      pop.flux());
+                if constexpr (!deposits_on_graph<dspec>)
+                    interp.particleToMesh(pop.domainParticles(), layout, pop.particleDensity(),
+                                          pop.flux());
                 interp.particleToMesh(pop.patchGhostParticles(), layout, pop.particleDensity(),
                                       pop.flux());
             }
