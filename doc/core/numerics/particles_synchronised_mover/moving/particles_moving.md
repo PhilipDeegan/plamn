@@ -1,8 +1,12 @@
 # MultiBoris: the Boris push over every patch of a level
 
 `inc/plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp` pushes the
-particles of every patch of a level, given a model accessor, on top of the per particle Boris
-steps (`inc/plamn/core/numerics/pusher/boris.hpp`). It has two modes:
+particles of every patch of a level, given a model accessor, on top of the Boris steps
+(`inc/plamn/core/numerics/pusher/boris.hpp`). The steps are the equations on values, whatever
+they are: `advance(delta, v, h)` (the cells moved) and `accelerate(v, E, B, coef1)` on a
+particle's doubles or on lanes of particles (`Splat<V>` makes a `V` of a constant). Where the
+values come from and go to, masks and the half push limit are the caller's, around the call: the
+per particle `advance` / `accelerate`, or a layout's push (`boris::avx::Push`). It has two modes:
 
 - **REF**: the particles are pushed in place.
 - **COPY**: copies are pushed and deposited; the particles stay as they were.

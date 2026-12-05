@@ -33,6 +33,16 @@ namespace plamn::core
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md. Same particles in the
 //  same order: the same results. GPU: the flat backend's
 #if defined(MKN_WITH_MKN_AVX)
+// lanes of doubles from a double, for boris.hpp's steps on values
+template<std::size_t L>
+struct boris::Splat<mkn::avx::Type<double, L>>
+{
+    static auto of(double const x)
+    {
+        return mkn::avx::Type<double, L>{mkn::avx::load<double, L>(x)};
+    }
+};
+
 namespace boris::avx
 {
     // the columns of a block's slots: an array's own (SoAChunked: no cells, a slot's cell is its
@@ -204,7 +214,8 @@ namespace boris::avx
             auto const advance = [&](Mk const& m) DAMN_LAMBDA_ALWAYS_INLINE {
                 for (std::size_t k = 0; k < dim; ++k)
                 {
-                    Vd const x = d[k] + h[k] * v[k];
+                    Vd const f = boris::advance(d[k], v[k], h[k]);
+                    Vd const x = f + d[k]; // delta + h v, exactly
                     if (mkn::avx::any(m & mkn::avx::gt(mkn::avx::abs(x), limit))) [[unlikely]]
                     {
                         double xs[L], vs[L], ms[L];
@@ -216,9 +227,7 @@ namespace boris::avx
                                 mkn::kul::throw_exception<boris::MoveTwoCellException>(xs[l],
                                                                                        vs[l]);
                     }
-                    Vd const f = mkn::avx::floor(x);
-                    d[k]       = x - f;
-                    c[k]       = f + c[k];
+                    c[k] = f + c[k];
                 }
             };
 
@@ -308,25 +317,12 @@ namespace boris::avx
                 }
             }
 
-            { // boris::accelerate
-                Vd const k1 = bc(coef1), one = bc(1.), two = bc(2.);
-                Vd const vx1 = v[0] + k1 * E[0], vy1 = v[1] + k1 * E[1], vz1 = v[2] + k1 * E[2];
-                Vd const rx = k1 * B[0], ry = k1 * B[1], rz = k1 * B[2];
-                Vd const rx2 = rx * rx, ry2 = ry * ry, rz2 = rz * rz;
-                Vd const rxry = rx * ry, rxrz = rx * rz, ryrz = ry * rz;
-                Vd const invDet = one / (one + rx2 + ry2 + rz2);
-                Vd const mxx = one + rx2 - ry2 - rz2, mxy = two * (rxry + rz),
-                         mxz = two * (rxrz - ry);
-                Vd const myx = two * (rxry - rz), myy = one + ry2 - rx2 - rz2,
-                         myz = two * (ryrz + rx);
-                Vd const mzx = two * (rxrz + ry), mzy = two * (ryrz - rx),
-                         mzz = one + rz2 - rx2 - ry2;
-                Vd const v0  = (mxx * vx1 + mxy * vy1 + mxz * vz1) * invDet + k1 * E[0];
-                Vd const v1  = (myx * vx1 + myy * vy1 + myz * vz1) * invDet + k1 * E[1];
-                Vd const v2  = (mzx * vx1 + mzy * vy1 + mzz * vz1) * invDet + k1 * E[2];
-                v[0]         = mkn::avx::select(accel, v0, v[0]);
-                v[1]         = mkn::avx::select(accel, v1, v[1]);
-                v[2]         = mkn::avx::select(accel, v2, v[2]);
+            { // the lanes not accelerated keep their velocity
+                std::array<Vd, 3> va{v[0], v[1], v[2]};
+                boris::accelerate(va, std::array<Vd, 3>{E[0], E[1], E[2]},
+                                  std::array<Vd, 3>{B[0], B[1], B[2]}, bc(coef1));
+                for (std::size_t k = 0; k < 3; ++k)
+                    v[k] = mkn::avx::select(accel, va[k], v[k]);
             }
 
             { // second half step: the lanes not accelerated stay
