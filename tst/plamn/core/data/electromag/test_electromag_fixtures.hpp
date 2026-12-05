@@ -67,7 +67,7 @@ auto default_em_init(auto& em, Layout const& patch_layout)
     };
 
     using enum LayoutMode;
-    if constexpr (is_tiled(layout_mde))
+    if constexpr (tiles_fields(layout_mde))
     {
         for (auto& xyz : em.E)
             for (auto& tile : xyz())

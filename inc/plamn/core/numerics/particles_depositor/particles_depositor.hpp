@@ -15,9 +15,14 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include "mkn/kul/span.hpp"
+
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -26,10 +31,12 @@
 
 namespace plamn::core
 {
-// host SoAChunked deposits a level's domain particles as one work graph (not exec.serial)
+// host SoAChunked deposits a level's domain particles as one work graph (not exec.serial): its
+//  patches the boxes, or (SoAChunkedWinTS) their tiles
 template<DepositorSpec spec>
-bool constexpr deposits_on_graph = spec.alloc == damn::AllocatorMode::CPU and !spec.exec.serial
-                                   and spec.layout == LayoutMode::SoAChunked;
+bool constexpr deposits_on_graph
+    = spec.alloc == damn::AllocatorMode::CPU and !spec.exec.serial
+      and (spec.layout == LayoutMode::SoAChunked or spec.layout == LayoutMode::SoAChunkedWinTS);
 
 // a level's patches through Interpolating: a patch at a time on the calling thread, or (the
 //  domain particles, deposits_on_graph) the patches as boxes of a damn::core::WorkGraph weighted
@@ -109,7 +116,13 @@ private:
         std::vector<std::span<double const>> spans;
         std::vector<Ions_t*> ions;
         std::vector<Layout_t> layouts;
-        std::vector<double> seconds;
+        std::vector<std::size_t> patch, tile; // box b's patch, and its tile (tiled particles)
+        std::vector<double> seconds;          // a patch's
+        // tiled particles: the weights nested, a patch's tiles a group sharing its fields. The
+        //  layout kept while the tiling is (between regrids), the weights copied in each deposit
+        std::vector<std::size_t> fanout, layout_fanout, leaves, leaves_now;
+        std::shared_ptr<mkn::kul::NestedSpanLayout<2> const> layout;
+        std::vector<double> nested;
     };
     static Graph& graph_()
     {
@@ -117,30 +130,76 @@ private:
         return graph;
     }
 
+    // box b's domain particles of a population: its patch's array, or that array's tile
+    static auto& box_particles_(auto& pop, std::size_t const tile)
+    {
+        if constexpr (is_tiled(spec.layout))
+            return pop.domainParticles()()[tile]();
+        else
+            return pop.domainParticles();
+    }
+
+    // a box (a patch, or one of its tiles): its chunks' cells weighted by every population's
+    //  particles
+    void add_box_(Graph& g, auto& ions, auto const& layout, std::size_t const patch,
+                  std::size_t const tile)
+    {
+        auto const b = g.boxes.size();
+        if (g.weights.size() <= b)
+            g.weights.resize(b + 1);
+        auto const cells = box_particles_(*ions.begin(), tile).shell();
+        auto& weights    = g.weights[b];
+        weights.assign(cells.size(), 0);
+        for (auto& pop : ions)
+        {
+            auto const& particles = box_particles_(pop, tile);
+            DAMN_ASSERT(particles.sorted() and particles.shell() == cells);
+            auto const* const sizes = particles.sizes_data(); // a chunk a cell, C order
+            for (std::size_t c = 0; c < weights.size(); ++c)
+                weights[c] += static_cast<double>(sizes[c]);
+        }
+        g.boxes.push_back(cells), g.spans.emplace_back(weights);
+        g.ions.push_back(&ions), g.layouts.push_back(layout);
+        g.patch.push_back(patch), g.tile.push_back(tile);
+    }
+
+    // the boxes' weights as a NestedSpanSet: a patch a group, its tiles the leaves
+    static mkn::kul::NestedSpanSet<double const, 2> nested_weights_(Graph& g)
+    {
+        g.leaves_now.resize(g.spans.size());
+        for (std::size_t b = 0; b < g.spans.size(); ++b)
+            g.leaves_now[b] = g.spans[b].size();
+        if (!g.layout or g.fanout != g.layout_fanout or g.leaves_now != g.leaves)
+        {
+            g.layout_fanout = g.fanout, g.leaves = g.leaves_now;
+            g.layout = std::make_shared<mkn::kul::NestedSpanLayout<2> const>(
+                std::array<std::vector<std::size_t>, 1>{g.fanout}, g.leaves);
+        }
+        g.nested.resize(g.layout->size());
+        for (std::size_t b = 0; b < g.spans.size(); ++b)
+            std::ranges::copy(g.spans[b], g.nested.begin() + g.layout->offset(1, b));
+        return {g.nested.data(), g.layout};
+    }
+
     ParticlesDepositor& on_graph_()
     {
         auto& g       = graph_();
         auto const np = accessor.size();
         g.boxes.clear(), g.spans.clear(), g.ions.clear(), g.layouts.clear();
-        if (g.weights.size() < np)
-            g.weights.resize(np);
+        g.patch.clear(), g.tile.clear(), g.fanout.clear();
         for (std::size_t i = 0; i < np; ++i)
         {
-            auto view        = accessor[i];
-            auto& ions       = std::get<0>(view.args);
-            auto const cells = ions.begin()->domainParticles().shell();
-            auto& weights    = g.weights[i];
-            weights.assign(cells.size(), 0);
-            for (auto const& pop : ions)
+            auto view  = accessor[i];
+            auto& ions = std::get<0>(view.args);
+            if constexpr (is_tiled(spec.layout))
             {
-                auto const& particles = pop.domainParticles();
-                DAMN_ASSERT(particles.sorted() and particles.shell() == cells);
-                auto const* const sizes = particles.sizes_data(); // a chunk a cell, C order
-                for (std::size_t c = 0; c < weights.size(); ++c)
-                    weights[c] += static_cast<double>(sizes[c]);
+                auto const tiles = ions.begin()->domainParticles()().size();
+                for (std::size_t t = 0; t < tiles; ++t)
+                    add_box_(g, ions, view.layout, i, t);
+                g.fanout.push_back(tiles);
             }
-            g.boxes.push_back(cells), g.spans.emplace_back(weights);
-            g.ions.push_back(&ions), g.layouts.push_back(view.layout);
+            else
+                add_box_(g, ions, view.layout, i, 0);
         }
         g.seconds.assign(np, 0);
 
@@ -148,14 +207,18 @@ private:
         //  and two after
         auto constexpr extent = interp_order == 1 ? damn::core::Extent::stencil(0, 1)
                                                   : damn::core::Extent::stencil(1, 2);
-        g.graph.build(g.boxes, g.spans, damn::core::WorkGraphSetup{.extent = extent});
+        damn::core::WorkGraphSetup const setup{.extent = extent};
+        if constexpr (is_tiled(spec.layout))
+            g.graph.build(g.boxes, nested_weights_(g), setup);
+        else
+            g.graph.build(g.boxes, g.spans, setup);
         g.graph.run([&](std::size_t const b, auto const& cells) {
             auto const t0 = std::chrono::steady_clock::now();
             Interpolating_t interpolate;
             for (auto& pop : *g.ions[b])
-                interpolate.particleToMesh_cells(pop.domainParticles(), g.layouts[b],
+                interpolate.particleToMesh_cells(box_particles_(pop, g.tile[b]), g.layouts[b],
                                                  pop.particleDensity(), pop.flux(), cells, 1.);
-            std::atomic_ref{g.seconds[b]}.fetch_add(
+            std::atomic_ref{g.seconds[g.patch[b]]}.fetch_add(
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
                 std::memory_order_relaxed);
         });
