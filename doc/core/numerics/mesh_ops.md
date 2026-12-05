@@ -52,6 +52,15 @@ The planned sinks are sized from the spec (its entries and their centerings' foo
 for a fixed four fields. At order 1 a primal direction's footprint from one cell is its 2 nodes, a
 dual direction's 3 (which 2 depends on `delta < .5`): the union a cell's particles reach.
 
+## The field sink's walk
+
+A walk goes line by line along the last direction (`line_of`). At order 1 with the plain field
+sink on an x86 host with FMA (`PLAMN_MESH_PAIR_FMA`), a line's two nodes are contiguous in every
+field, and each field's pair takes one packed fma: lane by lane the same operation as node by node
+(below). Inlined, the order 1 weights stay in registers as two different expressions (`1 - pos`,
+`pos`), so the compiler does not pair the nodes by itself. Elsewhere (atomics, the device, other
+orders) node by node.
+
 ## Floating point
 
 Rounding is the code's, not the compiler's: with FMA contraction (g++'s C++ default, with
