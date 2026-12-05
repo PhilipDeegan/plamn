@@ -14,8 +14,10 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/memory/allocators.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <format>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -135,6 +137,34 @@ namespace field_transform
                                                    [&](auto const& ijk) { k(item, c, ijk); });
         });
     }
+    // run, each item's seconds added to seconds[slot_of[i]] (the decomposition log's busy time):
+    //  on the host item by item; one device launch has no time per item, it only runs
+    template<auto alloc, typename T>
+    void run_timed(T const& t, auto& items, std::span<std::size_t const> const slot_of,
+                   std::span<double> const seconds)
+        requires(!on_device_v<alloc>)
+    {
+        for (std::size_t i = 0; i < items.size(); ++i)
+        {
+            auto const t0 = std::chrono::steady_clock::now();
+            t.kernel([&](auto const k) {
+                auto& item = items[i];
+                for (std::size_t c = 0; c < item.boxes.size(); ++c)
+                    damn::core::for_each_point(item.boxes[c],
+                                               [&](auto const& ijk) { k(item, c, ijk); });
+            });
+            seconds[slot_of[i]]
+                += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        }
+    }
+    template<auto alloc, typename T>
+    void run_timed(T const& t, auto& items, std::span<std::size_t const> const,
+                   std::span<double> const)
+        requires(on_device_v<alloc>)
+    {
+        run<alloc>(t, items);
+    }
+
     // t over one patch: its every region, the first field deciding the regions
     template<typename T, typename Layout, typename F0, typename... F>
     void on_patch(T const& t, Layout const& layout, F0&& f0, F&&... fields)

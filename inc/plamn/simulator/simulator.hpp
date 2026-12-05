@@ -1022,8 +1022,10 @@ private:
         void per_patch(auto&& fn) { self.per_patch_(ln, fn); }
         // fn touching only its patch, never python: on damn's pools (per_patch_threaded_)
         void per_patch_threaded(auto&& fn) { self.per_patch_threaded_(ln, fn); }
-        // work done over the level at once: seconds[i] patch i's (the decomposition log's)
+        // work done over the level at once: seconds[i] patch i's (the decomposition log's), if
+        //  timing
         void busy(std::span<double const> const seconds) { self.busy_(ln, seconds); }
+        MKN_KUL_FN_SIG_RET bool timing() const { return self.decomposition_.timing; }
         void copy(auto const how, std::string const& key) { self.copy_(ln, how, key); }
         void copy(auto const how, amr::ParticleRoute auto const& copies)
         {

@@ -14,10 +14,12 @@
 #include "mkn/kul/span.hpp"
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -40,6 +42,28 @@ struct Vector
 
 namespace detail
 {
+    // a level with the decomposition log's busy time (the hybrid's): whether it is timing, and
+    //  seconds[i] its patch i's work; others (MHD) none
+    template<typename Level>
+    concept busy_timed = requires(Level& level, std::span<double const> const seconds) {
+        { level.timing() } -> std::convertible_to<bool>;
+        level.busy(seconds);
+    };
+    bool timing(busy_timed auto& level)
+    {
+        return level.timing();
+    }
+    bool timing(auto&)
+    {
+        return false;
+    }
+    void report_busy(busy_timed auto& level, std::span<double const> const seconds)
+    {
+        if (!seconds.empty())
+            level.busy(seconds);
+    }
+    void report_busy(auto&, std::span<double const> const) {}
+
     template<typename Sets>
     using View_t = core::basic::Field<core::FieldOpts<typename Sets::Scalar_t, double>{
         Sets::dimension, Sets::alloc_mode}>;
@@ -109,13 +133,16 @@ namespace detail
 //  its item's order; layout_of(slot): the patch at slot's layout, null for a slot that is not the
 //  level's patch. Device memory: one launch for the level; host memory: the items in turn
 template<typename T, typename Sets>
-void on_sets(T const& t, Sets& sets, auto&& layout_of, auto const&... operands)
+void on_sets(T const& t, Sets& sets, auto&& layout_of, std::span<double> const slot_seconds,
+             auto const&... operands)
 {
     auto const fields = std::make_tuple(detail::resolve(sets, operands)...);
     using Layout_t    = std::remove_cvref_t<decltype(*layout_of(std::size_t{0}))>;
     using Item_t = detail::item_t<T, Sets, Layout_t, decltype(detail::resolve(sets, operands))...>;
     auto& items  = core::field_transform::item_list<Sets::alloc_mode, Item_t>();
     items.clear();
+    thread_local std::vector<std::size_t> slot_of; // each item's slot, timed
+    slot_of.clear();
     for (std::size_t slot = 0; slot < sets.slots(); ++slot)
     {
         auto const* const patch_layout = layout_of(slot);
@@ -130,9 +157,13 @@ void on_sets(T const& t, Sets& sets, auto&& layout_of, auto const&... operands)
                     items.push_back(t.item(layout, detail::view(sets, f, slot, i, layout)...));
                 },
                 fields);
+            slot_of.push_back(slot);
         }
     }
-    core::field_transform::run<Sets::alloc_mode>(t, items);
+    if (slot_seconds.empty())
+        core::field_transform::run<Sets::alloc_mode>(t, items);
+    else
+        core::field_transform::run_timed<Sets::alloc_mode>(t, items, slot_of, slot_seconds);
 }
 
 namespace detail
@@ -172,27 +203,49 @@ template<typename Patch, typename T>
 void on_level(T const& t, auto& level, auto&& fields_of)
 {
     using Sets_t   = Patch::Sets_t;
-    using Layouts  = std::vector<typename Patch::Layout_t const*>; // by slot
     using Operands = detail::operands<decltype(fields_of(std::declval<Patch&>()))>::type;
-    std::vector<std::pair<Sets_t*, Layouts>> by_sets;
+    // per sets: by slot, its patch's layout and its index in the level
+    struct Slots
+    {
+        Sets_t* sets;
+        std::vector<typename Patch::Layout_t const*> layouts;
+        std::vector<std::size_t> patch;
+    };
+    std::vector<Slots> by_sets;
     std::optional<Operands> operands;
+    std::size_t n_patches = 0;
     level.per_patch([&](auto& patch) {
         if (!operands)
             operands.emplace(std::apply(
                 [&](auto&&... view) { return Operands{detail::operand(patch, view)...}; },
                 fields_of(patch)));
         auto* const sets = patch.binding_.sets.get();
-        auto it          = std::ranges::find(by_sets, sets, &std::pair<Sets_t*, Layouts>::first);
+        auto it          = std::ranges::find(by_sets, sets, &Slots::sets);
         if (it == by_sets.end())
-            it = by_sets.insert(by_sets.end(), {sets, Layouts(sets->slots(), nullptr)});
-        it->second[patch.binding_.index] = &patch.layout;
+            it = by_sets.insert(by_sets.end(),
+                                {sets, decltype(Slots::layouts)(sets->slots(), nullptr),
+                                 std::vector<std::size_t>(sets->slots(), 0)});
+        it->layouts[patch.binding_.index] = &patch.layout;
+        it->patch[patch.binding_.index]   = n_patches++;
     });
-    for (auto& [sets, layouts] : by_sets)
+    // the decomposition log's busy time, a level timing it: each patch's share of the items
+    thread_local std::vector<double> busy, slot_seconds;
+    busy.assign(detail::timing(level) ? n_patches : 0, 0.);
+    for (auto const& by : by_sets)
+    {
+        slot_seconds.assign(busy.empty() ? 0 : by.sets->slots(), 0.);
         std::apply(
             [&](auto const&... op) {
-                on_sets(t, *sets, [&](std::size_t const slot) { return layouts[slot]; }, op...);
+                on_sets(
+                    t, *by.sets, [&](std::size_t const slot) { return by.layouts[slot]; },
+                    std::span<double>{slot_seconds}, op...);
             },
             *operands);
+        for (std::size_t slot = 0; slot < slot_seconds.size(); ++slot)
+            if (by.layouts[slot])
+                busy[by.patch[slot]] += slot_seconds[slot];
+    }
+    detail::report_busy(level, busy);
 }
 
 // fn(patch, region) once per sets object of the level: patch, one of its (for the views' names,
