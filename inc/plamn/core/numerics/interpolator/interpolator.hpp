@@ -159,7 +159,7 @@ DAMN_ALWAYS_INLINE auto Interpolator<dim, interpOrder, atomic_ops>::m2p(auto con
 }
 
 template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
+DAMN_ALWAYS_INLINE void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
     auto const& particle, auto& particleDensity, auto& flux, damn::core::Box<int, dim> const amrBox,
     double coef) DAMN_ALL
 {
@@ -171,10 +171,9 @@ void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
 
 template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
 template<typename Layout>
-void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(auto const& particle,
-                                                                auto& particleDensity, auto& flux,
-                                                                Layout const& layout,
-                                                                double coef) DAMN_ALL
+DAMN_ALWAYS_INLINE void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
+    auto const& particle, auto& particleDensity, auto& flux, Layout const& layout,
+    double coef) DAMN_ALL
 {
     particleToMesh(particle, particleDensity, flux,
                    damn::core::grow(layout.cells, Layout::options.field_ghost_width), coef);
