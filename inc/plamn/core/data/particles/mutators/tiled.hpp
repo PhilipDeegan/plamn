@@ -367,6 +367,14 @@ public:
         requires(chunked);
     void clear_rings(std::size_t t)
         requires(chunked);
+    // a regrid's last transfer from src (an old patch's tile set, read no more): each tile here
+    //  still empty takes the old tile sharing the most of its cells in box, its array's storage
+    //  and particles (swapped in, reboxed onto this tile's: rebox); the particles of box beyond
+    //  each reused array, and the tiles not reused, appended to the tiles owning their cells;
+    //  those in a tile's ring settled to their owners. Particles out of box dropped (src's earlier
+    //  transfers took them)
+    void adopt(TileSetVector& src, box_t const& box)
+        requires(chunked);
     // tile t's own cells: its box, not its array's (which reaches over its neighbours' cells,
     //  the ring: the particle ghost width around it)
     MKN_KUL_FN_SIG_RET box_t core_(std::size_t const t) const { return tiles_[t]; }

@@ -346,6 +346,11 @@ public:
         self().write_slot_(claim_(Chunks<dim>::flat(shell(), cell)), particle);
     }
 
+    // the chunks moved onto box (a tile's new one, a regrid reusing an old tile's array): those
+    //  of the cells in both shells kept where they are (the common cells keep their order: no
+    //  particle moves), new cells' chunks empty, the particles of cells only in the old shell to
+    //  out(particle), their slots gaps
+    void rebox(box_t const& box, auto&& out);
     // the particles in cell's chunk (0: outside the shell)
     MKN_KUL_FN_SIG_RET std::size_t chunk_size(auto const& cell) const;
     // that's chunk of cell (another array of this type: a neighbour tile's, its ring holding the
@@ -751,6 +756,59 @@ bool ChunkedOps<Derived, dim, alloc_mode>::resettle(auto const& keep, auto&& lea
     return laid_out;
 }
 
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::rebox(box_t const& box, auto&& out)
+{
+    DAMN_ASSERT(self().sorted());
+    auto& s              = self();
+    auto const old_shell = shell();
+    auto const new_shell = damn::core::grow(box, 1);
+    // the old shell's cells outside the new one: their particles out, their slots gaps
+    for (std::size_t c = 0; c < old_shell.size(); ++c)
+        if (auto const cell = cell_of_(c);
+            s.sizes_[c] > 0 and !isIn(damn::core::Point<int, dim>{cell}, new_shell))
+        {
+            auto const at = static_cast<std::size_t>(s.starts_[c]);
+            auto const n  = static_cast<std::size_t>(s.sizes_[c]);
+            for (std::size_t i = at; i < at + n; ++i)
+            {
+                if constexpr (Derived::cells_in_slots)
+                    out(s.copy(i));
+                else
+                    out(s.copy(i, cell));
+                s.set_weight_(i, 0);
+            }
+            s.total_size_ -= n;
+        }
+    // the new chunks, in the new shell's order: a common cell's where it is, a new one empty at
+    //  the end of the chunk before it
+    static thread_local std::vector<chunk_offset_t> starts, sizes;
+    starts.assign(new_shell.size(), 0), sizes.assign(new_shell.size(), 0);
+    chunk_offset_t end = 0;
+    std::size_t k      = 0;
+    damn::core::for_each_point(new_shell, [&](auto const& cell) {
+        if (isIn(damn::core::Point<int, dim>{cell}, old_shell))
+        {
+            auto const c = Chunks<dim>::flat(old_shell, cell);
+            starts[k] = s.starts_[c], sizes[k] = s.sizes_[c];
+            end = starts[k] + sizes[k];
+        }
+        else
+            starts[k] = end;
+        ++k;
+    });
+    s.box_ = box;
+    s.starts_.resize(starts.size(), /*copy=*/false);
+    s.sizes_.resize(sizes.size(), /*copy=*/false);
+    std::copy(starts.begin(), starts.end(), s.starts_.data());
+    std::copy(sizes.begin(), sizes.end(), s.sizes_.data());
+    // the per cell scratch of the old shell: the next reservation sizes its own
+    s.arrivals_.resize(0), s.head_room_.resize(0), s.tail_room_.resize(0);
+    s.regions_.resize(0); // the device layout's
+    s.crossers_.clear();
+    s.crossers_valid_ = false;
+}
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
 std::size_t ChunkedOps<Derived, dim, alloc_mode>::chunk_size(auto const& cell) const

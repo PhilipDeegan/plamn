@@ -13,9 +13,12 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <tuple>
 #include <type_traits>
+#include <vector>
 
 namespace plamn::core
 {
@@ -125,6 +128,56 @@ TEST(SoAChunkedWinTS, crossersReachTheirNewTileOrLeave)
             EXPECT_EQ(inner.copy(b, cell).weight(), id_of(from));
         });
     }
+}
+
+// a regrid's last transfer from an old patch (adopt): the new patch's tiles reuse the old tiles'
+//  arrays where they share cells, every particle of the shared box arrives once in the tile
+//  owning its cell, those out of it are dropped
+TEST(SoAChunkedWinTS, adoptReusesOldTilesAndPlacesEveryParticle)
+{
+    auto constexpr static dim  = std::size_t{2};
+    auto constexpr static opts = SimOpts{.dimension = dim, .layout_mode = LayoutMode::SoAChunked};
+    using Layout_t             = PLAMN_Types<opts>::Hybrid::Layout_t;
+    using Tiled_t              = Particles<ParticlesOptions{dim, LayoutMode::SoAChunkedWinTS}>;
+    using Box_t                = damn::core::Box<int, dim>;
+
+    Box_t const old_box{{0, 0}, {19, 19}}, new_box{{5, 0}, {24, 19}};
+    auto const shared = *(old_box * new_box);
+    // a particle a cell, its weight its id (1 + its cell's flat index in old_box: never 0, a gap)
+    auto const id = [&](auto const& cell) { return 1. + cell[0] * 20 + cell[1]; };
+
+    auto old = make_particles<Tiled_t>(*TestLayout<Layout_t>{old_box});
+    damn::core::for_each_point(old_box, [&](auto const& cell) {
+        Particle<dim> p;
+        p.weight() = id(cell);
+        for (std::size_t d = 0; d < dim; ++d)
+            p.iCell()[d] = cell[d], p.delta()[d] = .5;
+        old.push_back(p);
+    });
+    old.sort();
+    std::vector<double const*> old_storage;
+    for (auto& tile : old())
+        old_storage.push_back(std::get<0>(tile().as_tuple()).data());
+
+    auto fresh = make_particles<Tiled_t>(*TestLayout<Layout_t>{new_box});
+    fresh.adopt(old, shared);
+
+    EXPECT_EQ(fresh.size(), shared.size());
+    std::size_t seen = 0, reused = 0;
+    for (auto& tile : fresh())
+    {
+        auto& inner = tile();
+        ASSERT_TRUE(inner.sorted());
+        reused += std::ranges::count(old_storage, std::get<0>(inner.as_tuple()).data());
+        damn::core::for_each_point(*tile, [&](auto const& cell) {
+            auto const [b, size] = inner.cell_range(cell);
+            EXPECT_EQ(size, isIn(damn::core::Point<int, dim>{cell}, shared) ? 1u : 0u);
+            for (std::size_t i = b; i < b + size; ++i, ++seen)
+                EXPECT_EQ(inner.copy(i, cell).weight(), id(cell));
+        });
+    }
+    EXPECT_EQ(seen, shared.size()); // each once, in its own tile (its core)
+    EXPECT_GT(reused, 0u);          // an old tile's array reused
 }
 
 } // namespace plamn::core

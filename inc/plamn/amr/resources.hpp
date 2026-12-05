@@ -545,6 +545,18 @@ std::vector<typename Particles::value_type> read_items(ParticleResource<Particle
     return out;
 }
 
+// a regrid's last transfer from src (damn's cell_items::adopt_from, unshifted): tiles of chunked
+//  arrays reuse src's (TileSetVector::adopt)
+template<typename Particles, std::uint32_t gw>
+    requires(Particles::layout_mode == core::LayoutMode::SoAChunkedWinTS)
+void adopt_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Particles, gw>& src,
+                      damn::core::Box<int, Particles::dimension> const& box,
+                      [[maybe_unused]] damn::core::Point<int, Particles::dimension> const& shift)
+{
+    DAMN_ASSERT((shift == damn::core::Point<int, Particles::dimension>{}));
+    dst.particles->adopt(*src.particles, box);
+}
+
 // after a copy or a regrid appended to it: a chunked array's offsets rebuilt, once
 template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))

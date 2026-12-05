@@ -520,6 +520,62 @@ bool TileSetVector<Inner_t>::resettle_tile(std::size_t const t, auto const& keep
 }
 
 template<typename Inner_t>
+void TileSetVector<Inner_t>::adopt(TileSetVector& src, box_t const& box)
+    requires(chunked)
+{
+    DAMN_LOG_SCOPE(3, "TileSetVector::adopt");
+    auto const shared = [&](box_t const& a, box_t const& b) -> std::size_t {
+        if (auto const ab = a * b)
+            if (auto const in = *ab * box)
+                return in->size();
+        return 0;
+    };
+    // per tile here, the particles of box arriving from beyond its array (the thread's scratch)
+    static thread_local std::vector<std::vector<Particle_t>> into;
+    into.resize(tiles_.size());
+    for (auto& arrivals : into)
+        arrivals.clear();
+    auto const route = [&](auto const& p) {
+        if (isIn(damn::core::Point<int, dim>{p.iCell()}, box))
+            into[this->tile_of(p.iCell())].push_back(p);
+    };
+    std::vector<bool> reused(src.tiles_.size(), false);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+    {
+        if (tiles_[t]().size() > 0)
+            continue; // particles from another old patch already: appended to, not replaced
+        std::size_t best = src.tiles_.size(), most = 0;
+        for (std::size_t o = 0; o < src.tiles_.size(); ++o)
+            if (auto const n = shared(core_(t), src.core_(o)); !reused[o] and n > most)
+                best = o, most = n;
+        if (best == src.tiles_.size())
+            continue;
+        reused[best]    = true;
+        auto& tile      = tiles_[t]();
+        auto const mine = tile.box(); // this tile's array's, swapped away below
+        std::swap(tile, src.tiles_[best]());
+        tile.rebox(mine, route);
+        // its cells out of box: other old patches' (their transfers bring them)
+        damn::core::for_each_point(tile.shell(), [&](auto const& cell) {
+            if (!isIn(damn::core::Point<int, dim>{cell}, box))
+                tile.clear_chunk(cell);
+        });
+    }
+    for (std::size_t o = 0; o < src.tiles_.size(); ++o)
+        if (!reused[o] and src.tiles_[o]().size() > 0)
+            src.tiles_[o]().for_each_particle(route);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        tiles_[t]().append_all(into[t]);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        expect_from_rings(t);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        take_from_rings(t);
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        clear_rings(t);
+    on_appended();
+}
+
+template<typename Inner_t>
 void TileSetVector<Inner_t>::expect_from_rings(std::size_t const t)
     requires(chunked)
 {
