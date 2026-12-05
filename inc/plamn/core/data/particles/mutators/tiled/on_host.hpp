@@ -484,15 +484,22 @@ bool TileSetVector<Inner_t>::resettle(auto const& keep, auto&& leave)
     bool laid_out = false;
     for (auto& tile : tiles_)
     {
-        auto const idx = tile.idx();
-        laid_out = tile().resettle(
-                       [&](auto const& cell) { return keep(cell) and this->tile_of(cell) == idx; },
-                       [&](auto const& p) {
-                           if (keep(p.iCell()))
-                               into[this->tile_of(p.iCell())].push_back(p);
-                           else
-                               leave(p);
-                       })
+        auto const idx   = tile.idx();
+        auto const shell = tile().shell();
+        // a cell of the box: its owner's. Outside it (the ghost layer: current level ghosts,
+        //  replaced at the coarser step's end, never deposited) any tile whose chunks reach it
+        auto const here = [&](auto const& cell) {
+            if (isIn(cell, this->box_))
+                return this->tile_of(cell) == idx;
+            return isIn(cell, shell);
+        };
+        laid_out = tile().resettle([&](auto const& cell) { return keep(cell) and here(cell); },
+                                   [&](auto const& p) {
+                                       if (keep(p.iCell()))
+                                           into[this->tile_of(p.iCell())].push_back(p);
+                                       else
+                                           leave(p);
+                                   })
                    or laid_out;
     }
     for (std::size_t i = 0; i < tiles_.size(); ++i)
