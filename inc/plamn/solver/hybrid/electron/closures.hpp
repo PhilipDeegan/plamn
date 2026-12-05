@@ -41,6 +41,7 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -86,6 +87,12 @@ namespace polytropic
         std::array<double, dim> inv_dx;
         std::array<Box, 1> boxes;
     };
+    template<typename F, typename Box, std::size_t dim>
+    Item(F, F, F, F, F, std::array<F, 3>, std::array<double, dim>, std::array<Box, 1>)
+        -> Item<F, Box, dim>;
+
+    // an Item of fields (Ne, Pe, s_old, s, tmp) and Ve's components over box
+    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields);
 
     // kernel(item, point) as a field transformer (models/level_transform.hpp): over a tile's
     //  domain, or (ghosts) all its nodes
@@ -98,17 +105,9 @@ namespace polytropic
         auto item(auto const& layout, auto const& Ne, auto const& Pe, auto const& s_old,
                   auto const& s, auto const& tmp, auto const& Ve) const
         {
-            auto constexpr dim = std::decay_t<decltype(layout)>::dimension;
-            auto const box     = ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe);
-            return Item<std::decay_t<decltype(Ne)>, std::decay_t<decltype(box)>, dim>{
-                Ne,
-                Pe,
-                s_old,
-                s,
-                tmp,
-                {Ve(core::Component::X), Ve(core::Component::Y), Ve(core::Component::Z)},
-                core::inverse_mesh_size(layout),
-                {box}};
+            return make_item(Ve, core::inverse_mesh_size(layout),
+                             ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe), Ne, Pe, s_old,
+                             s, tmp);
         }
 
         void kernel(auto&& run) const
@@ -116,6 +115,14 @@ namespace polytropic
             run([k = k] DAMN_ALL(auto& it, auto const, auto const& p) { k(it, p); });
         }
     };
+
+    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
+    {
+        using core::Component;
+        return Item{std::forward<decltype(fields)>(fields)...,
+                    std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
+                    std::array{box}};
+    }
 
     // kernel(item, point) at every point of every tile of the level, over the domains (or, with
     //  ghosts, every node), from the level's sets

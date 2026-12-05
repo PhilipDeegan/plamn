@@ -13,6 +13,7 @@
 #include <array>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace plamn::core
 {
@@ -27,6 +28,12 @@ struct VelocityItem
     VecField_t F, Ve;
     std::array<Box_t, 3> boxes;
 };
+template<typename Field_t, typename VecFieldJ_t, typename VecField_t, typename Box_t>
+VelocityItem(Field_t, VecFieldJ_t, VecField_t, VecField_t, std::array<Box_t, 3>)
+    -> VelocityItem<Field_t, VecFieldJ_t, VecField_t, Box_t>;
+
+// a VelocityItem of views (Ne, J, F, Ve) over box, each component's
+auto make_velocity_item(auto const& box, auto&&... views);
 
 // Ve = (sum_s q_s F_s - J) / Ne, Ne the total ion charge density, on Ne's domain box: a field
 //  transformer (core/numerics/field_transform.hpp; a level's: models/level_transform.hpp). The
@@ -36,10 +43,7 @@ struct ElectronVelocityTransformer
     static auto item(auto const& layout, auto const& Ne, auto const& J, auto const& F,
                      auto const& Ve)
     {
-        auto const box = domain_box(layout, Ne);
-        return VelocityItem<std::decay_t<decltype(Ne)>, std::decay_t<decltype(J)>,
-                            std::decay_t<decltype(Ve)>, std::decay_t<decltype(box)>>{
-            Ne, J, F, Ve, {box, box, box}};
+        return make_velocity_item(domain_box(layout, Ne), Ne, J, F, Ve);
     }
 
     static void kernel(auto&& run)
@@ -61,6 +65,11 @@ struct ElectronVelocityTransformer
         });
     }
 };
+
+auto make_velocity_item(auto const& box, auto&&... views)
+{
+    return VelocityItem{std::forward<decltype(views)>(views)..., std::array{box, box, box}};
+}
 
 template<typename Ions>
 class StandardHybridElectronFluxComputer
