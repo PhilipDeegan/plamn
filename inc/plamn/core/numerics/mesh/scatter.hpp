@@ -19,6 +19,15 @@
 #include <type_traits>
 #include <utility>
 
+// order 1's last direction pair in one packed fma per field (x86 host with FMA): line_of
+#if defined(__FMA__) and (defined(__x86_64__) or defined(__i386__)) and not defined(__CUDA_ARCH__) \
+    and not defined(__HIP_DEVICE_COMPILE__)
+#define PLAMN_MESH_PAIR_FMA 1
+#include <immintrin.h>
+#else
+#define PLAMN_MESH_PAIR_FMA 0
+#endif
+
 namespace plamn::core::mesh
 {
 // node += a * b on a field: plain, fused (one rounding rule: utilities/fixed_fma.hpp); atomic, the
@@ -52,6 +61,9 @@ void scatter(Spec_t const& spec, auto const& stencil, auto const& particle, doub
 
 namespace plamn::core::mesh::detail
 {
+// line_of's packed pair: PLAMN_MESH_PAIR_FMA
+inline constexpr bool pair_fma = PLAMN_MESH_PAIR_FMA == 1;
+
 template<auto c, std::size_t n>
 concept dims = c.size() == n;
 
@@ -136,6 +148,19 @@ void nodes_of(K const k, J const j, auto const& f, auto const& stencil, double c
               std::array<std::size_t, 2> const st, T* __restrict... nodes)
     requires(dims<c, 3>)
 DAMN_ALL;
+
+// one line of a walk, along the last direction from node at: node by node, or (order 1, a plain
+//  field sink, PLAMN_MESH_PAIR_FMA) both nodes of each field in one packed fma, lane by lane the
+//  node's own (the weights are not loaded as a pair once inlined: the compiler leaves the nodes
+//  scalar)
+template<typename Sink, typename Entries, typename K, typename J, std::size_t n, typename... T>
+void line_of(K const k, J const j, auto const& f, std::size_t const at, double const base,
+             std::array<double, n> const& weights, T* __restrict... nodes) DAMN_ALL;
+template<typename Sink, typename Entries, typename K, typename J, typename... T>
+void line_of(K const k, J const j, auto const& f, std::size_t const at, double const base,
+             std::array<double, 2> const& weights, T* __restrict... nodes)
+    requires(pair_fma
+             and std::is_same_v<Sink, FieldSink<false>> and (std::is_same_v<T, double> and ...));
 
 // the fields of a walk are distinct: they are written through restrict pointers
 template<std::size_t n>
@@ -322,11 +347,7 @@ DAMN_ALL
     MKN_KUL_UNROLL_LOOP(8)
     for (std::size_t ix = 0; ix < xw.size(); ++ix)
     {
-        auto const line = ix * st[0];
-        auto const x    = base * xw[ix];
-        MKN_KUL_UNROLL_LOOP(8)
-        for (std::size_t iy = 0; iy < yw.size(); ++iy)
-            write<Sink, Entries>(k, j, f, line + iy, x, yw[iy], nodes...);
+        line_of<Sink, Entries>(k, j, f, ix * st[0], base * xw[ix], yw, nodes...);
     }
 }
 template<typename Sink, typename Entries, auto c, typename K, typename J, typename... T>
@@ -346,13 +367,59 @@ DAMN_ALL
         MKN_KUL_UNROLL_LOOP(8)
         for (std::size_t iy = 0; iy < yw.size(); ++iy)
         {
-            auto const line = ix * st[0] + iy * st[1];
-            auto const xy   = x * yw[iy];
-            MKN_KUL_UNROLL_LOOP(8)
-            for (std::size_t iz = 0; iz < zw.size(); ++iz)
-                write<Sink, Entries>(k, j, f, line + iz, xy, zw[iz], nodes...);
+            line_of<Sink, Entries>(k, j, f, ix * st[0] + iy * st[1], x * yw[iy], zw, nodes...);
         }
     }
+}
+
+template<typename Sink, typename Entries, typename K, typename J, std::size_t n, typename... T>
+DAMN_ALWAYS_INLINE void line_of(K const k, J const j, auto const& f, std::size_t const at,
+                                double const base, std::array<double, n> const& weights,
+                                T* __restrict... nodes) DAMN_ALL
+{
+    MKN_KUL_UNROLL_LOOP(8)
+    for (std::size_t i = 0; i < n; ++i)
+        write<Sink, Entries>(k, j, f, at + i, base, weights[i], nodes...);
+}
+
+#if PLAMN_MESH_PAIR_FMA
+// a pair of nodes: node = fma(w, last, node), or fma(w last, factor, node) (node_add's, per lane)
+template<bool has_factor>
+DAMN_ALWAYS_INLINE void pair_add(double* const node, double const factor, __m128d const w,
+                                 __m128d const last)
+    requires(has_factor)
+{
+    _mm_storeu_pd(node, _mm_fmadd_pd(_mm_mul_pd(w, last), _mm_set1_pd(factor), _mm_loadu_pd(node)));
+}
+template<bool has_factor>
+DAMN_ALWAYS_INLINE void pair_add(double* const node, double const, __m128d const w,
+                                 __m128d const last)
+    requires(not has_factor)
+{
+    _mm_storeu_pd(node, _mm_fmadd_pd(w, last, _mm_loadu_pd(node)));
+}
+template<typename Entries, std::size_t... K, std::size_t... J, typename... T>
+DAMN_ALWAYS_INLINE void pair_write(std::index_sequence<K...>, std::index_sequence<J...>,
+                                   auto const& factors, std::size_t const at, double const w,
+                                   std::array<double, 2> const& last, T* __restrict... nodes)
+{
+    auto const w2    = _mm_set1_pd(w);
+    auto const last2 = _mm_loadu_pd(last.data());
+    (pair_add<std::tuple_element_t<K, Entries>::has_factor>(nodes + at, factors[J], w2, last2),
+     ...);
+}
+#endif
+
+template<typename Sink, typename Entries, typename K, typename J, typename... T>
+DAMN_ALWAYS_INLINE void line_of(K const k, J const j, auto const& f, std::size_t const at,
+                                double const base, std::array<double, 2> const& weights,
+                                T* __restrict... nodes)
+    requires(pair_fma
+             and std::is_same_v<Sink, FieldSink<false>> and (std::is_same_v<T, double> and ...))
+{
+#if PLAMN_MESH_PAIR_FMA
+    pair_write<Entries>(k, j, f, at, base, weights, nodes...);
+#endif
 }
 
 constexpr bool same_shape(auto const& a, auto const& b) DAMN_ALL
