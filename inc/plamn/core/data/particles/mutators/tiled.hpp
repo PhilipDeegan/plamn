@@ -239,6 +239,13 @@ protected:
 };
 
 
+// whether a tile set's slots hold their cells: chunked tiles' are their chunks' (as the tiles'
+//  arrays), the others' always
+template<typename Inner_t, bool chunked>
+bool constexpr tile_cells_in_slots = true;
+template<typename Inner_t>
+bool constexpr tile_cells_in_slots<Inner_t, true> = Inner_t::cells_in_slots;
+
 template<typename Inner_t>
 class TileSetVector : public TileSetSpan<typename Inner_t::view_t>
 {
@@ -286,12 +293,7 @@ public:
 
     using Base::chunked;
     // chunked tiles: a slot's cell is its chunk's (as the tiles' arrays)
-    auto static constexpr cells_in_slots = []() {
-        if constexpr (chunked)
-            return Inner_t::cells_in_slots;
-        else
-            return true;
-    }();
+    auto static constexpr cells_in_slots = tile_cells_in_slots<Inner_t, chunked>;
     using Base::mapped;
     using Base::per_cell;
 

@@ -9,6 +9,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
+#include "plamn/core/utilities/grouped_weights.hpp"
 
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -21,6 +22,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -38,6 +40,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     using Box_t               = damn::core::Box<int, dim>;
     using Particle_t          = Super::Particle_t;
     static_assert(Super::cpu, "SoAChunkedWinTS: host memory");
+    // the flat mover's sync is this backend's sync_level (the level's tiles at once)
+    static constexpr bool syncs_level = true;
 
     // the level's tiles as one work graph (damn::core::WorkGraph), a patch's tiles a group sharing
     //  its fields: REF writes only each tile's particles (no tile waits), COPY deposits (a
@@ -81,8 +85,12 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                                      : Layout_t::options.interp_order == 1
                                          ? damn::core::Extent::stencil(0, 1)
                                          : damn::core::Extent::stencil(1, 2);
-        g.graph.build(g.boxes, nested_weights_(g), damn::core::WorkGraphSetup{.extent = extent},
-                      /*workers: no cuts=*/1);
+        g.graph.build(
+            g.boxes,
+            g.grouped(g.fanout, g.boxes.size(),
+                      [&](std::size_t const b) { return std::span<double const>{g.weights[b]}; }),
+            damn::core::WorkGraphSetup{.extent = extent},
+            /*workers: no cuts=*/1);
         g.graph.run([&](std::size_t const box, auto const&) {
             auto view          = in.accessor[g.patch[box]];
             auto [ions, em]    = view.args;
@@ -234,9 +242,8 @@ private:
         std::vector<Box_t> boxes;
         std::vector<std::vector<double>> weights; // a tile's, a cell's walk and particles
         std::vector<std::size_t> patch, tile;     // box b's
-        std::vector<std::size_t> fanout, layout_fanout, leaves, leaves_now;
-        std::shared_ptr<mkn::kul::NestedSpanLayout<2> const> layout;
-        std::vector<double> nested;
+        std::vector<std::size_t> fanout; // per patch, its tiles: a group sharing its fields
+        GroupedWeights grouped;
         // the sync's: per box its leavers (domain, level ghost) and its arrivals, patches' first
         //  boxes
         std::vector<std::vector<Particle_t>> out_domain, out_ghost, in_domain, in_ghost;
@@ -246,24 +253,6 @@ private:
     {
         static thread_local Graph graph;
         return graph;
-    }
-
-    // the tiles' weights as a NestedSpanSet: a patch a group, its tiles the leaves
-    static mkn::kul::NestedSpanSet<double const, 2> nested_weights_(Graph& g)
-    {
-        g.leaves_now.resize(g.boxes.size());
-        for (std::size_t b = 0; b < g.boxes.size(); ++b)
-            g.leaves_now[b] = g.boxes[b].size();
-        if (!g.layout or g.fanout != g.layout_fanout or g.leaves_now != g.leaves)
-        {
-            g.layout_fanout = g.fanout, g.leaves = g.leaves_now;
-            g.layout = std::make_shared<mkn::kul::NestedSpanLayout<2> const>(
-                std::array<std::vector<std::size_t>, 1>{g.fanout}, g.leaves);
-        }
-        g.nested.resize(g.layout->size());
-        for (std::size_t b = 0; b < g.boxes.size(); ++b)
-            std::ranges::copy(g.weights[b], g.nested.begin() + g.layout->offset(1, b));
-        return {g.nested.data(), g.layout};
     }
 
 public:

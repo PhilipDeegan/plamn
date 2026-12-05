@@ -9,6 +9,7 @@
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+#include "plamn/core/utilities/grouped_weights.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/exec/work_graph.hpp"
@@ -118,11 +119,9 @@ private:
         std::vector<Layout_t> layouts;
         std::vector<std::size_t> patch, tile; // box b's patch, and its tile (tiled particles)
         std::vector<double> seconds;          // a patch's
-        // tiled particles: the weights nested, a patch's tiles a group sharing its fields. The
-        //  layout kept while the tiling is (between regrids), the weights copied in each deposit
-        std::vector<std::size_t> fanout, layout_fanout, leaves, leaves_now;
-        std::shared_ptr<mkn::kul::NestedSpanLayout<2> const> layout;
-        std::vector<double> nested;
+        // tiled particles: a patch's tiles a group sharing its fields (fanout: per patch)
+        std::vector<std::size_t> fanout;
+        GroupedWeights grouped;
     };
     static Graph& graph_()
     {
@@ -132,11 +131,44 @@ private:
 
     // box b's domain particles of a population: its patch's array, or that array's tile
     static auto& box_particles_(auto& pop, std::size_t const tile)
+        requires(is_tiled(spec.layout))
     {
-        if constexpr (is_tiled(spec.layout))
-            return pop.domainParticles()()[tile]();
-        else
-            return pop.domainParticles();
+        return pop.domainParticles()()[tile]();
+    }
+    static auto& box_particles_(auto& pop, std::size_t)
+        requires(!is_tiled(spec.layout))
+    {
+        return pop.domainParticles();
+    }
+
+    // patch i's boxes: its tiles, a group
+    void add_patch_(Graph& g, auto& ions, auto const& layout, std::size_t const i)
+        requires(is_tiled(spec.layout))
+    {
+        auto const tiles = ions.begin()->domainParticles()().size();
+        for (std::size_t t = 0; t < tiles; ++t)
+            add_box_(g, ions, layout, i, t);
+        g.fanout.push_back(tiles);
+    }
+    void add_patch_(Graph& g, auto& ions, auto const& layout, std::size_t const i)
+        requires(!is_tiled(spec.layout))
+    {
+        add_box_(g, ions, layout, i, 0);
+    }
+
+    // the graph over the boxes: a patch's tiles grouped (they share its fields), else each patch
+    static void build_(Graph& g, damn::core::WorkGraphSetup const& setup)
+        requires(is_tiled(spec.layout))
+    {
+        g.graph.build(
+            g.boxes,
+            g.grouped(g.fanout, g.spans.size(), [&](std::size_t const b) { return g.spans[b]; }),
+            setup);
+    }
+    static void build_(Graph& g, damn::core::WorkGraphSetup const& setup)
+        requires(!is_tiled(spec.layout))
+    {
+        g.graph.build(g.boxes, g.spans, setup);
     }
 
     // a box (a patch, or one of its tiles): its chunks' cells weighted by every population's
@@ -163,24 +195,6 @@ private:
         g.patch.push_back(patch), g.tile.push_back(tile);
     }
 
-    // the boxes' weights as a NestedSpanSet: a patch a group, its tiles the leaves
-    static mkn::kul::NestedSpanSet<double const, 2> nested_weights_(Graph& g)
-    {
-        g.leaves_now.resize(g.spans.size());
-        for (std::size_t b = 0; b < g.spans.size(); ++b)
-            g.leaves_now[b] = g.spans[b].size();
-        if (!g.layout or g.fanout != g.layout_fanout or g.leaves_now != g.leaves)
-        {
-            g.layout_fanout = g.fanout, g.leaves = g.leaves_now;
-            g.layout = std::make_shared<mkn::kul::NestedSpanLayout<2> const>(
-                std::array<std::vector<std::size_t>, 1>{g.fanout}, g.leaves);
-        }
-        g.nested.resize(g.layout->size());
-        for (std::size_t b = 0; b < g.spans.size(); ++b)
-            std::ranges::copy(g.spans[b], g.nested.begin() + g.layout->offset(1, b));
-        return {g.nested.data(), g.layout};
-    }
-
     ParticlesDepositor& on_graph_()
     {
         auto& g       = graph_();
@@ -189,17 +203,8 @@ private:
         g.patch.clear(), g.tile.clear(), g.fanout.clear();
         for (std::size_t i = 0; i < np; ++i)
         {
-            auto view  = accessor[i];
-            auto& ions = std::get<0>(view.args);
-            if constexpr (is_tiled(spec.layout))
-            {
-                auto const tiles = ions.begin()->domainParticles()().size();
-                for (std::size_t t = 0; t < tiles; ++t)
-                    add_box_(g, ions, view.layout, i, t);
-                g.fanout.push_back(tiles);
-            }
-            else
-                add_box_(g, ions, view.layout, i, 0);
+            auto view = accessor[i];
+            add_patch_(g, std::get<0>(view.args), view.layout, i);
         }
         g.seconds.assign(np, 0);
 
@@ -207,11 +212,7 @@ private:
         //  and two after
         auto constexpr extent = interp_order == 1 ? damn::core::Extent::stencil(0, 1)
                                                   : damn::core::Extent::stencil(1, 2);
-        damn::core::WorkGraphSetup const setup{.extent = extent};
-        if constexpr (is_tiled(spec.layout))
-            g.graph.build(g.boxes, nested_weights_(g), setup);
-        else
-            g.graph.build(g.boxes, g.spans, setup);
+        build_(g, damn::core::WorkGraphSetup{.extent = extent});
         g.graph.run([&](std::size_t const b, auto const& cells) {
             auto const t0 = std::chrono::steady_clock::now();
             Interpolating_t interpolate;
