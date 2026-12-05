@@ -14,7 +14,6 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
-#include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/level_transform.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -28,6 +27,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/mpi/scope_timing.hpp"
 
 #include "phlop/timing/scope.hpp"
 
