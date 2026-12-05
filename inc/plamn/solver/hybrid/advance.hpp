@@ -12,10 +12,9 @@
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-
-#include "plamn/models/hybrid/patch.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"

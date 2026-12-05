@@ -8,10 +8,12 @@
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
+#include "damn/core/def.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -91,7 +93,7 @@ public:
 
     // the seconds each patch's deposit took in the last deposit (on the graph: its pieces',
     //  summed over the workers)
-    std::span<double const> seconds() const { return graph_().seconds; }
+    MKN_KUL_FN_SIG_RET std::span<double const> seconds() const { return graph_().seconds; }
 
 private:
     // what a deposit keeps between steps (a thread's: the pools deposit patches at once): the

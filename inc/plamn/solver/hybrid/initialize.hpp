@@ -14,8 +14,6 @@
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
 
-#include "plamn/models/hybrid/patch.hpp"
-
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"

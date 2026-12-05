@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <exception>
 #include <tuple>
 #include <vector>
 
@@ -156,6 +158,19 @@ TYPED_TEST(ParticlesDepositorTest, graphDepositsAsEachPatchDoes)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    damn::core::init_graph(3); // pieces of a patch at once
-    return RUN_ALL_TESTS();
+    try
+    {
+        damn::core::init_graph(3); // pieces of a patch at once
+        return RUN_ALL_TESTS();
+    }
+    catch (std::exception const& e)
+    {
+        std::fputs(e.what(), stderr);
+        std::fputs("\n", stderr);
+    }
+    catch (...)
+    {
+        std::fputs("unknown exception\n", stderr);
+    }
+    return 1;
 }
