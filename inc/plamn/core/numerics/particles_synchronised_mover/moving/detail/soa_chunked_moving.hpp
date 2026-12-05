@@ -90,8 +90,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
     {
 #if DAMN_HAVE_MKN_GPU
         using Layout_t  = Super::Layout_t;
-        using Deposit_t
-            = core::Interpolator_rt::resolve<dim, Layout_t::options.interp_order, /*atomic=*/true>;
+        using Deposit_t   = core::Interpolator<{
+            .dim = dim, .order = Layout_t::options.interp_order, .atomic = true}>;
         auto view       = in.accessor[i];
         auto [ions, em] = view.args;
         auto const emv  = untiled_view(em);

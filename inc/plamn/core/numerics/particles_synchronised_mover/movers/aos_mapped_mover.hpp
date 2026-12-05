@@ -46,7 +46,7 @@ class ParticlesSynchronisedMover<spec, Accessor_t>
     using Layout_t                     = Accessor_t::Layout_t;
     static constexpr auto dimension    = Layout_t::dimension;
     static constexpr auto interp_order = Layout_t::options.interp_order;
-    using Interpolator_t               = Interpolator_rt::resolve<dimension, interp_order>;
+    using Interpolator_t               = Interpolator<{.dim = dimension, .order = interp_order}>;
 
 public:
     explicit ParticlesSynchronisedMover(Accessor_t& accessor_)
@@ -289,7 +289,7 @@ void ParticlesSynchronisedMover<spec, Accessor_t>::accelerate_advance_(auto& ran
                                                                        auto const& halfdt,
                                                                        double const coef1)
 {
-    Interpolator_rt::resolve<dimension, interp_order> interpolator;
+    Interpolator<{.dim = dimension, .order = interp_order}> interpolator;
     auto& particles = range.array();
     for (auto idx = range.ibegin(); idx < range.iend(); ++idx)
     {

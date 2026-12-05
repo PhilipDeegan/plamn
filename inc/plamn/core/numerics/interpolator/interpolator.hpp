@@ -31,7 +31,8 @@ struct FieldSink;
 
 namespace plamn::core
 {
-// an interpolator's: its dimension, its order, whether its deposits add atomically
+// an interpolator's: its dimension, its order, whether its deposits add atomically; named at the
+//  use: Interpolator<{.dim = dim, .order = order}> (atomic false)
 struct InterpolatorSpec
 {
     std::size_t dim = 0, order = 0;
@@ -84,23 +85,13 @@ protected:
 // the momentum tensor's deposit: plain adds whatever interp_spec.atomic
 template<InterpolatorSpec interp_spec>
 class MomentumTensorInterpolator
-    : public Interpolator<InterpolatorSpec{interp_spec.dim, interp_spec.order, false}>
+    : public Interpolator<{.dim = interp_spec.dim, .order = interp_spec.order}>
 {
 public:
     template<typename ParticleRange>
     void operator()(ParticleRange&& particleRange, auto& momentumTensor, auto const& layout,
                     double mass = 1.);
 };
-
-// a template of InterpolatorSpec from values: Interpolator_rt::resolve<dim, order[, atomic]>
-template<template<InterpolatorSpec> class T>
-struct InterpolatorResolver
-{
-    template<std::size_t dim, std::size_t order, bool atomic = false>
-    using resolve = T<InterpolatorSpec{dim, order, atomic}>;
-};
-using Interpolator_rt               = InterpolatorResolver<Interpolator>;
-using MomentumTensorInterpolator_rt = InterpolatorResolver<MomentumTensorInterpolator>;
 
 } // namespace plamn::core
 
