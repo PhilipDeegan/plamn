@@ -10,6 +10,8 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/operators.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def/unroll_loop.hpp"
+
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -304,6 +306,7 @@ DAMN_ALWAYS_INLINE void nodes_of(K const k, J const j, auto const& f, auto const
 DAMN_ALL
 {
     auto const& xw = weights_of<c, 0>(stencil);
+    MKN_KUL_UNROLL_LOOP(8)
     for (std::size_t ix = 0; ix < xw.size(); ++ix)
         write<Sink, Entries>(k, j, f, ix, base, xw[ix], nodes...);
 }
@@ -316,10 +319,12 @@ DAMN_ALL
 {
     auto const& xw = weights_of<c, 0>(stencil);
     auto const& yw = weights_of<c, 1>(stencil);
+    MKN_KUL_UNROLL_LOOP(8)
     for (std::size_t ix = 0; ix < xw.size(); ++ix)
     {
         auto const line = ix * st[0];
         auto const x    = base * xw[ix];
+        MKN_KUL_UNROLL_LOOP(8)
         for (std::size_t iy = 0; iy < yw.size(); ++iy)
             write<Sink, Entries>(k, j, f, line + iy, x, yw[iy], nodes...);
     }
@@ -334,13 +339,16 @@ DAMN_ALL
     auto const& xw = weights_of<c, 0>(stencil);
     auto const& yw = weights_of<c, 1>(stencil);
     auto const& zw = weights_of<c, 2>(stencil);
+    MKN_KUL_UNROLL_LOOP(8)
     for (std::size_t ix = 0; ix < xw.size(); ++ix)
     {
         auto const x = base * xw[ix];
+        MKN_KUL_UNROLL_LOOP(8)
         for (std::size_t iy = 0; iy < yw.size(); ++iy)
         {
             auto const line = ix * st[0] + iy * st[1];
             auto const xy   = x * yw[iy];
+            MKN_KUL_UNROLL_LOOP(8)
             for (std::size_t iz = 0; iz < zw.size(); ++iz)
                 write<Sink, Entries>(k, j, f, line + iz, xy, zw[iz], nodes...);
         }
