@@ -63,7 +63,7 @@ namespace detail
         auto view(Sets const& sets, std::size_t const slot, std::size_t const t,
                   auto const& layout) const
         {
-            auto const span = spans.at(sets.node(slot, centering), t);
+            auto const span = Sets::Resolver::span(spans, sets.node(slot, centering), t);
             return View_t<Sets>{qty, span.data(), alloc_shape(layout, qty)};
         }
     };
@@ -103,15 +103,6 @@ namespace detail
                                                                std::declval<Fields const&>(), 0, 0,
                                                                std::declval<Layout const&>())...));
 
-    // a tile's layout: the patch's over the tile's cells (untiled: the patch's)
-    template<typename Sets>
-    auto tile_layout(auto const& patch_layout, auto const& box)
-    {
-        if constexpr (Sets::tiled)
-            return core::sub_layout(patch_layout, box);
-        else
-            return patch_layout;
-    }
 } // namespace detail
 
 // t over every tile of every patch of the level's sets, operands its fields (Scalar, Vector) in
@@ -133,7 +124,7 @@ void on_sets(T const& t, Sets& sets, auto&& layout_of, auto const&... operands)
         auto const& tiles = sets.tiles(slot);
         for (std::size_t i = 0; i < tiles.size(); ++i)
         {
-            auto const layout = detail::tile_layout<Sets>(*patch_layout, tiles[i]);
+            auto const layout = Sets::Resolver::tile_layout(*patch_layout, tiles[i]);
             std::apply(
                 [&](auto const&... f) {
                     items.push_back(t.item(layout, detail::view(sets, f, slot, i, layout)...));
