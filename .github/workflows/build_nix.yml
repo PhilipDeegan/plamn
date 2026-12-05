@@ -54,9 +54,9 @@ jobs:
           modules: --dim 1
           more: --coupled --dim 1
           regex: 'tst\.plamn\.python\.test_coupled'
-        - group: chunked # test_restarts' chunked cases
-          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked
-          regex: 'tst\.plamn\.python\.test_restarts .*chunked'
+        - group: chunked # test_restarts' chunked cases, test_layouts 1D over the chunked layouts
+          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked SoAChunkedWinTS
+          regex: 'tst\.plamn\.python\.(test_restarts .*chunked|test_layouts Layouts1dTest)'
     name: python (${{ matrix.group }})
     env:
       MKN_ARGS: >-
@@ -106,7 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         dim: [2, 3]
-        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked]
+        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked, SoAChunkedWinTS]
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
