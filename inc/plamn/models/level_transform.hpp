@@ -16,7 +16,6 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
-#include <format>
 #include <optional>
 #include <ranges>
 #include <span>

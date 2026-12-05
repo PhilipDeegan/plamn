@@ -225,7 +225,9 @@ def parent(args):
         # a pool per thread (a patch each), set for 1 too: the environment's would win
         env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
-        mpi = ["mpirun", "-n", str(args.np), "--bind-to", "core"] if args.np > 1 else []
+        # a rank's cores: one per thread pool (else its pools share the one core it is bound to)
+        pe = ["--map-by", f"slot:PE={args.threads}"] if args.threads > 1 else []
+        mpi = ["mpirun", "-n", str(args.np), *pe, "--bind-to", "core"] if args.np > 1 else []
         cmd = mpi + [sys.executable, str(Path(__file__).resolve()), "--child", code]
         cmd += ["--ndim", str(args.ndim), "--levels", str(args.levels), "--steps", str(args.steps)]
         cmd += ["--plots", str(Path(args.plots).resolve())] if args.plots else []
