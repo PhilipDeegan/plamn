@@ -285,6 +285,17 @@ public:
             throw std::runtime_error("fail");
     }
 
+    // tiles of particles over untiled fields (windows: SoAChunkedWinTS): each tile's particles
+    //  as an array of their own, on the patch's fields
+    template<auto type = ParticleType::Domain, typename Particles>
+    void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
+                        double coef = 1.)
+        requires(is_tiled(Particles::layout_mode) and !tiles_fields(Particles::layout_mode))
+    {
+        for (auto const& tile : particles())
+            particleToMesh<type>(tile(), layout, rhoP, flux, coef);
+    }
+
     // stream: optional, GPU_UNIFIED SoA deposits on it (queued after prior work on it)
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,

@@ -218,7 +218,8 @@ NB_MODULE(plamn_etc, m)
         .value("SoATS", plamn::core::LayoutMode::SoATS)
         .value("AoSPCTS", plamn::core::LayoutMode::AoSPCTS)
         .value("SoAChunked", plamn::core::LayoutMode::SoAChunked)
-        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked);
+        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked)
+        .value("SoAChunkedWinTS", plamn::core::LayoutMode::SoAChunkedWinTS);
 
     nb::enum_<damn::AllocatorMode>(m, "AllocatorMode", nb::is_arithmetic())
         .value("CPU", damn::AllocatorMode::CPU)

@@ -417,7 +417,62 @@ void TileSetVector<Inner_t>::on_appended()
 
 
 template<typename Inner_t>
-void TileSetVector<Inner_t>::resettle(auto&& leave)
+bool TileSetVector<Inner_t>::sorted() const
+    requires(chunked)
+{
+    for (auto const& tile : tiles_)
+        if (!tile().sorted())
+            return false;
+    return true;
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::sort()
+    requires(chunked)
+{
+    for (auto& tile : tiles_)
+        tile().sort();
+    on_appended();
+}
+
+template<typename Inner_t>
+bool TileSetVector<Inner_t>::has_slack() const
+    requires(chunked)
+{
+    for (auto const& tile : tiles_)
+        if (!tile().has_slack())
+            return false;
+    return true;
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::set_slack(double const fraction, box_t const& domain,
+                                       double const border)
+    requires(chunked)
+{
+    for (auto& tile : tiles_)
+        tile().set_slack(fraction, domain, border);
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::compact()
+    requires(chunked)
+{
+    for (auto& tile : tiles_)
+        tile().compact();
+    on_appended();
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::begin_crossers()
+    requires(chunked)
+{
+    for (auto& tile : tiles_)
+        tile().begin_crossers();
+}
+
+template<typename Inner_t>
+bool TileSetVector<Inner_t>::resettle(auto const& keep, auto&& leave)
     requires(chunked)
 {
     DAMN_LOG_SCOPE(3, "TileSetVector::resettle");
@@ -426,17 +481,36 @@ void TileSetVector<Inner_t>::resettle(auto&& leave)
     into.resize(tiles_.size());
     for (auto& arrivals : into)
         arrivals.clear();
+    bool laid_out = false;
     for (auto& tile : tiles_)
     {
-        auto const& tile_box = *tile;
-        tile().resettle([&](auto const& cell) { return isIn(cell, tile_box); },
-                        [&](auto const& p) {
-                            if (isIn(p.iCell(), this->box_))
-                                into[this->tile_of(p.iCell())].push_back(p);
-                            else
-                                leave(p);
-                        });
+        auto const idx = tile.idx();
+        laid_out = tile().resettle(
+                       [&](auto const& cell) { return keep(cell) and this->tile_of(cell) == idx; },
+                       [&](auto const& p) {
+                           if (keep(p.iCell()))
+                               into[this->tile_of(p.iCell())].push_back(p);
+                           else
+                               leave(p);
+                       })
+                   or laid_out;
     }
+    for (std::size_t i = 0; i < tiles_.size(); ++i)
+        tiles_[i]().append_all(into[i]);
+    on_appended();
+    return laid_out;
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::append_all(auto const& particles)
+    requires(chunked)
+{
+    static thread_local std::vector<std::vector<Particle_t>> into;
+    into.resize(tiles_.size());
+    for (auto& arrivals : into)
+        arrivals.clear();
+    for (auto const& p : particles)
+        into[this->tile_of(p.iCell())].push_back(p);
     for (std::size_t i = 0; i < tiles_.size(); ++i)
         tiles_[i]().append_all(into[i]);
     on_appended();
@@ -506,10 +580,21 @@ void TileSetVector<Inner_t>::reserve_arrivals()
 template<typename Inner_t>
 template<auto type>
 void TileSetVector<Inner_t>::on_moved(auto&&... args)
-    requires(!mapped)
+    requires(!mapped and !chunked)
 {
     reserve_arrivals();
     Base::template sync<type>(args...);
+    on_appended<type>();
+}
+
+
+template<typename Inner_t>
+template<auto type>
+void TileSetVector<Inner_t>::on_moved()
+    requires(chunked)
+{
+    for (auto& tile : tiles_)
+        tile().template on_moved<type>();
     on_appended<type>();
 }
 

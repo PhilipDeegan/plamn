@@ -284,9 +284,16 @@ public:
     }
     void push_back(Particle_t const& p) { emplace_back(p); }
 
+    using Base::chunked;
+    // chunked tiles: a slot's cell is its chunk's (as the tiles' arrays)
+    auto static constexpr cells_in_slots = []() {
+        if constexpr (chunked)
+            return Inner_t::cells_in_slots;
+        else
+            return true;
+    }();
     using Base::mapped;
     using Base::per_cell;
-    using Base::chunked;
 
     // flat tiles: the span's. Mapped tiles: the tile's cell map follows the particle, a leaver
     //  is unmapped until on_moved
@@ -310,7 +317,12 @@ public:
     //  on_appended()
     template<auto type>
     void on_moved(auto&&... args)
-        requires(!mapped);
+        requires(!mapped and !chunked);
+
+    // chunked tiles: each tile's own (its chunks after a resettle or appends), then on_appended()
+    template<auto type>
+    void on_moved()
+        requires(chunked);
 
     // host: each leaver emplaced into the tile owning its new cell (mapped there), then the
     //  leavers swap-popped, the moved last particle remapped
@@ -318,10 +330,27 @@ public:
     void on_moved()
         requires(mapped);
 
-    // tiles of chunked arrays, host: after a push recorded each tile's crossers (add_crosser),
-    //  each tile's resettle keeps those still in its box, the others go into the tile owning
-    //  their new cell (in the box), else to leave(particle) (outside it: patch ghost or gone)
-    void resettle(auto&& leave)
+    // tiles of chunked arrays (host): the chunked array's interface, each call its tiles', so the
+    //  chunked layouts' code takes the tile set as it takes one array
+    bool sorted() const
+        requires(chunked);
+    void sort()
+        requires(chunked);
+    bool has_slack() const
+        requires(chunked);
+    void set_slack(double const fraction, box_t const& domain, double const border = 3)
+        requires(chunked);
+    void compact()
+        requires(chunked);
+    void begin_crossers()
+        requires(chunked);
+    // after a push recorded each tile's crossers (add_crosser): those keep(cell) stay, in their
+    //  tile if it owns the cell, else appended to the tile that does; the others to
+    //  leave(particle). Returns whether a tile laid itself out again
+    bool resettle(auto const& keep, auto&& leave)
+        requires(chunked);
+    // particles whole (their cells known), each into the tile owning its cell
+    void append_all(auto const& particles)
         requires(chunked);
 
     // removes every particle matching pred, handing each to on_erase first. Descending swap-pop

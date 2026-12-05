@@ -48,7 +48,7 @@ VALID_REFINED = {
 }
 # plamn::core::LayoutMode (core/data/particles/particles_def.hpp)
 LAYOUTS = ["AoS", "AoSMapped", "AoSCMTS", "AoSTS", "AoSPC", "SoA", "SoATS", "AoSPCTS",
-           "SoAChunked", "AoS4SoAChunked"]
+           "SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]
 ALLOCATORS = ["CPU", "GPU_UNIFIED"]
 
 

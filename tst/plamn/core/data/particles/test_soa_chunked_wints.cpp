@@ -102,10 +102,11 @@ TEST(SoAChunkedWinTS, crossersReachTheirNewTileOrLeave)
         });
     }
     std::size_t left = 0;
-    ps.resettle([&](auto const& p) {
-        EXPECT_EQ(p.iCell()[0], box.upper[0] + 1);
-        ++left;
-    });
+    ps.resettle([&](auto const& cell) { return isIn(cell, box); },
+                [&](auto const& p) {
+                    EXPECT_EQ(p.iCell()[0], box.upper[0] + 1);
+                    ++left;
+                });
     EXPECT_EQ(left, static_cast<std::size_t>(box.shape()[1]));
     EXPECT_EQ(ps.size(), box.size() - left);
 

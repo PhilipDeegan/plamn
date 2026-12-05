@@ -37,10 +37,11 @@ namespace detail
         ParallelParticlesSynchronisedMover<Particles_t, Layout>;
 #endif
     // the movers not on MoverSpec yet: unified memory on the device
-    //  (mkn_xyz::ParallelParticlesSynchronisedMover), tiled or not
+    //  (mkn_xyz::ParallelParticlesSynchronisedMover), tiled fields or not (tiled particles over
+    //  untiled fields, SoAChunkedWinTS: windows, the flat mover)
     template<typename Particles_t, typename Layout>
     using LevelMoverFor_t
-        = std::conditional_t<is_tiled(Particles_t::layout_mode)
+        = std::conditional_t<tiles_fields(Particles_t::layout_mode)
                                  or Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
                              TiledParticlesSynchronisedMoverFor_t<Particles_t, Layout>,
                              FlatParallelParticlesSynchronisedMover<Particles_t, Layout>>;
