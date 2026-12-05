@@ -23,6 +23,7 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/core/exec/thread_pool.hpp"
+#include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
@@ -72,7 +73,8 @@ void Simulator<opts>::setup_()
 
     // damn's thread pools (process wide): pyphare's threading, PHARE_THREAD_POOLS and
     //  PHARE_THREADS_PER_POOL first if set. A pool works a patch, its threads the
-    //  patch's tiles; reconfigured only when it differs
+    //  patch's tiles; reconfigured only when it differs. The work graphs' workers (a level's
+    //  patches at once: damn::core::WorkGraph) as many threads in all, the calling thread one
     {
         auto const setting = [&](char const* env, std::string const& key) {
             if (auto const* v = std::getenv(env); v and *v)
@@ -85,6 +87,9 @@ void Simulator<opts>::setup_()
         using Pool         = damn::core::ThreadPool;
         if (pools != Pool::n_pools or threads != Pool::threads_per_pool)
             Pool::INSTANCE().configure(pools, threads);
+        auto& graph_workers = damn::core::GraphWorkers::INSTANCE();
+        if (auto const workers = pools * threads - 1; workers != graph_workers.size())
+            damn::core::init_graph(workers);
     }
 
     timestepper_ = Timestepper::FROM(dict_);

@@ -338,12 +338,13 @@ private:
     }
 };
 
-// the deposit of a sorted SoAChunked array at order 1: cell by cell, its chunk in blocks of
-//  L slots (masked loads: past the chunk's end weight 0), every particle in its chunk's cell
+// the deposit of a sorted SoAChunked array at order 1: cell by cell over cells (within its shell;
+//  the shell: every particle), its chunk in blocks of L slots (masked loads: past the chunk's end
+//  weight 0), every particle in its chunk's cell
 template<std::size_t L, typename Particles_t>
     requires(is_soa(Particles_t::layout_mode))
 void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux,
-                         auto const& layout)
+                         auto const& layout, auto const& cells)
 {
     using Layout_t                   = std::decay_t<decltype(layout)>;
     static constexpr std::size_t dim = Particles_t::dimension;
@@ -359,7 +360,7 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
     V const lane = mkn::avx::unaligned_load<double, L>(idx);
 
     CellDepositV<dim, L> win;
-    damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
+    damn::core::for_each_point(cells, [&](auto const& cell) {
         auto const [b, size] = particles.cell_range(cell);
         if (size == 0)
             return;

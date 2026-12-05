@@ -14,8 +14,6 @@
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
 
-#include "plamn/models/hybrid/patch.hpp"
-
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
@@ -54,9 +52,7 @@ void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
     level.check_set("EM_B", "root initialization"); // E: from Ohm's law below
 
     // moments from the particles, completed across patch borders
-    models::zero_domain_moments<opts>(level);
-    level.per_patch(
-        [&](auto& patch) { detail::deposit_patch<opts, core::ParticleType::Domain>(patch); });
+    detail::deposit_level<opts, core::ParticleType::Domain>(level);
     fill_ion_borders(level);
     compute_moments<opts>(level);
 
@@ -106,11 +102,8 @@ void sort_refined_particles(HybridModel<opts> const&, auto&& level)
 template<auto opts>
 void refined_moments(HybridModel<opts> const&, auto&& level)
 {
-    models::zero_domain_moments<opts>(level);
-    level.per_patch([&](auto& patch) {
-        detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-        detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, 0.); // the step's start
-    });
+    detail::deposit_level<opts, core::ParticleType::Domain>(level);
+    detail::deposit_level<opts, core::ParticleType::LevelGhost>(level, 0.); // the step's start
     fill_ion_borders(level);
     compute_moments<opts>(level);
 

@@ -115,6 +115,13 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 The function must touch only its patch and never call python. It runs serially with one pool,
 and while scope timing is on: phlop's timer is serial, scopes on one thread a rank.
 
+Work over a level's patches at once runs on damn's work graph workers instead
+(`damn::core::WorkGraph`), started at setup with as many threads in all as the pools (pools x
+threads a pool, the calling thread one of them): the host SoAChunked domain deposit
+(`doc/core/numerics/particles_depositor/particles_depositor.md`). Its pieces' time goes to their
+patches' busy time in the decomposition log (`busy`). Under scope timing it deposits patch by
+patch as above.
+
 ## Tiled fields and leases
 
 On tiled fields, damn's schedules (copies, refine, coarsen, regrid) work on untiled temporaries

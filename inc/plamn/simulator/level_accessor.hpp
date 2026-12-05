@@ -56,6 +56,9 @@ struct LevelAccessor
         return std::to_string(data.patches[i].id);
     }
 
+    // every patch's domain moments zeroed at once (a depositor's domain deposit)
+    void zero_moments() { Patch::zero_domain_moments(data.data); }
+
     LevelData& data;
 };
 

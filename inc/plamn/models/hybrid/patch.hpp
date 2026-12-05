@@ -72,6 +72,9 @@ struct HybridPatch
     static constexpr core::MoverSpec mover_spec         = core::mover_spec<Particles_t>();
     static constexpr bool per_patch_mover               = core::caller_threads_patches<mover_spec>;
     static constexpr core::DepositorSpec depositor_spec = core::depositor_spec<Particles_t>();
+    // a level's patches' (pointers) domain moments zeroed, a level operation (its depositor's
+    //  domain deposit, through simulator::LevelAccessor): models::zero_domain_moments
+    static void zero_domain_moments(auto const& patches);
     using Boxing_t = core::MoverBoxing_t<Particles_t, Layout_t>;
     using Box_t    = damn::core::Box<int, dimension>;
 
@@ -477,22 +480,29 @@ namespace detail
     }
 } // namespace detail
 
-// what a domain deposit sums into, zeroed per sets object (a cluster of patches: a level's, and
-//  a regrid's new patches' when they did not fit it), not per patch: every population set, one
-//  fill each
+// what a domain deposit sums into, of a level's patches (pointers), zeroed per sets object (a
+//  cluster of patches: a level's, and a regrid's new patches' when they did not fit it), not per
+//  patch: every population set, one fill each
 template<auto opts>
-void zero_domain_moments(auto& level)
+void zero_domain_moments(auto const& patches)
 {
     std::vector<typename HybridPatch<opts>::Sets_t*> done;
-    level.per_patch([&](auto& patch) {
-        auto* const sets = patch.binding_.sets.get();
+    for (auto const& patch : patches)
+    {
+        auto* const sets = patch->binding_.sets.get();
         if (std::ranges::find(done, sets) != done.end())
-            return;
+            continue;
         done.push_back(sets);
-        for (auto const& pop : patch.ions)
+        for (auto const& pop : patch->ions)
             sets->zero("pop_" + pop.name());
-    });
+    }
     detail::before_host_deposit<opts>();
+}
+
+template<auto opts>
+void HybridPatch<opts>::zero_domain_moments(auto const& patches)
+{
+    models::zero_domain_moments<opts>(patches);
 }
 
 } // namespace plamn::models
