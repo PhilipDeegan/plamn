@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -203,6 +204,38 @@ TEST(LevelSets, a_freed_slot_s_space_is_placed_into_the_others_staying)
     EXPECT_FALSE(sets.place(std::vector{layout(0, 0, 10), layout(0, 0, 10)}));
     EXPECT_FALSE(sets.used(0));
     EXPECT_FALSE(sets.used(3));
+}
+
+TEST(LevelSets, a_freed_slot_s_padding_is_free_space_too)
+{
+    // a patch larger than the freed one, within its aligned size: it fits the freed node and the
+    //  padding before the next node. One field: one centering to fit (with every centering of
+    //  E and B no box falls in all their paddings at once)
+    auto const freed = layout(10, 0, 10);
+    auto const aligned
+        = [](std::size_t const n) { return (n + Arena::align - 1) / Arena::align * Arena::align; };
+    auto const size = values(freed, Scalar::Bz);
+    std::optional<Layout_t> larger;
+    for (int nx = 1; nx <= 40 and !larger; ++nx)
+        for (int ny = 1; ny <= 40 and !larger; ++ny)
+        {
+            Layout_t const l{damn::core::Box<int, 2>{{0, 0}, {nx - 1, ny - 1}}, {.1, .1}, {}, 0};
+            if (auto const n = values(l, Scalar::Bz); n > size and n <= aligned(size))
+                larger = l;
+        }
+    if (!larger) // unaligned builds (Arena::align 1): no padding
+        GTEST_SKIP() << "no patch between the freed one's size and its aligned size";
+
+    Sets sets{{hybrid::Set{"bz", OnRegrid::move}.scalar("Bz", Scalar::Bz)}};
+    sets.layout(std::vector{layout(0, 0, 10), freed, layout(0, 10, 10)});
+    auto const* middle = sets.slice("Bz", 1).data;
+    auto const* last   = sets.slice("Bz", 2).data;
+    sets.free(1);
+    auto const placed = sets.place(std::vector{*larger});
+    ASSERT_TRUE(placed);
+    EXPECT_EQ(*placed, std::vector<std::size_t>{1});
+    EXPECT_EQ(sets.slice("Bz", 1).data, middle);
+    EXPECT_EQ(sets.slice("Bz", 2).data, last);
 }
 
 TEST(LevelSets, a_regrid_s_patches_taken_in_from_sets_apart)

@@ -5,6 +5,7 @@
 //  model: doc/models/level_sets.md
 
 #include "plamn/core/data/particles/particles_def.hpp"
+
 #include "plamn/models/level_sets.hpp"
 
 #include <cstddef>

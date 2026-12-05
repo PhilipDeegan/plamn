@@ -134,7 +134,8 @@ public:
             {
                 auto& entries = laid_[c].entries;
                 auto const i  = laid_[c].node[slot];
-                entries[i]    = {none, {laid_[c].layout->size(0, i)}};
+                // up to the next node's aligned start: the padding is free space too
+                entries[i] = {none, {aligned_(laid_[c].layout->size(0, i))}};
                 // merged with the free space either side, none at the end
                 auto const lo = i > 0 and entries[i - 1].slot == none ? i - 1 : i;
                 auto hi       = i + 1;
@@ -145,8 +146,8 @@ public:
                 else if (hi - lo > 1)
                 {
                     auto const from = laid_[c].layout->offset(0, lo);
-                    auto const end
-                        = laid_[c].layout->offset(0, hi - 1) + laid_[c].layout->size(0, hi - 1);
+                    auto const end  = laid_[c].layout->offset(0, hi - 1)
+                                      + aligned_(laid_[c].layout->size(0, hi - 1));
                     entries.erase(entries.begin() + lo + 1, entries.begin() + hi);
                     entries[lo] = {none, {end - from}};
                 }

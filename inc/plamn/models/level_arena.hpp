@@ -8,13 +8,14 @@
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/memory/span_moves.hpp"
 #include "damn/core/vector.hpp"
+
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <cstddef>
+#include <format>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace plamn::models
 {
