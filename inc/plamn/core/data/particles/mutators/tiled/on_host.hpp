@@ -417,6 +417,33 @@ void TileSetVector<Inner_t>::on_appended()
 
 
 template<typename Inner_t>
+void TileSetVector<Inner_t>::resettle(auto&& leave)
+    requires(chunked)
+{
+    DAMN_LOG_SCOPE(3, "TileSetVector::resettle");
+    // per tile, its arrivals from the others (the thread's: patches resettle at once)
+    static thread_local std::vector<std::vector<Particle_t>> into;
+    into.resize(tiles_.size());
+    for (auto& arrivals : into)
+        arrivals.clear();
+    for (auto& tile : tiles_)
+    {
+        auto const& tile_box = *tile;
+        tile().resettle([&](auto const& cell) { return isIn(cell, tile_box); },
+                        [&](auto const& p) {
+                            if (isIn(p.iCell(), this->box_))
+                                into[this->tile_of(p.iCell())].push_back(p);
+                            else
+                                leave(p);
+                        });
+    }
+    for (std::size_t i = 0; i < tiles_.size(); ++i)
+        tiles_[i]().append_all(into[i]);
+    on_appended();
+}
+
+
+template<typename Inner_t>
 void TileSetVector<Inner_t>::grow_gaps_(std::size_t const i)
     requires(!per_cell)
 {

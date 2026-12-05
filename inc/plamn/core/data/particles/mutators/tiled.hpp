@@ -138,10 +138,12 @@ public:
     auto static constexpr mapped = is_mapped(Inner_t::layout_mode);
     // tiles of per cell arrays (AoSPCTS): the counters are the arrays' own, per cell
     auto static constexpr per_cell = is_per_cell(Inner_t::layout_mode);
-    using Particle_t               = typename ParticleDefaults<dim>::Particle_t;
-    using box_t                    = damn::core::Box<int, dim>;
-    using lobox_t                  = damn::core::Box<std::uint32_t, dim>;
-    using locell_t                 = std::array<std::uint32_t, dim>;
+    // tiles of chunked arrays (SoAChunkedWinTS): cells only in the chunks, moves from the crossers
+    auto static constexpr chunked = is_chunked(Inner_t::layout_mode);
+    using Particle_t              = typename ParticleDefaults<dim>::Particle_t;
+    using box_t                   = damn::core::Box<int, dim>;
+    using lobox_t                 = damn::core::Box<std::uint32_t, dim>;
+    using locell_t                = std::array<std::uint32_t, dim>;
 
     TileSetSpan(TileSetSpan const&)            = default;
     TileSetSpan(TileSetSpan&&)                 = default;
@@ -284,6 +286,7 @@ public:
 
     using Base::mapped;
     using Base::per_cell;
+    using Base::chunked;
 
     // flat tiles: the span's. Mapped tiles: the tile's cell map follows the particle, a leaver
     //  is unmapped until on_moved
@@ -314,6 +317,12 @@ public:
     template<auto type>
     void on_moved()
         requires(mapped);
+
+    // tiles of chunked arrays, host: after a push recorded each tile's crossers (add_crosser),
+    //  each tile's resettle keeps those still in its box, the others go into the tile owning
+    //  their new cell (in the box), else to leave(particle) (outside it: patch ghost or gone)
+    void resettle(auto&& leave)
+        requires(chunked);
 
     // removes every particle matching pred, handing each to on_erase first. Descending swap-pop
     //  per tile, the cell map kept without a remap

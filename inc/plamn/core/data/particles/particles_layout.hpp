@@ -13,15 +13,16 @@ namespace plamn::core
 
 enum class LayoutMode : std::uint16_t {
     AoS = 0,
-    AoSMapped,      // 1
-    AoSCMTS,        // 2
-    AoSTS,          // 3 - tiled AoS (MHD only builds: tiled fields without particles)
-    AoSPC,          // 4
-    SoA,            // 5
-    SoATS,          // 6
-    AoSPCTS,        // 7
-    SoAChunked,     // 8
-    AoS4SoAChunked, // 9 - pushed staged as SoA blocks
+    AoSMapped,       // 1
+    AoSCMTS,         // 2
+    AoSTS,           // 3 - tiled AoS (MHD only builds: tiled fields without particles)
+    AoSPC,           // 4
+    SoA,             // 5
+    SoATS,           // 6
+    AoSPCTS,         // 7
+    SoAChunked,      // 8
+    AoS4SoAChunked,  // 9 - pushed staged as SoA blocks
+    SoAChunkedWinTS, // 10 - tiles of SoAChunked particles, windows on untiled fields
 };
 
 enum class Storage : std::uint8_t {
@@ -121,6 +122,8 @@ namespace detail
         LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}, true},
         LayoutPreset{LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}},
         LayoutPreset{LayoutMode::AoS4SoAChunked, {Storage::AoS, Mutators{} | Mutator::chunked}},
+        LayoutPreset{LayoutMode::SoAChunkedWinTS,
+                     {Storage::SoA, Mutator::tiled | Mutator::chunked}},
     };
 
     bool consteval presets_round_trip()
