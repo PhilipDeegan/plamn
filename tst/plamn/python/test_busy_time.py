@@ -11,6 +11,7 @@ From the plamn root (tst/plamn/python on the path for test_load_balancing):
 import os
 import unittest
 from pathlib import Path
+from statistics import median
 
 from test_load_balancing import config, density_empty_middle
 from timing import timing_slack
@@ -33,10 +34,8 @@ class BusyTimeTest(unittest.TestCase):
 
         ph.startMPI()
         size = plamn_etc.mpi_size()
-        steps, repeats = (
-            12,
-            3,
-        )  # wall times are noisy: each run's measures, then their means
+        # wall times are noisy: each run's measures, then their medians
+        steps, repeats = 12, 3
         fits = []
         for repeat in range(repeats):
             path = Path("phare_outputs") / f"busy_n{size}_{repeat}.jsonl"
@@ -74,9 +73,11 @@ class BusyTimeTest(unittest.TestCase):
         if plamn_etc.mpi_rank() != 0:
             return
         slack = timing_slack()
-        r2 = sum(fit["r2"] for fit in fits) / repeats
+        # medians: one run preempted on a shared runner (a gap of 0.34 beside two of 0.17) moves
+        #  a mean, not a median
+        r2 = median(fit["r2"] for fit in fits)
         print(
-            f"busy time fit r2 {[round(f['r2'], 3) for f in fits]}, mean {r2:.3f} >",
+            f"busy time fit r2 {[round(f['r2'], 3) for f in fits]}, median {r2:.3f} >",
             0.5 / slack,
         )
         self.assertGreater(r2, 0.5 / slack)
@@ -87,9 +88,9 @@ class BusyTimeTest(unittest.TestCase):
                 for line in fit["imbalance"]
                 for lvl in line["levels"]
             ]
-            gap = sum(gaps) / len(gaps)
+            gap = median(gaps)
             print(
-                f"busy vs weight imbalance gaps {[round(g, 3) for g in gaps]}, mean {gap:.3f} <",
+                f"busy vs weight imbalance gaps {[round(g, 3) for g in gaps]}, median {gap:.3f} <",
                 0.1 * slack,
             )
             self.assertLess(gap, 0.1 * slack)
