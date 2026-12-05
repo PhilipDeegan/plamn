@@ -7,11 +7,11 @@
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_avx.hpp"
 
 #include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
+#include <cstdlib>
 
 namespace plamn::core::lanes
 {

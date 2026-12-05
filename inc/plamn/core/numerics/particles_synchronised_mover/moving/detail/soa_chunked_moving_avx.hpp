@@ -5,26 +5,26 @@
 //  staging too: doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
-#include "plamn/core/data/particles/aos_transpose.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp"
 #include "plamn/core/utilities/lanes.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/def/detail/mkn_avx.hpp"
 
 #include "mkn/kul/throw.hpp"
 
 #include <array>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
+#include <cstdlib>
+#include <type_traits>
 
 namespace plamn::core
 {
+template<std::size_t dim, std::size_t size_>
+struct SoAArray;
 
 // SoAChunked: as SoA, the offsets are rebuilt after the post push sync (on_moved). CPU: its
 //  own patch loop, batched in phases:
