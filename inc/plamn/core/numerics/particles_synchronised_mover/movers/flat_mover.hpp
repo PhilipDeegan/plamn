@@ -153,6 +153,14 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::sync_(
     auto& accessor, PatchBoxings auto const& boxings)
 {
     DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::updatePopulations::per_patch");
+    // a backend syncing the level at once (SoAChunkedWinTS: by tile on its work graph)
+    using Backend_t
+        = MultiBoris<std::remove_reference_t<decltype(accessor)>, Interpolator_t>::Backend;
+    if constexpr (requires { Backend_t::template sync_level<spec>(accessor, boxings); })
+    {
+        Backend_t::template sync_level<spec>(accessor, boxings);
+        return;
+    }
     per_patch(accessor, [&](auto& view) {
         auto const& boxing = boxings.at(view.patchID());
         for (auto& pop : std::get<0>(view.args))

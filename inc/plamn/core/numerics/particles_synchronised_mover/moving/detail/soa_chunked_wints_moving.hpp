@@ -8,6 +8,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
 
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <tuple>
 #include <vector>
@@ -34,6 +36,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     using Layout_t     = Super::Layout_t;
     static constexpr auto dim = Super::dim;
     using Box_t               = damn::core::Box<int, dim>;
+    using Particle_t          = Super::Particle_t;
     static_assert(Super::cpu, "SoAChunkedWinTS: host memory");
 
     // the level's tiles as one work graph (damn::core::WorkGraph), a patch's tiles a group sharing
@@ -112,7 +115,114 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         move_patch<mode>(in, view, boxings);
     }
 
+    // the post push sync over the level's tiles, on the push's graph (a tile writes only its
+    //  own): each tile's resettle keeps the crossers it owns, the others to its outboxes (domain
+    //  and level ghost leavers apart: their fates differ); then each tile takes from its patch's
+    //  outboxes those it owns; the patch's leavers into its patch ghosts. The fates are
+    //  post_move_sync's (PostMoveSyncCells)
+    template<MoveSpec spec>
+    static void sync_level(auto& accessor, auto const& boxings)
+    {
+        DAMN_LOG_SCOPE(3, "MultiBoris::chunked_wints::sync_level");
+        auto& g          = graph_();
+        auto const boxes = g.boxes.size();
+        for (auto* v : {&g.out_domain, &g.out_ghost, &g.in_domain, &g.in_ghost})
+            if (v->size() < boxes)
+                v->resize(boxes);
+        g.first.assign(g.fanout.size() + 1, 0); // patch i's boxes: [first[i], first[i + 1])
+        for (std::size_t i = 0; i < g.fanout.size(); ++i)
+            g.first[i + 1] = g.first[i] + g.fanout[i];
+
+        auto const pops = std::get<0>(accessor[0].args).size();
+        for (std::size_t k = 0; k < pops; ++k)
+        {
+            auto const pop_of = [&](auto& view) -> auto& {
+                return *std::next(std::get<0>(view.args).begin(), static_cast<std::ptrdiff_t>(k));
+            };
+            g.graph.run([&](std::size_t const b, auto const&) { // each tile's crossers
+                auto view = accessor[g.patch[b]];
+                auto& pop = pop_of(view);
+                PostMoveSyncCells const cells{boxings.at(view.patchID())};
+                auto const t = g.tile[b];
+                g.out_domain[b].clear(), g.out_ghost[b].clear();
+                resettle_tile_(
+                    pop.domainParticles(), t, [&](auto const& c) { return cells.owned(c); },
+                    g.out_domain[b]);
+                resettle_tile_(
+                    pop.levelGhostParticles(), t,
+                    [&](auto const& c) { return cells.keep_level_ghost(c); }, g.out_ghost[b]);
+            });
+            g.graph.run([&](std::size_t const b, auto const&) { // each tile's arrivals
+                auto view = accessor[g.patch[b]];
+                auto& pop = pop_of(view);
+                PostMoveSyncCells const cells{boxings.at(view.patchID())};
+                auto& domain  = pop.domainParticles();
+                auto& ghosts  = pop.levelGhostParticles();
+                auto const t  = g.tile[b];
+                auto& into_d  = g.in_domain[b];
+                auto& into_g  = g.in_ghost[b];
+                auto const& f = g.first;
+                into_d.clear(), into_g.clear();
+                for (auto s = f[g.patch[b]]; s < f[g.patch[b] + 1]; ++s)
+                {
+                    for (auto const& p : g.out_domain[s])
+                        if (cells.owned(p.iCell()) and domain.tile_of(p.iCell()) == t)
+                            into_d.push_back(p);
+                    for (auto const& p : g.out_ghost[s])
+                        if (cells.owned(p.iCell()) and domain.tile_of(p.iCell()) == t)
+                            into_d.push_back(p);
+                        else if (cells.keep_level_ghost(p.iCell())
+                                 and ghosts.tile_of(p.iCell()) == t)
+                            into_g.push_back(p);
+                }
+                auto& dt = domain()[t]();
+                dt.append_all(into_d);
+                if (!dt.sorted())
+                    dt.template on_moved<ParticleType::Domain>();
+                auto& gt = ghosts()[t]();
+                gt.append_all(into_g);
+                gt.template on_moved<ParticleType::LevelGhost>();
+            });
+            for (std::size_t i = 0; i < accessor.size(); ++i) // each patch's own arrays
+            {
+                auto view = accessor[i];
+                auto& pop = pop_of(view);
+                PostMoveSyncCells const cells{boxings.at(view.patchID())};
+                auto& into = g.in_domain[g.first[i]]; // its first box's scratch, done with
+                into.clear();
+                for (auto s = g.first[i]; s < g.first[i + 1]; ++s)
+                {
+                    for (auto const& p : g.out_domain[s])
+                        if (!cells.owned(p.iCell()) and cells.to_patch_ghost(p.iCell()))
+                            into.push_back(p);
+                    for (auto const& p : g.out_ghost[s])
+                        if (!cells.owned(p.iCell()) and !cells.keep_level_ghost(p.iCell())
+                            and cells.to_patch_ghost(p.iCell()))
+                            into.push_back(p);
+                }
+                pop.patchGhostParticles().append_all(into);
+                pop.patchGhostParticles().template on_moved<ParticleType::PatchGhost>();
+                pop.domainParticles().on_appended();
+                pop.levelGhostParticles().template on_appended<ParticleType::LevelGhost>();
+            }
+        }
+    }
+
 private:
+    // tile t's resettle: keep(cell) and its cell this tile's (in the box: its owner's, outside:
+    //  within its chunks' shell), the others to out
+    static void resettle_tile_(auto& tiles, std::size_t const t, auto const& keep, auto& out)
+    {
+        auto& tile       = tiles()[t]();
+        auto const shell = tile.shell();
+        auto const& box  = tiles.box();
+        auto const here  = [&](auto const& cell) {
+            return isIn(cell, box) ? tiles.tile_of(cell) == t : isIn(cell, shell);
+        };
+        tile.resettle([&](auto const& cell) { return keep(cell) and here(cell); },
+                      [&](auto const& p) { out.push_back(p); });
+    }
+
     // what a push keeps between steps (the thread's): the graph rebuilt without allocating once
     //  grown, the weights' layout kept while the tiling is
     struct Graph
@@ -124,6 +234,10 @@ private:
         std::vector<std::size_t> fanout, layout_fanout, leaves, leaves_now;
         std::shared_ptr<mkn::kul::NestedSpanLayout<2> const> layout;
         std::vector<double> nested;
+        // the sync's: per box its leavers (domain, level ghost) and its arrivals, patches' first
+        //  boxes
+        std::vector<std::vector<Particle_t>> out_domain, out_ghost, in_domain, in_ghost;
+        std::vector<std::size_t> first;
     };
     static Graph& graph_()
     {
