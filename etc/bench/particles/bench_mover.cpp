@@ -6,7 +6,8 @@
 //   mkn build -p bench_mover -dKO -g 0 -x res/mkn/mpi [-x res/mkn/clang_cuda] [-a
 //   -DPLAMN_BENCH_DIM=2] mkn run -p bench_mover [-x ...]
 //
-// env: PLAMN_CELLS (20 a side), PLAMN_PPC (100), PLAMN_PATCHES (1), PLAMN_THREADS (1, a pool's
+// env: PLAMN_CELLS (20 a side), PLAMN_PPC (100), PLAMN_PATCHES (1), PLAMN_POOLS (1), PLAMN_THREADS
+// (1, a pool's
 //  threads), PLAMN_REPEATS (3: the fastest and the median printed), PLAMN_SEED, PLAMN_TIMESTEP,
 //  PLAMN_WARM (1: each step once untimed first, on the same patches: without the first touches),
 //  PLAMN_ONLY (the layouts whose name has it, e.g. GPU);
@@ -26,7 +27,8 @@
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/core/data/particles/test_particles.hpp"
 
-#include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
+#include "damn/core/exec/thread_pool.hpp"
+#include "damn/core/exec/work_graph.hpp" // defaults to 1 thread, setup during static init!
 
 #include <algorithm>
 #include <chrono>
@@ -49,6 +51,7 @@ auto static const cells     = mkn::kul::env::get_as("PLAMN_CELLS", std::uint32_t
 auto static const ppc       = mkn::kul::env::get_as("PLAMN_PPC", std::size_t{100});
 auto static const n_patches = mkn::kul::env::get_as("PLAMN_PATCHES", std::size_t{1});
 auto static const n_threads = mkn::kul::env::get_as("PLAMN_THREADS", std::size_t{1});
+auto static const n_pools   = mkn::kul::env::get_as("PLAMN_POOLS", std::size_t{1});
 auto static const repeats   = mkn::kul::env::get_as("PLAMN_REPEATS", std::size_t{3});
 auto static const seed      = mkn::kul::env::get_as("PLAMN_SEED", std::size_t{1067});
 auto static const dt        = mkn::kul::env::get_as("PLAMN_TIMESTEP", double{.001});
@@ -61,7 +64,9 @@ bool static const premain = []() {
         // per-thread device stack (default ~1KB) overflows in the MultiBoris push kernel
         mkn::gpu::setLimitStackSize(std::size_t{16384});
     })
+    damn::core::ThreadPool::n_pools          = n_pools;
     damn::core::ThreadPool::threads_per_pool = n_threads;
+    damn::core::init_graph(n_pools * n_threads - 1); // SoAChunkedWinTS: the level's tiles
     return true;
 }();
 
@@ -165,7 +170,7 @@ struct Case
 
     void operator()(std::string_view const name) const
     {
-        if constexpr (is_tiled(layout_mode))
+        if constexpr (tiles_fields(layout_mode))
         { // what the deposit stages per tile: its field's largest tile, ghosts included
             auto patches     = make_patches();
             auto const& rho  = patches[0].model.state.ions[0].particleDensity();
@@ -219,6 +224,7 @@ int main()
     run_case<dim, AoSCMTS, CPU>("AoSCMTS");
     run_case<dim, AoSPCTS, CPU>("AoSPCTS");
     DAMN_WITH_THRUST(run_case<dim, SoAChunked, CPU>("SoAChunked");)
+    DAMN_WITH_THRUST(run_case<dim, SoAChunkedWinTS, CPU>("SoAChunkedWinTS");)
     // untiled: a kernel per array, global atomics (the reference for the tile deposits below)
     DAMN_WITH_GPU(
         DAMN_WITH_THRUST(run_case<dim, SoAChunked, GPU_UNIFIED>("SoAChunked GPU_UNIFIED");))
