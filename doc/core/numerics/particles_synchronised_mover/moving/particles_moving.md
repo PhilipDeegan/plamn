@@ -6,7 +6,7 @@ particles of every patch of a level, given a model accessor, on top of the Boris
 they are: `advance(delta, v, h)` (the cells moved) and `accelerate(v, E, B, coef1)` on a
 particle's doubles or on lanes of particles (`Splat<V>` makes a `V` of a constant). Where the
 values come from and go to, masks and the half push limit are the caller's, around the call: the
-per particle `advance` / `accelerate`, or a layout's push (`boris::avx::Push`). It has two modes:
+per particle `advance` / `accelerate`, or a layout's push (`boris::block::Push`). It has two modes:
 
 - **REF**: the particles are pushed in place.
 - **COPY**: copies are pushed and deposited; the particles stay as they were.
@@ -38,8 +38,8 @@ so they run in one task; different tiles are independent.
 
 `moving/detail/`: `def_moving.hpp` (`MultiBoris`, the modes, what every layout shares), then a
 file per layout family: `tiled_moving.hpp` (the primary `MultiBorisBackend` and
-`MultiBorisFunctors`), `aos_moving.hpp`, `soa_moving.hpp`, `soa_chunked_moving.hpp` (its AVX
-push in `soa_chunked_moving_avx.hpp`), `aos4soa_chunked_moving.hpp`, and the mkn.gpu dispatch
+`MultiBorisFunctors`), `aos_moving.hpp`, `soa_moving.hpp`, `soa_chunked_moving.hpp` (its push
+on lanes in `soa_chunked_moving_avx.hpp`), `aos4soa_chunked_moving.hpp`, and the mkn.gpu dispatch
 in `multi_boris_mkn.hpp` (mkn.gpu builds).
 
 | Layout | Backend |
@@ -63,33 +63,22 @@ accelerate and half step; deposit or store back), rather than the flat backend's
 deposit per particle, which is built for a GPU thread per particle. It handles the same
 particles in the same order, so the results are the same.
 
-### batched: lanes in plain loops
+### batched: blocks of lanes
 
-Blocks of `lanes` (8) consecutive slots, each component a `[lane]` array loaded from and stored
-back to its column, the arithmetic in lane loops.
-
-- A block always has `lanes` lanes, so the trip counts are fixed and the loops vectorise alike;
-  a partial block's extra lanes copy its last slot and are not live.
-- **REF**: pushed in place. A level ghost leaving the ghost box on the first half step is stored
-  half pushed and not accelerated, as `push_particle` does; `post_move_sync` drops it.
-- **COPY**: the copies are pushed and deposited, in slot order, if they end in the non level
-  ghost box.
-- Gap slots (weight 0) are computed with the others, and neither stored nor deposited.
-- m2p uses the cell's stencils for the lanes still in the cell at mid step, otherwise per lane:
-  the stencils differ.
-
-### batched_avx: mkn::avx lanes
-
-With `-w mkn.avx`, `batched_avx` uses the widest double lanes the build has:
+`batched<type, mode, Lanes>` pushes blocks of `Lanes::L` consecutive slots on lanes
+(`inc/plamn/core/utilities/lanes.hpp`): the operations on lanes are the policy's, the push
+names no library. `lanes::Build` is the build's: `lanes::Avx` (the widest `mkn::avx` double
+lanes) with `-w mkn.avx` (`damn::CompileOptions::WithMknAVX`), else `lanes::Plain<8>` (fixed
+arrays, loops the compiler may vectorise). `lanes::Avx` named in a build without mkn.avx is a
+compile error, not plain lanes in its place.
 
 - the columns are loaded and stored masked: lanes past the block's end and gap slots load
   weight 0, are never live, and their memory is untouched;
-- advance and accelerate run on the lanes;
+- advance and accelerate are `boris.hpp`'s, on the lanes;
 - sorted domain arrays use the per cell gather (`CellGatherV`);
-- per lane: the cells (int columns), the level ghost box test, m2p off the cell, and the
-  deposit.
+- per lane: the level ghost box test, m2p off the cell, the deposit outside the cell's window.
 
-`boris::avx::Push` pushes one block of `L` slots:
+`boris::block::Push` pushes one block of `L` slots:
 
 - **REF**: stored back, the cell crossings recorded (`on_crossed(slot, old cell)`) for the
   chunks' resettle.
@@ -105,11 +94,12 @@ case.
 ## AoS4SoAChunked: staged pushes
 
 An AoS sorted by cell (`mutators/chunked/aos4soa.hpp`), pushed as SoAChunked's
-`batched_avx`:
+`batched`:
 
 - a cell's run of particles (contiguous) is staged into a SoAArray, `stage_size` slots at a
   time, transposed 8 at a time;
-- pushed there (`boris::avx::Push`: the cell's gather loaded once, its deposit window);
+- pushed there (`boris::block::Push`, `lanes::Avx`: the cell's gather loaded once, its deposit
+  window);
 - written back: in REF the live slots, with the crossings recorded against the array's slots;
   the gaps' slots stay unchanged.
 
