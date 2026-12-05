@@ -22,7 +22,7 @@ template<LayoutMode layout, typename ModelAccessor, typename Interpolator>
 struct MultiBorisBackend;
 
 // AoS4SoAChunked: a cell's run staged into a SoAArray, pushed there as SoAChunked's
-//  batched_avx, written back:
+//  batched, written back:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md PLAMN_AVX_STAGE:
 //  stage_size (a multiple of the lanes, default 256)
 template<typename ModelAccessor, typename Interpolator>
@@ -102,7 +102,8 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator
         auto& rhoP = pop.particleDensity();
         auto& flux = pop.flux();
 
-        using Window       = boris::avx::Window<dim, L>;
+        using Lanes_t      = lanes::Avx<L>;
+        using Window       = boris::block::Window<dim, Lanes_t>;
         auto const dep_box = damn::core::grow(
             layout.cells, std::decay_t<decltype(layout)>::options.field_ghost_width);
         auto const reset = [&](Window& win, auto const& cell) {
@@ -111,11 +112,11 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator
         };
         auto const flush = [&](Window const& win) { win.flush(rhoP, flux); };
 
-        auto const push = boris::avx::push<type, mode, Interpolator_t, L, record>(
+        auto const push = boris::block::push<type, mode, Interpolator_t, Lanes_t, record>(
             em, layout, boxing, halfdt, coef1, rhoP, flux);
 
         SoAArray<dim, N> stage;
-        auto const cols = boris::avx::columns(stage);
+        auto const cols = boris::block::columns(stage);
 
         // the stage's slots [k, k + 8) as transpose columns
         auto const at = [&](std::size_t const k) {
@@ -154,7 +155,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator
                 run(i, std::min(N, b + size - i), g, cell, win);
         };
 
-        using Gather_t = CellGatherV<dim, L>;
+        using Gather_t = CellGatherV<dim, Lanes_t>;
         // sorted arrays (domain, and level ghosts: on_moved / on_appended sort them too)
         static constexpr bool per_cell = Interpolator_t::interp_order == 1;
         Gather_t const* const none     = nullptr;

@@ -1,10 +1,9 @@
 #ifndef PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 #define PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 
-// SoAChunked's AVX push (MKN_WITH_MKN_AVX builds), AoS4SoAChunked's staging too:
-//  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
+// SoAChunked's push on lanes (utilities/lanes.hpp: plain, or mkn::avx's), AoS4SoAChunked's
+//  staging too: doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-#if defined(MKN_WITH_MKN_AVX)
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/aos_transpose.hpp"
 #include "plamn/core/data/particles/particle.hpp"
@@ -13,17 +12,16 @@
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp"
+#include "plamn/core/utilities/lanes.hpp"
 
 #include "damn/core/def.hpp"
 
-#include "mkn/avx.hpp"
 #include "mkn/kul/throw.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#endif
 
 namespace plamn::core
 {
@@ -32,18 +30,21 @@ namespace plamn::core
 //  own patch loop, batched in phases:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md. Same particles in the
 //  same order: the same results. GPU: the flat backend's
-#if defined(MKN_WITH_MKN_AVX)
 // lanes of doubles from a double, for boris.hpp's steps on values
+template<std::size_t L>
+struct boris::Splat<lanes::PlainV<L>>
+{
+    static auto of(double const x) { return lanes::Plain<L>::bc(x); }
+};
+#if DAMN_HAVE_MKN_AVX
 template<std::size_t L>
 struct boris::Splat<mkn::avx::Type<double, L>>
 {
-    static auto of(double const x)
-    {
-        return mkn::avx::Type<double, L>{mkn::avx::load<double, L>(x)};
-    }
+    static auto of(double const x) { return lanes::Avx<L>::bc(x); }
 };
+#endif
 
-namespace boris::avx
+namespace boris::block
 {
     // the columns of a block's slots: an array's own (SoAChunked: no cells, a slot's cell is its
     //  chunk's), or a staging buffer's (cells)
@@ -107,8 +108,8 @@ namespace boris::avx
 
     // per cell deposit (COPY, sorted slots, order 1): the lanes ending the push in the cell
     //  (CellDepositV), when the cell is in the non level ghost box
-    template<std::size_t dim, std::size_t L>
-    struct Window : public CellDepositV<dim, L>
+    template<std::size_t dim, typename Lanes>
+    struct Window : public CellDepositV<dim, Lanes>
     {
         bool deposits = false;
     };
@@ -116,18 +117,19 @@ namespace boris::avx
     // the push of one block of L slots on mkn::avx lanes:
     // doc/core/numerics/particles_synchronised_mover/moving/
     //  particles_moving.md; slots past n and gaps load weight 0: never live, their memory untouched
-    template<auto type, MultiBorisMode mode, typename Interpolator_t, std::size_t L, bool record,
+    template<auto type, MultiBorisMode mode, typename Interpolator_t, typename Lanes, bool record,
              typename EM, typename Layout, typename Boxing, typename Halfdt, typename RhoP,
              typename Flux>
     struct Push
     {
         static constexpr auto dim       = Layout::dimension;
-        using Vd                        = mkn::avx::Type<double, L>;
-        using Mk                        = mkn::avx::Mask<double, L>;
+        static constexpr std::size_t L  = Lanes::L;
+        using Vd                        = Lanes::V;
+        using Mk                        = Lanes::M;
         using Particle_t                = Particle<dim>;
-        using Window_t                  = Window<dim, L>;
+        using Window_t                  = Window<dim, Lanes>;
         static constexpr bool copy      = mode == MultiBorisMode::COPY;
-        static constexpr bool int_lanes = L >= 4; // mkn::avx's int32 lanes: 4, 8
+        static constexpr bool int_lanes = Lanes::int_lanes;
 
         EM const& em;
         Layout const& layout;
@@ -151,27 +153,15 @@ namespace boris::avx
         {
             // a column of cells as lanes: int32 lanes for a full block (a partial one could read
             //  past the array), else per lane
-            auto const load_cells = [](int const* const p, std::size_t const n) {
-                if constexpr (int_lanes)
-                    if (n == L)
-                        return mkn::avx::to_double(mkn::avx::unaligned_load<std::int32_t, L>(p));
-                double t[L];
-                for (std::size_t l = 0; l < L; ++l)
-                    t[l] = l < n ? static_cast<double>(p[l]) : 0.;
-                return mkn::avx::unaligned_load<double, L>(t);
-            };
-            auto const store_cells = [](int* const p, auto const& c) { // full blocks only
-                if constexpr (int_lanes)
-                    mkn::avx::unaligned_store(p, mkn::avx::to_int32(c));
-            };
-            auto const bc = [](double const x) DAMN_LAMBDA_ALWAYS_INLINE {
-                return Vd{mkn::avx::load<double, L>(x)};
-            };
-            auto const store = [](double* p, Vd const& v)
-                                   DAMN_LAMBDA_ALWAYS_INLINE { mkn::avx::unaligned_store(p, v); };
-            auto const not_  = [&](Mk const& m) DAMN_LAMBDA_ALWAYS_INLINE {
-                return mkn::avx::gt(mkn::avx::select(m, bc(0.), bc(1.)), bc(.5));
-            };
+            auto const load_cells
+                = [](int const* const p, std::size_t const n)
+                      DAMN_LAMBDA_ALWAYS_INLINE { return Lanes::load_cells(p, n); };
+            auto const store_cells = [](int* const p, Vd const& c)
+                                         DAMN_LAMBDA_ALWAYS_INLINE { Lanes::store_cells(p, c); };
+            auto const bc = [](double const x) DAMN_LAMBDA_ALWAYS_INLINE { return Lanes::bc(x); };
+            auto const store
+                = [](double* p, Vd const& v) DAMN_LAMBDA_ALWAYS_INLINE { Lanes::store(p, v); };
+            auto const not_ = [](Mk const& m) DAMN_LAMBDA_ALWAYS_INLINE { return Lanes::not_(m); };
 
             // the columns' pointers and the constants as locals: through cols or this they would be
             //  reloaded after every store (they might alias)
@@ -204,9 +194,9 @@ namespace boris::avx
                 double t[L];
                 for (std::size_t l = 0; l < L; ++l)
                     t[l] = static_cast<double>(l);
-                lane_idx = mkn::avx::unaligned_load<double, L>(t);
+                lane_idx = Lanes::load(t);
             }
-            Mk const none_m = mkn::avx::lt(bc(1.), bc(0.));
+            Mk const none_m = Lanes::lt(bc(1.), bc(0.));
 
             Vd w, d[dim], c[dim], v[3], E[3], B[3];
 
@@ -216,12 +206,12 @@ namespace boris::avx
                 {
                     Vd const f = boris::advance(d[k], v[k], h[k]);
                     Vd const x = f + d[k]; // delta + h v, exactly
-                    if (mkn::avx::any(m & mkn::avx::gt(mkn::avx::abs(x), limit))) [[unlikely]]
+                    if (Lanes::any(m & Lanes::gt(Lanes::abs(x), limit))) [[unlikely]]
                     {
                         double xs[L], vs[L], ms[L];
                         store(xs, x);
                         store(vs, v[k]);
-                        store(ms, mkn::avx::select(m, bc(1.), bc(0.)));
+                        store(ms, Lanes::select(m, bc(1.), bc(0.)));
                         for (std::size_t l = 0; l < L; ++l)
                             if (ms[l] > .5 and std::abs(xs[l]) > particle_half_push_limit)
                                 mkn::kul::throw_exception<boris::MoveTwoCellException>(xs[l],
@@ -254,21 +244,21 @@ namespace boris::avx
                 }
             };
 
-            Mk const first = mkn::avx::lt(lane_idx, bc(static_cast<double>(n)));
-            w              = mkn::avx::mask_load(first, Wp + i0);
+            Mk const first = Lanes::lt(lane_idx, bc(static_cast<double>(n)));
+            w              = Lanes::mask_load(first, Wp + i0);
             for (std::size_t k = 0; k < dim; ++k)
             {
-                d[k] = mkn::avx::mask_load(first, Dp[k] + i0);
+                d[k] = Lanes::mask_load(first, Dp[k] + i0);
                 if constexpr (cells)
                     c[k] = load_cells(Cp[k] + i0, n);
                 else
                     c[k] = bc(static_cast<double>(cell[k]));
             }
             for (std::size_t k = 0; k < 3; ++k)
-                v[k] = mkn::avx::mask_load(first, Vp[k] + i0);
+                v[k] = Lanes::mask_load(first, Vp[k] + i0);
 
-            Mk const live = mkn::avx::gt(w, bc(0.)); // past n and gaps: weight 0
-            Vd c_loaded[dim];                        // REF domain: crossings recorded
+            Mk const live = Lanes::gt(w, bc(0.)); // past n and gaps: weight 0
+            Vd c_loaded[dim];                     // REF domain: crossings recorded
             for (std::size_t k = 0; k < dim; ++k)
                 c_loaded[k] = c[k];
 
@@ -278,8 +268,8 @@ namespace boris::avx
             auto const inside = [&](Mk m, auto const& lo, auto const& hi) {
                 for (std::size_t k = 0; k < dim; ++k)
                     m = m
-                        & not_(mkn::avx::lt(c[k], bc(static_cast<double>(lo[k])))
-                               | mkn::avx::gt(c[k], bc(static_cast<double>(hi[k]))));
+                        & not_(Lanes::lt(c[k], bc(static_cast<double>(lo[k])))
+                               | Lanes::gt(c[k], bc(static_cast<double>(hi[k]))));
                 return m;
             };
             Mk accel = live;
@@ -290,11 +280,11 @@ namespace boris::avx
             std::array<Particle_t, L> ps; // per lane fallbacks only
             if (g)
                 g->gather(d, E, B);
-            if (mkn::avx::any(off)) // m2p per lane for the lanes off the cell (or all, without g)
+            if (Lanes::any(off)) // m2p per lane for the lanes off the cell (or all, without g)
             {
                 lane_particles(ps);
                 double e[3][L], b[3][L], o[L];
-                store(o, mkn::avx::select(off, bc(1.), bc(0.)));
+                store(o, Lanes::select(off, bc(1.), bc(0.)));
                 for (std::size_t k = 0; k < 3; ++k)
                 {
                     store(e[k], E[k]);
@@ -312,8 +302,8 @@ namespace boris::avx
                     }
                 for (std::size_t k = 0; k < 3; ++k)
                 {
-                    E[k] = mkn::avx::unaligned_load<double, L>(e[k]);
-                    B[k] = mkn::avx::unaligned_load<double, L>(b[k]);
+                    E[k] = Lanes::load(e[k]);
+                    B[k] = Lanes::load(b[k]);
                 }
             }
 
@@ -322,7 +312,7 @@ namespace boris::avx
                 boris::accelerate(va, std::array<Vd, 3>{E[0], E[1], E[2]},
                                   std::array<Vd, 3>{B[0], B[1], B[2]}, bc(coef1));
                 for (std::size_t k = 0; k < 3; ++k)
-                    v[k] = mkn::avx::select(accel, va[k], v[k]);
+                    v[k] = Lanes::select(accel, va[k], v[k]);
             }
 
             { // second half step: the lanes not accelerated stay
@@ -335,8 +325,8 @@ namespace boris::avx
                 advance(accel);
                 for (std::size_t k = 0; k < dim; ++k)
                 {
-                    d[k] = mkn::avx::select(accel, d[k], d0[k]);
-                    c[k] = mkn::avx::select(accel, c[k], c0[k]);
+                    d[k] = Lanes::select(accel, d[k], d0[k]);
+                    c[k] = Lanes::select(accel, c[k], c0[k]);
                 }
             }
 
@@ -346,11 +336,11 @@ namespace boris::avx
                 if (win and win->deposits)
                     win->add(in_win, w, d, v);
                 Mk const rest = accel & not_(in_win); // deposited per lane, if in the box
-                if (mkn::avx::any(rest))
+                if (Lanes::any(rest))
                 {
                     lane_particles(ps);
                     double r[L];
-                    store(r, mkn::avx::select(rest, bc(1.), bc(0.)));
+                    store(r, Lanes::select(rest, bc(1.), bc(0.)));
                     for (std::size_t l = 0; l < L; ++l)
                         if (r[l] > .5 and isIn(ps[l].iCell(), boxing.nonLevelGhostBox))
                             interp.particleToMesh(ps[l], rhoP, flux, layout);
@@ -362,13 +352,13 @@ namespace boris::avx
                 { // the live lanes whose cell changed
                     Mk crossed = none_m;
                     for (std::size_t k = 0; k < dim; ++k)
-                        crossed = crossed | mkn::avx::lt(c[k], c_loaded[k])
-                                  | mkn::avx::gt(c[k], c_loaded[k]);
+                        crossed
+                            = crossed | Lanes::lt(c[k], c_loaded[k]) | Lanes::gt(c[k], c_loaded[k]);
                     crossed = crossed & live;
-                    if (mkn::avx::any(crossed))
+                    if (Lanes::any(crossed))
                     {
                         double x[L], from[dim][L], to[dim][L];
-                        store(x, mkn::avx::select(crossed, bc(1.), bc(0.)));
+                        store(x, Lanes::select(crossed, bc(1.), bc(0.)));
                         for (std::size_t k = 0; k < dim; ++k)
                         {
                             store(from[k], c_loaded[k]);
@@ -390,20 +380,20 @@ namespace boris::avx
                 if constexpr (!cells)
                 { // the cell is the chunk's: only the rest is stored
                     for (std::size_t k = 0; k < dim; ++k)
-                        mkn::avx::mask_store(live, Dp[k] + i0, d[k]);
+                        Lanes::mask_store(live, Dp[k] + i0, d[k]);
                     for (std::size_t k = 0; k < 3; ++k)
-                        mkn::avx::mask_store(live, Vp[k] + i0, v[k]);
+                        Lanes::mask_store(live, Vp[k] + i0, v[k]);
                     return;
                 }
                 // a full block of live lanes (a chunk's inside: nearly all) stores its cells as
                 //  int32 lanes, else per lane (no masked int32 store)
-                bool const all_live = int_lanes and n == L and !mkn::avx::any(not_(live));
+                bool const all_live = int_lanes and n == L and !Lanes::any(not_(live));
                 double lv[L];
                 if (!all_live)
-                    store(lv, mkn::avx::select(live, bc(1.), bc(0.)));
+                    store(lv, Lanes::select(live, bc(1.), bc(0.)));
                 for (std::size_t k = 0; k < dim; ++k)
                 {
-                    mkn::avx::mask_store(live, Dp[k] + i0, d[k]);
+                    Lanes::mask_store(live, Dp[k] + i0, d[k]);
                     if (all_live)
                         store_cells(Cp[k] + i0, c[k]);
                     else
@@ -416,22 +406,21 @@ namespace boris::avx
                     }
                 }
                 for (std::size_t k = 0; k < 3; ++k)
-                    mkn::avx::mask_store(live, Vp[k] + i0, v[k]);
+                    Lanes::mask_store(live, Vp[k] + i0, v[k]);
             }
         }
     };
 
-    template<auto type, MultiBorisMode mode, typename Interpolator_t, std::size_t L, bool record>
+    template<auto type, MultiBorisMode mode, typename Interpolator_t, typename Lanes, bool record>
     MKN_KUL_FN_SIG_RET auto push(auto const& em, auto const& layout, auto const& boxing,
                                  auto const& halfdt, double const coef1, auto& rhoP, auto& flux)
     {
-        return Push<type, mode, Interpolator_t, L, record, std::decay_t<decltype(em)>,
+        return Push<type, mode, Interpolator_t, Lanes, record, std::decay_t<decltype(em)>,
                     std::decay_t<decltype(layout)>, std::decay_t<decltype(boxing)>,
                     std::decay_t<decltype(halfdt)>, std::decay_t<decltype(rhoP)>,
                     std::decay_t<decltype(flux)>>{em, layout, boxing, halfdt, coef1, rhoP, flux};
     }
-} // namespace boris::avx
-#endif // MKN_WITH_MKN_AVX
+} // namespace boris::block
 
 } // namespace plamn::core
 
