@@ -48,7 +48,8 @@ class ParallelParticlesSynchronisedMover
     static constexpr auto interp_order = Layout::options.interp_order;
     static constexpr bool atomic_interp
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    using Interpolator_t  = Interpolator<dimension, interp_order, atomic_interp>;
+    using Interpolator_t
+        = Interpolator<Interpolator_rt::resolve(dimension, interp_order, atomic_interp)>;
     using Interpolating_t = Interpolating<dimension, interp_order, atomic_interp>;
 
 public:

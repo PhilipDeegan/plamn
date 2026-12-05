@@ -91,7 +91,7 @@ struct TileDeposit
                                              .alloc_mode   = alloc};
     using RefTypes                 = PLAMN_Types<ref_opts>::Hybrid;
     using Layout_t                 = PLAMN_Types<opts>::Hybrid::Layout_t;
-    using Interpolator_t           = Interpolator<dim, interp, /*atomic=*/true>;
+    using Interpolator_t = Interpolator<Interpolator_rt::resolve(dim, interp, /*atomic=*/true)>;
     using Box_t                    = damn::core::Box<int, dim>;
     using Span_t                   = SoAConstSpanParticles<dim, alloc>;
 
