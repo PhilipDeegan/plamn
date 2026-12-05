@@ -5,6 +5,7 @@
 //  reuses: doc/solver/hybrid/advance.md
 
 #include "plamn/core/data/electrons/electrons.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
