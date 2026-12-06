@@ -1,6 +1,6 @@
 // a level's domain deposit as one work graph (the graph workers running), the moments zeroed
 //  first, gives each patch the moments its own deposit does, every interpolation order (host
-//  SoAChunked: deposits_on_graph)
+//  SoAChunked, SoAChunkedWinTS: its tiles the boxes; deposits_on_graph)
 
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -108,7 +108,11 @@ using DepositPermutations_t = testing::Types<
     DepositParam<1, 1, LayoutMode::SoAChunked>, DepositParam<1, 2, LayoutMode::SoAChunked>,
     DepositParam<1, 3, LayoutMode::SoAChunked>, DepositParam<2, 1, LayoutMode::SoAChunked>,
     DepositParam<2, 2, LayoutMode::SoAChunked>, DepositParam<2, 3, LayoutMode::SoAChunked>,
-    DepositParam<3, 1, LayoutMode::SoAChunked>, DepositParam<3, 2, LayoutMode::SoAChunked>>;
+    DepositParam<3, 1, LayoutMode::SoAChunked>, DepositParam<3, 2, LayoutMode::SoAChunked>,
+    DepositParam<1, 1, LayoutMode::SoAChunkedWinTS>,
+    DepositParam<2, 1, LayoutMode::SoAChunkedWinTS>,
+    DepositParam<2, 2, LayoutMode::SoAChunkedWinTS>,
+    DepositParam<3, 1, LayoutMode::SoAChunkedWinTS>>;
 
 TYPED_TEST_SUITE(ParticlesDepositorTest, DepositPermutations_t, );
 

@@ -42,7 +42,9 @@ Between sorts, particles change cells through `resettle()`, `insert()` and `remo
 
 - a chunk grows into the gap at its tail or its head, whichever is larger;
 - it shrinks from the end with the smaller gap, so the gaps either side even out;
-- an empty chunk takes the middle of the gap it is in;
+- an empty chunk opens at its own slot from the last sort, where its arrivals fit there (the gap
+  `sort()` laid out after it), else at the middle (one insert) or the start (`reserve_arrivals`) of
+  the room: a run of empty chunks, a tile's ring, keeps each one's room;
 - a chunk with no room on either side has a neighbour slide over by one into its other gap. If
   that neighbour has no room either, its own neighbour slides first, up to `max_slides` chunks
   each way.

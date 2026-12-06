@@ -57,6 +57,7 @@ profile:
         tst/plamn/core/data/particles/test_particle_components.cpp
         tst/plamn/core/data/particles/test_particle_synchronisation.cpp
         tst/plamn/core/data/particles/test_soa_chunked_gaps.cpp
+        tst/plamn/core/data/particles/test_soa_chunked_wints.cpp
         tst/plamn/core/data/particles/test_aos4soa_chunked_gaps.cpp
         tst/plamn/core/data/particles/test_aos_transpose.cpp
         tst/plamn/core/numerics/interpolator/test_interpolator.cpp
@@ -97,6 +98,7 @@ profile:
         tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
         tst/plamn/amr/test_refine_coarsen.cpp
         tst/plamn/amr/test_device_items.cpp
+        tst/plamn/amr/test_wints_regrid.cpp
         tst/plamn/amr/test_tagging.cpp
 
 # C++ diagnostics tests embedding python: the simulation from
