@@ -114,7 +114,7 @@ class LayoutsRebalanceTest(unittest.TestCase):
                         continue
                     diff = np.max(np.abs(a[:, NDIM] - b[:, NDIM])) if a.size else 0.0
                     worst = max(worst, diff)
-                    if diff > ATOL:
+                    if not np.isfinite(diff) or diff > ATOL:  # a NaN compares false
                         failures.append(f"{key}: max |diff| {diff:.3e} > {ATOL:.0e}")
                 print(f"rebalanced {layout}: max |diff| {worst:.1e}", file=sys.stderr)
                 self.assertFalse(failures, f"{layout}:\n" + "\n".join(failures))

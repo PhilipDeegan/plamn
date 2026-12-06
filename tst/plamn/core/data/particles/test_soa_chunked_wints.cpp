@@ -131,8 +131,8 @@ TEST(SoAChunkedWinTS, crossersReachTheirNewTileOrLeave)
 }
 
 // a regrid's last transfer from an old patch (adopt): the new patch's tiles reuse the old tiles'
-//  arrays where they share cells, every particle of the shared box arrives once in the tile
-//  owning its cell, those out of it are dropped
+//  arrays where they share cells, keeping their own gap settings, every particle of the shared
+//  box arrives once in the tile owning its cell, those out of it are dropped
 TEST(SoAChunkedWinTS, adoptReusesOldTilesAndPlacesEveryParticle)
 {
     auto constexpr static dim  = std::size_t{2};
@@ -160,6 +160,8 @@ TEST(SoAChunkedWinTS, adoptReusesOldTilesAndPlacesEveryParticle)
         old_storage.push_back(std::get<0>(tile().as_tuple()).data());
 
     auto fresh = make_particles<Tiled_t>(*TestLayout<Layout_t>{new_box});
+    old.set_slack(.2, old_box);
+    fresh.set_slack(.2, new_box);
     fresh.adopt(old, shared);
 
     EXPECT_EQ(fresh.size(), shared.size());
@@ -169,6 +171,7 @@ TEST(SoAChunkedWinTS, adoptReusesOldTilesAndPlacesEveryParticle)
         auto& inner = tile();
         ASSERT_TRUE(inner.sorted());
         reused += std::ranges::count(old_storage, std::get<0>(inner.as_tuple()).data());
+        EXPECT_EQ(inner.slack_settings().domain, *(*tile * new_box)); // its own gaps, reused or not
         damn::core::for_each_point(*tile, [&](auto const& cell) {
             auto const [b, size] = inner.cell_range(cell);
             EXPECT_EQ(size, isIn(damn::core::Point<int, dim>{cell}, shared) ? 1u : 0u);

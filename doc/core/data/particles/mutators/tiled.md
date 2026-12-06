@@ -112,7 +112,8 @@ chunked API per tile (`sorted`, `sort`, `set_slack`, `compact`, `begin_crossers`
 
 A push's crossers into a neighbour's cell stay in the tile's ring through the sync and the deposit;
 the settle after the deposit hands them to their owners: [tile_rings.md](tile_rings.md), with
-figures. `resettle(keep, leave)` does the resettle and the settle in a row, outside the mover.
+figures. `resettle(keep, leave)` does the resettle and the settle in a row, outside the mover,
+then appends the kept particles beyond every ring to the tiles owning their cells.
 
 ### Regrid: adopt
 
@@ -121,12 +122,14 @@ damn's regrid hands an old patch's last local unshifted transfer to `adopt_items
 its storage can be taken. `TileSetVector::adopt(src, box)`:
 
 1. Each new tile still empty takes the old tile sharing the most of its cells in `box`: the arrays
-   are swapped (storage and particles), then `ChunkedOps::rebox` moves it onto the new tile's box.
-   Chunks of the common cells stay where they are, and the particles beyond the new box go to the
+   are swapped (storage and particles), the new tile keeping its own gap settings
+   (`slack_settings`), then `ChunkedOps::rebox` moves it onto the new tile's box. Chunks of the
+   common cells stay where they are; the particles beyond the new box, those in `box`, go to the
    tiles owning their cells.
 2. The array's cells outside `box` are cleared (`clear_chunk`): other old patches' transfers
    bring those particles.
-3. The particles of old tiles that were not reused go to the tiles owning their cells.
+3. The particles in `box` of old tiles that were not reused go to the tiles owning their cells.
+   Only `box`'s particles move in this transfer: the rest are other transfers'.
 4. The ring settle places the particles that landed in a tile's ring.
 
 A tile that already holds particles from another old patch is appended to, not replaced. So an old

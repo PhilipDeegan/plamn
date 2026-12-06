@@ -190,6 +190,24 @@ struct ChunkState
         slack_ring_    = ring;
     }
 
+    // set_slack's settings, relative to the array's box: an array taking another's storage keeps
+    //  its own (TileSetVector::adopt)
+    struct SlackSettings
+    {
+        double fraction = 0;
+        box_t domain    = {};
+        double border   = 3;
+        std::optional<SlackRing> ring{};
+    };
+    SlackSettings slack_settings() const
+    {
+        return {slack_, slack_domain_, border_weight_, slack_ring_};
+    }
+    void set_slack(SlackSettings const& settings)
+    {
+        set_slack(settings.fraction, settings.domain, settings.border, settings.ring);
+    }
+
     // level ghosts: gaps in the ghost layer around domain only, most next to it (the ring's
     //  layers), the room a fraction of the layer's particles
     void set_ghost_slack(double const fraction, box_t const& domain, double const border = 3)

@@ -566,8 +566,10 @@ void TileSetVector<Inner_t>::adopt(TileSetVector& src, box_t const& box)
             continue;
         reused[best]    = true;
         auto& tile      = tiles_[t]();
-        auto const mine = tile.box(); // this tile's array's, swapped away below
+        auto const mine = tile.box();            // this tile's array's, swapped away below
+        auto const gaps = tile.slack_settings(); // its own, not the old tile's
         std::swap(tile, src.tiles_[best]());
+        tile.set_slack(gaps);
         tile.rebox(mine, route);
         // its cells out of box: other old patches' (their transfers bring them)
         damn::core::for_each_point(tile.shell(), [&](auto const& cell) {

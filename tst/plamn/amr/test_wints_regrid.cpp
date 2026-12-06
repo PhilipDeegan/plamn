@@ -87,6 +87,7 @@ TEST(WinTSRegrid, everyParticleReachesItsNewPatchOnce)
     ld = damn::amr::regrid(map, std::move(ld), [](auto const& p) { return PatchData{p.box}; });
 
     std::size_t seen = 0;
+    std::vector<std::size_t> per_cell(h.domain.size(), 0); // the domain's cells, x-major
     damn::amr::for_each_patch(ld, [&](auto const& patch, auto& d) {
         core::for_each_particle(d.domain, [&](auto const& p) {
             if (p.weight() == 0)
@@ -94,10 +95,13 @@ TEST(WinTSRegrid, everyParticleReachesItsNewPatchOnce)
             damn::core::Point<int, 2> const cell{p.iCell()[0], p.iCell()[1]};
             EXPECT_TRUE(isIn(cell, patch.box)) << "in its new patch";
             EXPECT_EQ(p.weight(), id(cell));
+            ++per_cell[static_cast<std::size_t>(cell[0] * 16 + cell[1])];
             ++seen;
         });
     });
-    EXPECT_EQ(seen, h.domain.size()); // each once
+    EXPECT_EQ(seen, h.domain.size());
+    for (std::size_t c = 0; c < per_cell.size(); ++c) // each once: none lost, none twice
+        EXPECT_EQ(per_cell[c], 1u) << "cell " << c / 16 << "," << c % 16;
 }
 
 } // namespace plamn::amr

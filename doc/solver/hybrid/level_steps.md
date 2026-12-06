@@ -35,7 +35,8 @@ level's domain particles, and **current** (`levelGhostParticles`), the one pushe
 - So old and new are written whole by a split (and the drops after it): where a particle is
   inserted (its cell's owner, a tiled layout's clamp) matters there. Current's particles staying in
   the ghost layer are only kept for the next substep's push, which reads the fields wherever they
-  are: they need no particular place (SoAChunkedWinTS: they stay in the tile holding them).
+  are: they need no particular place (SoAChunkedWinTS: they stay in the tile holding them while
+  within its ring, beyond it they go to the tile owning their cell).
 
 ## Synchronization
 
