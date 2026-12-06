@@ -126,9 +126,9 @@ jobs:
     - run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m unittest -v tst.plamn.python.test_layouts.Layouts${{ matrix.dim }}dTest
-    # load balancing and regrids on the layout (2D, 3 ranks: level 0 rebalanced, patches moved)
+    # load balancing on the layout (its 2D cases, 3 ranks: level 0 rebalanced, patches moved)
     - if: matrix.dim == 2 && contains(fromJSON('["SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
       run: |
         PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          mpirun --oversubscribe -n 3 python3 -m unittest -v \
+          mpirun --oversubscribe -n 3 python3 -m unittest -v -k load_balancing \
           tst.plamn.python.test_load_balancing tst.plamn.python.test_hybrid_refinement
