@@ -28,13 +28,18 @@ owning tile through the outboxes.
    whole array, so tiles whose rings reach each other's cells are ordered by the graph
    ([particles_depositor.md](../../../numerics/particles_depositor/particles_depositor.md)).
 3. **Settle** (`settle_level`, from `ParticlesSynchronisedMover::settle()`, after the solver's
-   `deposit_domains`): each tile takes the chunks of the cells it owns from its neighbours' rings
+   deposits, the domain's and the level ghosts'): each tile takes the chunks of the cells it owns from its neighbours' rings
    whole (`expect_from_rings`, `take_from_rings`), then empties its own ring inside the patch
    (`clear_rings`). Three passes, each finished by every tile before the next, as a tile reads its
    neighbours' rings. The next push starts with every ring empty.
 
-The settle is a step of its own, so it can run alongside the field schedules that follow the
-deposit (the border sums), which do not touch particles.
+The settle is a step of its own, so it runs alongside the moments' border sums, which do not
+touch particles (`detail::settle` in `solver/hybrid/advance.hpp`), and the solver waits for it
+before computing the moments. With more than one thread a rank it runs on a thread of its own over
+`PLAMN_SETTLE_THREADS` of the rank's threads (default all but one): that thread and the graph
+threads after it (`damn::core::WorkersScope`), the solver keeping the rest. `PLAMN_SETTLE_THREADS=0`,
+or one thread a rank, settles in place. The settle's graph is the push's, bound to it
+(`ParticlesSynchronisedMover::settler()`).
 
 ## Where the room is
 

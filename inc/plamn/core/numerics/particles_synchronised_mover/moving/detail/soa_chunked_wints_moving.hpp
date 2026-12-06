@@ -224,10 +224,19 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     //  the chunks of the cells it owns from its neighbours' rings, on the push's graph, a pass at
     //  a time (a tile reads its neighbours' rings): room, copies, its own ring emptied. The next
     //  push starts with every ring empty
-    static void settle_level(auto& accessor)
+    static void settle_level(auto& accessor) { settle_level_(accessor, graph_()); }
+    // settle_level of this thread's push (its graph, bound here) as a callable, to run on another
+    //  thread while this one does other work
+    static auto settler(auto accessor)
+    {
+        return [accessor, &g = graph_()]() mutable { settle_level_(accessor, g); };
+    }
+
+private:
+    struct Graph;
+    static void settle_level_(auto& accessor, Graph& g)
     {
         DAMN_LOG_SCOPE(3, "MultiBoris::chunked_wints::settle_level");
-        auto& g = graph_();
         if (g.boxes.empty() or accessor.size() == 0)
             return;
         auto const pops = std::get<0>(accessor[0].args).size();
@@ -257,7 +266,6 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         }
     }
 
-private:
     // what a push keeps between steps (the thread's): the graph rebuilt without allocating once
     //  grown, the weights' layout kept while the tiling is
     struct Graph
