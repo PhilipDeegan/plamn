@@ -44,6 +44,7 @@ LAYOUTS = [
     ("AoSPCTS", "CPU"),
     ("SoAChunked", "CPU"),
     ("AoS4SoAChunked", "CPU"),
+    ("SoAChunkedWinTS", "CPU"),
     ("SoAChunked", "GPU_UNIFIED"),
 ]
 

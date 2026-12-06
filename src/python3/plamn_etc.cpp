@@ -21,6 +21,8 @@
 #include "damn/core/memory/span.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 #include "damn/mpi/damn_mpi.hpp"
+
+#include "plamn/reset.hpp"
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/h5_file.hpp"
 #endif
@@ -51,6 +53,22 @@ bool mpi_on()
     MPI_Initialized(&initialized);
     MPI_Finalized(&finalized);
     return initialized and !finalized;
+}
+
+// every loaded simulator module's plamn::reset: python loads each apart (RTLD_LOCAL), each has
+//  its own damn (its threads, its pools), so each resets its own. Each adds its own on import
+std::vector<void (*)()>& module_resets()
+{
+    static std::vector<void (*)()> resets;
+    return resets;
+}
+
+// this module's and every simulator module's
+void reset_all()
+{
+    plamn::reset();
+    for (auto* const reset : module_resets())
+        reset();
 }
 
 // MPI for python: pyphare's startMPI() makes one (as SamraiLifeCycle), it finalizes at the end
@@ -87,6 +105,7 @@ struct MpiLifeCycle
 
     void finalize()
     {
+        reset_all(); // no thread outlives MPI
         if (owns and mpi_on())
             MPI_Finalize();
         owns = false;
@@ -106,7 +125,10 @@ NB_MODULE(plamn_etc, m)
     nb::class_<MpiLifeCycle>(m, "MpiLifeCycle")
         .def(nb::init<>())
         .def("finalize", &MpiLifeCycle::finalize)
-        .def_static("reset", [] {});
+        .def_static("reset", [] { reset_all(); });             // between simulations
+    m.def("add_module_reset", [](std::uintptr_t const reset) { // a simulator module's, on import
+        module_resets().push_back(reinterpret_cast<void (*)()>(reset));
+    });
     // pyphare's restarts: where a time's restart is, and what it was run with
     m.def("restart_path_for_time", [](std::string const& dir, double const time) {
         return plamn::simulator::restart_dir_for_time(dir, time);
@@ -218,7 +240,8 @@ NB_MODULE(plamn_etc, m)
         .value("SoATS", plamn::core::LayoutMode::SoATS)
         .value("AoSPCTS", plamn::core::LayoutMode::AoSPCTS)
         .value("SoAChunked", plamn::core::LayoutMode::SoAChunked)
-        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked);
+        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked)
+        .value("SoAChunkedWinTS", plamn::core::LayoutMode::SoAChunkedWinTS);
 
     nb::enum_<damn::AllocatorMode>(m, "AllocatorMode", nb::is_arithmetic())
         .value("CPU", damn::AllocatorMode::CPU)

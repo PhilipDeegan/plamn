@@ -45,7 +45,7 @@ jobs:
         include:
         - group: hybrid
           modules: --dim 1 2
-          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*chunked)).*tst\.plamn\.python\.'
+          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*(chunked|wints)|test_layouts Layouts1dTest)).*tst\.plamn\.python\.'
         - group: mhd # test_watch draws a hybrid run too
           modules: --dim 1
           more: --mhd --hall false true
@@ -54,9 +54,9 @@ jobs:
           modules: --dim 1
           more: --coupled --dim 1
           regex: 'tst\.plamn\.python\.test_coupled'
-        - group: chunked # test_restarts' chunked cases
-          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked
-          regex: 'tst\.plamn\.python\.test_restarts .*chunked'
+        - group: chunked # test_restarts' chunked (and tiled) cases, test_layouts 1D over the chunked layouts
+          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked SoAChunkedWinTS
+          regex: 'tst\.plamn\.python\.(test_restarts .*(chunked|wints)|test_layouts Layouts1dTest)'
     name: python (${{ matrix.group }})
     env:
       MKN_ARGS: >-
@@ -106,7 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         dim: [2, 3]
-        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked]
+        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked, SoAChunkedWinTS]
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
@@ -126,3 +126,12 @@ jobs:
     - run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m unittest -v tst.plamn.python.test_layouts.Layouts${{ matrix.dim }}dTest
+    # load balancing on the layout (its 2D cases, 3 ranks: level 0 rebalanced, patches moved),
+    #  and the layout against AoSMapped through a rebalance (test_layouts_rebalance)
+    - if: matrix.dim == 2 && contains(fromJSON('["SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
+      run: |
+        PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          mpirun --oversubscribe -n 3 python3 -m unittest -v -k load_balancing \
+          tst.plamn.python.test_load_balancing tst.plamn.python.test_hybrid_refinement
+        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m unittest -v tst.plamn.python.test_layouts_rebalance

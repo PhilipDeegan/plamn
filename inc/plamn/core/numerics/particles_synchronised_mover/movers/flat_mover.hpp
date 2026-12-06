@@ -9,6 +9,8 @@
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/moments/moments.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
+#include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/movers/def_movers.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
@@ -59,10 +61,55 @@ public:
 
     void reset() {}
 
+
+private:
+    // the layout's deposit: the domain's on the level's work graph (ParticlesDepositor), or a
+    //  patch at a time
+    static constexpr auto dspec_ = depositor_spec<Particles_t>();
+    // a backend syncing the level at once (syncs_level: SoAChunkedWinTS, by tile on its graph)
+    template<typename Accessor>
+    using backend_t = MultiBoris<std::remove_reference_t<Accessor>, Interpolator_t>::Backend;
+    template<typename Accessor>
+    static constexpr bool syncs_level_ = requires { backend_t<Accessor>::syncs_level; };
+    template<typename Accessor>
+    static constexpr bool settles_level_
+        = requires(Accessor& a) { backend_t<Accessor>::settle_level(a); };
+
+public:
+    // after the domain deposit: particles a backend left in other tiles' cells (SoAChunkedWinTS's
+    //  rings) to the tiles owning them; nothing for the others
+    template<typename Accessor>
+    static void settle(Accessor& accessor)
+        requires(settles_level_<Accessor>)
+    {
+        DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::settle");
+        backend_t<Accessor>::settle_level(accessor);
+    }
+    template<typename Accessor>
+    static void settle(Accessor& /*accessor*/)
+        requires(!settles_level_<Accessor>)
+    {
+    }
+
 private:
     static void per_patch(auto& accessor, auto const& fn);
     template<MoveSpec spec>
-    static void sync_(auto& accessor, PatchBoxings auto const& boxings);
+    static void sync_(auto& accessor, PatchBoxings auto const& boxings)
+        requires(syncs_level_<decltype(accessor)>);
+    template<MoveSpec spec>
+    static void sync_(auto& accessor, PatchBoxings auto const& boxings)
+        requires(!syncs_level_<decltype(accessor)>);
+    // the domain's deposit before the patches': on the graph (it zeroes the moments first), or
+    //  the moments zeroed for the patches' (deposit_patch_)
+    static void deposit_domain_(auto& accessor, auto&& reset_moments)
+        requires(deposits_on_graph<dspec_>);
+    static void deposit_domain_(auto& accessor, auto&& reset_moments)
+        requires(!deposits_on_graph<dspec_>);
+    // a patch's deposit: its domain's (unless on the graph) and its patch ghosts'
+    static void deposit_patch_(auto& interp, auto& pop, auto const& layout)
+        requires(deposits_on_graph<dspec_>);
+    static void deposit_patch_(auto& interp, auto& pop, auto const& layout)
+        requires(!deposits_on_graph<dspec_>);
 
     double dt_ = 0;
 };
@@ -130,19 +177,15 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::update(
 
     if constexpr (spec.deposit)
     {
-        reset_moments();
         DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::updatePopulations::deposit");
+        deposit_domain_(accessor, reset_moments);
         per_patch(accessor, [&](auto& view) {
             auto const& layout = boxings.at(view.patchID()).layout;
             Interpolating_t interp;
             for (auto& pop : std::get<0>(view.args))
-            {
-                interp.particleToMesh(pop.domainParticles(), layout, pop.particleDensity(),
-                                      pop.flux());
-                interp.particleToMesh(pop.patchGhostParticles(), layout, pop.particleDensity(),
-                                      pop.flux());
-            }
+                deposit_patch_(interp, pop, layout);
         });
+        settle(accessor);
     }
 }
 
@@ -151,6 +194,16 @@ template<typename Particles_t, typename Layout>
 template<MoveSpec spec>
 void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::sync_(
     auto& accessor, PatchBoxings auto const& boxings)
+    requires(syncs_level_<decltype(accessor)>)
+{
+    DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::updatePopulations::sync_level");
+    backend_t<decltype(accessor)>::template sync_level<spec>(accessor, boxings);
+}
+template<typename Particles_t, typename Layout>
+template<MoveSpec spec>
+void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::sync_(
+    auto& accessor, PatchBoxings auto const& boxings)
+    requires(!syncs_level_<decltype(accessor)>)
 {
     DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::updatePopulations::per_patch");
     per_patch(accessor, [&](auto& view) {
@@ -173,6 +226,41 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::sync_(
             }
         }
     });
+}
+
+template<typename Particles_t, typename Layout>
+void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::deposit_domain_(auto& accessor,
+                                                                                  auto&&)
+    requires(deposits_on_graph<dspec_>)
+{
+    ParticlesDepositor<dspec_, std::remove_reference_t<decltype(accessor)>>{accessor}
+        .template operator()<ParticleType::Domain>()
+        .join();
+}
+template<typename Particles_t, typename Layout>
+void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::deposit_domain_(
+    auto&, auto&& reset_moments)
+    requires(!deposits_on_graph<dspec_>)
+{
+    reset_moments();
+}
+
+template<typename Particles_t, typename Layout>
+void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::deposit_patch_(auto& interp,
+                                                                                 auto& pop,
+                                                                                 auto const& layout)
+    requires(deposits_on_graph<dspec_>)
+{
+    interp.particleToMesh(pop.patchGhostParticles(), layout, pop.particleDensity(), pop.flux());
+}
+template<typename Particles_t, typename Layout>
+void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::deposit_patch_(auto& interp,
+                                                                                 auto& pop,
+                                                                                 auto const& layout)
+    requires(!deposits_on_graph<dspec_>)
+{
+    interp.particleToMesh(pop.domainParticles(), layout, pop.particleDensity(), pop.flux());
+    interp.particleToMesh(pop.patchGhostParticles(), layout, pop.particleDensity(), pop.flux());
 }
 
 } // namespace plamn::core

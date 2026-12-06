@@ -323,6 +323,21 @@ private:
             [&](auto k) { std::get<k>(columns)[to] = std::get<k>(columns)[from]; });
     }
 
+    // n slots of that (an array of this type, host memory) from slot from into slots from to
+    void copy_slots_from_(std::size_t const to, SoAChunkedParticles const& that,
+                          std::size_t const from, std::size_t const n)
+        requires(alloc_mode == damn::AllocatorMode::CPU)
+    {
+        if (n == 0)
+            return;
+        auto columns            = this->as_tuple();
+        auto const that_columns = that.as_tuple();
+        mkn::kul::for_N<std::tuple_size_v<decltype(columns)>>([&](auto k) {
+            std::copy_n(std::get<k>(that_columns).data() + from, n,
+                        std::get<k>(columns).data() + to);
+        });
+    }
+
     void write_slot_(std::size_t const i, auto const& p)
     {
         this->weight_[i] = p.weight();

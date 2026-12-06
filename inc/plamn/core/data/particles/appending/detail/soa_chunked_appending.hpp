@@ -8,6 +8,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 
 #include <cstddef>
+#include <vector>
 
 namespace plamn::core
 {
@@ -125,6 +126,44 @@ struct ParticlesAppender<LayoutMode::SoAChunked, src_alloc_mde, LayoutMode::AoS,
         append_soa_chunked(src, dst, start, end);
     }
 
+    std::size_t const start;
+    std::size_t const end;
+};
+
+// into SoAChunkedWinTS: the range collected, then appended at once (each particle into the tile
+//  owning its cell, the tiles' arrivals reserved together)
+template<typename Src, typename Dst>
+void append_soa_chunked_tiles(Src const& src, Dst& dst, std::size_t const start,
+                              std::size_t const end)
+{
+    using Particle_t = Dst::Particle_t;
+    static thread_local std::vector<Particle_t> particles; // the thread's: patches at once
+    particles.clear();
+    detail::for_each_appended(src, start, end, [&](auto const& p) { particles.push_back(p); });
+    dst.append_all(particles);
+}
+
+template<auto src_alloc_mde, auto dst_alloc_mde>
+struct ParticlesAppender<LayoutMode::AoS, src_alloc_mde, LayoutMode::SoAChunkedWinTS, dst_alloc_mde>
+{
+    template<auto type, typename Src, typename Dst>
+    void operator()(Src const& src, Dst& dst)
+    {
+        append_soa_chunked_tiles(src, dst, start, end);
+    }
+    std::size_t const start;
+    std::size_t const end;
+};
+
+template<auto src_alloc_mde, auto dst_alloc_mde>
+struct ParticlesAppender<LayoutMode::AoSMapped, src_alloc_mde, LayoutMode::SoAChunkedWinTS,
+                         dst_alloc_mde>
+{
+    template<auto type, typename Src, typename Dst>
+    void operator()(Src const& src, Dst& dst)
+    {
+        append_soa_chunked_tiles(src, dst, start, end);
+    }
     std::size_t const start;
     std::size_t const end;
 };

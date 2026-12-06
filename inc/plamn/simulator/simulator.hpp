@@ -117,25 +117,12 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file()
     throw std::runtime_error("PHARE_LOG: RANK_FILES, NULL or CLI, not " + mode);
 }
 
-namespace simulator::detail
-{
-    // one callable of several overloads (constrained lambdas: a visit's per case branches)
-    template<typename... Fns>
-    struct Overloaded : Fns...
-    {
-        using Fns::operator()...;
-    };
-} // namespace simulator::detail
-
 // tiled fields come with untiled temporaries for whole patch operations
 template<typename Patch>
 concept TiledFieldsPatch = requires {
     typename std::decay_t<Patch>::Grid_t;
     typename std::decay_t<Patch>::Untiled_t;
 } and core::TiledField<typename std::decay_t<Patch>::Grid_t>;
-template<typename Patch>
-concept TiledParticlesPatch = requires { typename std::decay_t<Patch>::Particles_t; }
-                              and core::TiledParticles<typename std::decay_t<Patch>::Particles_t>;
 
 template<auto opts>
 class Simulator : public ISimulator

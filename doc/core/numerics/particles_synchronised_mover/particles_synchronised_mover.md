@@ -86,6 +86,12 @@ would come back as a duplicate.
   from tile `ti`. Distinct tiles can be synced concurrently, then `post_move_sync_finalize`
   runs once per patch. For AoSCMTS, only the cells of a tile's ghost layer outside the patch
   domain are visited, through the tile's cellmap; level ghosts only live in patch border tiles.
+- **SoAChunkedWinTS** (`moving/detail/soa_chunked_wints_moving.hpp`, the backend's
+  `sync_level`): the level's tiles at once, on the push's work graph: each tile's resettle, its
+  crossers into a neighbour's cell kept in its ring, then each tile takes the outboxes' particles
+  whose cells it owns. Last, per patch, the leavers go into its patch ghosts. The ring's particles
+  go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
+  other layouts; [tile_rings.md](../../data/particles/mutators/tile_rings.md)).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic
@@ -121,8 +127,9 @@ level ghost particles.
 | Layouts | Mover | Patches |
 |---|---|---|
 | AoSMapped (`movers/aos_mapped_mover.hpp`) | its own | one after another on the calling thread: the caller threads them (`caller_threads_patches`: `per_patch_threaded`, a patch at a time, timed for the load balancing) |
-| tiled | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
+| tiled (tiled fields) | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
 | untiled | `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | damn's pools, a task per patch |
+| SoAChunkedWinTS (tiled particles, untiled fields) | `FlatParallelParticlesSynchronisedMover`, backend `soa_chunked_wints_moving.hpp` | one `damn::core::WorkGraph` over the level's tiles, a patch's tiles a group sharing its fields: the push (`point` extent), the copy push with its deposit (the deposit's stencil), the sync, the settle |
 | unified memory, tiled or not | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
 
 The three level movers are behind `ParticlesSynchronisedMover<spec>`'s primary template until they

@@ -286,6 +286,17 @@ public:
             throw std::runtime_error("fail");
     }
 
+    // tiles of particles over untiled fields (windows: SoAChunkedWinTS): each tile's particles
+    //  as an array of their own, on the patch's fields
+    template<auto type = ParticleType::Domain, typename Particles>
+    void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
+                        double coef = 1.)
+        requires(is_tiled(Particles::layout_mode) and !tiles_fields(Particles::layout_mode))
+    {
+        for (auto const& tile : particles())
+            particleToMesh<type>(tile(), layout, rhoP, flux, coef);
+    }
+
     // stream: optional, GPU_UNIFIED SoA deposits on it (queued after prior work on it)
     template<auto type = ParticleType::Domain, typename Particles>
     void particleToMesh(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
@@ -1054,6 +1065,17 @@ public:
                 flush();
         });
         flush();
+    }
+
+    // tiles of particles over untiled fields (windows: SoAChunkedWinTS): each tile's particles
+    //  as an array of their own, on the patch's tensor
+    template<auto type = ParticleType::Domain, typename Particles_t>
+    void particleToMesh(Particles_t& particles, auto& momentumTensor, auto const& layout,
+                        double mass = 1.)
+        requires(is_tiled(Particles_t::layout_mode) and !tiles_fields(Particles_t::layout_mode))
+    {
+        for (auto& tile : particles())
+            particleToMesh<type>(tile(), momentumTensor, layout, mass);
     }
 
     // unlike Interpolating::particleToMesh, level ghosts are deposited after the tile reduction
