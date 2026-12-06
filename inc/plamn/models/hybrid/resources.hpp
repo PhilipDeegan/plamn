@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
+#include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
