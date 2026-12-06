@@ -226,7 +226,9 @@ TYPED_TEST(MeshOpsTest, depositsAreTheReferences)
             for (auto& c : *F)
                 T::zero(c);
         ref::Interpolator<T::dim, T::order, atomic> reference;
-        Interpolator<T::dim, T::order, atomic> interp, per;
+        Interpolator<InterpolatorSpec{
+            .dimension = T::dim, .interp_order = T::order, .atomic = atomic}>
+            interp, per;
         auto const box
             = damn::core::grow(this->layout.cells, T::Layout_t::options.field_ghost_width);
         for (auto const& p : this->particles(2000))
@@ -264,7 +266,8 @@ TYPED_TEST(MeshOpsTest, momentumTensorIsTheReferences)
             T::zero(c);
     auto const ps = this->template aos_particles<ParticlesAoS<T::dim>>(2000);
     ref::MomentumTensorInterpolator<T::dim, T::order>{}(ps, M0, this->layout, 1.7);
-    MomentumTensorInterpolator<T::dim, T::order>{}(ps, M1, this->layout, 1.7);
+    MomentumTensorInterpolator<InterpolatorSpec{.dimension = T::dim, .interp_order = T::order}>{}(
+        ps, M1, this->layout, 1.7);
     for (std::size_t c = 0; c < 6; ++c)
         this->near(M0[c], M1[c], "M" + std::to_string(c));
 }

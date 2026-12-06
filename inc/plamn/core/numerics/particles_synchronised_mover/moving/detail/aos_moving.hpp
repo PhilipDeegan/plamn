@@ -269,7 +269,8 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_gpu_c
 
 #if DAMN_HAVE_MKN_GPU
     static_assert(has_gpu_copy);
-    using Deposit_t = core::Interpolator<dim, Layout_t::options.interp_order, /*atomic=*/true>;
+    using Deposit_t = core::Interpolator<core::InterpolatorSpec{
+        .dimension = dim, .interp_order = Layout_t::options.interp_order, .atomic = true}>;
 
     auto view           = in.accessor[i];
     auto [ions, em]     = view.args;

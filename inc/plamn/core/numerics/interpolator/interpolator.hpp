@@ -31,30 +31,67 @@ struct FieldSink;
 
 namespace plamn::core
 {
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops = false>
+// an interpolator's: its dimension, its order, whether its deposits add atomically
+struct InterpolatorSpec
+{
+    std::size_t dimension = 0, interp_order = 0;
+    bool atomic = false;
+};
+} // namespace plamn::core
+
+namespace plamn::core::detail
+{
+template<InterpolatorSpec interp_spec>
+class Interpolator;
+template<InterpolatorSpec interp_spec>
+class MomentumTensorInterpolator;
+
+// any spec's: its dimension and interp_order, its atomic if it has one
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+    requires requires { spec.atomic; };
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec);
+} // namespace plamn::core::detail
+
+namespace plamn::core
+{
+// spec: anything with dimension and interp_order (an InterpolatorSpec, a layout's options, ...),
+//  atomic if its deposits add atomically; specs alike share one class
+template<auto spec>
+using Interpolator = detail::Interpolator<detail::interpolator_spec(spec)>;
+// the momentum tensor's deposit: plain adds whatever spec's atomic
+template<auto spec>
+using MomentumTensorInterpolator = detail::MomentumTensorInterpolator<InterpolatorSpec{
+    .dimension = spec.dimension, .interp_order = spec.interp_order}>;
+} // namespace plamn::core
+
+namespace plamn::core::detail
+{
+template<InterpolatorSpec interp_spec>
 class Interpolator
 {
-    static_assert(dim <= 3 and dim > 0 and interpOrder >= 1 and interpOrder <= 3);
-
 public:
-    auto static constexpr interp_order = interpOrder;
-    auto static constexpr dimension    = dim;
+    auto static constexpr dimension    = interp_spec.dimension;
+    auto static constexpr interp_order = interp_spec.interp_order;
+    auto static constexpr atomic_ops   = interp_spec.atomic;
+    static_assert(dimension <= 3 and dimension > 0 and interp_order >= 1 and interp_order <= 3);
 
-    using Stencil_t = mesh::Stencil<dim, interpOrder>;
+    using Stencil_t = mesh::Stencil<dimension, interp_order>;
     using Sink_t    = mesh::FieldSink<atomic_ops>;
 
     // E and B at a particle
     auto m2p(auto const& particle, auto const& Em, auto const& layout) DAMN_ALL;
 
     void particleToMesh(auto const& particle, auto& particleDensity, auto& flux,
-                        damn::core::Box<int, dim> const amrBox, double coef = 1.) DAMN_ALL;
+                        damn::core::Box<int, dimension> const amrBox, double coef = 1.) DAMN_ALL;
     template<typename Layout>
     void particleToMesh(auto const& particle, auto& particleDensity, auto& flux,
                         Layout const& layout, double coef = 1.) DAMN_ALL;
 
     void p2m_setup(auto const& particle, auto const& layout) DAMN_ALL;
     // as particleToMesh(particle, ..., amrBox), for one component at a time via p2m_per_component
-    void p2m_setup(auto const& particle, damn::core::Box<int, dim> const& amrBox) DAMN_ALL;
+    void p2m_setup(auto const& particle, damn::core::Box<int, dimension> const& amrBox) DAMN_ALL;
     template<std::uint8_t IDX>
     void p2m_per_component(auto const& particle, auto& feeld, double coef = 1.) DAMN_ALL;
 
@@ -67,15 +104,15 @@ public:
     MKN_KUL_FN_SIG_RET auto const& stencil() const DAMN_ALL;
 
 protected:
-    MKN_KUL_FN_SIG_RET static auto local_to(damn::core::Box<int, dim> const& box) DAMN_ALL;
+    MKN_KUL_FN_SIG_RET static auto local_to(damn::core::Box<int, dimension> const& box) DAMN_ALL;
     MKN_KUL_FN_SIG_RET static auto local_to(auto const& layout) DAMN_ALL;
 
     Stencil_t stencil_;
 };
 
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops = false>
-class MomentumTensorInterpolator : public Interpolator<dim, interpOrder, false>
+template<InterpolatorSpec interp_spec>
+class MomentumTensorInterpolator : public Interpolator<interp_spec>
 {
 public:
     template<typename ParticleRange>
@@ -83,7 +120,7 @@ public:
                     double mass = 1.);
 };
 
-} // namespace plamn::core
+} // namespace plamn::core::detail
 
 
 // the specs: what the hybrid model gathers and deposits
@@ -142,14 +179,28 @@ auto constexpr momentum_tensor = mesh::spec(mesh::deposit<primal<dim>>(Weight{},
 } // namespace plamn::core::hybrid_specs
 
 
-namespace plamn::core
+namespace plamn::core::detail
 {
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-DAMN_ALWAYS_INLINE auto Interpolator<dim, interpOrder, atomic_ops>::m2p(auto const& particle,
-                                                                        auto const& Em,
-                                                                        auto const& layout) DAMN_ALL
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+    requires requires { spec.atomic; }
 {
-    auto constexpr spec = hybrid_specs::em<dim>;
+    return {.dimension    = static_cast<std::size_t>(spec.dimension),
+            .interp_order = static_cast<std::size_t>(spec.interp_order),
+            .atomic       = static_cast<bool>(spec.atomic)};
+}
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+{
+    return {.dimension    = static_cast<std::size_t>(spec.dimension),
+            .interp_order = static_cast<std::size_t>(spec.interp_order)};
+}
+
+template<InterpolatorSpec interp_spec>
+DAMN_ALWAYS_INLINE auto Interpolator<interp_spec>::m2p(auto const& particle, auto const& Em,
+                                                       auto const& layout) DAMN_ALL
+{
+    auto constexpr spec = hybrid_specs::em<dimension>;
     mesh::set<spec.centerings()>(stencil_, local_to(layout), particle);
     auto const& [Ex, Ey, Ez] = Em.E();
     auto const& [Bx, By, Bz] = Em.B();
@@ -158,55 +209,53 @@ DAMN_ALWAYS_INLINE auto Interpolator<dim, interpOrder, atomic_ops>::m2p(auto con
                                                                     {v[3], v[4], v[5]}};
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-DAMN_ALWAYS_INLINE void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
-    auto const& particle, auto& particleDensity, auto& flux, damn::core::Box<int, dim> const amrBox,
-    double coef) DAMN_ALL
+template<InterpolatorSpec interp_spec>
+DAMN_ALWAYS_INLINE void
+Interpolator<interp_spec>::particleToMesh(auto const& particle, auto& particleDensity, auto& flux,
+                                          damn::core::Box<int, dimension> const amrBox,
+                                          double coef) DAMN_ALL
 {
-    auto constexpr spec = hybrid_specs::moments<dim>;
+    auto constexpr spec = hybrid_specs::moments<dimension>;
     mesh::set<spec.centerings()>(stencil_, local_to(amrBox), particle);
     auto& [xFlux, yFlux, zFlux] = flux();
     mesh::scatter<Sink_t>(spec, stencil_, particle, coef, particleDensity, xFlux, yFlux, zFlux);
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
+template<InterpolatorSpec interp_spec>
 template<typename Layout>
-DAMN_ALWAYS_INLINE void Interpolator<dim, interpOrder, atomic_ops>::particleToMesh(
-    auto const& particle, auto& particleDensity, auto& flux, Layout const& layout,
-    double coef) DAMN_ALL
+DAMN_ALWAYS_INLINE void
+Interpolator<interp_spec>::particleToMesh(auto const& particle, auto& particleDensity, auto& flux,
+                                          Layout const& layout, double coef) DAMN_ALL
 {
     particleToMesh(particle, particleDensity, flux,
                    damn::core::grow(layout.cells, Layout::options.field_ghost_width), coef);
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-void Interpolator<dim, interpOrder, atomic_ops>::p2m_setup(auto const& particle,
-                                                           auto const& layout) DAMN_ALL
+template<InterpolatorSpec interp_spec>
+void Interpolator<interp_spec>::p2m_setup(auto const& particle, auto const& layout) DAMN_ALL
 {
     mesh::set<mesh::Centerings{.primal = true}>(stencil_, local_to(layout), particle);
 }
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-void Interpolator<dim, interpOrder, atomic_ops>::p2m_setup(
-    auto const& particle, damn::core::Box<int, dim> const& amrBox) DAMN_ALL
+template<InterpolatorSpec interp_spec>
+void Interpolator<interp_spec>::p2m_setup(auto const& particle,
+                                          damn::core::Box<int, dimension> const& amrBox) DAMN_ALL
 {
     mesh::set<mesh::Centerings{.primal = true}>(stencil_, local_to(amrBox), particle);
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
+template<InterpolatorSpec interp_spec>
 template<std::uint8_t IDX>
-void Interpolator<dim, interpOrder, atomic_ops>::p2m_per_component(auto const& particle,
-                                                                   auto& feeld,
-                                                                   double coef) DAMN_ALL
+void Interpolator<interp_spec>::p2m_per_component(auto const& particle, auto& feeld,
+                                                  double coef) DAMN_ALL
 {
     static_assert(IDX < 4);
-    mesh::scatter<Sink_t>(hybrid_specs::moment<dim, IDX>, stencil_, particle, coef, feeld);
+    mesh::scatter<Sink_t>(hybrid_specs::moment<dimension, IDX>, stencil_, particle, coef, feeld);
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
+template<InterpolatorSpec interp_spec>
 template<typename Particles, typename VecField, typename Layout, typename Field>
-void Interpolator<dim, interpOrder, atomic_ops>::operator()(Particles const& particles,
-                                                            Field& particleDensity, VecField& flux,
-                                                            Layout const& layout, double coef)
+void Interpolator<interp_spec>::operator()(Particles const& particles, Field& particleDensity,
+                                           VecField& flux, Layout const& layout, double coef)
     requires(!std::is_arithmetic_v<Layout>)
 {
     DAMN_LOG_START(3, "ParticleToMesh::operator()");
@@ -222,31 +271,31 @@ void Interpolator<dim, interpOrder, atomic_ops>::operator()(Particles const& par
     DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-auto const& Interpolator<dim, interpOrder, atomic_ops>::stencil() const DAMN_ALL
+template<InterpolatorSpec interp_spec>
+auto const& Interpolator<interp_spec>::stencil() const DAMN_ALL
 {
     return stencil_;
 }
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-auto Interpolator<dim, interpOrder, atomic_ops>::local_to(
-    damn::core::Box<int, dim> const& box) DAMN_ALL
+template<InterpolatorSpec interp_spec>
+auto Interpolator<interp_spec>::local_to(damn::core::Box<int, dimension> const& box) DAMN_ALL
 {
     return [lower = box.lower] DAMN_ALL(auto const& point) { return point - lower; };
 }
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
-auto Interpolator<dim, interpOrder, atomic_ops>::local_to(auto const& layout) DAMN_ALL
+template<InterpolatorSpec interp_spec>
+auto Interpolator<interp_spec>::local_to(auto const& layout) DAMN_ALL
 {
     return [&layout] DAMN_ALL(auto const& point) { return to_local(layout, point); };
 }
 
 
-template<std::size_t dim, std::size_t interpOrder, bool atomic_ops>
+template<InterpolatorSpec interp_spec>
 template<typename ParticleRange>
-void MomentumTensorInterpolator<dim, interpOrder, atomic_ops>::operator()(
-    ParticleRange&& particleRange, auto& momentumTensor, auto const& layout, double mass)
+void MomentumTensorInterpolator<interp_spec>::operator()(ParticleRange&& particleRange,
+                                                         auto& momentumTensor, auto const& layout,
+                                                         double mass)
 {
-    auto constexpr spec            = hybrid_specs::momentum_tensor<dim>;
+    auto constexpr spec            = hybrid_specs::momentum_tensor<interp_spec.dimension>;
     auto& [xx, xy, xz, yy, yz, zz] = momentumTensor();
 
     DAMN_LOG_START(3, "ParticleToMesh::operator()");
@@ -259,7 +308,7 @@ void MomentumTensorInterpolator<dim, interpOrder, atomic_ops>::operator()(
     DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
 }
 
-} // namespace plamn::core
+} // namespace plamn::core::detail
 
 
 namespace plamn::core::hybrid_specs
