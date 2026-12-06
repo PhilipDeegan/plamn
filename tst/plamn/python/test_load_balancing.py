@@ -6,11 +6,15 @@ rank starts within one patch of the others. Meaningful on more than one rank:
     mpirun -n 3 python3 -m tst.plamn.python.test_load_balancing   (phlop: --tags mpi)
 """
 
+import os
 import unittest
 
 import numpy as np
 
 import plamn.backend.phare as ph
+
+# the particle layout (its module built): PLAMN_TEST_LAYOUT, AoSMapped by default
+LAYOUT = os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped")
 
 cells = (100, 100)
 dl = (0.2, 0.2)
@@ -40,6 +44,7 @@ def config(protons_density, steps=1):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
+        model_layout=LAYOUT,
         time_step_nbr=steps,
         time_step=0.001,
         cells=cells,

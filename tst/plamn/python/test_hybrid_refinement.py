@@ -29,6 +29,9 @@ import numpy as np
 import plamn
 import plamn.backend.phare as ph
 
+# the particle layout (its module built): PLAMN_TEST_LAYOUT, AoSMapped by default
+LAYOUT = os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped")
+
 PPC = 100
 
 
@@ -36,6 +39,7 @@ def alfven(refined, steps):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
+        model_layout=LAYOUT,
         time_step=0.01,
         time_step_nbr=steps,
         cells=100,
@@ -107,6 +111,7 @@ def harris(
         )
     )
     sim = ph.Simulation(
+        model_layout=LAYOUT,
         time_step=0.005,
         time_step_nbr=steps,
         cells=cells,
@@ -209,6 +214,7 @@ def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=N
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
+        model_layout=LAYOUT,
         time_step=0.01,
         time_step_nbr=steps,
         cells=(60, 60),
