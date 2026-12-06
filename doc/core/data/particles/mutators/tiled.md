@@ -6,8 +6,8 @@ only: the block per tile operations).
 
 The `tiled` mutator ([layout.md](../layout.md)): a patch's particles split into threading tiles, one
 `Particles<without(lm, tiled)>` per tile. One container (`TileSetSpan` / `TileSetVector`, wrapped
-by `TileSetParticles`) for every inner array: flat (`AoSTS`, `SoATS`), mapped (`AoSCMTS`) and per
-cell (`AoSPCTS`).
+by `TileSetParticles`) for every inner array: flat (`AoSTS`, `SoATS`), mapped (`AoSCMTS`), per
+cell (`AoSPCTS`) and chunked (`SoAChunkedWinTS`).
 
 ## Tiles and ownership
 
@@ -102,9 +102,53 @@ and `on_moved` are the vector's own overloads. `on_moved` emplaces each leaver i
 owning its new cell (mapped there), then swap-pops the leavers, the moved last particle remapped
 (`updateIndex`). `on_appended` does not remap: a map follows its `emplace_back`s.
 
+## Chunked tiles (SoAChunkedWinTS)
+
+Each tile is a `SoAChunked` array. Its chunks cover the tile's cells and a ring around them, one
+particle ghost width wide: its neighbours' cells, or the patch's ghost layer at the patch border.
+`core_(t)` is the tile's own cells, the array's `box()` the larger one. The tile set forwards the
+chunked API per tile (`sorted`, `sort`, `set_slack`, `compact`, `begin_crossers`, `append_all`,
+`on_moved`), so code for one chunked array takes the tile set too.
+
+### After a push: resettle, then the ring settle
+
+1. **resettle_tile(t)**: tile t's crossers to cells within its chunks stay in its chunks, a crosser
+   into a neighbour's cell landing in t's ring. Particles leaving the patch, level ghosts becoming
+   domain particles and the rare particle beyond the ring go to the outboxes (`leave`, `further`).
+2. **expect_from_rings(t)**: room in tile t for the chunks of the cells it owns in its neighbours'
+   rings.
+3. **take_from_rings(t)**: those chunks copied whole, column by column (`ChunkedOps::take_chunk`).
+4. **clear_rings(t)**: tile t's ring inside the patch box emptied. Its ghost layer cells outside
+   the box keep their particles.
+
+Every tile finishes a pass before the next starts, because a tile reads its neighbours' rings. In
+each pass a tile writes only its own array, so tiles run concurrently. Particles change tile as
+whole chunks, without going through the outboxes. Level ghosts take the same passes.
+`resettle(keep, leave)` is the four in a row over all tiles. The mover runs each pass over the
+level's tiles on the work graph (`soa_chunked_wints_moving.hpp`).
+
+### Regrid: adopt
+
+damn's regrid hands an old patch's last local unshifted transfer to `adopt_items_from`
+(`amr/resources.hpp`, damn's `cell_items::adopt_from`): the old tile set is not read again, so
+its storage can be taken. `TileSetVector::adopt(src, box)`:
+
+1. Each new tile still empty takes the old tile sharing the most of its cells in `box`: the arrays
+   are swapped (storage and particles), then `ChunkedOps::rebox` moves it onto the new tile's box.
+   Chunks of the common cells stay where they are, and the particles beyond the new box go to the
+   tiles owning their cells.
+2. The array's cells outside `box` are cleared (`clear_chunk`): other old patches' transfers
+   bring those particles.
+3. The particles of old tiles that were not reused go to the tiles owning their cells.
+4. The ring settle places the particles that landed in a tile's ring.
+
+A tile that already holds particles from another old patch is appended to, not replaced. So an old
+tile is reused even when it does not line up with a new one, and only the particles at its edges
+move.
+
 ## Not yet
 
-- `chunked` inner arrays (SoA + tiled + chunked): leavers become gap fillers (weight 0), arrivals
-  `insert`ed into their chunk, else the next sort.
+- Restarts of tiled particle layouts (`simulator_restarts.hpp` throws).
+- Tile colouring on the work graph: tiles run in index order.
 - GPU copies a block per tile, the block's threads striding the leavers (`TileSetBlockDAO`'s
   pattern), instead of a thread per tile.

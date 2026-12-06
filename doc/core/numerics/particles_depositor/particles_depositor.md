@@ -27,8 +27,8 @@ What is deposited:
 
 ## Depositors
 
-The domain particles of host SoAChunked arrays (`deposits_on_graph<spec>`: CPU memory, not
-`exec.serial`) deposit a level's patches at once as one `damn::core::WorkGraph` (damn's
+The domain particles of host SoAChunked and SoAChunkedWinTS arrays (`deposits_on_graph<spec>`:
+CPU memory, not `exec.serial`) deposit a level's patches at once as one `damn::core::WorkGraph` (damn's
 `doc/core/exec/work_graph.md`):
 
 | | |
@@ -37,6 +37,10 @@ The domain particles of host SoAChunked arrays (`deposits_on_graph<spec>`: CPU m
 | weights | particles a cell (`cell_range`), every population's |
 | extent | the primal nodes a particle's moments reach: `stencil(0, 1)` at order 1, `stencil(1, 2)` at orders 2 and 3 |
 | a piece | `Interpolating::particleToMesh_cells`: its cells' particles, cell by cell |
+
+SoAChunkedWinTS deposits the same way, its boxes the tiles: a patch's tiles are a group
+(`GroupedWeights`, `core/utilities/grouped_weights.hpp`), as they share the patch's fields, so the
+graph orders tiles where they meet.
 
 The graph is rebuilt every step from the weights of the moment; what it and the weights keep is
 kept between steps (static, one deposit at a time), so it stops allocating once grown.
