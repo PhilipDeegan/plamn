@@ -80,6 +80,18 @@ Dst ParticlesConverter<SoAChunked, GPU_UNIFIED, AoS, CPU>::operator()( //
     return out;
 }
 
+// its tiles one after another, each as SoAChunked
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunkedWinTS, CPU, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    auto out = make_particles<Dst>(layout);
+    for (auto const& tile : src())
+        detail::soa_chunked_into(tile(), out);
+    return out;
+}
+
 template<>
 template<typename Dst, typename Src, typename Layout>
 Dst ParticlesConverter<AoS, CPU, SoAChunked, CPU>::operator()( //

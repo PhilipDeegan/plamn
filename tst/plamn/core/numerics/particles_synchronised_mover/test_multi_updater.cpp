@@ -20,7 +20,9 @@
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/core/data/particles/test_particles.hpp"
 
+#include "damn/core/exec/reset.hpp"
 #include "damn/core/exec/thread_pool.hpp" // defaults to 1 thread, setup during static init!
+#include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/sys/monitoring.hpp"
@@ -112,6 +114,42 @@ void push(UpdaterMode const mode, auto& accessor, auto const& boxings)
         mover.move(boxings, dt);
 }
 
+// after the domain deposit, as the solver: particles a push left in other tiles' cells
+//  (SoAChunkedWinTS's rings) to the tiles owning them; nothing for the other layouts
+// settled: every particle in the tile owning its cell (tiles over untiled fields; the others hold
+//  theirs so after every sync)
+template<typename Particles_t>
+void expect_settled(Particles_t const& particles)
+    requires(is_tiled(Particles_t::layout_mode) and !tiles_fields(Particles_t::layout_mode))
+{
+    std::size_t outside = 0;
+    for (auto const& tile : particles())
+        for_each_particle(tile(), [&](auto const& p) { outside += !isIn(p, tile); });
+    EXPECT_EQ(outside, 0u) << "particles left outside their tile after the settle";
+}
+template<typename Particles_t>
+void expect_settled(Particles_t const&)
+    requires(!is_tiled(Particles_t::layout_mode) or tiles_fields(Particles_t::layout_mode))
+{
+}
+
+template<typename Accessor_t>
+using SettledMover_t
+    = ParticlesSynchronisedMover<mover_spec<typename Accessor_t::Model_t::particles_type>(),
+                                 Accessor_t>;
+
+template<typename Accessor_t>
+void settle(Accessor_t& accessor)
+    requires requires(SettledMover_t<Accessor_t> m) { m.settle(); }
+{
+    SettledMover_t<Accessor_t>{accessor}.settle();
+}
+template<typename Accessor_t>
+void settle(Accessor_t&)
+    requires(!requires(SettledMover_t<Accessor_t> m) { m.settle(); })
+{
+}
+
 template<UpdaterVersion version, typename Patches>
 void update(UpdaterMode mode, Patches& patches)
 {
@@ -161,6 +199,8 @@ void update(UpdaterMode mode, Patches& patches)
                 plamn::solver::hybrid::ion_moments<Ions_t::particles_type::alloc_mode>(
                     ions, [&](auto&& fn) { fn(ions); });
             }
+            if (mode == UpdaterMode::all)
+                settle(accessor);
         }
     }
     catch (std::exception const& e)
@@ -263,8 +303,10 @@ void check_particles(Layout_t const& layout, P0& ref, P1& cmp_, double const ato
         EXPECT_TRUE(0 == 1);
     }
 
+    // level ghosts copied into every tile reaching them where tiles have fields of their own; tiles
+    //  over untiled fields (SoAChunkedWinTS) hold each in one tile's chunks
     auto cmp = [&]() {
-        if constexpr (type == ParticleType::LevelGhost and is_tiled(P1::layout_mode))
+        if constexpr (type == ParticleType::LevelGhost and tiles_fields(P1::layout_mode))
             return clamp_owner_particles<CPU_ref>(cmp_);
         else
             return convert_particles<CPU_ref>(cmp_, layout);
@@ -379,18 +421,21 @@ void compare(auto const& layout, auto& ref, C& cmp)
 }
 
 
+// graph_workers: damn's work graph threads for the compared run (SoAChunkedWinTS pushes, syncs and
+//  deposits a level's tiles on the graph), the calling thread one more; none after it
 template<std::size_t _dim, auto _layout_mode, auto _alloc_mode, auto _updater_mode,
-         auto _updater = UpdaterVersion::parallel>
+         auto _updater = UpdaterVersion::parallel, std::size_t _graph_workers = 0>
 struct TestParam
 {
     static_assert(std::is_same_v<decltype(_layout_mode), LayoutMode>);
     static_assert(std::is_same_v<decltype(_alloc_mode), damn::AllocatorMode>);
     static_assert(std::is_same_v<decltype(_updater), UpdaterVersion>);
-    auto constexpr static dim          = _dim;
-    auto constexpr static layout_mode  = _layout_mode;
-    auto constexpr static alloc_mode   = _alloc_mode;
-    auto constexpr static updater_mode = _updater_mode;
-    auto constexpr static updater      = _updater;
+    auto constexpr static dim           = _dim;
+    auto constexpr static layout_mode   = _layout_mode;
+    auto constexpr static alloc_mode    = _alloc_mode;
+    auto constexpr static updater_mode  = _updater_mode;
+    auto constexpr static updater       = _updater;
+    auto constexpr static graph_workers = _graph_workers;
     auto constexpr static opts
         = SimOpts{.dimension = _dim, .layout_mode = _layout_mode, .alloc_mode = _alloc_mode};
 };
@@ -447,11 +492,19 @@ struct MultiPatchParticlesSynchronisedMoverTest : public ::testing::Test
             update<UpdaterVersion::serial>(updater_mode, ref_patches);
 
         if (!ref_only)
+        {
+            damn::core::init_graph(Param::graph_workers);
             update<updater>(updater_mode, cmp_patches);
+            damn::core::reset<damn::core::Reset::graph_threads>();
+        }
 
         if (do_cmp)
             for (auto& cmp : cmp_patches)
                 compare(cmp_layout, ref_patches[0].model.state.ions, cmp.model.state.ions);
+
+        if (!ref_only and updater_mode == UpdaterMode::all)
+            for (auto& cmp : cmp_patches)
+                expect_settled(cmp.model.state.ions.populations[0].particles.domain_particles);
     }
 
 
@@ -499,6 +552,14 @@ DAMN_WITH_THRUST( // SoA* iteration needs thrust; SoA (unsorted) off: not a prio
    ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
    ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
    ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::CPU, UpdaterMode::all>
+
+   // tiles over untiled fields: a level's tiles on the work graph, its workers running
+   ,TestParam<1, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only, UpdaterVersion::parallel, 3>
+   ,TestParam<1, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::all,         UpdaterVersion::parallel, 3>
+   ,TestParam<2, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only, UpdaterVersion::parallel, 3>
+   ,TestParam<2, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::all,         UpdaterVersion::parallel, 3>
+   ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only, UpdaterVersion::parallel, 3>
+   ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::all,         UpdaterVersion::parallel, 3>
 )
 
    ,TestParam<1, LayoutMode::AoSTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
