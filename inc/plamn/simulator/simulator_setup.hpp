@@ -85,10 +85,11 @@ void Simulator<opts>::setup_()
         auto const pools   = setting("PHARE_THREAD_POOLS", "pools");
         auto const threads = setting("PHARE_THREADS_PER_POOL", "threads_per_pool");
         using Pool         = damn::core::ThreadPool;
-        if (pools != Pool::n_pools or threads != Pool::threads_per_pool)
+        if (pools != Pool::n_pools or threads != Pool::threads_per_pool
+            or !Pool::INSTANCE().running()) // a reset stopped them
             Pool::INSTANCE().configure(pools, threads);
         auto& graph_workers = damn::core::GraphWorkers::INSTANCE();
-        if (auto const workers = pools * threads - 1; workers != graph_workers.size())
+        if (auto const workers = pools * threads - 1; workers + 1 != graph_workers.size())
             damn::core::init_graph(workers);
     }
 
