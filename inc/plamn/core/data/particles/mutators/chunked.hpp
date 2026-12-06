@@ -31,6 +31,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -168,12 +169,47 @@ struct ChunkState
 
     // sort()'s gaps: the arrival room (over_alloc, a fraction of the particles of domain's border
     //  cells: particles_def.hpp) spread over domain's cells (the patch's: box() is the cell
-    //  map's, larger), its border cells weighted border to 1 inside
-    void set_slack(double const fraction, box_t const& domain, double const border = 3)
+    //  map's, larger), its border cells weighted border to 1 inside. A ring (a tile's: its
+    //  neighbours' cells, where its crossers land) adds the cells around domain inside `within`,
+    //  by layer: the first weighted as domain's border times layers[0], the second times
+    //  layers[1], none further (a push moves a particle a cell jump at most). Host sorts only
+    struct SlackRing
+    {
+        box_t within;
+        std::array<double, 2> layers{1., .4};
+        // the ring alone (level ghosts: a ghost layer around an empty domain): no gaps in domain,
+        //  the room a fraction of the ring's particles
+        bool only = false;
+    };
+    void set_slack(double const fraction, box_t const& domain, double const border = 3,
+                   std::optional<SlackRing> const& ring = std::nullopt)
     {
         slack_         = fraction;
         slack_domain_  = domain;
         border_weight_ = border;
+        slack_ring_    = ring;
+    }
+
+    // level ghosts: gaps in the ghost layer around domain only, most next to it (the ring's
+    //  layers), the room a fraction of the layer's particles
+    void set_ghost_slack(double const fraction, box_t const& domain, double const border = 3)
+    {
+        set_slack(fraction, domain, border, SlackRing{box_, {1., .4}, /*only=*/true});
+    }
+
+    // a cell outside the slack domain: its ring layer's weight (SlackRing), else 0
+    double ring_weight_(auto const& cell) const
+    {
+        if (!slack_ring_ or !isIn(damn::core::Point<int, dim>{cell}, slack_ring_->within))
+            return 0.;
+        int layer = 0; // the cells out from slack_domain_, the furthest direction's
+        for (std::size_t d = 0; d < dim; ++d)
+            layer = (std::max)({layer, slack_domain_.lower[d] - static_cast<int>(cell[d]),
+                                static_cast<int>(cell[d]) - slack_domain_.upper[d]});
+        auto const& layers = slack_ring_->layers;
+        return layer >= 1 and static_cast<std::size_t>(layer) <= layers.size()
+                   ? border_weight_ * layers[static_cast<std::size_t>(layer) - 1]
+                   : 0.;
     }
 
     box_t box_;
@@ -187,8 +223,9 @@ struct ChunkState
     container_t<chunk_offset_t> movers_; // the device resettle's slots of movers / leavers
     container_t<chunk_offset_t> dirty_;  // per cell: the device resettle compacts its chunk
     container_t<double> cell_weights_;   // per cell, the device sort's gap weights' running total
-    double slack_            = 0;
-    box_t slack_domain_      = {};
+    double slack_       = 0;
+    box_t slack_domain_ = {};
+    std::optional<SlackRing> slack_ring_{};
     double border_weight_    = 3;
     bool sorted_             = false;
     std::size_t sorted_size_ = 0;
@@ -612,10 +649,12 @@ bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
     auto const lower = prev_end_(c);
     auto const upper = next_start_(c);
     if (n == 0)
-    { // the middle of the gap it is in
+    { // its own slot from the last sort if in the gap it is in (a run of empty chunks keeps
+      //  each one's room), else the middle of the gap
         if (upper == lower)
             return false;
-        start = static_cast<chunk_offset_t>(lower + (upper - lower) / 2);
+        if (start < lower or start >= upper)
+            start = static_cast<chunk_offset_t>(lower + (upper - lower) / 2);
         self().write_slot_(start, particle);
         n = 1;
         ++self().total_size_;
@@ -942,7 +981,11 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
                     fits = false;
                     break;
                 }
-                starts[c]    = static_cast<chunk_offset_t>(pos + (room - a) / 2);
+                // its place from the last sort where it still fits (its own gap after it), else
+                //  the room's start: not the room's middle, as a run of empty chunks (a tile's
+                //  ring) would halve the room at each one
+                std::size_t const own = (std::max)(static_cast<std::size_t>(starts[c]), pos);
+                starts[c]    = static_cast<chunk_offset_t>(own + a <= pos + room ? own : pos);
                 tail_room[c] = static_cast<chunk_offset_t>(a);
                 pos          = starts[c] + a;
             }
@@ -1291,10 +1334,11 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                 return true;
         return false;
     };
-    std::size_t border_particles = 0;
+    bool const ring_only         = s.slack_ring_ and s.slack_ring_->only;
+    std::size_t border_particles = 0; // the ring's own, ring_only
     if (s.slack_ > 0)
         for (std::size_t c = 0; c < cells; ++c)
-            if (on_edge(cell_of_(c)))
+            if (ring_only ? s.ring_weight_(cell_of_(c)) > 0 : on_edge(cell_of_(c)))
                 border_particles += sizes[c];
     auto* const gaps = s.gaps_.data();
     std::fill(gaps, gaps + cells, chunk_offset_t{0});
@@ -1304,6 +1348,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
         double total      = 0;
         auto const weight = [&](auto const& cell) {
             if (!isIn(damn::core::Point<int, dim>{cell}, box))
+                return s.ring_weight_(cell);
+            if (ring_only)
                 return 0.;
             for (std::size_t d = 0; d < dim; ++d)
                 if (cell[d] == box.lower[d] or cell[d] == box.upper[d])

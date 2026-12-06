@@ -207,17 +207,23 @@ struct HybridPatch
     // a new array of the patch's: the domain's chunks with gaps between them (chunked layouts,
     //  mutators/chunked.hpp): changes of cell without a sort (on the device: the push's ChunkMove
     //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction,
-    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
+    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside). The level
+    //  ghosts' gaps in the ghost layer: some cross cells there
     static Particles_t make_particles_(Layout_t const& layout, core::ParticleArray const array)
     {
         auto particles = core::make_particles<Particles_t>(layout);
         if constexpr (core::is_chunked(Particles_t::layout_mode))
+        {
+            static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
+            auto const fraction        = core::over_alloc_fraction<Particles_t::layout_mode>();
             if (array == core::ParticleArray::domain)
-            {
-                static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-                particles.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
-                                    layout.cells, border);
-            }
+                particles.set_slack(fraction, layout.cells, border);
+            else if constexpr (core::is_tiled(Particles_t::layout_mode))
+                if (array != core::ParticleArray::patch_ghost) // the level ghosts' (all three:
+                    //  the current one is refilled by copies of the old); an untiled array's
+                    //  level ghost sync compacts and sorts, gaps unused
+                    particles.set_ghost_slack(fraction, layout.cells, border);
+        }
         return particles;
     }
 

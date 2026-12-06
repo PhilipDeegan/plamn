@@ -61,6 +61,7 @@ public:
 
     void reset() {}
 
+
 private:
     // the layout's deposit: the domain's on the level's work graph (ParticlesDepositor), or a
     //  patch at a time
@@ -70,7 +71,27 @@ private:
     using backend_t = MultiBoris<std::remove_reference_t<Accessor>, Interpolator_t>::Backend;
     template<typename Accessor>
     static constexpr bool syncs_level_ = requires { backend_t<Accessor>::syncs_level; };
+    template<typename Accessor>
+    static constexpr bool settles_level_
+        = requires(Accessor& a) { backend_t<Accessor>::settle_level(a); };
 
+public:
+    // after the domain deposit: particles a backend left in other tiles' cells (SoAChunkedWinTS's
+    //  rings) to the tiles owning them; nothing for the others
+    template<typename Accessor>
+    static void settle(Accessor& accessor)
+        requires(settles_level_<Accessor>)
+    {
+        DAMN_LOG_SCOPE(2, "FlatParallelParticlesSynchronisedMover::settle");
+        backend_t<Accessor>::settle_level(accessor);
+    }
+    template<typename Accessor>
+    static void settle(Accessor& /*accessor*/)
+        requires(!settles_level_<Accessor>)
+    {
+    }
+
+private:
     static void per_patch(auto& accessor, auto const& fn);
     template<MoveSpec spec>
     static void sync_(auto& accessor, PatchBoxings auto const& boxings)
@@ -164,6 +185,7 @@ void FlatParallelParticlesSynchronisedMover<Particles_t, Layout>::update(
             for (auto& pop : std::get<0>(view.args))
                 deposit_patch_(interp, pop, layout);
         });
+        settle(accessor);
     }
 }
 

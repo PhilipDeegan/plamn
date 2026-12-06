@@ -124,12 +124,11 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // the post push sync over the level's tiles, on the push's graph (a tile writes only its
-    //  own), a pass at a time: each tile's resettle keeps the crossers within its chunks (its ring
-    //  too: a crosser into a neighbour tile's cell), the others to its outboxes (domain and level
-    //  ghost apart: their fates differ); the ring settle (the owners take their cells' ring
-    //  chunks whole: room, copies, rings emptied); each tile takes from its patch's outboxes those
-    //  it owns; the patch's leavers into its patch ghosts. The fates are post_move_sync's
-    //  (PostMoveSyncCells)
+    //  own), a pass at a time: each tile's resettle keeps the crossers within its chunks, its ring
+    //  too (a crosser into a neighbour tile's cell stays there until settle_level, after the
+    //  deposit), the others to its outboxes (domain and level ghost apart: their fates differ);
+    //  each tile takes from its patch's outboxes those it owns; the patch's leavers into its
+    //  patch ghosts. The fates are post_move_sync's (PostMoveSyncCells)
     template<MoveSpec spec>
     static void sync_level(auto& accessor, auto const& boxings)
     {
@@ -164,26 +163,13 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                 pop.levelGhostParticles().resettle_tile(
                     t, [&](auto const& c) { return cells.keep_level_ghost(c); }, to_g, to_g);
             });
-            g.graph.run([&](std::size_t const b, auto const&) { // room for their ring cells
-                auto view = accessor[g.patch[b]];
-                auto& pop = pop_of(view);
-                pop.domainParticles().expect_from_rings(g.tile[b]);
-                pop.levelGhostParticles().expect_from_rings(g.tile[b]);
-            });
-            g.graph.run([&](std::size_t const b, auto const&) { // the ring chunks copied
-                auto view = accessor[g.patch[b]];
-                auto& pop = pop_of(view);
-                pop.domainParticles().take_from_rings(g.tile[b]);
-                pop.levelGhostParticles().take_from_rings(g.tile[b]);
-            });
-            g.graph.run([&](std::size_t const b, auto const&) { // rings emptied, arrivals
+            g.graph.run([&](std::size_t const b, auto const&) { // arrivals from the outboxes
                 auto view = accessor[g.patch[b]];
                 auto& pop = pop_of(view);
                 PostMoveSyncCells const cells{boxings.at(view.patchID())};
-                auto& domain = pop.domainParticles();
-                auto& ghosts = pop.levelGhostParticles();
-                auto const t = g.tile[b];
-                domain.clear_rings(t), ghosts.clear_rings(t);
+                auto& domain  = pop.domainParticles();
+                auto& ghosts  = pop.levelGhostParticles();
+                auto const t  = g.tile[b];
                 auto& into_d  = g.in_domain[b];
                 auto& into_g  = g.in_ghost[b];
                 auto const& f = g.first;
@@ -206,7 +192,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                     dt.template on_moved<ParticleType::Domain>();
                 auto& gt = ghosts()[t]();
                 gt.append_all(into_g);
-                gt.template on_moved<ParticleType::LevelGhost>();
+                if (!gt.sorted())
+                    gt.template on_moved<ParticleType::LevelGhost>();
             });
             for (std::size_t i = 0; i < accessor.size(); ++i) // each patch's own arrays
             {
@@ -227,6 +214,43 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                 }
                 pop.patchGhostParticles().append_all(into);
                 pop.patchGhostParticles().template on_moved<ParticleType::PatchGhost>();
+                pop.domainParticles().on_appended();
+                pop.levelGhostParticles().template on_appended<ParticleType::LevelGhost>();
+            }
+        }
+    }
+
+    // after the domain deposit (which took the rings' particles where they are): each tile takes
+    //  the chunks of the cells it owns from its neighbours' rings, on the push's graph, a pass at
+    //  a time (a tile reads its neighbours' rings): room, copies, its own ring emptied. The next
+    //  push starts with every ring empty
+    static void settle_level(auto& accessor)
+    {
+        DAMN_LOG_SCOPE(3, "MultiBoris::chunked_wints::settle_level");
+        auto& g = graph_();
+        if (g.boxes.empty() or accessor.size() == 0)
+            return;
+        auto const pops = std::get<0>(accessor[0].args).size();
+        for (std::size_t k = 0; k < pops; ++k)
+        {
+            auto const each = [&](auto&& fn) {
+                g.graph.run([&](std::size_t const b, auto const&) {
+                    auto view = accessor[g.patch[b]];
+                    auto& pop = *std::next(std::get<0>(view.args).begin(),
+                                           static_cast<std::ptrdiff_t>(k));
+                    fn(pop.domainParticles(), g.tile[b]);
+                    fn(pop.levelGhostParticles(), g.tile[b]);
+                });
+            };
+            each([](auto& ps, auto const t) { ps.expect_from_rings(t); });
+            each([](auto& ps, auto const t) { ps.take_from_rings(t); });
+            each([](auto& ps, auto const t) { ps.clear_rings(t); });
+        }
+        for (std::size_t i = 0; i < accessor.size(); ++i)
+        {
+            auto view = accessor[i];
+            for (auto& pop : std::get<0>(view.args))
+            {
                 pop.domainParticles().on_appended();
                 pop.levelGhostParticles().template on_appended<ParticleType::LevelGhost>();
             }

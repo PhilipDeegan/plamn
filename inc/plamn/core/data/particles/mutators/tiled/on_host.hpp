@@ -46,7 +46,7 @@ template<typename Vector_t>
 ParticlesTileVector<Vector_t>::ParticlesTileVector(
     damn::core::Box<std::int32_t, Super::dimension> const& box, std::size_t const ghost_cells)
     : Super{box}
-    , storage_{make_particles<Vector_t>(box, ghost_cells)}
+    , storage_{make_tile_particles_(box, ghost_cells)}
 {
     reset();
 }
@@ -450,8 +450,22 @@ void TileSetVector<Inner_t>::set_slack(double const fraction, box_t const& domai
                                        double const border)
     requires(chunked)
 {
+    // a tile's particles cross its own edges: its box is its gaps' domain (its edges weighted),
+    //  and its ring in the patch, where its crossers stay until the settle, gets gaps too: most
+    //  in the first layer, fewer in the second (a ring as wide as the particle ghost width)
+    using Ring_t = typename Inner_t::SlackRing;
+    for (std::size_t t = 0; t < tiles_.size(); ++t)
+        if (auto const own = core_(t) * domain)
+            tiles_[t]().set_slack(fraction, *own, border, Ring_t{domain, {1., .4}});
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::set_ghost_slack(double const fraction, box_t const& domain,
+                                             double const border)
+    requires(chunked)
+{
     for (auto& tile : tiles_)
-        tile().set_slack(fraction, domain, border);
+        tile().set_ghost_slack(fraction, domain, border);
 }
 
 template<typename Inner_t>

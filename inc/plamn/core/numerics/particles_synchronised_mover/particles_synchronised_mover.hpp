@@ -90,6 +90,18 @@ public:
         Mover_t::depositDomain(ions, layout);
     }
 
+    // after the domain deposit: a layout's particles left in other tiles' cells (SoAChunkedWinTS's
+    //  rings, the push's sync leaves them there) to the tiles owning them
+    void settle()
+        requires requires(Accessor_t& a) { Mover_t::settle(a); }
+    {
+        Mover_t::settle(accessor);
+    }
+    void settle()
+        requires(!requires(Accessor_t& a) { Mover_t::settle(a); })
+    {
+    }
+
 private:
     Accessor_t& accessor;
 };

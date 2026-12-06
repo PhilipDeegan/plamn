@@ -106,6 +106,21 @@ public:
     void reset() { Super::particles_.reset(storage_); }
 
 private:
+    // a tile's array: its box and its particle ghost box (its ring); a chunked one without the
+    //  untiled arrays' cell map margin (make_particles): its crossers stay within the ring
+    auto static make_tile_particles_(damn::core::Box<std::int32_t, Super::dimension> const& box,
+                                     std::size_t const ghost_cells)
+        requires(is_chunked(Vector_t::layout_mode))
+    {
+        return Vector_t{damn::core::grow(box, static_cast<int>(ghost_cells))};
+    }
+    auto static make_tile_particles_(damn::core::Box<std::int32_t, Super::dimension> const& box,
+                                     std::size_t const ghost_cells)
+        requires(!is_chunked(Vector_t::layout_mode))
+    {
+        return make_particles<Vector_t>(box, ghost_cells);
+    }
+
     Vector_t storage_;
 };
 
@@ -342,6 +357,9 @@ public:
         requires(chunked);
     void set_slack(double const fraction, box_t const& domain, double const border = 3)
         requires(chunked);
+    // level ghosts: each tile's gaps in its part of the ghost layer around domain (set_ghost_slack)
+    void set_ghost_slack(double const fraction, box_t const& domain, double const border = 3)
+        requires(chunked);
     void compact()
         requires(chunked);
     void begin_crossers()
@@ -457,9 +475,18 @@ protected:
     // a tile's own bookkeeping after an append. A cell map follows its emplace_backs: no remap
     template<auto type>
     void static tile_appended_(auto& inner)
-        requires(!mapped)
+        requires(!mapped and !chunked)
     {
         inner.template on_appended<type>();
+    }
+    // chunked tiles stay sorted through their own changes (resettle, append_all, the ring
+    //  settle): a lay out only for one that is not
+    template<auto type>
+    void static tile_appended_(auto& inner)
+        requires(chunked)
+    {
+        if (!inner.sorted())
+            inner.template on_appended<type>();
     }
     template<auto type>
     void static tile_appended_(auto& /*inner*/)

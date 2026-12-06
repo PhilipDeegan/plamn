@@ -290,8 +290,19 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::gather_leaving");
             level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
         }
-        DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
-        detail::deposit_domains<opts>(level);
+        {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
+            detail::deposit_domains<opts>(level);
+        }
+        if constexpr (!Patch_t::per_patch_mover)
+        { // the particles the push left in other tiles' cells (SoAChunkedWinTS's rings, deposited
+          //  where they are) to the tiles owning them, on the push's accessor (its graph)
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+            using LevelData_t = HybridModel<opts>::LevelData_t;
+            simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg> accessor{level.data()};
+            core::ParticlesSynchronisedMover<Patch_t::mover_spec, decltype(accessor)>{accessor}
+                .settle();
+        }
     }
 
     // then the border sums: every patch's copy of a node the same
