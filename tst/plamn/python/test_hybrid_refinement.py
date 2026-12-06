@@ -204,12 +204,13 @@ def harris(
     return out
 
 
-def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=None):
+def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=None, after=None):
     """level 0's rank imbalance (max / mean - 1 of the particles per rank) after each step, and
     B at the end: uniform protons and a drifting beam blob, refinement="tagging" (2 levels).
     diag_dir: the beam's pressure tensor (a computed quantity: scratch grids on the patches it
     is computed on) dumped there at t0, before the rebalances move patches between ranks.
-    before_step(simulator, k): called before step k
+    before_step(simulator, k): called before step k; after(simulator): its result as "after",
+    called after the last step
     """
     ph.global_vars.sim = None
     ph.clearDict()
@@ -277,8 +278,9 @@ def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=N
                 before_step(simulator, k)
             simulator.advance()
     B = np.concatenate([np.asarray(cpp.level_values(f"EM_B_{q}", 0)) for q in "xyz"])
+    measured = after(simulator) if after else None
     simulator.reset()
-    return {"imbalance": imbalance, "B": B}
+    return {"imbalance": imbalance, "B": B, "after": measured}
 
 
 def init_fields(simulator):
