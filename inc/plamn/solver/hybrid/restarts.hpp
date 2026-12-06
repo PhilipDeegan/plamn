@@ -40,7 +40,10 @@ MKN_KUL_FN_SIG_RET std::vector<std::string> restart_names(HybridModel<opts> cons
     for (auto const& pop : model.population_names)
     {
         names.push_back(pop + "_domain");
-        if constexpr (core::SlotCelledParticles_c<Particles_t>) // after its columns: their cells
+        if constexpr (core::SlotCelledParticles_c<Particles_t>
+                      or (core::is_tiled(Particles_t::layout_mode)
+                          and core::is_chunked(Particles_t::layout_mode))) // after its columns:
+            //  their cells (chunked tiles: stored as one such array)
             names.push_back(pop + "_domain_counts");
         for (auto const* m : {"_density", "_charge_density", "_flux_x", "_flux_y", "_flux_z"})
             names.push_back(pop + m);
