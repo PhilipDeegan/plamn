@@ -45,7 +45,7 @@ jobs:
         include:
         - group: hybrid
           modules: --dim 1 2
-          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*chunked|test_layouts Layouts1dTest)).*tst\.plamn\.python\.'
+          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*(chunked|wints)|test_layouts Layouts1dTest)).*tst\.plamn\.python\.'
         - group: mhd # test_watch draws a hybrid run too
           modules: --dim 1
           more: --mhd --hall false true
@@ -54,9 +54,9 @@ jobs:
           modules: --dim 1
           more: --coupled --dim 1
           regex: 'tst\.plamn\.python\.test_coupled'
-        - group: chunked # test_restarts' chunked cases, test_layouts 1D over the chunked layouts
+        - group: chunked # test_restarts' chunked (and tiled) cases, test_layouts 1D over the chunked layouts
           modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked SoAChunkedWinTS
-          regex: 'tst\.plamn\.python\.(test_restarts .*chunked|test_layouts Layouts1dTest)'
+          regex: 'tst\.plamn\.python\.(test_restarts .*(chunked|wints)|test_layouts Layouts1dTest)'
     name: python (${{ matrix.group }})
     env:
       MKN_ARGS: >-
