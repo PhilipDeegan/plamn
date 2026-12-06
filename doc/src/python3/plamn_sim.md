@@ -6,6 +6,13 @@ as pyphare's `cpp_<id>` modules.
 `make_simulator(dict)` returns a `Simulator`. `dict` is the `plamn_etc.Dict` that pyphare filled,
 handed over by pyphare as the "hierarchy" (`plamn.etc.make_hierarchy` returns it).
 
+## Reset
+
+Each module has its own damn (its threads, its pools): python loads modules apart (`RTLD_LOCAL`).
+On import a module adds its `plamn::reset` to `plamn_etc`, whose `MpiLifeCycle.reset` (pyphare
+calls it between simulations) and `finalize` (before `MPI_Finalize`) reset `plamn_etc` and every
+loaded module (damn's `doc/core/reset.md`).
+
 ## The permutation
 
 It comes from compile definitions, set by `./mkn.py`, which also names the module:

@@ -6,12 +6,15 @@
 
 #include "plamn/simulator/simulator.hpp"
 
+#include "plamn/reset.hpp"
+
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <cstdint>
 #include <memory>
 
 #if !defined(PLAMN_SIM_DIM)
@@ -86,6 +89,10 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
 
 NB_MODULE(PLAMN_SIM_MODULE, m)
 {
+    // this module's damn is its own (python loads modules apart): plamn_etc's life cycle resets it
+    nb::module_::import_("plamn.plamn_etc")
+        .attr("add_module_reset")(reinterpret_cast<std::uintptr_t>(&plamn::reset));
+
     auto simulator = nb::class_<Simulator>(m, "Simulator");
     simulator.def("initialize", &Simulator::initialize)
         .def("advance", &Simulator::advance)
