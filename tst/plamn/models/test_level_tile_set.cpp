@@ -41,10 +41,10 @@ namespace
     }
 
     // each patch's tiles cover it, one after another in its slice, aligned, the slice their sum
-    template<std::size_t dim, bool tiled>
-    void check(LevelTileSet<dim, tiled> const& set, std::vector<Box_t<dim>> const& patches)
+    template<LevelTileSpec spec>
+    void check(LevelTileSet<spec> const& set, std::vector<Box_t<spec.dim>> const& patches)
     {
-        using Set                   = LevelTileSet<dim, tiled>;
+        using Set                   = LevelTileSet<spec>;
         std::size_t constexpr align = Set::default_padding.align;
         ASSERT_EQ(set.patches(), patches.size());
         for (std::size_t p = 0; p < patches.size(); ++p)
@@ -84,7 +84,7 @@ namespace
 TEST(LevelTileSet, untiled_a_patch_is_its_one_box)
 {
     auto const patches = patches_2d();
-    LevelTileSet<2, false> const set{patches, gw};
+    LevelTileSet<{.dim = 2, .tiled = false}> const set{patches, gw};
     check(set, patches);
     for (std::size_t p = 0; p < patches.size(); ++p)
     {
@@ -96,7 +96,7 @@ TEST(LevelTileSet, untiled_a_patch_is_its_one_box)
 TEST(LevelTileSet, tiled_the_patches_tiles_in_order)
 {
     auto const patches = patches_2d();
-    LevelTileSet<2, true> const set{patches, gw};
+    LevelTileSet<{.dim = 2, .tiled = true}> const set{patches, gw};
     check(set, patches);
     EXPECT_GT(set.tiles(2).size(), 1u); // 64x64 cells: more than one tile
 }
@@ -104,13 +104,13 @@ TEST(LevelTileSet, tiled_the_patches_tiles_in_order)
 TEST(LevelTileSet, three_dimensions)
 {
     std::vector const patches{Box_t<3>{{0, 0, 0}, {15, 15, 15}}, Box_t<3>{{16, 0, 0}, {47, 23, 9}}};
-    check(LevelTileSet<3, true>{patches, gw}, patches);
-    check(LevelTileSet<3, false>{patches, gw}, patches);
+    check(LevelTileSet<{.dim = 3, .tiled = true}>{patches, gw}, patches);
+    check(LevelTileSet<{.dim = 3, .tiled = false}>{patches, gw}, patches);
 }
 
 TEST(LevelTileSet, yee_padding_every_centering_the_same_pitch_but_the_outermost)
 {
-    using Set = LevelTileSet<3, true>;
+    using Set = LevelTileSet<{.dim = 3, .tiled = true}>;
     std::vector const patches{Box_t<3>{{0, 0, 0}, {15, 15, 15}}};
     Set const set{patches, gw, TilePadding{.yee = true}};
     auto const primal = set.shape(Set::centering_of(0), 0, 0);
@@ -138,7 +138,7 @@ TEST(LevelTileSet, yee_padding_every_centering_the_same_pitch_but_the_outermost)
 
 TEST(LevelTileSet, padding_per_patch_and_per_tile)
 {
-    using Set          = LevelTileSet<2, true>;
+    using Set          = LevelTileSet<{.dim = 2, .tiled = true}>;
     auto const patches = patches_2d();
     auto const padding = [](std::size_t const p, std::size_t const t) {
         return p == 0 ? TilePadding{} : TilePadding{.align = t % 2 ? 8u : 4u, .yee = p == 2};
@@ -162,7 +162,7 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
 
 TEST(LevelTileSet, align_zero_is_packed)
 {
-    using Set          = LevelTileSet<2, true>;
+    using Set          = LevelTileSet<{.dim = 2, .tiled = true}>;
     auto const patches = patches_2d();
     Set const zero{patches, gw, TilePadding{.align = 0}}, one{patches, gw, TilePadding{.align = 1}};
     for (std::size_t p = 0; p < patches.size(); ++p)
@@ -177,7 +177,7 @@ TEST(LevelTileSet, align_zero_is_packed)
 
 TEST(LevelTileSet, no_patches)
 {
-    LevelTileSet<1, true> const set{{}, gw};
+    LevelTileSet<{.dim = 1, .tiled = true}> const set{{}, gw};
     EXPECT_EQ(set.patches(), 0u);
 }
 

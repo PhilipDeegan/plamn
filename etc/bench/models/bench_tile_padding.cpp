@@ -72,7 +72,7 @@ struct Free
 template<bool tiled>
 struct LevelField
 {
-    LevelField(LevelTileSet<dim, tiled> const& set, Centering const& c)
+    LevelField(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, Centering const& c)
         : centering{c}
     {
         std::size_t at = 0;
@@ -86,7 +86,8 @@ struct LevelField
         std::fill_n(data.get(), values, 0.);
     }
 
-    double* tile(LevelTileSet<dim, tiled> const& set, std::size_t const p, std::size_t const t)
+    double* tile(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, std::size_t const p,
+                 std::size_t const t)
     {
         return data.get() + starts[p] + set.offsets(centering, p)[t];
     }
@@ -99,7 +100,8 @@ struct LevelField
 
 // smooth values of the node's global index (the same whatever the layout), padding left 0
 template<bool tiled>
-void fill(LevelTileSet<dim, tiled> const& set, LevelField<tiled>& f, double const phase)
+void fill(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, LevelField<tiled>& f,
+          double const phase)
 {
     for (std::size_t p = 0; p < set.patches(); ++p)
         for (std::size_t t = 0; t < set.tiles(p).size(); ++t)
@@ -265,7 +267,7 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
     std::size_t packed_values = 0;
     for (auto const& [name, padding] : paddings)
     {
-        LevelTileSet<dim, tiled> const set{patches, gw, padding};
+        LevelTileSet<{.dim = dim, .tiled = tiled}> const set{patches, gw, padding};
         LevelField<tiled> Jx{set, {D, P, P}}, Bx{set, {P, D, D}}, By{set, {D, P, D}},
             Bz{set, {D, D, P}}, Ez{set, {P, P, D}}, n{set, {P, P, P}};
         fill(set, Bx, 0.1), fill(set, By, 0.2), fill(set, Bz, 0.3), fill(set, n, 0.4);

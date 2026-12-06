@@ -34,7 +34,7 @@ struct LevelSetsResolver<opts, false>
 {
     static constexpr std::size_t align = LevelArena<opts.alloc_mode>::align;
 
-    using Tiles      = LevelTileSet<opts.dimension, false>;
+    using Tiles      = LevelTileSet<{.dim = opts.dimension, .tiled = false}>;
     using SpanLayout = mkn::kul::NestedSpanLayout<1>;
     using Spans      = mkn::kul::NestedSpanSet<double, 1>;
     using Leaves     = std::size_t; // a patch's values in one centering
@@ -61,7 +61,7 @@ struct LevelSetsResolver<opts, true>
 {
     static constexpr std::size_t align = LevelArena<opts.alloc_mode>::align;
 
-    using Tiles      = LevelTileSet<opts.dimension, true>;
+    using Tiles      = LevelTileSet<{.dim = opts.dimension, .tiled = true}>;
     using SpanLayout = mkn::kul::NestedSpanLayout<2>;
     using Spans      = mkn::kul::NestedSpanSet<double, 2>;
     using Leaves     = std::vector<std::size_t>; // a patch's tiles' values in one centering

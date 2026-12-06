@@ -106,9 +106,17 @@ std::vector<FieldAccess<gw>> field_access(auto& patch,
     return access;
 }
 
-template<std::uint32_t cgw, std::uint32_t fgw>
+// a coarse and a fine level's field ghost widths
+struct FieldGhostWidths
+{
+    std::uint32_t coarse = 0, fine = 0;
+};
+
+template<FieldGhostWidths gws>
 struct LevelFieldAccess
 {
+    static constexpr std::uint32_t cgw = gws.coarse, fgw = gws.fine;
+
     GridAt coarse_at, coarse_new_at, fine_at;
 
     // data: a LevelData's patch data (a patch behind a unique_ptr)
@@ -126,14 +134,14 @@ struct LevelFieldAccess
     }
 };
 
-template<std::uint32_t cgw, std::uint32_t fgw>
-std::optional<std::vector<LevelFieldAccess<cgw, fgw>>>
+template<FieldGhostWidths gws>
+std::optional<std::vector<LevelFieldAccess<gws>>>
 level_field_access(auto& coarse_patch, auto& fine_patch,
                    std::vector<damn::amr::LevelPair> const& pairs)
 {
     auto const coarse_at = grid_at_of(coarse_patch);
     auto const fine_at   = grid_at_of(fine_patch);
-    std::vector<LevelFieldAccess<cgw, fgw>> access;
+    std::vector<LevelFieldAccess<gws>> access;
     access.reserve(pairs.size());
     for (auto const& pair : pairs)
     {

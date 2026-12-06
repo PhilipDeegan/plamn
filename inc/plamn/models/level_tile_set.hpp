@@ -29,9 +29,19 @@
 
 namespace plamn::models
 {
-template<std::size_t dim, bool tiled>
+// a level's tile set: its dimension, and whether its patches are tiled (untiled: a tile a patch)
+struct LevelTileSpec
+{
+    std::size_t dim = 0;
+    bool tiled      = false;
+};
+
+template<LevelTileSpec spec>
 class LevelTileSet
 {
+    static constexpr std::size_t dim = spec.dim;
+    static constexpr bool tiled      = spec.tiled;
+
 public:
     using Box_t     = damn::core::Box<int, dim>;
     using Centering = std::array<core::QtyCentering, dim>;
