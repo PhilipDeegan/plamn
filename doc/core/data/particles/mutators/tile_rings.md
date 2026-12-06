@@ -1,0 +1,60 @@
+# Tile rings (SoAChunkedWinTS)
+
+SoAChunkedWinTS tiles the particles of a patch, not its fields: each tile is a `SoAChunked` array,
+and every tile deposits into the patch's fields ([tiled.md](tiled.md)). A tile's array covers its
+own cells and a ring around them.
+
+## The ring
+
+![A tile and its ring](img/tile_ring.svg)
+
+The ring is the particle ghost width (`particleGhostWidth`: 1 at interp 1 with a cell jump of 1, 2
+at interp 2 and 3): the neighbours' cells next to the tile, and the patch's ghost layer at the patch
+border. `core_(t)` is the tile's own cells, the array's `box()` its cells and its ring. A tile's
+array has no cell map margin (`make_tile_particles_` in `tiled.hpp`): a push moves a particle a
+cell jump at most, so a crosser stays within the ring, and the rare particle beyond it goes to the
+owning tile through the outboxes.
+
+## A crosser through a step
+
+![A crosser from tile A into tile B's cell through a step](img/tile_ring_step.svg)
+
+1. **Push and sync** (`MultiBorisBackend<SoAChunkedWinTS>::sync_level`): each tile's resettle
+   (`resettle_tile`) keeps its crossers in its own chunks, a crosser into a neighbour's cell in its
+   ring. Only the particles leaving the patch, level ghosts entering the domain, and particles
+   beyond the ring go through the outboxes. One pass, a tile writing only its own array.
+2. **Deposit**: each tile deposits its chunks cell by cell, its ring's too. The fields are the
+   patch's, so a particle deposits the same whichever tile holds it. A tile's work graph box is its
+   whole array, so tiles whose rings reach each other's cells are ordered by the graph
+   ([particles_depositor.md](../../../numerics/particles_depositor/particles_depositor.md)).
+3. **Settle** (`settle_level`, from `ParticlesSynchronisedMover::settle()`, after the solver's
+   `deposit_domains`): each tile takes the chunks of the cells it owns from its neighbours' rings
+   whole (`expect_from_rings`, `take_from_rings`), then empties its own ring inside the patch
+   (`clear_rings`). Three passes, each finished by every tile before the next, as a tile reads its
+   neighbours' rings. The next push starts with every ring empty.
+
+The settle is a step of its own, so it can run alongside the field schedules that follow the
+deposit (the border sums), which do not touch particles.
+
+## Where the room is
+
+![Tile A's array in memory, its gaps](img/tile_ring_gaps.svg)
+
+A tile's gaps (`TileSetVector::set_slack`, [chunked.md](chunked.md)) are laid out over its own
+cells, its edge cells weighted most, and over its ring in the patch (`SlackRing`): the first layer
+weighted as the edges, the second at 0.4 of that, none further. Crossers land in the ring's
+first layer, and its second only with a cell jump of 2.
+
+A ring cell holds nothing between settles, so its chunk is empty when a crosser arrives.
+`reserve_arrivals` opens an empty chunk at its own slot from the last sort when its arrivals fit
+there, so the gap `sort()` laid out after it is its room. A run of empty chunks (a ring's row) keeps
+each cell's own room: none takes the room of the cells after it.
+
+Chunked tiles stay sorted through their own changes (resettle, `append_all`, the ring settle), so
+`TileSetVector::on_appended` lays out only a tile that is not sorted.
+
+## Level ghosts
+
+The level ghost tiles take the same sync and settle, with gaps only in the ghost layer
+(`set_ghost_slack`: a fraction of the layer's particles, most next to the domain). All three level
+ghost arrays have them, as the current one is refilled by copies of the old.

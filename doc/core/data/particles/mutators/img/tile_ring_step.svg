@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="644" height="400" viewBox="0 0 644 400">
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#e8743b"/></marker></defs>
+<rect width="644" height="400" fill="white"/>
+<text x="10" y="36" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">1. push + sync</text>
+<text x="130" y="36" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">p moves from cell 9 to 10, B's: resettle_tile(A) keeps it in A's chunk of cell 10, in A's ring</text>
+<text x="100" y="67.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
+<rect x="110" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="144" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="178" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="212" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="246" y="46" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="280" y="46" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="314" y="46" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="348" y="46" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<circle cx="220" cy="63.0" r="4.5" fill="#222"/>
+<circle cx="230" cy="63.0" r="4.5" fill="#222"/>
+<circle cx="254" cy="63.0" r="4.5" fill="#e8743b"/>
+<text x="100" y="115.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">B's array</text>
+<rect x="110" y="94" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="144" y="94" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="178" y="94" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="212" y="94" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="246" y="94" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="280" y="94" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="314" y="94" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="348" y="94" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<circle cx="254" cy="111.0" r="4.5" fill="#222"/>
+<circle cx="264" cy="111.0" r="4.5" fill="#222"/>
+<path d="M 229.0 50 Q 241.5 40 254 57.0" fill="none" stroke="#e8743b" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="10" y="152" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">2. deposit</text>
+<text x="130" y="152" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">A deposits p from its ring (sorted by cell); A's and B's graph boxes meet, the work graph orders them</text>
+<text x="100" y="183.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
+<rect x="110" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="144" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="178" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="212" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="246" y="162" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="280" y="162" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="314" y="162" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="348" y="162" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<circle cx="220" cy="179.0" r="4.5" fill="#222"/>
+<circle cx="230" cy="179.0" r="4.5" fill="#222"/>
+<circle cx="254" cy="179.0" r="4.5" fill="#e8743b"/>
+<text x="100" y="231.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">B's array</text>
+<rect x="110" y="210" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="144" y="210" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="178" y="210" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="212" y="210" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="246" y="210" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="280" y="210" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="314" y="210" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="348" y="210" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<circle cx="254" cy="227.0" r="4.5" fill="#222"/>
+<circle cx="264" cy="227.0" r="4.5" fill="#222"/>
+<path d="M 254 185.0 L 258 214" fill="none" stroke="#e8743b" stroke-width="1" stroke-dasharray="2,2"/>
+<path d="M 254 185.0 L 258 240" fill="none" stroke="#e8743b" stroke-width="1" stroke-dasharray="2,2"/>
+<text x="394" y="206" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#e8743b">its moments: the patch's</text>
+<text x="394" y="220" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#e8743b">fields, B's nodes too</text>
+<text x="10" y="268" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">3. settle</text>
+<text x="130" y="268" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">B takes A's chunk of cell 10 whole (take_from_rings), A's ring is emptied (clear_rings)</text>
+<text x="100" y="299.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
+<rect x="110" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="144" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="178" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="212" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="246" y="278" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="280" y="278" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="314" y="278" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="348" y="278" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<circle cx="220" cy="295.0" r="4.5" fill="#222"/>
+<circle cx="230" cy="295.0" r="4.5" fill="#222"/>
+<text x="100" y="347.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">B's array</text>
+<rect x="110" y="326" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="144" y="326" width="34" height="34" fill="white" stroke="#666" stroke-width="1" />
+<rect x="178" y="326" width="34" height="34" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<rect x="212" y="326" width="34" height="34" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<rect x="246" y="326" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="280" y="326" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="314" y="326" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<rect x="348" y="326" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<circle cx="254" cy="343.0" r="4.5" fill="#222"/>
+<circle cx="264" cy="343.0" r="4.5" fill="#222"/>
+<circle cx="276" cy="343.0" r="4.5" fill="#e8743b"/>
+<path d="M 254 301.0 L 276 336.0" fill="none" stroke="#e8743b" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="127.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">6</text>
+<text x="161.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">7</text>
+<text x="195.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">8</text>
+<text x="229.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">9</text>
+<text x="263.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">10</text>
+<text x="297.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">11</text>
+<text x="331.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">12</text>
+<text x="365.0" y="372" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">13</text>
+<text x="246.0" y="388" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">x cell (A owns 0..9, B owns 10..19)</text>
+<rect x="394" y="46" width="16" height="16" fill="#4a7fc1" stroke="#666" stroke-width="1" />
+<text x="416" y="58" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">the array's own cells</text>
+<rect x="394" y="68" width="16" height="16" fill="#8fb3de" stroke="#666" stroke-width="1" />
+<text x="416" y="80" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring, first layer</text>
+<rect x="394" y="90" width="16" height="16" fill="#c9dbf1" stroke="#666" stroke-width="1" />
+<text x="416" y="102" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring, second layer</text>
+</svg>

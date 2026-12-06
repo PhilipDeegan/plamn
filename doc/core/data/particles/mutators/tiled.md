@@ -104,28 +104,15 @@ owning its new cell (mapped there), then swap-pops the leavers, the moved last p
 
 ## Chunked tiles (SoAChunkedWinTS)
 
-Each tile is a `SoAChunked` array. Its chunks cover the tile's cells and a ring around them, one
-particle ghost width wide: its neighbours' cells, or the patch's ghost layer at the patch border.
+Each tile is a `SoAChunked` array. Its chunks cover the tile's cells and a ring around them, the
+particle ghost width: its neighbours' cells, or the patch's ghost layer at the patch border.
 `core_(t)` is the tile's own cells, the array's `box()` the larger one. The tile set forwards the
 chunked API per tile (`sorted`, `sort`, `set_slack`, `compact`, `begin_crossers`, `append_all`,
 `on_moved`), so code for one chunked array takes the tile set too.
 
-### After a push: resettle, then the ring settle
-
-1. **resettle_tile(t)**: tile t's crossers to cells within its chunks stay in its chunks, a crosser
-   into a neighbour's cell landing in t's ring. Particles leaving the patch, level ghosts becoming
-   domain particles and the rare particle beyond the ring go to the outboxes (`leave`, `further`).
-2. **expect_from_rings(t)**: room in tile t for the chunks of the cells it owns in its neighbours'
-   rings.
-3. **take_from_rings(t)**: those chunks copied whole, column by column (`ChunkedOps::take_chunk`).
-4. **clear_rings(t)**: tile t's ring inside the patch box emptied. Its ghost layer cells outside
-   the box keep their particles.
-
-Every tile finishes a pass before the next starts, because a tile reads its neighbours' rings. In
-each pass a tile writes only its own array, so tiles run concurrently. Particles change tile as
-whole chunks, without going through the outboxes. Level ghosts take the same passes.
-`resettle(keep, leave)` is the four in a row over all tiles. The mover runs each pass over the
-level's tiles on the work graph (`soa_chunked_wints_moving.hpp`).
+A push's crossers into a neighbour's cell stay in the tile's ring through the sync and the deposit;
+the settle after the deposit hands them to their owners: [tile_rings.md](tile_rings.md), with
+figures. `resettle(keep, leave)` does the resettle and the settle in a row, outside the mover.
 
 ### Regrid: adopt
 
