@@ -153,8 +153,8 @@ void with_tile_deposit(TileDeposit const mode, Fn&& fn)
 //  and to not need to modify the interpolator much for gpu specifically
 
 template<std::size_t dim, std::size_t interpOrder, bool atomic_ops = false,
-         typename Interpolator_t
-         = Interpolator<{.dim = dim, .order = interpOrder, .atomic = atomic_ops}>>
+         typename Interpolator_t = Interpolator<InterpolatorSpec{
+             .dimension = dim, .interp_order = interpOrder, .atomic = atomic_ops}>>
 class Interpolating
 {
 public:
@@ -1009,8 +1009,8 @@ public:
 template<std::size_t dim, std::size_t interpOrder, bool atomic_ops = false>
 struct MomentumTensorInterpolating
 {
-    using Interpolator_t
-        = MomentumTensorInterpolator<{.dim = dim, .order = interpOrder, .atomic = atomic_ops}>;
+    using Interpolator_t = MomentumTensorInterpolator<InterpolatorSpec{
+        .dimension = dim, .interp_order = interpOrder, .atomic = atomic_ops}>;
 
     Interpolator_t interp_;
 

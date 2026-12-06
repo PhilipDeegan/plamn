@@ -31,20 +31,49 @@ struct FieldSink;
 
 namespace plamn::core
 {
-// an interpolator's: its dimension, its order, whether its deposits add atomically; named at the
-//  use: Interpolator<{.dim = dim, .order = order}> (atomic false)
+// an interpolator's: its dimension, its order, whether its deposits add atomically
 struct InterpolatorSpec
 {
-    std::size_t dim = 0, order = 0;
+    std::size_t dimension = 0, interp_order = 0;
     bool atomic = false;
 };
+} // namespace plamn::core
 
+namespace plamn::core::detail
+{
+template<InterpolatorSpec interp_spec>
+class Interpolator;
+template<InterpolatorSpec interp_spec>
+class MomentumTensorInterpolator;
+
+// any spec's: its dimension and interp_order, its atomic if it has one
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+    requires requires { spec.atomic; };
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec);
+} // namespace plamn::core::detail
+
+namespace plamn::core
+{
+// spec: anything with dimension and interp_order (an InterpolatorSpec, a layout's options, ...),
+//  atomic if its deposits add atomically; specs alike share one class
+template<auto spec>
+using Interpolator = detail::Interpolator<detail::interpolator_spec(spec)>;
+// the momentum tensor's deposit: plain adds whatever spec's atomic
+template<auto spec>
+using MomentumTensorInterpolator = detail::MomentumTensorInterpolator<InterpolatorSpec{
+    .dimension = spec.dimension, .interp_order = spec.interp_order}>;
+} // namespace plamn::core
+
+namespace plamn::core::detail
+{
 template<InterpolatorSpec interp_spec>
 class Interpolator
 {
 public:
-    auto static constexpr dimension    = interp_spec.dim;
-    auto static constexpr interp_order = interp_spec.order;
+    auto static constexpr dimension    = interp_spec.dimension;
+    auto static constexpr interp_order = interp_spec.interp_order;
     auto static constexpr atomic_ops   = interp_spec.atomic;
     static_assert(dimension <= 3 and dimension > 0 and interp_order >= 1 and interp_order <= 3);
 
@@ -82,10 +111,8 @@ protected:
 };
 
 
-// the momentum tensor's deposit: plain adds whatever interp_spec.atomic
 template<InterpolatorSpec interp_spec>
-class MomentumTensorInterpolator
-    : public Interpolator<{.dim = interp_spec.dim, .order = interp_spec.order}>
+class MomentumTensorInterpolator : public Interpolator<interp_spec>
 {
 public:
     template<typename ParticleRange>
@@ -93,7 +120,7 @@ public:
                     double mass = 1.);
 };
 
-} // namespace plamn::core
+} // namespace plamn::core::detail
 
 
 // the specs: what the hybrid model gathers and deposits
@@ -152,8 +179,22 @@ auto constexpr momentum_tensor = mesh::spec(mesh::deposit<primal<dim>>(Weight{},
 } // namespace plamn::core::hybrid_specs
 
 
-namespace plamn::core
+namespace plamn::core::detail
 {
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+    requires requires { spec.atomic; }
+{
+    return {.dimension    = static_cast<std::size_t>(spec.dimension),
+            .interp_order = static_cast<std::size_t>(spec.interp_order),
+            .atomic       = static_cast<bool>(spec.atomic)};
+}
+template<typename Spec>
+constexpr InterpolatorSpec interpolator_spec(Spec const& spec)
+{
+    return {.dimension    = static_cast<std::size_t>(spec.dimension),
+            .interp_order = static_cast<std::size_t>(spec.interp_order)};
+}
 
 template<InterpolatorSpec interp_spec>
 DAMN_ALWAYS_INLINE auto Interpolator<interp_spec>::m2p(auto const& particle, auto const& Em,
@@ -254,7 +295,7 @@ void MomentumTensorInterpolator<interp_spec>::operator()(ParticleRange&& particl
                                                          auto& momentumTensor, auto const& layout,
                                                          double mass)
 {
-    auto constexpr spec            = hybrid_specs::momentum_tensor<interp_spec.dim>;
+    auto constexpr spec            = hybrid_specs::momentum_tensor<interp_spec.dimension>;
     auto& [xx, xy, xz, yy, yz, zz] = momentumTensor();
 
     DAMN_LOG_START(3, "ParticleToMesh::operator()");
@@ -267,7 +308,7 @@ void MomentumTensorInterpolator<interp_spec>::operator()(ParticleRange&& particl
     DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
 }
 
-} // namespace plamn::core
+} // namespace plamn::core::detail
 
 
 namespace plamn::core::hybrid_specs

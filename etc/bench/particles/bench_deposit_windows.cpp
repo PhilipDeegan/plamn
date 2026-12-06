@@ -91,9 +91,10 @@ struct TileDeposit
                                              .alloc_mode   = alloc};
     using RefTypes                 = PLAMN_Types<ref_opts>::Hybrid;
     using Layout_t                 = PLAMN_Types<opts>::Hybrid::Layout_t;
-    using Interpolator_t           = Interpolator<{.dim = dim, .order = interp, .atomic = true}>;
-    using Box_t                    = damn::core::Box<int, dim>;
-    using Span_t                   = SoAConstSpanParticles<dim, alloc>;
+    using Interpolator_t
+        = Interpolator<InterpolatorSpec{.dimension = dim, .interp_order = interp, .atomic = true}>;
+    using Box_t  = damn::core::Box<int, dim>;
+    using Span_t = SoAConstSpanParticles<dim, alloc>;
 
     // nodes a particle of a window's cells deposits on, beyond its cells: interp on either side,
     //  one more above (primal)
