@@ -33,6 +33,13 @@ Only what the next step needs and cannot rebuild bit for bit:
   an order a fresh deposit does not repeat;
 - the domain particles.
 
+A patch's particles are stored as the patch's, whatever holds them. Tiles of chunked arrays
+(SoAChunkedWinTS) are stored as one chunked array over the patch: each tile's chunks of its own
+cells copied whole, column by column, before writing (counts per cell with the columns, as
+SoAChunked), and taken back by the tiles owning their cells after loading
+(`models::with_restart_data`). The tiles are not in the file, so the tile size may change across
+a restart (`DAMN_TILING_MAX_TILE_SIZE`); the patches may not.
+
 The total moments, J, the old copies and the level ghost particles are rebuilt after loading.
 
 Loading needs the ranks that wrote the restart: the same decomposition.

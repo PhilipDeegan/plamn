@@ -10,6 +10,7 @@ the same ranks. Run with any number of ranks (the same for both), e.g.
     mpirun -n 3 python3 -m unittest tst.plamn.python.test_restarts   (phlop: --tags mpi)
 """
 
+import os
 import shutil
 import unittest
 from datetime import timedelta
@@ -155,11 +156,18 @@ def state(simulator, restarted=False):
                 out[f"{pop}_flux_{c}@{ln}"] = np.asarray(
                     cpp.level_values(f"{pop}_flux_{c}", ln)
                 )
-            for pd in dw.getPatchLevel(ln).getParticles(pop):  # this rank's patches
-                key = f"{pop}@{ln}:{tuple(pd.lower)}"
-                comps = {name: np.array(view) for name, view in pd.data.components().items()}
-                for name, values in sorted_particles(comps).items():
-                    out[f"{key}:{name}"] = values
+            # this rank's particles of the level, whatever holds them (patches, their tiles:
+            #  a restart may change the tile size)
+            comps = {}
+            for pd in dw.getPatchLevel(ln).getParticles(pop):
+                for name, view in pd.data.components().items():
+                    comps.setdefault(name, []).append(np.array(view))
+            comps = {name: np.concatenate(parts) for name, parts in comps.items()}
+            if "weight" in comps:  # not the chunked layouts' gaps
+                kept = comps["weight"] != 0
+                comps = {name: c[kept] for name, c in comps.items()}
+            for name, values in sorted_particles(comps).items():
+                out[f"{pop}@{ln}:{name}"] = values
     return out
 
 
@@ -195,7 +203,8 @@ class RestartsTest(unittest.TestCase):
             else:
                 self.assertEqual(a[key], b[key], f"{key} {when}")
 
-    def run_both(self, steps, **kwargs):
+    def run_both(self, steps, restarted_env=None, **kwargs):
+        """restarted_env: the environment the restarted run is set up in (the tile size)"""
         first = simulation(self.dir, **kwargs)
         self.simulators.append(first)
         for _ in range(restart_step):
@@ -204,8 +213,18 @@ class RestartsTest(unittest.TestCase):
         written = Path(plamn.etc.restart_path_for_time(self.dir, restart_time))
         self.assertTrue((written / "restart.h5").exists(), written)
 
-        second = simulation(self.dir, restart_time=restart_time, **kwargs)
+        was = {k: os.environ.get(k) for k in restarted_env or {}}
+        os.environ.update(restarted_env or {})
+        try:
+            second = simulation(self.dir, restart_time=restart_time, **kwargs)
+        finally:
+            for k, v in was.items():
+                if v is None:
+                    os.environ.pop(k)
+                else:
+                    os.environ[k] = v
         self.simulators.append(second)
+        self.restarted = second
         self.assertEqual(second.cpp_sim.currentTime(), first.cpp_sim.currentTime())
         self.assertSameState(
             state(first, restarted=True), state(second, restarted=True), "at the restart"
@@ -271,6 +290,30 @@ class RestartsTest(unittest.TestCase):
         chunked = self.chunked("AoS4SoAChunked")
         first = self.run_both(steps=10, refinement="tagging", max_nbr_levels=3, **chunked)
         self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    # tiled particles: a patch's tiles stored as one array, the tiles not (their size may change)
+    def test_one_level_wints(self):
+        self.run_both(steps=8, refinement_boxes={}, **self.chunked("SoAChunkedWinTS"))
+
+    def test_tagging_wints(self):
+        first = self.run_both(
+            steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked("SoAChunkedWinTS")
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_wints_restarted_with_other_tiles(self):
+        """tiles of at most 10 cells (the default) written, of at most 6 loaded"""
+        first = self.run_both(
+            steps=8,
+            refinement_boxes={},
+            restarted_env={"DAMN_TILING_MAX_TILE_SIZE": "6"},
+            **self.chunked("SoAChunkedWinTS"),
+        )
+
+        def tiles(simulator):  # the wrangler's particle patch datas: a tile each
+            return len(simulator.data_wrangler().getPatchLevel(0).getParticles("protons"))
+
+        self.assertGreater(tiles(self.restarted), tiles(first))
 
     def test_restarts_elapsed_time(self):
         """a restart after 1 s of wall time: the first advance after a 2 s wait writes it"""
