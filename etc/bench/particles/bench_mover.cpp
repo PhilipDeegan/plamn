@@ -109,6 +109,20 @@ struct Case
                 patches.emplace_back(layout, make_ions<opts>(layout, ppc, seed));
             else
                 patches.emplace_back(layout, from_ions<opts>(layout, ref_ions, ppc));
+        if constexpr (is_chunked(layout_mode))
+            for (auto& patch : patches) // the gaps a simulation's patch lays out (HybridPatch)
+                for (auto& pop : patch.model.state.ions)
+                {
+                    auto& domain = pop.domainParticles();
+                    domain.set_slack(over_alloc_fraction<layout_mode>(), layout.cells);
+                    domain.sort();
+                    if constexpr (is_tiled(layout_mode))
+                    {
+                        auto& ghosts = pop.levelGhostParticles();
+                        ghosts.set_ghost_slack(over_alloc_fraction<layout_mode>(), layout.cells);
+                        ghosts.sort();
+                    }
+                }
         return patches;
     }
 
