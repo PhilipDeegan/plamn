@@ -1065,6 +1065,17 @@ public:
         flush();
     }
 
+    // tiles of particles over untiled fields (windows: SoAChunkedWinTS): each tile's particles
+    //  as an array of their own, on the patch's tensor
+    template<auto type = ParticleType::Domain, typename Particles_t>
+    void particleToMesh(Particles_t& particles, auto& momentumTensor, auto const& layout,
+                        double mass = 1.)
+        requires(is_tiled(Particles_t::layout_mode) and !tiles_fields(Particles_t::layout_mode))
+    {
+        for (auto& tile : particles())
+            particleToMesh<type>(tile(), momentumTensor, layout, mass);
+    }
+
     // unlike Interpolating::particleToMesh, level ghosts are deposited after the tile reduction
     // (fillPopMomTensor), so each tile gathers every level ghost its halo reaches
     template<auto type = ParticleType::Domain, typename Particles_t>
