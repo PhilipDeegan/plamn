@@ -1,0 +1,6 @@
+# the core C++ tests, once built (mkn build -p test_plamn_core): each through phlop, a hung one
+#  killed (tst/.phlop.exec.yaml's stall timeouts):
+#   python3 -m phlop.run.test_cases -i res/phlop/core -c 4
+# outside tst/: a python run there would find this file's executables missing
+env: {PHLOP_STALL_TIMEOUT: 300, PHLOP_STALL_BUSY_TIMEOUT: 300}
+"../../../bin/test_plamn_core/test/*": [{}]

@@ -21,12 +21,10 @@ step "clean"
 mkn clean -dp test_plamn_core -x res/mkn/thrust
 mkn clean -dp py_sim -x res/mkn/mpi
 
-# every test through phlop (tst/.phlop.exec.yaml: a hung one killed); its scan imports the
-#  python tests, so pyphare on the path from here on
-export PYTHONPATH=.:$PYPHARE/pyphare:tst/plamn/python
+# every test through phlop, a hung one killed: the C++ tests' res/phlop/, the python tests' tst/
 step "core tests"
 mkn build -p test_plamn_core -dKO -t "$J" "${W[@]}" -x res/mkn/thrust
-python3 -m phlop.run.test_cases -i tst -c 4 --phases core
+python3 -m phlop.run.test_cases -i res/phlop/core -c 4
 
 step "slow tests compile (CI's slow.yml runs them)"
 mkn build -p test_plamn_core_slow -dKO -t "$J" "${W[@]}" -x res/mkn/mpi
@@ -39,11 +37,12 @@ step "python modules (1D, 2D; 1D MHD only, ideal and Hall)"
 ./mkn.py --no-etc --dim 1 --layout SoAChunked AoS4SoAChunked -- "${W[@]}" # the chunked restarts
 
 step "C++ diagnostics tests (embedded python): 1 rank, then 3"
+export PYTHONPATH=.:$PYPHARE/pyphare:tst/plamn/python # the embedded python imports pyphare
 mkn build -p test_plamn_diagnostics -dKO -t "$J" "${W[@]}" -x res/mkn/mpi
-python3 -m phlop.run.test_cases -i tst -c 4 --phases diagnostics --tags mpi
+python3 -m phlop.run.test_cases -i res/phlop/diagnostics -c 4 --tags mpi
 
 step "python tests: one process each, the 1 and 3 rank cases at the same time (as CI)"
-python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi -r 'tst\.plamn\.python\.'
+python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
 
 step "timing tests: each alone, after (tst/plamn/python/.phlop.exec.yaml's timing phase)"
 python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing

@@ -31,17 +31,8 @@ jobs:
     - run: >-
         KLOG=3 mkn clean build -dKOqp test_plamn_core -t 4 -x res/mkn/mpi
         -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    # the test executables through phlop (tst/.phlop.exec.yaml's core phase: a hung one killed);
-    #  its scan imports the python tests too, pyphare on the path
-    - uses: actions/checkout@v4
-      with:
-        repository: PhilipDeegan/PHARE
-        ref: wrangler
-        path: phare
-        sparse-checkout: pyphare
-    - run: |
-        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --phases core
+    # the test executables through phlop (res/phlop/core: a hung one killed)
+    - run: python3 -m phlop.run.test_cases -i res/phlop/core -c 4
     - if: failure()
       uses: actions/upload-artifact@v4
       with:
