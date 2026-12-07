@@ -32,6 +32,8 @@ namespace detail
     template<typename Src, std::size_t dim, typename Fn>
     void visit_by_chunks(Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn)
     {
+        if (src.size() == 0) // nothing, its offsets whatever they are (none yet if never sorted)
+            return;
         check_sorted(src);
         if (auto const cells = box * src.shell())
             src.for_each_range(*cells, fn);
@@ -40,6 +42,8 @@ namespace detail
     template<typename Src, std::size_t dim>
     std::size_t count_by_chunks(Src const& src, damn::core::Box<int, dim> const& box)
     {
+        if (src.size() == 0)
+            return 0;
         check_sorted(src);
         return src.nbr_particles_in(box);
     }
