@@ -335,7 +335,9 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
             });
         }
     }
-    else if constexpr (is_tiled(o.layout_mode))
+    // tiles over untiled fields (SoAChunkedWinTS) keep crossers in their halo, outside the tile,
+    //  until the settle: the patch's box only, below
+    else if constexpr (is_tiled(o.layout_mode) and tiles_fields(o.layout_mode))
     {
         for (auto const& tile : particles())
             for (auto const& p : tile())
@@ -417,7 +419,8 @@ void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_
             });
         }
     }
-    else if constexpr (is_tiled(o.layout_mode))
+    // tiles over untiled fields (SoAChunkedWinTS): the per particle counts below
+    else if constexpr (is_tiled(o.layout_mode) and tiles_fields(o.layout_mode))
     {
         for (std::size_t tidx = 0; tidx < particles().size(); ++tidx)
         {

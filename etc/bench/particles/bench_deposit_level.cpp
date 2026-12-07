@@ -4,6 +4,8 @@
 //    SoAChunked serial|pools  the same, through Interpolating's per patch deposit
 //    SoAChunked graph         its solver path: the level's patches as one damn::core::WorkGraph
 //                             (core::ParticlesDepositor) on the graph workers
+//    SoAChunkedWinTS serial|pools|graph  the same, its tiles the graph's boxes (a patch's
+//                             tiles a group sharing its fields: DAMN_TILING_MAX_TILE_SIZE, 10)
 //  The first patch holds PLAMN_HEAVY times the others' particles a cell: the uneven load a
 //  patch a thread waits on. Every way zeroes the moments first (the graph's depositor: each
 //  patch's, serially, as this accessor has no level zero). Each case is deposited once untimed
@@ -107,7 +109,8 @@ struct Level
             vary_velocity(ps, -6, 6, seed + static_cast<int>(i));
             auto& domain = ions.populations[0].particles.domain_particles;
             append_particles<ParticleType::Domain>(ps, domain);
-            if constexpr (layout_mode == LayoutMode::SoAChunked)
+            if constexpr (layout_mode == LayoutMode::SoAChunked
+                          or layout_mode == LayoutMode::SoAChunkedWinTS)
                 domain.sort();
             patches.emplace_back(layout, std::move(ions));
         }
@@ -165,7 +168,8 @@ int run(std::string_view const layout, std::string_view const how)
 {
     if (how == "pools")
         damn::core::ThreadPool::INSTANCE().configure(threads, 1);
-    else if (how == "graph" and layout_mode == LayoutMode::SoAChunked)
+    else if (how == "graph"
+             and deposits_on_graph<depositor_spec<typename Level<layout_mode>::Particles_t>()>)
         damn::core::init_graph(threads - 1);
     else if (how != "serial")
         return std::fprintf(stderr, "unknown way: %s\n", std::string{how}.c_str()), 1;
@@ -182,9 +186,9 @@ int run(std::string_view const layout, std::string_view const how)
     }
     auto const sums = level_.sums();
     std::ranges::sort(ms);
-    std::printf("%-11s %-7s %uD level %d, %zu patches of %d^%zu cells, ppc %zu (x%zu first) %zu "
+    std::printf("%-15s %-7s %uD level %d, %zu patches of %d^%zu cells, ppc %zu (x%zu first) %zu "
                 "threads: min "
-                "%8.3f ms, median %8.3f ms, sums %.12g %.12g %.12g %.12g\n",
+                "%8.3f ms, median %8.3f ms, sums %.17g %.17g %.17g %.17g\n",
                 std::string{layout}.c_str(), std::string{how}.c_str(), PLAMN_BENCH_DIM, level,
                 level_.patches.size(), cells, Level<layout_mode>::dim, ppc, heavy,
                 how == "serial" ? std::size_t{1} : threads, ms.front(), ms[ms.size() / 2], sums[0],
@@ -198,13 +202,17 @@ int main(int argc, char** argv)
 {
     using namespace plamn::core;
     if (argc != 3)
-        return std::fprintf(stderr, "usage: %s <AoSMapped|SoAChunked> <serial|pools|graph>\n",
-                            argv[0]),
+        return std::fprintf(
+                   stderr,
+                   "usage: %s <AoSMapped|SoAChunked|SoAChunkedWinTS> <serial|pools|graph>\n",
+                   argv[0]),
                1;
     std::string_view const layout = argv[1], how = argv[2];
     if (layout == "AoSMapped")
         return bench::run<LayoutMode::AoSMapped>(layout, how);
     if (layout == "SoAChunked")
         return bench::run<LayoutMode::SoAChunked>(layout, how);
+    if (layout == "SoAChunkedWinTS")
+        return bench::run<LayoutMode::SoAChunkedWinTS>(layout, how);
     return std::fprintf(stderr, "unknown layout: %s\n", argv[1]), 1;
 }
