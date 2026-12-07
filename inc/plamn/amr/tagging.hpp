@@ -241,7 +241,7 @@ MKN_KUL_FN_SIG_RET inline Tagging tagging_from(auto const& tagging,
     return t;
 }
 
-// the cells of box to refine (level index space; box: the patch's cells, or with a ring of
+// the cells of box to refine (level index space; box: the patch's cells, or with a halo of
 //  its ghost cells): resource(name) gives the patch's field resource called name
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
@@ -282,9 +282,9 @@ tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
     return tagged_cells(tagging, cells, cells, dx, resource);
 }
 
-// tags, of cells and a ring around them (around: cells grown by one, clipped to the level where
+// tags, of cells and a halo around them (around: cells grown by one, clipped to the level where
 //  not periodic), filtered: the tags in cells with at least min tags in their 3^dim block. The
-//  ring's tags are the neighbours' (their fields' values in the ghosts): the same on every patch
+//  halo's tags are the neighbours' (their fields' values in the ghosts): the same on every patch
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
 denoised(std::vector<damn::core::Point<int, dim>> const& tags,

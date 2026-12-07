@@ -232,7 +232,7 @@ namespace detail
 
 namespace detail
 {
-    // the particles the push left in other tiles' cells (SoAChunkedWinTS's rings, deposited where
+    // the particles the push left in other tiles' cells (SoAChunkedWinTS's halos, deposited where
     //  they are) to the tiles owning them, on the push's accessor (its graph). With graph threads:
     //  on a thread of its own over k of the rank's T threads (it and graph threads 1 .. k - 1;
     //  PLAMN_SETTLE_THREADS, default T - 1), the calling thread kept to the others (rest: itself
@@ -323,7 +323,7 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
         DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
         deposit_level_ghosts<opts>(level, t + dt);
     }
-    // the deposits done (they read the rings), the settle beside the border sums
+    // the deposits done (they read the halos), the settle beside the border sums
     if constexpr (!Patch_t::per_patch_mover)
         if (mode != core::UpdaterMode::domain_only)
             settled = detail::settle<opts>(level, rest);

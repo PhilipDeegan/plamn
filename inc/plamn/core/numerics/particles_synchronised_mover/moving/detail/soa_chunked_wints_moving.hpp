@@ -124,7 +124,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // the post push sync over the level's tiles, on the push's graph (a tile writes only its
-    //  own), a pass at a time: each tile's resettle keeps the crossers within its chunks, its ring
+    //  own), a pass at a time: each tile's resettle keeps the crossers within its chunks, its halo
     //  too (a crosser into a neighbour tile's cell stays there until settle_level, after the
     //  deposit), the others to its outboxes (domain and level ghost apart: their fates differ);
     //  each tile takes from its patch's outboxes those it owns; the patch's leavers into its
@@ -220,10 +220,10 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         }
     }
 
-    // after the domain deposit (which took the rings' particles where they are): each tile takes
-    //  the chunks of the cells it owns from its neighbours' rings, on the push's graph, a pass at
-    //  a time (a tile reads its neighbours' rings): room, copies, its own ring emptied. The next
-    //  push starts with every ring empty
+    // after the domain deposit (which took the halos' particles where they are): each tile takes
+    //  the chunks of the cells it owns from its neighbours' halos, on the push's graph, a pass at
+    //  a time (a tile reads its neighbours' halos): room, copies, its own halo emptied. The next
+    //  push starts with every halo empty
     static void settle_level(auto& accessor) { settle_level_(accessor, graph_()); }
     // settle_level of this thread's push (its graph, bound here) as a callable, to run on another
     //  thread while this one does other work
@@ -251,9 +251,9 @@ private:
                     fn(pop.levelGhostParticles(), g.tile[b]);
                 });
             };
-            each([](auto& ps, auto const t) { ps.expect_from_rings(t); });
-            each([](auto& ps, auto const t) { ps.take_from_rings(t); });
-            each([](auto& ps, auto const t) { ps.clear_rings(t); });
+            each([](auto& ps, auto const t) { ps.expect_from_halos(t); });
+            each([](auto& ps, auto const t) { ps.take_from_halos(t); });
+            each([](auto& ps, auto const t) { ps.clear_halos(t); });
         }
         for (std::size_t i = 0; i < accessor.size(); ++i)
         {

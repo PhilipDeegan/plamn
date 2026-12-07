@@ -169,25 +169,25 @@ struct ChunkState
 
     // sort()'s gaps: the arrival room (over_alloc, a fraction of the particles of domain's border
     //  cells: particles_def.hpp) spread over domain's cells (the patch's: box() is the cell
-    //  map's, larger), its border cells weighted border to 1 inside. A ring (a tile's: its
+    //  map's, larger), its border cells weighted border to 1 inside. A halo (a tile's: its
     //  neighbours' cells, where its crossers land) adds the cells around domain inside `within`,
     //  by layer: the first weighted as domain's border times layers[0], the second times
     //  layers[1], none further (a push moves a particle a cell jump at most). Host sorts only
-    struct SlackRing
+    struct SlackHalo
     {
         box_t within;
         std::array<double, 2> layers{1., .4};
-        // the ring alone (level ghosts: a ghost layer around an empty domain): no gaps in domain,
-        //  the room a fraction of the ring's particles
+        // the halo alone (level ghosts: a ghost layer around an empty domain): no gaps in domain,
+        //  the room a fraction of the halo's particles
         bool only = false;
     };
     void set_slack(double const fraction, box_t const& domain, double const border = 3,
-                   std::optional<SlackRing> const& ring = std::nullopt)
+                   std::optional<SlackHalo> const& halo = std::nullopt)
     {
         slack_         = fraction;
         slack_domain_  = domain;
         border_weight_ = border;
-        slack_ring_    = ring;
+        slack_halo_    = halo;
     }
 
     // set_slack's settings, relative to the array's box: an array taking another's storage keeps
@@ -197,34 +197,34 @@ struct ChunkState
         double fraction = 0;
         box_t domain    = {};
         double border   = 3;
-        std::optional<SlackRing> ring{};
+        std::optional<SlackHalo> halo{};
     };
     SlackSettings slack_settings() const
     {
-        return {slack_, slack_domain_, border_weight_, slack_ring_};
+        return {slack_, slack_domain_, border_weight_, slack_halo_};
     }
     void set_slack(SlackSettings const& settings)
     {
-        set_slack(settings.fraction, settings.domain, settings.border, settings.ring);
+        set_slack(settings.fraction, settings.domain, settings.border, settings.halo);
     }
 
-    // level ghosts: gaps in the ghost layer around domain only, most next to it (the ring's
+    // level ghosts: gaps in the ghost layer around domain only, most next to it (the halo's
     //  layers), the room a fraction of the layer's particles
     void set_ghost_slack(double const fraction, box_t const& domain, double const border = 3)
     {
-        set_slack(fraction, domain, border, SlackRing{box_, {1., .4}, /*only=*/true});
+        set_slack(fraction, domain, border, SlackHalo{box_, {1., .4}, /*only=*/true});
     }
 
-    // a cell outside the slack domain: its ring layer's weight (SlackRing), else 0
-    double ring_weight_(auto const& cell) const
+    // a cell outside the slack domain: its halo layer's weight (SlackHalo), else 0
+    double halo_weight_(auto const& cell) const
     {
-        if (!slack_ring_ or !isIn(damn::core::Point<int, dim>{cell}, slack_ring_->within))
+        if (!slack_halo_ or !isIn(damn::core::Point<int, dim>{cell}, slack_halo_->within))
             return 0.;
         int layer = 0; // the cells out from slack_domain_, the furthest direction's
         for (std::size_t d = 0; d < dim; ++d)
             layer = (std::max)({layer, slack_domain_.lower[d] - static_cast<int>(cell[d]),
                                 static_cast<int>(cell[d]) - slack_domain_.upper[d]});
-        auto const& layers = slack_ring_->layers;
+        auto const& layers = slack_halo_->layers;
         return layer >= 1 and static_cast<std::size_t>(layer) <= layers.size()
                    ? border_weight_ * layers[static_cast<std::size_t>(layer) - 1]
                    : 0.;
@@ -243,7 +243,7 @@ struct ChunkState
     container_t<double> cell_weights_;   // per cell, the device sort's gap weights' running total
     double slack_       = 0;
     box_t slack_domain_ = {};
-    std::optional<SlackRing> slack_ring_{};
+    std::optional<SlackHalo> slack_halo_{};
     double border_weight_    = 3;
     bool sorted_             = false;
     std::size_t sorted_size_ = 0;
@@ -408,7 +408,7 @@ public:
     void rebox(box_t const& box, auto&& out);
     // the particles in cell's chunk (0: outside the shell)
     MKN_KUL_FN_SIG_RET std::size_t chunk_size(auto const& cell) const;
-    // that's chunk of cell (another array of this type: a neighbour tile's, its ring holding the
+    // that's chunk of cell (another array of this type: a neighbour tile's, its halo holding the
     //  cell) into reserved slots here (expect_arrivals(cell, its size) and reserve_arrivals()
     //  first): copied whole, column by column, not particle by particle
     void take_chunk(Derived const& that, auto const& cell);
@@ -1001,7 +1001,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
                 }
                 // its place from the last sort where it still fits (its own gap after it), else
                 //  the room's start: not the room's middle, as a run of empty chunks (a tile's
-                //  ring) would halve the room at each one
+                //  halo) would halve the room at each one
                 std::size_t const own = (std::max)(static_cast<std::size_t>(starts[c]), pos);
                 starts[c]    = static_cast<chunk_offset_t>(own + a <= pos + room ? own : pos);
                 tail_room[c] = static_cast<chunk_offset_t>(a);
@@ -1352,11 +1352,11 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                 return true;
         return false;
     };
-    bool const ring_only         = s.slack_ring_ and s.slack_ring_->only;
-    std::size_t border_particles = 0; // the ring's own, ring_only
+    bool const halo_only         = s.slack_halo_ and s.slack_halo_->only;
+    std::size_t border_particles = 0; // the halo's own, halo_only
     if (s.slack_ > 0)
         for (std::size_t c = 0; c < cells; ++c)
-            if (ring_only ? s.ring_weight_(cell_of_(c)) > 0 : on_edge(cell_of_(c)))
+            if (halo_only ? s.halo_weight_(cell_of_(c)) > 0 : on_edge(cell_of_(c)))
                 border_particles += sizes[c];
     auto* const gaps = s.gaps_.data();
     std::fill(gaps, gaps + cells, chunk_offset_t{0});
@@ -1366,8 +1366,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
         double total      = 0;
         auto const weight = [&](auto const& cell) {
             if (!isIn(damn::core::Point<int, dim>{cell}, box))
-                return s.ring_weight_(cell);
-            if (ring_only)
+                return s.halo_weight_(cell);
+            if (halo_only)
                 return 0.;
             for (std::size_t d = 0; d < dim; ++d)
                 if (cell[d] == box.lower[d] or cell[d] == box.upper[d])

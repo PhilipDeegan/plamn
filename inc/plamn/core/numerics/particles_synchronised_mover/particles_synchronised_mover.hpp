@@ -91,7 +91,7 @@ public:
     }
 
     // after the domain deposit: a layout's particles left in other tiles' cells (SoAChunkedWinTS's
-    //  rings, the push's sync leaves them there) to the tiles owning them
+    //  halos, the push's sync leaves them there) to the tiles owning them
     // whether settle() does anything
     static constexpr bool settles = requires { requires Mover_t::template settles<Accessor_t>; };
 

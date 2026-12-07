@@ -104,16 +104,16 @@ owning its new cell (mapped there), then swap-pops the leavers, the moved last p
 
 ## Chunked tiles (SoAChunkedWinTS)
 
-Each tile is a `SoAChunked` array. Its chunks cover the tile's cells and a ring around them, the
+Each tile is a `SoAChunked` array. Its chunks cover the tile's cells and a halo around them, the
 particle ghost width: its neighbours' cells, or the patch's ghost layer at the patch border.
 `core_(t)` is the tile's own cells, the array's `box()` the larger one. The tile set forwards the
 chunked API per tile (`sorted`, `sort`, `set_slack`, `compact`, `begin_crossers`, `append_all`,
 `on_moved`), so code for one chunked array takes the tile set too.
 
-A push's crossers into a neighbour's cell stay in the tile's ring through the sync and the deposit;
-the settle after the deposit hands them to their owners: [tile_rings.md](tile_rings.md), with
+A push's crossers into a neighbour's cell stay in the tile's halo through the sync and the deposit;
+the settle after the deposit hands them to their owners: [tile_halos.md](tile_halos.md), with
 figures. `resettle(keep, leave)` does the resettle and the settle in a row, outside the mover,
-then appends the kept particles beyond every ring to the tiles owning their cells.
+then appends the kept particles beyond every halo to the tiles owning their cells.
 
 ### Regrid: adopt
 
@@ -130,7 +130,7 @@ its storage can be taken. `TileSetVector::adopt(src, box)`:
    bring those particles.
 3. The particles in `box` of old tiles that were not reused go to the tiles owning their cells.
    Only `box`'s particles move in this transfer: the rest are other transfers'.
-4. The ring settle places the particles that landed in a tile's ring.
+4. The halo settle places the particles that landed in a tile's halo.
 
 A tile that already holds particles from another old patch is appended to, not replaced. So an old
 tile is reused even when it does not line up with a new one, and only the particles at its edges

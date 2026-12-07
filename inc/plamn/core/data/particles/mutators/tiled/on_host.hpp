@@ -451,12 +451,12 @@ void TileSetVector<Inner_t>::set_slack(double const fraction, box_t const& domai
     requires(chunked)
 {
     // a tile's particles cross its own edges: its box is its gaps' domain (its edges weighted),
-    //  and its ring in the patch, where its crossers stay until the settle, gets gaps too: most
-    //  in the first layer, fewer in the second (a ring as wide as the particle ghost width)
-    using Ring_t = typename Inner_t::SlackRing;
+    //  and its halo in the patch, where its crossers stay until the settle, gets gaps too: most
+    //  in the first layer, fewer in the second (a halo as wide as the particle ghost width)
+    using Halo_t = typename Inner_t::SlackHalo;
     for (std::size_t t = 0; t < tiles_.size(); ++t)
         if (auto const own = core_(t) * domain)
-            tiles_[t]().set_slack(fraction, *own, border, Ring_t{domain, {1., .4}});
+            tiles_[t]().set_slack(fraction, *own, border, Halo_t{domain, {1., .4}});
 }
 
 template<typename Inner_t>
@@ -490,7 +490,7 @@ bool TileSetVector<Inner_t>::resettle(auto const& keep, auto&& leave)
     requires(chunked)
 {
     DAMN_LOG_SCOPE(3, "TileSetVector::resettle");
-    // per tile, the kept ones beyond every ring (rare: a push moves a particle a cell at most)
+    // per tile, the kept ones beyond every halo (rare: a push moves a particle a cell at most)
     static thread_local std::vector<std::vector<Particle_t>> further;
     further.resize(tiles_.size());
     for (auto& arrivals : further)
@@ -502,11 +502,11 @@ bool TileSetVector<Inner_t>::resettle(auto const& keep, auto&& leave)
                             [&](auto const& p) { further[this->tile_of(p.iCell())].push_back(p); })
               or laid_out;
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        expect_from_rings(t);
+        expect_from_halos(t);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        take_from_rings(t);
+        take_from_halos(t);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        clear_rings(t);
+        clear_halos(t);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
         tiles_[t]().append_all(further[t]);
     on_appended();
@@ -583,16 +583,16 @@ void TileSetVector<Inner_t>::adopt(TileSetVector& src, box_t const& box)
     for (std::size_t t = 0; t < tiles_.size(); ++t)
         tiles_[t]().append_all(into[t]);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        expect_from_rings(t);
+        expect_from_halos(t);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        take_from_rings(t);
+        take_from_halos(t);
     for (std::size_t t = 0; t < tiles_.size(); ++t)
-        clear_rings(t);
+        clear_halos(t);
     on_appended();
 }
 
 template<typename Inner_t>
-void TileSetVector<Inner_t>::expect_from_rings(std::size_t const t)
+void TileSetVector<Inner_t>::expect_from_halos(std::size_t const t)
     requires(chunked)
 {
     auto& tile    = tiles_[t]();
@@ -609,7 +609,7 @@ void TileSetVector<Inner_t>::expect_from_rings(std::size_t const t)
 }
 
 template<typename Inner_t>
-void TileSetVector<Inner_t>::take_from_rings(std::size_t const t)
+void TileSetVector<Inner_t>::take_from_halos(std::size_t const t)
     requires(chunked)
 {
     auto& tile = tiles_[t]();
@@ -621,10 +621,10 @@ void TileSetVector<Inner_t>::take_from_rings(std::size_t const t)
 }
 
 template<typename Inner_t>
-void TileSetVector<Inner_t>::clear_rings(std::size_t const t)
+void TileSetVector<Inner_t>::clear_halos(std::size_t const t)
     requires(chunked)
 {
-    // the ring's cells in the box (their owners took them); outside it, the ghost layer's stay
+    // the halo's cells in the box (their owners took them); outside it, the ghost layer's stay
     auto& tile       = tiles_[t]();
     auto const owned = core_(t);
     if (auto const cells = tile.shell() * this->box_)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# the tile_ring*.svg figures of ../tile_rings.md (SoAChunkedWinTS's tile rings), beside this
-#  file or into the directory given: python3 tile_rings.py [dir]
+# the tile_halo*.svg figures of ../tile_halos.md (SoAChunkedWinTS's tile halos), beside this
+#  file or into the directory given: python3 tile_halos.py [dir]
 import sys
 from pathlib import Path
 
@@ -44,8 +44,8 @@ def layer(i, j, lo=0, hi=9):  # cells out from the tile [lo, hi]^2
     return max(lo - i, i - hi, lo - j, j - hi, 0)
 
 
-# 1. a tile and its ring ---------------------------------------------------------------------
-def figure_ring():
+# 1. a tile and its halo ---------------------------------------------------------------------
+def figure_halo():
     lo, hi = -3, 23
     ox, oy = 30, 36
 
@@ -75,10 +75,10 @@ def figure_ring():
     lx, ly = X(hi) + 25, oy + 6
     items = [
         (CORE, "none", "tile A's own cells (core_(t)): 10 x 10"),
-        (RING1, "none", "its ring's first layer in the patch: most of its gaps"),
-        (RING2, "none", "its ring's second layer: fewer gaps"),
-        (GHOST, "none", "its ring outside the patch: the patch's ghost layer"),
-        ("none", CORE, f"A's array (box()): its cells and its ring, {W_RING} wide"),
+        (RING1, "none", "its halo's first layer in the patch: most of its gaps"),
+        (RING2, "none", "its halo's second layer: fewer gaps"),
+        (GHOST, "none", "its halo outside the patch: the patch's ghost layer"),
+        ("none", CORE, f"A's array (box()): its cells and its halo, {W_RING} wide"),
         ("none", "#000", "the patch box; tiles dashed"),
     ]
     for k, (f, s, label) in enumerate(items):
@@ -87,14 +87,14 @@ def figure_ring():
         b.append(text(lx + 24, y + 12, label))
     y = ly + len(items) * 24 + 14
     for k, line in enumerate([
-        "The ring is the particle ghost width: 1 at interp 1",
+        "The halo is the particle ghost width: 1 at interp 1",
         "with a cell jump of 1, 2 at interp 2 and 3.",
         "A push moves a particle a cell jump at most:",
-        "its crossers into B, C, D's cells stay in A's ring",
+        "its crossers into B, C, D's cells stay in A's halo",
         "until the settle after the deposit.",
     ]):
         b.append(text(lx, y + k * 16, line))
-    b.append(text(ox, 20, f"A tile's ring (2D: a patch of 2 x 2 tiles of 10 cells, particle ghost width {W_RING})", weight="bold"))
+    b.append(text(ox, 20, f"A tile's halo (2D: a patch of 2 x 2 tiles of 10 cells, particle ghost width {W_RING})", weight="bold"))
     return svg(X(hi) + 390, oy + n * C + 16, b)
 
 
@@ -104,9 +104,9 @@ def figure_step():
     W = 34
     ox, oy, ph = 110, 46, 116
     panels = [
-        ("1. push + sync", "p moves from cell 9 to 10, B's: resettle_tile(A) keeps it in A's chunk of cell 10, in A's ring"),
-        ("2. deposit", "A deposits p from its ring (sorted by cell); A's and B's graph boxes meet, the work graph orders them"),
-        ("3. settle", "B takes A's chunk of cell 10 whole (take_from_rings), A's ring is emptied (clear_rings)"),
+        ("1. push + sync", "p moves from cell 9 to 10, B's: resettle_tile(A) keeps it in A's chunk of cell 10, in A's halo"),
+        ("2. deposit", "A deposits p from its halo (sorted by cell); A's and B's graph boxes meet, the work graph orders them"),
+        ("3. settle", "B takes A's chunk of cell 10 whole (take_from_halos), A's halo is emptied (clear_halos)"),
     ]
     b = []
     for k, (title, note) in enumerate(panels):
@@ -153,7 +153,7 @@ def figure_step():
         b.append(text(ox + (c - cells[0]) * W + W / 2, oy + 3 * ph - 22, str(c), "middle", 11))
     b.append(text(ox + len(cells) * W / 2, oy + 3 * ph - 6, "x cell (A owns 0..9, B owns 10..19)", "middle", 11))
     lx = ox + len(cells) * W + 12
-    for k, (f, label) in enumerate([(CORE, "the array's own cells"), (RING1, "its ring, first layer"), (RING2, "its ring, second layer")]):
+    for k, (f, label) in enumerate([(CORE, "the array's own cells"), (RING1, "its halo, first layer"), (RING2, "its halo, second layer")]):
         b.append(rect(lx, oy + k * 22, 16, 16, fill=f, stroke="#666"))
         b.append(text(lx + 22, oy + k * 22 + 12, label))
     return svg(lx + 250, oy + 3 * ph + 6, b, ARROW)
@@ -185,7 +185,7 @@ def figure_gaps():
                 target = x + 3
             b.append(rect(x + n * unit + (2 if not n else 0), oy, gap * unit, H, fill="white", stroke="#333", extra='stroke-dasharray="3,2"'))
             x += n * unit + gap * unit + (2 if not n else 0)
-        label = f"x = {r}" + (" (A's)" if r < 10 else f" (ring, layer {r - 9})")
+        label = f"x = {r}" + (" (A's)" if r < 10 else f" (halo, layer {r - 9})")
         b.append(f'<line x1="{x0}" y1="{oy + H + 10}" x2="{x - 2}" y2="{oy + H + 10}" stroke="#555"/>')
         b.append(text((x0 + x) / 2, oy + H + 26, label, "middle", 11))
         x += 14
@@ -196,7 +196,7 @@ def figure_gaps():
     for k, (f, st, label) in enumerate([
         (CORE, "#333", "a chunk: a cell's particles, in cell order (2D: y fastest), a row of x after another"),
         ("white", "#333", "a gap: room for arrivals, laid out by sort() (set_slack): the tile's edge cells and"),
-        (None, None, "    its ring's first layer weighted most, its second fewer, inner cells 1, none further"),
+        (None, None, "    its halo's first layer weighted most, its second fewer, inner cells 1, none further"),
     ]):
         if f:
             b.append(rect(ox, y + k * 22, 16, 16, fill=f, stroke=st, extra='stroke-dasharray="3,2"' if f == "white" else ""))
@@ -205,6 +205,6 @@ def figure_gaps():
     return svg(max(x + 40, 820), y + 3 * 22 + 8, b, ARROW)
 
 
-(out / "tile_ring.svg").write_text(figure_ring())
-(out / "tile_ring_step.svg").write_text(figure_step())
-(out / "tile_ring_gaps.svg").write_text(figure_gaps())
+(out / "tile_halo.svg").write_text(figure_halo())
+(out / "tile_halo_step.svg").write_text(figure_step())
+(out / "tile_halo_gaps.svg").write_text(figure_gaps())
