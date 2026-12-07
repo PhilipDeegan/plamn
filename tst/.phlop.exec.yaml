@@ -1,0 +1,17 @@
+# every test through phlop, its stall check killing a hung one (a test prints nothing until it
+#  ends, so quiet = running; MPI ranks spin while they wait, so busy too): no test takes a minute
+#  locally, 5 on CI's runners is a hang. A failing run's output is kept under .phlop/ (CI uploads
+#  it). The C++ tests' executables, once built (mkn build -p <profile>), are phases, so a run of
+#  them alone does not import the python tests (they need pyphare):
+#   python3 -m phlop.run.test_cases -i tst -c 4 --phases core
+#  the python tests: tst/plamn/python/.phlop.exec.yaml
+env: {PHLOP_STALL_TIMEOUT: 300, PHLOP_STALL_BUSY_TIMEOUT: 300}
+phases:
+  - name: core
+    "../bin/test_plamn_core/test/*": [{}]
+  # the embedded python imports pyphare (on PYTHONPATH): 1 rank, then 3
+  - name: diagnostics
+    "../bin/test_plamn_diagnostics/test/*": [{}]
+    "../bin/test_plamn_diagnostics/test/*_test_diagnostics_*d.cpp":
+      - tags: [mpi]
+        prefix: "mpirun --oversubscribe -n 3"
