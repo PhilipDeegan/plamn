@@ -27,39 +27,70 @@
 #include <memory>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 
 namespace plamn::core
 {
 
 namespace detail
 {
-    // PostMoveSyncCells' fates, for a kernel: the boxing's boxes copied into fixed arrays
+    // up to max boxes, by value (captured by a kernel)
     template<std::size_t dim>
+    struct FixedBoxes
+    {
+        using Box_t                      = damn::core::Box<int, dim>;
+        static constexpr std::size_t max = 64;
+
+        explicit FixedBoxes(auto const& from)
+        {
+            if (from.size() > max)
+                throw std::runtime_error("FixedBoxes: more than max boxes");
+            for (auto const& b : from)
+                boxes[n++] = b;
+        }
+        auto size() const DAMN_ALL { return n; }
+        auto& operator[](std::uint32_t const i) const DAMN_ALL { return boxes[i]; }
+
+        std::array<Box_t, max> boxes{};
+        std::uint32_t n = 0;
+    };
+
+    // any number of boxes in device visible memory, owned elsewhere
+    template<std::size_t dim>
+    struct BoxSpan
+    {
+        auto size() const DAMN_ALL { return n; }
+        auto& operator[](std::uint32_t const i) const DAMN_ALL { return data[i]; }
+
+        damn::core::Box<int, dim> const* data = nullptr;
+        std::uint32_t n                       = 0;
+    };
+
+    // PostMoveSyncCells' fates, for a kernel: the boxing's boxes, the non level ghost boxes as
+    //  Boxes (FixedBoxes: copied in)
+    template<std::size_t dim, typename Boxes = FixedBoxes<dim>>
     struct DeviceSyncCells
     {
-        using Box_t                            = damn::core::Box<int, dim>;
-        static constexpr std::size_t max_boxes = 64;
+        using Box_t = damn::core::Box<int, dim>;
 
         Box_t domain, ghost;
-        std::array<Box_t, max_boxes> non_level_ghost{};
-        std::uint32_t n_non_level_ghost = 0;
+        Boxes non_level_ghost;
 
-        explicit DeviceSyncCells(auto const& boxing)
+        DeviceSyncCells(auto const& boxing, Boxes const& boxes)
             : domain{boxing.domainBox}
             , ghost{boxing.ghostBox}
+            , non_level_ghost{boxes}
         {
-            auto const copy = [](auto const& from, auto& to, std::uint32_t& n) {
-                if (from.size() > max_boxes)
-                    throw std::runtime_error("DeviceSyncCells: more boxes than max_boxes");
-                for (auto const& b : from)
-                    to[n++] = b;
-            };
-            copy(boxing.nonLevelGhostBox, non_level_ghost, n_non_level_ghost);
+        }
+        explicit DeviceSyncCells(auto const& boxing)
+            requires(std::is_same_v<Boxes, FixedBoxes<dim>>)
+            : DeviceSyncCells{boxing, Boxes{boxing.nonLevelGhostBox}}
+        {
         }
 
-        static bool in_any(auto const& p, auto const& boxes, std::uint32_t const n) DAMN_ALL
+        static bool in_any(auto const& p, Boxes const& boxes) DAMN_ALL
         {
-            for (std::uint32_t i = 0; i < n; ++i)
+            for (std::uint32_t i = 0; i < boxes.size(); ++i)
                 if (isIn(p, boxes[i]))
                     return true;
             return false;
@@ -67,12 +98,11 @@ namespace detail
         bool owned(auto const& p) const DAMN_ALL { return isIn(p, domain); }
         bool to_patch_ghost(auto const& p) const DAMN_ALL
         {
-            return isIn(p, domain) or in_any(p, non_level_ghost, n_non_level_ghost);
+            return isIn(p, domain) or in_any(p, non_level_ghost);
         }
         bool keep_level_ghost(auto const& p) const DAMN_ALL
         {
-            return !isIn(p, domain) and isIn(p, ghost)
-                   and !in_any(p, non_level_ghost, n_non_level_ghost);
+            return !isIn(p, domain) and isIn(p, ghost) and !in_any(p, non_level_ghost);
         }
     };
 

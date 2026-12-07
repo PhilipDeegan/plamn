@@ -83,7 +83,8 @@ public:
     //  arrays
     struct Set
     {
-        DeviceSyncCells<dim> cells;
+        DeviceSyncCells<dim, BoxSpan<dim>> cells; // its boxes in boxes_ (from first_box)
+        std::uint32_t first_box;
         std::array<Span_t, 3> tiles;
         std::array<std::uint32_t, 3> first;
     };
@@ -143,6 +144,7 @@ private:
 
     vec_t<Array> arrays_;
     vec_t<Set> sets_;
+    vec_t<damn::core::Box<int, dim>> boxes_; // the sets' non level ghost boxes
     std::vector<Array_t*> host_;
     std::vector<std::array<TileSet_t*, 3>> host_sets_;
     std::size_t slots_ = 0, cells_ = 0, words_ = 0;
@@ -159,6 +161,7 @@ void LevelSyncOnDevice<TileSet_t>::clear()
 {
     arrays_.clear();
     sets_.clear();
+    boxes_.clear();
     host_.clear();
     host_sets_.clear();
     slots_ = cells_ = words_ = 0;
@@ -224,8 +227,13 @@ void LevelSyncOnDevice<TileSet_t>::add(TileSet_t& domain, TileSet_t& level_ghost
             refresh_(arrays_.size() - 1);
         }
     }
+    auto const first_box = static_cast<std::uint32_t>(boxes_.size());
+    for (auto const& box : boxing.nonLevelGhostBox)
+        boxes_.push_back(box);
     sets_.push_back(
-        Set{DeviceSyncCells<dim>{boxing},
+        Set{DeviceSyncCells<dim, BoxSpan<dim>>{
+                boxing, {nullptr, static_cast<std::uint32_t>(boxing.nonLevelGhostBox.size())}},
+            first_box,
             {tile_set_span_(domain), tile_set_span_(level_ghost), tile_set_span_(patch_ghost)},
             first});
     host_sets_.push_back(tile_sets);
@@ -236,8 +244,9 @@ void LevelSyncOnDevice<TileSet_t>::split_()
 {
 #if DAMN_HAVE_MKN_GPU
     {
-        using Launcher          = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, false>;
-        std::size_t const n     = arrays_.size();
+        using Op            = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
+        using Launcher      = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, false>;
+        std::size_t const n = arrays_.size();
         std::size_t const cells = cells_;
         auto* const A           = arrays_.data();
         auto* const short_of    = counts_.data() + 2 + 2 * n;
@@ -256,7 +265,7 @@ void LevelSyncOnDevice<TileSet_t>::split_()
             std::size_t const tail = a.regions[c + 1] - (a.starts[c] + a.sizes[c]);
             if (arriving > head + tail)
             {
-                short_of[ai] = 1; // every writer stores the same
+                Op{short_of[ai]}.max_return_old(1); // many cells may flag it
                 return;
             }
             auto const [h, t] = split_arrivals(arriving, head, tail);
@@ -271,8 +280,22 @@ template<typename TileSet_t>
 void LevelSyncOnDevice<TileSet_t>::operator()()
 {
     DAMN_LOG_SCOPE(2, "SoAChunkedWinTS::LevelSyncOnDevice");
-    if (slots_ == 0) // nothing pushed
+    if (slots_ == 0) // no slot pushed: the pushed arrays' (empty) records dropped
+    {
+        for (std::size_t ai = 0; ai < arrays_.size(); ++ai)
+            if (arrays_[ai].keys)
+            {
+                host_[ai]->crossers_valid_ = false;
+                host_[ai]->size_valid_     = true;
+            }
         return;
+    }
+    // the counters and the movers' indices are chunk_offset_t: a level's movers, at most its
+    //  pushed slots, counted in it
+    if (slots_ > std::numeric_limits<chunk_offset_t>::max())
+        throw std::runtime_error("LevelSyncOnDevice: more pushed slots than chunk_offset_t holds");
+    for (auto& set : sets_) // boxes_ grown by every add: its pointers now
+        set.cells.non_level_ghost.data = boxes_.data() + set.first_box;
 #if DAMN_HAVE_MKN_GPU
     {
         using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;

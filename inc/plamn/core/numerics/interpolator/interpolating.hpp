@@ -4,6 +4,7 @@
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp" // IWYU pragma: keep (GPU builds)
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -401,17 +402,6 @@ public:
             throw std::runtime_error("fail");
     }
 
-#if DAMN_HAVE_MKN_GPU_HW
-    // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
-    //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
-    //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
-    static std::size_t warp_cell_min_ppc()
-    {
-        static auto const min
-            = mkn::kul::env::get_as("PLAMN_GPU_WARP_CELL_MIN_PPC", std::size_t{16});
-        return min;
-    }
-
     // the lanes of a warp over chunk c's particles (any order), each with its chunk's cell (cell c
     //  of shell), global atomics
     static void chunk_cell_(auto const& cols, chunk_offset_t const* const starts,
@@ -422,6 +412,43 @@ public:
         auto const cell = Chunks<dim>::cell(shell, c);
         for (std::size_t j = starts[c] + lane; j < starts[c] + sizes[c]; j += 32)
             Interpolator_t{}.particleToMesh(cols.particle(j, cell), rho, F, layout, coef);
+    }
+
+    // SoAChunked on the device, any order: a warp per chunk (chunk_cell_)
+    template<typename Particles>
+    void chunk_deposit_([[maybe_unused]] Particles const& particles,
+                        [[maybe_unused]] auto const& layout, [[maybe_unused]] auto& rhoP,
+                        [[maybe_unused]] auto& flux, [[maybe_unused]] double const coef,
+                        [[maybe_unused]] auto&... stream)
+    {
+        DAMN_WITH_MKN_GPU({
+            if (particles.size() == 0)
+                return;
+            auto const cols    = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
+            auto const* starts = particles.starts_data();
+            auto const* sizes  = particles.sizes_data();
+            auto const shell   = particles.shell();
+            std::size_t const cells = shell.size();
+            auto rho_v              = untiled_view(rhoP);
+            auto flux_v             = untiled_view(flux);
+            damn::kernel::launch(stream..., cells * 32, [=] DAMN_ALL() {
+                auto const i = damn::kernel::idx();
+                if (i / 32 < cells)
+                    chunk_cell_(cols, starts, sizes, shell, i / 32,
+                                static_cast<std::uint32_t>(i % 32), rho_v, flux_v, layout, coef);
+            });
+        });
+    }
+
+#if DAMN_HAVE_MKN_GPU_HW
+    // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
+    //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
+    //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
+    static std::size_t warp_cell_min_ppc()
+    {
+        static auto const min
+            = mkn::kul::env::get_as("PLAMN_GPU_WARP_CELL_MIN_PPC", std::size_t{16});
+        return min;
     }
 
     // interp 1: chunk c's particles, which all deposit on cell c's 2^dim nodes, by the 32 lanes
@@ -507,32 +534,6 @@ public:
                      nodes.lower[d] + static_cast<int>((n >> (dim - 1 - d)) & 1) - origin[d]);
         double* const dst[4] = {rho_v.data(), flux_v[0].data(), flux_v[1].data(), flux_v[2].data()};
         atomicAdd(dst[lane % 4] + at, v[0] * coef);
-    }
-
-    // SoAChunked on the device, any order: a warp per chunk (chunk_cell_)
-    template<typename Particles>
-    void chunk_deposit_([[maybe_unused]] Particles const& particles,
-                        [[maybe_unused]] auto const& layout, [[maybe_unused]] auto& rhoP,
-                        [[maybe_unused]] auto& flux, [[maybe_unused]] double const coef,
-                        [[maybe_unused]] auto&... stream)
-    {
-        DAMN_WITH_MKN_GPU({
-            if (particles.size() == 0)
-                return;
-            auto const cols    = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
-            auto const* starts = particles.starts_data();
-            auto const* sizes  = particles.sizes_data();
-            auto const shell   = particles.shell();
-            std::size_t const cells = shell.size();
-            auto rho_v              = untiled_view(rhoP);
-            auto flux_v             = untiled_view(flux);
-            damn::kernel::launch(stream..., cells * 32, [=] DAMN_ALL() {
-                auto const i = damn::kernel::idx();
-                if (i / 32 < cells)
-                    chunk_cell_(cols, starts, sizes, shell, i / 32,
-                                static_cast<std::uint32_t>(i % 32), rho_v, flux_v, layout, coef);
-            });
-        });
     }
 
     // sorted SoAChunked, interp 1: a warp per cell of the chunks' shell (warp_cell_)
