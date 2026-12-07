@@ -335,7 +335,7 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
             });
         }
     }
-    // tiles over untiled fields (SoAChunkedWinTS) keep crossers in their ring, outside the tile,
+    // tiles over untiled fields (SoAChunkedWinTS) keep crossers in their halo, outside the tile,
     //  until the settle: the patch's box only, below
     else if constexpr (is_tiled(o.layout_mode) and tiles_fields(o.layout_mode))
     {

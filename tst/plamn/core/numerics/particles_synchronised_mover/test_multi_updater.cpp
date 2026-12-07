@@ -115,7 +115,7 @@ void push(UpdaterMode const mode, auto& accessor, auto const& boxings)
 }
 
 // after the domain deposit, as the solver: particles a push left in other tiles' cells
-//  (SoAChunkedWinTS's rings) to the tiles owning them; nothing for the other layouts
+//  (SoAChunkedWinTS's halos) to the tiles owning them; nothing for the other layouts
 // settled: every particle in the tile owning its cell (tiles over untiled fields; the others hold
 //  theirs so after every sync)
 template<typename Particles_t>
