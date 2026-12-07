@@ -149,9 +149,141 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
 #endif
     }
 
-    // a warp per chunk, a block per 32 chunks: a slot's cell is its chunk's. REF: the
-    //  motion stored, each slot's key in slots_, a word of dirty bits per block (its chunks with
-    //  a particle that changed cell: set from the block's flags, no atomics); COPY: deposit(p)
+    // one array's chunks as the push kernel reads them (device copyable): its first block in the
+    //  launch, 32 chunks a block
+    struct PushChunks
+    {
+        chunked::DeviceColumns<dim> cols;
+        chunk_offset_t const* starts;
+        chunk_offset_t const* sizes;
+        chunk_offset_t* keys;  // REF: per slot
+        chunk_offset_t* dirty; // REF: per block, its chunks with a particle that changed cell
+        damn::core::Box<int, dim> shell;
+        std::size_t cells, first_block;
+    };
+
+    // particles ready for a push on the device (sorted; REF: its keys and dirty words sized, the
+    //  push's record the keys), as PushChunks, its blocks from first_block
+    template<bool ref>
+    static PushChunks push_chunks_of_(auto& particles, std::size_t const first_block)
+    {
+        if (!particles.sorted()) // appended to since: a slot's cell is its chunk's
+            particles.sort();
+        auto const shell        = particles.shell();
+        std::size_t const cells = shell.size();
+        PushChunks a{chunked::DeviceColumns<dim>::of(particles),
+                     particles.starts_.data(),
+                     particles.sizes_.data(),
+                     nullptr,
+                     nullptr,
+                     shell,
+                     cells,
+                     first_block};
+        if constexpr (ref)
+        {
+            particles.slots_.resize(particles.slots(), /*copy=*/false);
+            particles.dirty_.resize((cells + 31) / 32, /*copy=*/false);
+            a.keys  = particles.slots_.data();
+            a.dirty = particles.dirty_.data();
+            particles.crossers_.clear();
+            particles.crossers_valid_ = true;  // the device's record: the keys
+            particles.size_valid_     = false; // the leavers counted by the sync
+        }
+        return a;
+    }
+
+    // the push of one chunk, the lanes of a warp striding it: REF stores the motion and each
+    //  slot's key, COPY deposits(p); whether a particle changed cell
+    template<auto type, bool ref>
+    static bool push_chunk_(PushChunks const& a, std::size_t const c, std::size_t const lane,
+                            auto const& emv, auto const& layout, auto const& ghostBox,
+                            auto const& halfdt, double const coef1, auto const& deposit) DAMN_ALL
+    {
+        auto const cell = Chunks<dim>::cell(a.shell, c);
+        bool any        = false;
+        for (std::size_t j = a.starts[c] + lane; j < a.starts[c] + a.sizes[c]; j += 32)
+        {
+            auto p = a.cols.particle(j, cell);
+            bool const accel
+                = Super::template push_particle<type>(p, emv, layout, ghostBox, halfdt, coef1);
+            if constexpr (ref)
+            {
+                a.cols.store_motion(j, p);
+                a.keys[j] = chunked::key_of<dim>(a.shell, cell, p.iCell());
+                any       = any or a.keys[j] != chunked::stayed;
+            }
+            else if (accel)
+                deposit(p);
+        }
+        return any;
+    }
+
+    // a warp per chunk, a block per 32 chunks of an array, arrays(block) the block's array and
+    //  its block within it. REF: a word of dirty bits per block (set from the block's flags, no
+    //  atomics)
+    template<auto type, bool ref>
+    static void
+    push_blocks_([[maybe_unused]] auto& stream, [[maybe_unused]] std::size_t blocks,
+                 [[maybe_unused]] auto const& arrays, [[maybe_unused]] auto const& emv,
+                 [[maybe_unused]] auto const& layout, [[maybe_unused]] auto const& ghostBox,
+                 [[maybe_unused]] auto const& halfdt, [[maybe_unused]] double const coef1,
+                 [[maybe_unused]] auto const& deposit)
+    {
+#if DAMN_HAVE_MKN_GPU
+        if (blocks == 0)
+            return;
+        auto const push
+            = [=] DAMN_ALL(PushChunks const& a, std::size_t const c, std::size_t const lane) {
+                  return push_chunk_<type, ref>(a, c, lane, emv, layout, ghostBox, halfdt, coef1,
+                                                deposit);
+              };
+#if DAMN_HAVE_MKN_GPU_HW
+        using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+        // 8 warps a block (the push's registers: 1024 threads do not fit), each 4 of its chunks
+        std::uint32_t constexpr static threads = 256, warps = threads / 32;
+        Launcher{blocks, threads}.stream(stream, [=] DAMN_ALL() {
+            __shared__ chunk_offset_t moved[32]; // a chunk had a particle change cell
+            auto const t       = Launcher::thread_idx();
+            auto const& [a, b] = arrays(static_cast<std::size_t>(Launcher::block_idx()));
+            for (std::uint32_t k = t; k < 32; k += threads)
+                moved[k] = 0;
+            __syncthreads();
+            for (std::uint32_t k = t / 32; k < 32; k += warps)
+                if (auto const c = b * 32 + k; c < a.cells and push(a, c, t % 32))
+                    moved[k] = 1; // the warp's lanes all store the same
+            if constexpr (ref)
+            {
+                __syncthreads();
+                if (t == 0)
+                {
+                    chunk_offset_t word = 0;
+                    for (std::uint32_t k = 0; k < 32; ++k)
+                        word |= moved[k] ? (chunk_offset_t{1} << k) : 0;
+                    a.dirty[b] = word;
+                }
+            }
+        });
+#else // mkn.gpu's CPU backend: the same per chunk, on the host
+        stream.sync();
+        for (std::size_t block = 0; block < blocks; ++block)
+        {
+            auto const& [a, b]  = arrays(block);
+            chunk_offset_t word = 0;
+            for (std::size_t w = 0; w < 32 and b * 32 + w < a.cells; ++w)
+            {
+                bool any = false;
+                for (std::size_t lane = 0; lane < 32; ++lane)
+                    any = push(a, b * 32 + w, lane) or any;
+                word |= any ? (chunk_offset_t{1} << w) : 0;
+            }
+            if constexpr (ref)
+                a.dirty[b] = word;
+        }
+#endif
+#endif
+    }
+
+    // one array's push on the device: a launch
     template<auto type, bool ref>
     static void
     push_chunks_([[maybe_unused]] auto& stream, auto& particles, [[maybe_unused]] auto const& emv,
@@ -162,87 +294,64 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
 #if DAMN_HAVE_MKN_GPU
         if (particles.size() == 0)
             return;
-        if (!particles.sorted()) // appended to since: a slot's cell is its chunk's
-            particles.sort();
-        auto const shell         = particles.shell();
-        std::size_t const cells  = shell.size();
-        std::size_t const blocks = (cells + 31) / 32;
-        auto const cols          = chunked::DeviceColumns<dim>::of(particles);
-        auto const* starts       = particles.starts_.data();
-        auto const* sizes        = particles.sizes_.data();
-        chunk_offset_t* keys     = nullptr;
-        chunk_offset_t* dirty    = nullptr;
-        if constexpr (ref)
+        auto const a = push_chunks_of_<ref>(particles, 0);
+        struct One
         {
-            particles.slots_.resize(particles.slots(), /*copy=*/false);
-            particles.dirty_.resize(blocks, /*copy=*/false);
-            keys  = particles.slots_.data();
-            dirty = particles.dirty_.data();
-            particles.crossers_.clear();
-            particles.crossers_valid_ = true;  // the device's record: the keys
-            particles.size_valid_     = false; // the leavers counted by the sync
-        }
-        auto const push = [=] DAMN_ALL(std::size_t const c, std::size_t const lane) {
-            auto const cell = Chunks<dim>::cell(shell, c);
-            bool any        = false;
-            for (std::size_t j = starts[c] + lane; j < starts[c] + sizes[c]; j += 32)
+            PushChunks a;
+            std::pair<PushChunks const&, std::size_t> operator()(std::size_t const b) const DAMN_ALL
             {
-                auto p = cols.particle(j, cell);
-                bool const accel
-                    = Super::template push_particle<type>(p, emv, layout, ghostBox, halfdt, coef1);
-                if constexpr (ref)
-                {
-                    cols.store_motion(j, p);
-                    keys[j] = chunked::key_of<dim>(shell, cell, p.iCell());
-                    any     = any or keys[j] != chunked::stayed;
-                }
-                else if (accel)
-                    deposit(p);
+                return {a, b};
             }
-            return any;
         };
-#if DAMN_HAVE_MKN_GPU_HW
-        using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
-        // 8 warps a block (the push's registers: 1024 threads do not fit), each 4 of its chunks
-        std::uint32_t constexpr static threads = 256, warps = threads / 32;
-        Launcher{blocks, threads}.stream(stream, [=] DAMN_ALL() {
-            __shared__ chunk_offset_t moved[32]; // a chunk had a particle change cell
-            auto const t = Launcher::thread_idx();
-            for (std::uint32_t k = t; k < 32; k += threads)
-                moved[k] = 0;
-            __syncthreads();
-            for (std::uint32_t k = t / 32; k < 32; k += warps)
-                if (auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
-                    c < cells and push(c, t % 32))
-                    moved[k] = 1; // the warp's lanes all store the same
-            if constexpr (ref)
-            {
-                __syncthreads();
-                if (t == 0)
-                {
-                    chunk_offset_t word = 0;
-                    for (std::uint32_t k = 0; k < 32; ++k)
-                        word |= moved[k] ? (chunk_offset_t{1} << k) : 0;
-                    dirty[Launcher::block_idx()] = word;
-                }
-            }
-        });
-#else // mkn.gpu's CPU backend: the same per chunk, on the host
-        stream.sync();
-        for (std::size_t b = 0; b < blocks; ++b)
-        {
-            chunk_offset_t word = 0;
-            for (std::size_t w = 0; w < 32 and b * 32 + w < cells; ++w)
-            {
-                bool any = false;
-                for (std::size_t lane = 0; lane < 32; ++lane)
-                    any = push(b * 32 + w, lane) or any;
-                word |= any ? (chunk_offset_t{1} << w) : 0;
-            }
-            if constexpr (ref)
-                dirty[b] = word;
-        }
+        push_blocks_<type, ref>(stream, (a.cells + 31) / 32, One{a}, emv, layout, ghostBox, halfdt,
+                                coef1, deposit);
 #endif
+    }
+
+    // push_arrays_'s tables in unified memory, read by its launch: the caller's, untouched until
+    //  the launch is done (kept between pushes: no allocation once grown)
+    struct PushTables
+    {
+#if DAMN_HAVE_MKN_GPU
+        damn::core::gpu::Vec_t<PushChunks> table;
+        damn::core::gpu::Vec_t<std::uint32_t> array_of; // per block, its array in table
+#endif
+    };
+
+    // the push of many arrays on the device (a tile set's: tiles of SoAChunked arrays) in one
+    //  launch: each array's blocks after the ones before it, a block's array from tables
+    template<auto type, bool ref>
+    static void
+    push_arrays_([[maybe_unused]] auto& stream, [[maybe_unused]] PushTables& tables,
+                 [[maybe_unused]] auto&& arrays_of, [[maybe_unused]] std::size_t const n_arrays,
+                 [[maybe_unused]] auto const& emv, [[maybe_unused]] auto const& layout,
+                 [[maybe_unused]] auto const& ghostBox, [[maybe_unused]] auto const& halfdt,
+                 [[maybe_unused]] double const coef1, [[maybe_unused]] auto const& deposit)
+    {
+#if DAMN_HAVE_MKN_GPU
+        auto& [table, array_of] = tables;
+        table.clear(), array_of.clear();
+        std::size_t blocks = 0;
+        for (std::size_t i = 0; i < n_arrays; ++i)
+            if (auto& particles = arrays_of(i); particles.size() > 0)
+            {
+                table.push_back(push_chunks_of_<ref>(particles, blocks));
+                auto const n = (table.back().cells + 31) / 32;
+                array_of.insert(array_of.end(), n, static_cast<std::uint32_t>(table.size() - 1));
+                blocks += n;
+            }
+        struct Many
+        {
+            PushChunks const* table;
+            std::uint32_t const* array_of;
+            std::pair<PushChunks const&, std::size_t> operator()(std::size_t const b) const DAMN_ALL
+            {
+                auto const& a = table[array_of[b]];
+                return {a, b - a.first_block};
+            }
+        };
+        push_blocks_<type, ref>(stream, blocks, Many{table.data(), array_of.data()}, emv, layout,
+                                ghostBox, halfdt, coef1, deposit);
 #endif
     }
 

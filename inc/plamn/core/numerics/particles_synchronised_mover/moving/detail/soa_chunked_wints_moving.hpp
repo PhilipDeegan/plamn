@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <span>
 #include <tuple>
@@ -43,6 +44,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     using Particle_t          = Super::Particle_t;
     // the flat mover's sync is this backend's sync_level (the level's tiles at once)
     static constexpr bool syncs_level = true;
+    // unified memory: the COPY push on the device (move_gpu_copy), its tiles' chunks
+    static constexpr bool has_gpu_copy = !Super::cpu;
 
     // the level's tiles as one work graph (damn::core::WorkGraph), a patch's tiles a group sharing
     //  its fields: REF writes only each tile's particles (no tile waits), COPY deposits (a
@@ -113,6 +116,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     template<MultiBorisMode mode>
     static void move_cpu_copy(auto& in, auto const& boxings, auto const i)
     {
+        static_assert(Super::cpu, "unified memory: move_gpu_copy");
         auto view = in.accessor[i];
         move_patch<mode>(in, view, boxings);
     }
@@ -145,7 +149,9 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         auto const ghostBox
             = damn::core::grow(layout.cells, Layout_t::options.particle_ghost_width);
         auto const nlgb = (*in.nlgb)[i];
-        auto& stream    = in.streamer.streams[i];
+        DAMN_SUBOPTIMAL("SoAChunkedWinTS device copy push: a launch per patch, a level's would do");
+        auto& stream  = in.streamer.streams[i];
+        std::size_t k = 0;
         for (auto& pop : ions)
         {
             double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
@@ -158,12 +164,11 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                 auto F   = flux;
                 Deposit_t{}.particleToMesh(p, rho, F, layout);
             };
-            for (auto& tile : pop.domainParticles()())
-                Super::template push_chunks_<ParticleType::Domain, /*ref=*/false>(
-                    stream, tile(), emv, layout, ghostBox, halfdt, coef1, deposit);
-            for (auto& tile : pop.levelGhostParticles()())
-                Super::template push_chunks_<ParticleType::LevelGhost, /*ref=*/false>(
-                    stream, tile(), emv, layout, ghostBox, halfdt, coef1, deposit);
+            push_tiles_<ParticleType::Domain, /*ref=*/false>(
+                stream, i, k, pop.domainParticles(), emv, layout, ghostBox, halfdt, coef1, deposit);
+            push_tiles_<ParticleType::LevelGhost, /*ref=*/false>(
+                stream, i, k++, pop.levelGhostParticles(), emv, layout, ghostBox, halfdt, coef1,
+                deposit);
         }
 #endif
     }
@@ -175,7 +180,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
                                       [[maybe_unused]] auto const i)
     {
 #if DAMN_HAVE_MKN_GPU
-        DAMN_SUBOPTIMAL("SoAChunkedWinTS device push: a launch per tile");
+        DAMN_SUBOPTIMAL("SoAChunkedWinTS device push: a launch per patch, a level's would do");
         auto view           = in.accessor[i];
         auto [ions, em]     = view.args;
         auto const emv      = untiled_view(em);
@@ -184,17 +189,31 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         auto const halfdt   = in.mesh(layout.dx, in.dt);
         auto const none     = [] DAMN_ALL(auto const&) {};
         auto& stream        = in.streamer.streams[i];
+        std::size_t k       = 0;
         for (auto& pop : ions)
         {
             double const coef1 = pop.charge() * (0.5 * in.dt / pop.mass());
-            for (auto& tile : pop.domainParticles()())
-                Super::template push_chunks_<ParticleType::Domain, /*ref=*/true>(
-                    stream, tile(), emv, layout, ghostBox, halfdt, coef1, none);
-            for (auto& tile : pop.levelGhostParticles()())
-                Super::template push_chunks_<ParticleType::LevelGhost, /*ref=*/true>(
-                    stream, tile(), emv, layout, ghostBox, halfdt, coef1, none);
+            push_tiles_<ParticleType::Domain, /*ref=*/true>(
+                stream, i, k, pop.domainParticles(), emv, layout, ghostBox, halfdt, coef1, none);
+            push_tiles_<ParticleType::LevelGhost, /*ref=*/true>(
+                stream, i, k++, pop.levelGhostParticles(), emv, layout, ghostBox, halfdt, coef1,
+                none);
         }
 #endif
+    }
+
+    // a tile set's tiles pushed on the device in one launch (Super's push_arrays_), with the
+    //  tables of patch i's population k and this type: each launch of a push its own (a push
+    //  joins its streams before the next: then reused, no allocation once grown)
+    template<auto type, bool ref>
+    static void push_tiles_(auto& stream, std::size_t const i, std::size_t const k, auto& particles,
+                            auto const&... args)
+    {
+        static thread_local std::map<std::array<std::size_t, 3>, typename Super::PushTables> tables;
+        auto& tiles = particles();
+        Super::template push_arrays_<type, ref>(
+            stream, tables[{i, k, static_cast<std::size_t>(type)}],
+            [&](std::size_t const t) -> auto& { return tiles[t](); }, tiles.size(), args...);
     }
 
     // the post push sync over the level's tiles, on the push's graph (a tile writes only its
