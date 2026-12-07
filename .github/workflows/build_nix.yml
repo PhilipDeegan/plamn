@@ -90,7 +90,7 @@ jobs:
         sparse-checkout: pyphare
     - run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi -r '${{ matrix.regex }}'
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}'
     # the timing tests (wall time) after, each alone: tst/plamn/python/.phlop.exec.yaml; on the
     #  hybrid runner only, they need its modules
     - if: matrix.group == 'hybrid'
@@ -143,7 +143,7 @@ jobs:
     - if: matrix.dim == 2 && contains(fromJSON('["SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
       run: |
         PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi -r '^mpirun .*tst\.plamn\.python\.(test_load_balancing |test_hybrid_refinement \S*load_balancing)|tst\.plamn\.python\.test_layouts_rebalance '
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '^mpirun .*tst\.plamn\.python\.(test_load_balancing |test_hybrid_refinement \S*load_balancing)|tst\.plamn\.python\.test_layouts_rebalance '
     - if: failure()
       uses: actions/upload-artifact@v4
       with:

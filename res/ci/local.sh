@@ -39,10 +39,10 @@ step "python modules (1D, 2D; 1D MHD only, ideal and Hall)"
 step "C++ diagnostics tests (embedded python): 1 rank, then 3"
 export PYTHONPATH=.:$PYPHARE/pyphare:tst/plamn/python # the embedded python imports pyphare
 mkn build -p test_plamn_diagnostics -dKO -t "$J" "${W[@]}" -x res/mkn/mpi
-python3 -m phlop.run.test_cases -i res/phlop/diagnostics -c 4 --tags mpi
+python3 -m phlop.run.test_cases -i res/phlop/diagnostics -c 4 --tags mpi,@
 
 step "python tests: one process each, the 1 and 3 rank cases at the same time (as CI)"
-python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
+python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@
 
 step "timing tests: each alone, after (tst/plamn/python/.phlop.exec.yaml's timing phase)"
 python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
