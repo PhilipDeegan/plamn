@@ -799,8 +799,8 @@ private:
     //  arrays, tiled patches, or no patch of either level here yet)
     template<typename FineLD, typename CoarseLD>
     using level_access_t
-        = std::vector<amr::LevelFieldAccess<patch_of_t<CoarseLD>::field_ghost_width,
-                                            patch_of_t<FineLD>::field_ghost_width>>;
+        = std::vector<amr::LevelFieldAccess<{.coarse = patch_of_t<CoarseLD>::field_ghost_width,
+                                             .fine   = patch_of_t<FineLD>::field_ghost_width}>>;
 
     template<typename FineLD, typename CoarseLD>
         requires(!any_tiled_v<FineLD, CoarseLD>)
@@ -823,10 +823,10 @@ private:
                 if (damn::amr::size(fine) == 0 or damn::amr::size(coarse) == 0)
                     return static_cast<Access_t const*>(nullptr);
                 it = level_access_cache_
-                         .emplace(
-                             LevelAccessKey{fine_mhd, coarse_mhd, pairs},
-                             amr::level_field_access<C::field_ghost_width, F::field_ghost_width>(
-                                 *coarse.data[0], *fine.data[0], pairs))
+                         .emplace(LevelAccessKey{fine_mhd, coarse_mhd, pairs},
+                                  amr::level_field_access<{.coarse = C::field_ghost_width,
+                                                           .fine   = F::field_ghost_width}>(
+                                      *coarse.data[0], *fine.data[0], pairs))
                          .first;
             }
             auto const& cached = std::any_cast<Cached_t const&>(it->second);
