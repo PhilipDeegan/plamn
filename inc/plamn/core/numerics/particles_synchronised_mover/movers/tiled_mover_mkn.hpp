@@ -72,10 +72,14 @@ private:
     template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
     void updateAndDepositAll_(auto& accessor, PatchBoxings auto const& boxings);
 
-    // untiled GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push / deposit
+    // untiled fields in GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push /
+    //  deposit
     static constexpr bool moments_on_streams
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-          and not is_tiled(Particles_t::layout_mode);
+          and not tiles_fields(Particles_t::layout_mode);
+    // tiles of particles over untiled fields (SoAChunkedWinTS): its backend syncs a patch's tiles
+    //  (sync_patch) and settles them after the deposit (settle_patch)
+    static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
 
     void reset_moments_(auto& accessor, auto& in);
 };
@@ -179,7 +183,14 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     if constexpr (spec.sync)
     {
         auto post_move_sync = [&](auto const i) mutable {
-            Super::template post_move_sync<spec>(accessor, boxings, i);
+            if constexpr (windows)
+            {
+                auto view = accessor[i];
+                MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_patch<spec>(
+                    view, boxings.at(view.patchID()));
+            }
+            else
+                Super::template post_move_sync<spec>(accessor, boxings, i);
         };
 
         if constexpr (synchronous)
@@ -196,7 +207,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         // the push (and sync) alone: nothing deposited
     }
     else if constexpr (Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                       and is_tiled(Particles_t::layout_mode))
+                       and tiles_fields(Particles_t::layout_mode))
     {
         auto deposit = [&](auto const i) mutable {
             auto view      = accessor[i];
@@ -270,10 +281,23 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                 Interpolating_t interp;
                 for (auto& pop : ions)
                 {
-                    interp.particleToMesh(pop.domainParticles(), boxing_i.layout,
-                                          pop.particleDensity(), pop.flux(), 1., stream);
-                    interp.particleToMesh(pop.patchGhostParticles(), boxing_i.layout,
-                                          pop.particleDensity(), pop.flux(), 1., stream);
+                    auto const deposit_all = [&](auto& particles) {
+                        if constexpr (windows) // each tile's array, its halo too: where they are
+                            for (auto& tile : particles())
+                                interp.particleToMesh(tile(), boxing_i.layout,
+                                                      pop.particleDensity(), pop.flux(), 1.,
+                                                      stream);
+                        else
+                            interp.particleToMesh(particles, boxing_i.layout, pop.particleDensity(),
+                                                  pop.flux(), 1., stream);
+                    };
+                    deposit_all(pop.domainParticles());
+                    deposit_all(pop.patchGhostParticles());
+                }
+                if constexpr (windows)
+                { // the deposits done (they read the halos): each tile's halo to its owners
+                    stream.sync();
+                    MultiBoris<Accessor_t, Interpolator_t>::Backend::settle_patch(view);
                 }
             }
             else

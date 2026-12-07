@@ -92,6 +92,13 @@ would come back as a duplicate.
   whose cells it owns. Last, per patch, the leavers go into its patch ghosts. The halo's particles
   go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
   other layouts; [tile_halos.md](../../data/particles/mutators/tile_halos.md)).
+- **SoAChunkedWinTS, device** (unified memory, `mkn_xyz::ParallelParticlesSynchronisedMover`):
+  per patch on its stream. Each tile's chunks are pushed as SoAChunked's on the device, a key per
+  slot; the sync is the host's (`sync_patch`, the keys made its crossers by
+  `chunked::crossers_from_keys`), the patch's tiles in turn; the deposit is the device's, each
+  tile's array where its particles are; then the settle on the host (`settle_patch`). The host
+  steps, and the push's launch per tile, are `DAMN_SUBOPTIMAL`: logged once, thrown in a release
+  build (damn's `doc/core/suboptimal.md`).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic
@@ -130,7 +137,7 @@ level ghost particles.
 | tiled (tiled fields) | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
 | untiled | `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | damn's pools, a task per patch |
 | SoAChunkedWinTS (tiled particles, untiled fields) | `FlatParallelParticlesSynchronisedMover`, backend `soa_chunked_wints_moving.hpp` | one `damn::core::WorkGraph` over the level's tiles, a patch's tiles a group sharing its fields: the push (`point` extent), the copy push with its deposit (the deposit's stencil), the sync, the settle |
-| unified memory, tiled or not | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
+| unified memory, tiled or not (SoAChunkedWinTS too) | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
 
 The three level movers are behind `ParticlesSynchronisedMover<spec>`'s primary template until they
 move to `MoverSpec` themselves.

@@ -92,6 +92,19 @@ Dst ParticlesConverter<SoAChunkedWinTS, CPU, AoS, CPU>::operator()( //
     return out;
 }
 
+// unified memory read on the host after the device's work on it, its tiles one after another
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunkedWinTS, GPU_UNIFIED, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+    auto out = make_particles<Dst>(layout);
+    for (auto const& tile : src())
+        detail::soa_chunked_into(tile(), out);
+    return out;
+}
+
 template<>
 template<typename Dst, typename Src, typename Layout>
 Dst ParticlesConverter<AoS, CPU, SoAChunked, CPU>::operator()( //

@@ -610,6 +610,13 @@ DAMN_WITH_THRUST( // SoA* GPU needs thrust (rocThrust on ROCm)
    ,TestParam<2, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
    ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
    ,TestParam<3, LayoutMode::SoAChunked, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+
+   ,TestParam<1, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<1, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<2, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::domain_only, UpdaterVersion::mkn_parallel>
+   ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::GPU_UNIFIED, UpdaterMode::all,         UpdaterVersion::mkn_parallel>
 )
 )
 
