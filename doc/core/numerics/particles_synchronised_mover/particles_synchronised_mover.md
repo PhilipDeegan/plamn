@@ -105,8 +105,8 @@ would come back as a duplicate.
   region (an array without room laid out again), then placed. The deposit is the level's too,
   one launch over every tile array's cells, a warp a cell, each array into its patch's fields
   (`Interpolating::ArraysDeposit`: a dense array's cells reduce-scattered at interp 1, the
-  others' a particle an atomic); then the settle on the host (`settle_patch`). The steps still
-  slower than they need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
+  others' a particle an atomic). Nothing to settle: no halo. The steps still slower than they
+  need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
   `doc/core/suboptimal.md`).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push

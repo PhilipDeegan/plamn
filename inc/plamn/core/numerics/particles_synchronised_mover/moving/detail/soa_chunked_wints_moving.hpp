@@ -289,28 +289,6 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         sync();
     }
 
-    // settle_level of one patch on the host, its tiles one pass at a time
-    static void settle_patch(auto& view)
-    {
-        DAMN_SUBOPTIMAL("SoAChunkedWinTS device settle: on the host, a patch's tiles in turn");
-        for (auto& pop : std::get<0>(view.args))
-        {
-            auto const tiles = pop.domainParticles()().size();
-            auto const each  = [&](auto&& pass) {
-                for (std::size_t t = 0; t < tiles; ++t)
-                {
-                    pass(pop.domainParticles(), t);
-                    pass(pop.levelGhostParticles(), t);
-                }
-            };
-            each([](auto& ps, auto const t) { expect_(ps, t); });
-            each([](auto& ps, auto const t) { take_(ps, t); });
-            each([](auto& ps, auto const t) { clear_(ps, t); });
-            pop.domainParticles().on_appended();
-            pop.levelGhostParticles().template on_appended<ParticleType::LevelGhost>();
-        }
-    }
-
     // after the domain deposit (which took the halos' particles where they are): each tile takes
     //  the chunks of the cells it owns from its neighbours' halos, on the push's graph, a pass at
     //  a time (a tile reads its neighbours' halos): room, copies, its own halo emptied. The next
