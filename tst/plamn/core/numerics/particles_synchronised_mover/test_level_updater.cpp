@@ -141,13 +141,13 @@ struct LevelRun
     explicit LevelRun(Crossing)
         : crossing{true}
         , domain{crossing_particles({level_box})}
-        , level_ghosts{refined ? crossing_particles(ring()) : crossing_particles({})}
+        , level_ghosts{refined ? crossing_particles(halo()) : crossing_particles({})}
     {
     }
     bool const crossing = false;
 
-    // the level ghost cells: the ring of width pgw around the level box
-    MKN_KUL_FN_SIG_RET std::vector<Box_t> ring() const
+    // the level ghost cells: the halo of width pgw around the level box
+    MKN_KUL_FN_SIG_RET std::vector<Box_t> halo() const
     {
         return grow(level_box, mkn::kul::ConstArray<int, dim>(pgw)).remove(level_box);
     }
@@ -182,7 +182,7 @@ struct LevelRun
         return ps;
     }
 
-    // the level's particles, once: domain on the level box, level ghosts on the ring around it
+    // the level's particles, once: domain on the level box, level ghosts on the halo around it
     AoS_t const domain = [&]() {
         auto ps = make_particles<AoS_t>(*TestLayout<Layout_t>{level_box});
         add_particles(ps, level_box, ppc);
@@ -672,7 +672,7 @@ struct CrossingTest : public ::testing::Test
                     run.push(l);
                     run.exchange(l);
                     if (Param::refined)
-                        run.resplit(l); // the level ghost ring full again
+                        run.resplit(l); // the level ghost halo full again
                 }
                 for (auto& patch : l.patches)
                 {

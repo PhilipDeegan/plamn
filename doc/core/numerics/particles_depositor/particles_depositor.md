@@ -38,10 +38,10 @@ CPU memory, not `exec.serial`) deposit a level's patches at once as one `damn::c
 | extent | the primal nodes a particle's moments reach: `stencil(0, 1)` at order 1, `stencil(1, 2)` at orders 2 and 3 |
 | a piece | `Interpolating::particleToMesh_cells`: its cells' particles, cell by cell |
 
-SoAChunkedWinTS deposits the same way, its boxes the tiles' arrays, rings included: a patch's
+SoAChunkedWinTS deposits the same way, its boxes the tiles' arrays, halos included: a patch's
 tiles are a group (`GroupedWeights`, `core/utilities/grouped_weights.hpp`), as they share the
-patch's fields, so the graph orders tiles where they meet. A ring holds the push's crossers until
-the settle after this deposit ([tile_rings.md](../../data/particles/mutators/tile_rings.md)), so
+patch's fields, so the graph orders tiles where they meet. A halo holds the push's crossers until
+the settle after this deposit ([tile_halos.md](../../data/particles/mutators/tile_halos.md)), so
 a tile deposits them where they are.
 
 The graph is rebuilt every step from the weights of the moment; what it and the weights keep is

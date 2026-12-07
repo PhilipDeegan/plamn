@@ -85,15 +85,15 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
             };
             auto const& cells = ld.patches[i].box;
             if (tag.denoise > 0)
-            { // the tags of a ring of ghost cells too, a tag's neighbours on other patches, where
-              //  the ghosts reach the criterion's stencil around the ring; else the patch's own
-                bool const ring = std::visit(
+            { // the tags of a halo of ghost cells too, a tag's neighbours on other patches, where
+              //  the ghosts reach the criterion's stencil around the halo; else the patch's own
+                bool const halo = std::visit(
                     [](auto const& c) {
                         return Patch_t::field_ghost_width >= static_cast<std::uint32_t>(
                                    std::decay_t<decltype(c)>::template reach<dimension> + 1);
                     },
                     tag.criterion);
-                auto around   = damn::core::grow(cells, ring ? 1 : 0);
+                auto around   = damn::core::grow(cells, halo ? 1 : 0);
                 auto const lv = damn::amr::level_domain(hierarchy_, ln);
                 for (std::size_t d = 0; d < dimension; ++d)
                     if (!hierarchy_.periodic[d])

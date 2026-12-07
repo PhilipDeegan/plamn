@@ -167,7 +167,7 @@ TEST(Tagging, eachQuantityAtItsOwnThreshold)
 }
 
 // denoise: a lone tag dropped, a band's tip kept (2D: 4 of a 3x3 block), and the same answer on
-//  both sides of a patch border (each patch sees the other's tags in its ring of ghost cells)
+//  both sides of a patch border (each patch sees the other's tags in its halo of ghost cells)
 TEST(Tagging, denoiseDropsLoneTagsKeepsBands)
 {
     using P = damn::core::Point<int, 2>;
@@ -178,13 +178,13 @@ TEST(Tagging, denoiseDropsLoneTagsKeepsBands)
 
     Box2 const left{std::array{0, 0}, std::array{9, 19}},
         right{std::array{10, 0}, std::array{19, 19}};
-    auto const ring = [](Box2 const& b) { return damn::core::grow(b, 1); };
+    auto const halo = [](Box2 const& b) { return damn::core::grow(b, 1); };
     auto const of   = [&](Box2 const& b) {
         std::vector<P> in;
         for (auto const& t : tags)
-            if (isIn(t, ring(b)))
+            if (isIn(t, halo(b)))
                 in.push_back(t);
-        return denoised(in, b, ring(b), default_denoise<2>);
+        return denoised(in, b, halo(b), default_denoise<2>);
     };
     auto const kept_left = of(left), kept_right = of(right);
     auto const kept = [&](P const& p) {
@@ -197,7 +197,7 @@ TEST(Tagging, denoiseDropsLoneTagsKeepsBands)
     EXPECT_TRUE(kept({5, 10}));  // a tip: 4 of 9
     EXPECT_TRUE(kept({15, 11})); // the other tip
     EXPECT_TRUE(kept({9, 10}));  // either side of the border x = 9 | 10: 6 of 9 each, the
-    EXPECT_TRUE(kept({10, 10})); //  neighbour's tags in the ring
+    EXPECT_TRUE(kept({10, 10})); //  neighbour's tags in the halo
     EXPECT_EQ(kept_left.size() + kept_right.size(), 22u); // the band, whole
 }
 

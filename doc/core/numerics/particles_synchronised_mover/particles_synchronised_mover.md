@@ -88,10 +88,10 @@ would come back as a duplicate.
   domain are visited, through the tile's cellmap; level ghosts only live in patch border tiles.
 - **SoAChunkedWinTS** (`moving/detail/soa_chunked_wints_moving.hpp`, the backend's
   `sync_level`): the level's tiles at once, on the push's work graph: each tile's resettle, its
-  crossers into a neighbour's cell kept in its ring, then each tile takes the outboxes' particles
-  whose cells it owns. Last, per patch, the leavers go into its patch ghosts. The ring's particles
+  crossers into a neighbour's cell kept in its halo, then each tile takes the outboxes' particles
+  whose cells it owns. Last, per patch, the leavers go into its patch ghosts. The halo's particles
   go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
-  other layouts; [tile_rings.md](../../data/particles/mutators/tile_rings.md)).
+  other layouts; [tile_halos.md](../../data/particles/mutators/tile_halos.md)).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic

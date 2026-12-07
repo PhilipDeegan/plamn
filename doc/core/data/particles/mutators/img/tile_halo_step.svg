@@ -2,7 +2,7 @@
 <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#e8743b"/></marker></defs>
 <rect width="644" height="400" fill="white"/>
 <text x="10" y="36" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">1. push + sync</text>
-<text x="130" y="36" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">p moves from cell 9 to 10, B's: resettle_tile(A) keeps it in A's chunk of cell 10, in A's ring</text>
+<text x="130" y="36" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">p moves from cell 9 to 10, B's: resettle_tile(A) keeps it in A's chunk of cell 10, in A's halo</text>
 <text x="100" y="67.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
 <rect x="110" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
 <rect x="144" y="46" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
@@ -28,7 +28,7 @@
 <circle cx="264" cy="111.0" r="4.5" fill="#222"/>
 <path d="M 229.0 50 Q 241.5 40 254 57.0" fill="none" stroke="#e8743b" stroke-width="1.5" marker-end="url(#a)"/>
 <text x="10" y="152" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">2. deposit</text>
-<text x="130" y="152" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">A deposits p from its ring (sorted by cell); A's and B's graph boxes meet, the work graph orders them</text>
+<text x="130" y="152" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">A deposits p from its halo (sorted by cell); A's and B's graph boxes meet, the work graph orders them</text>
 <text x="100" y="183.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
 <rect x="110" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
 <rect x="144" y="162" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
@@ -57,7 +57,7 @@
 <text x="394" y="206" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#e8743b">its moments: the patch's</text>
 <text x="394" y="220" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#e8743b">fields, B's nodes too</text>
 <text x="10" y="268" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">3. settle</text>
-<text x="130" y="268" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">B takes A's chunk of cell 10 whole (take_from_rings), A's ring is emptied (clear_rings)</text>
+<text x="130" y="268" text-anchor="start" font-family="sans-serif" font-size="11" font-weight="normal" fill="#222">B takes A's chunk of cell 10 whole (take_from_halos), A's halo is emptied (clear_halos)</text>
 <text x="100" y="299.0" text-anchor="end" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array</text>
 <rect x="110" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
 <rect x="144" y="278" width="34" height="34" fill="#4a7fc1" stroke="#666" stroke-width="1" />
@@ -94,7 +94,7 @@
 <rect x="394" y="46" width="16" height="16" fill="#4a7fc1" stroke="#666" stroke-width="1" />
 <text x="416" y="58" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">the array's own cells</text>
 <rect x="394" y="68" width="16" height="16" fill="#8fb3de" stroke="#666" stroke-width="1" />
-<text x="416" y="80" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring, first layer</text>
+<text x="416" y="80" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its halo, first layer</text>
 <rect x="394" y="90" width="16" height="16" fill="#c9dbf1" stroke="#666" stroke-width="1" />
-<text x="416" y="102" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring, second layer</text>
+<text x="416" y="102" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its halo, second layer</text>
 </svg>

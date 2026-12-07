@@ -80,7 +80,7 @@ public:
     static constexpr bool settles = settles_level_<Accessor>;
 
     // after the domain deposit: particles a backend left in other tiles' cells (SoAChunkedWinTS's
-    //  rings) to the tiles owning them; nothing for the others
+    //  halos) to the tiles owning them; nothing for the others
     template<typename Accessor>
     static void settle(Accessor& accessor)
         requires(settles_level_<Accessor>)

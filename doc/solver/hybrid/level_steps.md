@@ -36,7 +36,7 @@ level's domain particles, and **current** (`levelGhostParticles`), the one pushe
   inserted (its cell's owner, a tiled layout's clamp) matters there. Current's particles staying in
   the ghost layer are only kept for the next substep's push, which reads the fields wherever they
   are: they need no particular place (SoAChunkedWinTS: they stay in the tile holding them while
-  within its ring, beyond it they go to the tile owning their cell).
+  within its halo, beyond it they go to the tile owning their cell).
 
 ## Synchronization
 

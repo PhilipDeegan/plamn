@@ -264,19 +264,19 @@
 <rect x="471" y="42" width="16" height="16" fill="#4a7fc1" stroke="none" stroke-width="2.5" />
 <text x="495" y="54" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">tile A's own cells (core_(t)): 10 x 10</text>
 <rect x="471" y="66" width="16" height="16" fill="#8fb3de" stroke="none" stroke-width="2.5" />
-<text x="495" y="78" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring's first layer in the patch: most of its gaps</text>
+<text x="495" y="78" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its halo's first layer in the patch: most of its gaps</text>
 <rect x="471" y="90" width="16" height="16" fill="#c9dbf1" stroke="none" stroke-width="2.5" />
-<text x="495" y="102" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring's second layer: fewer gaps</text>
+<text x="495" y="102" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its halo's second layer: fewer gaps</text>
 <rect x="471" y="114" width="16" height="16" fill="#d9d9d9" stroke="none" stroke-width="2.5" />
-<text x="495" y="126" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its ring outside the patch: the patch's ghost layer</text>
+<text x="495" y="126" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its halo outside the patch: the patch's ghost layer</text>
 <rect x="471" y="138" width="16" height="16" fill="none" stroke="#4a7fc1" stroke-width="2.5" />
-<text x="495" y="150" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array (box()): its cells and its ring, 2 wide</text>
+<text x="495" y="150" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A's array (box()): its cells and its halo, 2 wide</text>
 <rect x="471" y="162" width="16" height="16" fill="none" stroke="#000" stroke-width="2.5" />
 <text x="495" y="174" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">the patch box; tiles dashed</text>
-<text x="471" y="200" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">The ring is the particle ghost width: 1 at interp 1</text>
+<text x="471" y="200" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">The halo is the particle ghost width: 1 at interp 1</text>
 <text x="471" y="216" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">with a cell jump of 1, 2 at interp 2 and 3.</text>
 <text x="471" y="232" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">A push moves a particle a cell jump at most:</text>
-<text x="471" y="248" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its crossers into B, C, D's cells stay in A's ring</text>
+<text x="471" y="248" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">its crossers into B, C, D's cells stay in A's halo</text>
 <text x="471" y="264" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="normal" fill="#222">until the settle after the deposit.</text>
-<text x="30" y="20" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">A tile's ring (2D: a patch of 2 x 2 tiles of 10 cells, particle ghost width 2)</text>
+<text x="30" y="20" text-anchor="start" font-family="sans-serif" font-size="12" font-weight="bold" fill="#222">A tile's halo (2D: a patch of 2 x 2 tiles of 10 cells, particle ghost width 2)</text>
 </svg>

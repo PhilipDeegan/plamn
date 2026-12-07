@@ -106,8 +106,8 @@ public:
     void reset() { Super::particles_.reset(storage_); }
 
 private:
-    // a tile's array: its box and its particle ghost box (its ring); a chunked one without the
-    //  untiled arrays' cell map margin (make_particles): its crossers stay within the ring
+    // a tile's array: its box and its particle ghost box (its halo); a chunked one without the
+    //  untiled arrays' cell map margin (make_particles): its crossers stay within the halo
     auto static make_tile_particles_(damn::core::Box<std::int32_t, Super::dimension> const& box,
                                      std::size_t const ghost_cells)
         requires(is_chunked(Vector_t::layout_mode))
@@ -365,36 +365,36 @@ public:
     void begin_crossers()
         requires(chunked);
     // after a push recorded each tile's crossers (add_crosser): those keep(cell) stay, the others
-    //  to leave(particle): each tile's resettle_tile, then the ring settle. Returns whether a tile
+    //  to leave(particle): each tile's resettle_tile, then the halo settle. Returns whether a tile
     //  laid itself out again
     bool resettle(auto const& keep, auto&& leave)
         requires(chunked);
     // tile t's resettle: the crossers keep(cell) within its chunks' cells stay in its chunks (a
-    //  crosser into a neighbour tile's cell lands in t's ring: a tile's array covers its cells
+    //  crosser into a neighbour tile's cell lands in t's halo: a tile's array covers its cells
     //  and the particle ghost width around them), those kept further out to further(particle),
     //  the others to leave
     bool resettle_tile(std::size_t t, auto const& keep, auto&& leave, auto&& further)
         requires(chunked);
-    // the ring settle, after every tile's resettle_tile: each tile takes the chunks of the cells
-    //  it owns from its neighbours' rings, whole. Three passes, each finished by every tile before
-    //  the next (a tile reads its neighbours' rings): room for them (expect_from_rings), the
-    //  copies (take_from_rings), each tile's ring inside the box emptied (clear_rings)
-    void expect_from_rings(std::size_t t)
+    // the halo settle, after every tile's resettle_tile: each tile takes the chunks of the cells
+    //  it owns from its neighbours' halos, whole. Three passes, each finished by every tile before
+    //  the next (a tile reads its neighbours' halos): room for them (expect_from_halos), the
+    //  copies (take_from_halos), each tile's halo inside the box emptied (clear_halos)
+    void expect_from_halos(std::size_t t)
         requires(chunked);
-    void take_from_rings(std::size_t t)
+    void take_from_halos(std::size_t t)
         requires(chunked);
-    void clear_rings(std::size_t t)
+    void clear_halos(std::size_t t)
         requires(chunked);
     // a regrid's last transfer from src (an old patch's tile set, read no more): each tile here
     //  still empty takes the old tile sharing the most of its cells in box, its array's storage
     //  and particles (swapped in, reboxed onto this tile's: rebox); the particles of box beyond
     //  each reused array, and the tiles not reused, appended to the tiles owning their cells;
-    //  those in a tile's ring settled to their owners. Particles out of box dropped (src's earlier
+    //  those in a tile's halo settled to their owners. Particles out of box dropped (src's earlier
     //  transfers took them)
     void adopt(TileSetVector& src, box_t const& box)
         requires(chunked);
     // tile t's own cells: its box, not its array's (which reaches over its neighbours' cells,
-    //  the ring: the particle ghost width around it)
+    //  the halo: the particle ghost width around it)
     MKN_KUL_FN_SIG_RET box_t core_(std::size_t const t) const { return tiles_[t]; }
     // particles whole (their cells known), each into the tile owning its cell
     void append_all(auto const& particles)
@@ -479,7 +479,7 @@ protected:
     {
         inner.template on_appended<type>();
     }
-    // chunked tiles stay sorted through their own changes (resettle, append_all, the ring
+    // chunked tiles stay sorted through their own changes (resettle, append_all, the halo
     //  settle): a lay out only for one that is not
     template<auto type>
     void static tile_appended_(auto& inner)
