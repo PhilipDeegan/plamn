@@ -27,39 +27,70 @@
 #include <memory>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 
 namespace plamn::core
 {
 
 namespace detail
 {
-    // PostMoveSyncCells' fates, for a kernel: the boxing's boxes copied into fixed arrays
+    // up to max boxes, by value (captured by a kernel)
     template<std::size_t dim>
+    struct FixedBoxes
+    {
+        using Box_t                      = damn::core::Box<int, dim>;
+        static constexpr std::size_t max = 64;
+
+        explicit FixedBoxes(auto const& from)
+        {
+            if (from.size() > max)
+                throw std::runtime_error("FixedBoxes: more than max boxes");
+            for (auto const& b : from)
+                boxes[n++] = b;
+        }
+        auto size() const DAMN_ALL { return n; }
+        auto& operator[](std::uint32_t const i) const DAMN_ALL { return boxes[i]; }
+
+        std::array<Box_t, max> boxes{};
+        std::uint32_t n = 0;
+    };
+
+    // any number of boxes in device visible memory, owned elsewhere
+    template<std::size_t dim>
+    struct BoxSpan
+    {
+        auto size() const DAMN_ALL { return n; }
+        auto& operator[](std::uint32_t const i) const DAMN_ALL { return data[i]; }
+
+        damn::core::Box<int, dim> const* data = nullptr;
+        std::uint32_t n                       = 0;
+    };
+
+    // PostMoveSyncCells' fates, for a kernel: the boxing's boxes, the non level ghost boxes as
+    //  Boxes (FixedBoxes: copied in)
+    template<std::size_t dim, typename Boxes = FixedBoxes<dim>>
     struct DeviceSyncCells
     {
-        using Box_t                            = damn::core::Box<int, dim>;
-        static constexpr std::size_t max_boxes = 64;
+        using Box_t = damn::core::Box<int, dim>;
 
         Box_t domain, ghost;
-        std::array<Box_t, max_boxes> non_level_ghost{};
-        std::uint32_t n_non_level_ghost = 0;
+        Boxes non_level_ghost;
 
-        explicit DeviceSyncCells(auto const& boxing)
+        DeviceSyncCells(auto const& boxing, Boxes const& boxes)
             : domain{boxing.domainBox}
             , ghost{boxing.ghostBox}
+            , non_level_ghost{boxes}
         {
-            auto const copy = [](auto const& from, auto& to, std::uint32_t& n) {
-                if (from.size() > max_boxes)
-                    throw std::runtime_error("DeviceSyncCells: more boxes than max_boxes");
-                for (auto const& b : from)
-                    to[n++] = b;
-            };
-            copy(boxing.nonLevelGhostBox, non_level_ghost, n_non_level_ghost);
+        }
+        explicit DeviceSyncCells(auto const& boxing)
+            requires(std::is_same_v<Boxes, FixedBoxes<dim>>)
+            : DeviceSyncCells{boxing, Boxes{boxing.nonLevelGhostBox}}
+        {
         }
 
-        static bool in_any(auto const& p, auto const& boxes, std::uint32_t const n) DAMN_ALL
+        static bool in_any(auto const& p, Boxes const& boxes) DAMN_ALL
         {
-            for (std::uint32_t i = 0; i < n; ++i)
+            for (std::uint32_t i = 0; i < boxes.size(); ++i)
                 if (isIn(p, boxes[i]))
                     return true;
             return false;
@@ -67,12 +98,11 @@ namespace detail
         bool owned(auto const& p) const DAMN_ALL { return isIn(p, domain); }
         bool to_patch_ghost(auto const& p) const DAMN_ALL
         {
-            return isIn(p, domain) or in_any(p, non_level_ghost, n_non_level_ghost);
+            return isIn(p, domain) or in_any(p, non_level_ghost);
         }
         bool keep_level_ghost(auto const& p) const DAMN_ALL
         {
-            return !isIn(p, domain) and isIn(p, ghost)
-                   and !in_any(p, non_level_ghost, n_non_level_ghost);
+            return !isIn(p, domain) and isIn(p, ghost) and !in_any(p, non_level_ghost);
         }
     };
 
@@ -99,10 +129,81 @@ namespace detail
     }
 #endif
 
-    // each dirty chunk's holes (weight 0) in [start, start + kept) filled from its particles past
-    //  start + kept (kept: its particles), its size kept. On the device a warp a chunk: windows of
-    //  32 slots, a ballot of the head's holes and one of the tail's particles, the i-th hole taking
-    //  the i-th particle, a window read again only once used up
+#if DAMN_HAVE_MKN_GPU_HW
+    // chunk c's holes (weight 0) in [start, start + kept) filled from its particles past
+    //  start + kept (kept: its particles), its size kept; the lanes of a warp: windows of 32 slots,
+    //  a ballot of the head's holes and one of the tail's particles, the i-th hole taking the i-th
+    //  particle, a window read again only once used up
+    template<typename Columns>
+    void compact_chunk_(Columns const& s, chunk_offset_t const* const starts,
+                        chunk_offset_t* const sizes, std::size_t const c,
+                        std::uint32_t const lane) DAMN_DEV
+    {
+        std::size_t const b = starts[c], e = b + sizes[c];
+        std::size_t kept = 0;
+        for (std::size_t j = b; j < e; j += 32)
+            kept += __popc(ballot32(j + lane < e and s.weight[j + lane] != 0));
+        std::size_t const m = b + kept; // [b, m) the particles' after
+        std::size_t hp = b, tp = m;
+        auto holes  = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+        auto movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+        while (hp < m)
+        {
+            if (holes == 0)
+            {
+                hp += 32;
+                holes = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+                continue;
+            }
+            if (movers == 0)
+            {
+                tp += 32;
+                movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+                continue;
+            }
+            auto const n = static_cast<std::uint32_t>(
+                __popc(holes) < __popc(movers) ? __popc(holes) : __popc(movers));
+            if ((holes >> lane) & 1u)
+                if (auto const r = static_cast<std::uint32_t>(__popc(holes & ((1u << lane) - 1u)));
+                    r < n)
+                {
+                    auto const from = tp + (__ffs(drop_lowest(movers, r)) - 1);
+                    s.assign(hp + lane, s, from);
+                    s.filler(from);
+                }
+            holes  = drop_lowest(holes, n);
+            movers = drop_lowest(movers, n);
+        }
+        if (lane == 0)
+            sizes[c] = static_cast<chunk_offset_t>(kept);
+    }
+#endif
+
+    // compact_chunk_ by one thread (mkn.gpu's CPU backend)
+    template<typename Columns>
+    void compact_chunk_serial_(Columns const& s, chunk_offset_t const* const starts,
+                               chunk_offset_t* const sizes, std::size_t const c) DAMN_ALL
+    {
+        std::size_t j = starts[c], e = starts[c] + sizes[c];
+        while (j < e)
+        {
+            if (s.weight[j] != 0)
+            {
+                ++j;
+                continue;
+            }
+            while (e > j and s.weight[e - 1] == 0)
+                --e;
+            if (e > j)
+            {
+                s.assign(j, s, e - 1);
+                s.filler(--e);
+            }
+        }
+        sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
+    }
+
+    // each dirty chunk compacted (compact_chunk_): on the device a warp a chunk
     template<typename Columns>
     void compact_dirty_chunks(Columns const& s, chunk_offset_t const* const starts,
                               chunk_offset_t* const sizes, chunk_offset_t const* const dirty,
@@ -115,76 +216,20 @@ namespace detail
         // a block per dirty word (32 chunks), 8 warps a block, each 4 of its chunks
         std::uint32_t constexpr static threads = 256, warps = threads / 32;
         Launcher{(nc + 31) / 32, threads}([=] DAMN_ALL() {
-            auto const t    = Launcher::thread_idx();
-            auto const lane = t % 32;
+            auto const t = Launcher::thread_idx();
             for (std::uint32_t k = t / 32; k < 32; k += warps)
             {
                 auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
-                if (c >= nc or !is_dirty(c))
-                    continue; // warp uniform
-                std::size_t const b = starts[c], e = b + sizes[c];
-                std::size_t kept = 0;
-                for (std::size_t j = b; j < e; j += 32)
-                    kept += __popc(ballot32(j + lane < e and s.weight[j + lane] != 0));
-                std::size_t const m = b + kept; // [b, m) the particles' after
-                std::size_t hp = b, tp = m;
-                auto holes  = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
-                auto movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
-                while (hp < m)
-                {
-                    if (holes == 0)
-                    {
-                        hp += 32;
-                        holes = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
-                        continue;
-                    }
-                    if (movers == 0)
-                    {
-                        tp += 32;
-                        movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
-                        continue;
-                    }
-                    auto const n = static_cast<std::uint32_t>(
-                        __popc(holes) < __popc(movers) ? __popc(holes) : __popc(movers));
-                    if ((holes >> lane) & 1u)
-                        if (auto const r
-                            = static_cast<std::uint32_t>(__popc(holes & ((1u << lane) - 1u)));
-                            r < n)
-                        {
-                            auto const from = tp + (__ffs(drop_lowest(movers, r)) - 1);
-                            s.assign(hp + lane, s, from);
-                            s.filler(from);
-                        }
-                    holes  = drop_lowest(holes, n);
-                    movers = drop_lowest(movers, n);
-                }
-                if (lane == 0)
-                    sizes[c] = static_cast<chunk_offset_t>(kept);
+                if (c < nc and is_dirty(c)) // warp uniform
+                    compact_chunk_(s, starts, sizes, c, t % 32);
             }
         });
 #else // mkn.gpu's CPU backend: a chunk at a time
         using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         Launcher{nc}([=] DAMN_ALL() {
             auto const c = damn::kernel::idx();
-            if (c >= nc or !is_dirty(c))
-                return;
-            std::size_t j = starts[c], e = starts[c] + sizes[c];
-            while (j < e)
-            {
-                if (s.weight[j] != 0)
-                {
-                    ++j;
-                    continue;
-                }
-                while (e > j and s.weight[e - 1] == 0)
-                    --e;
-                if (e > j)
-                {
-                    s.assign(j, s, e - 1);
-                    s.filler(--e);
-                }
-            }
-            sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
+            if (c < nc and is_dirty(c))
+                compact_chunk_serial_(s, starts, sizes, c);
         });
 #endif
     }

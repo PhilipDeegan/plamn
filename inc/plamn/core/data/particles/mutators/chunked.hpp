@@ -43,6 +43,24 @@ namespace plamn::core
 // per cell offsets type: particles per patch fit in 32 bits, and device atomics on it are cheap
 using chunk_offset_t = std::uint32_t;
 
+// a chunk's a arrivals split between its head and tail gaps (a <= head + tail): the larger side
+//  first, both sides as even after as the room allows
+inline std::array<std::size_t, 2> split_arrivals(std::size_t const a, std::size_t const head,
+                                                 std::size_t const tail) DAMN_ALL
+{
+    long const even
+        = (static_cast<long>(a) + static_cast<long>(head) - static_cast<long>(tail) + 1) / 2;
+    long const most = static_cast<long>(a < head ? a : head);
+    std::size_t h   = static_cast<std::size_t>(even < 0 ? 0 : (even > most ? most : even));
+    std::size_t t   = a - h;
+    if (t > tail)
+    {
+        t = tail;
+        h = a - t;
+    }
+    return {h, t};
+}
+
 
 // the chunks view shared by the vector and the span: shell box + starts and sizes pointers
 template<std::size_t dim>
@@ -1061,21 +1079,9 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals_on_device_()
                     short_of[0] = 1; // every writer stores the same
                     return;
                 }
-                // the larger side first: both sides as even after as the room allows
-                long const even
-                    = (static_cast<long>(a) + static_cast<long>(head) - static_cast<long>(tail) + 1)
-                      / 2;
-                long const most = static_cast<long>(a < head ? a : head);
-                std::size_t h
-                    = static_cast<std::size_t>(even < 0 ? 0 : (even > most ? most : even));
-                std::size_t t = a - h;
-                if (t > tail)
-                {
-                    t = tail;
-                    h = a - t;
-                }
-                head_room[c] = static_cast<chunk_offset_t>(h);
-                tail_room[c] = static_cast<chunk_offset_t>(t);
+                auto const [h, t] = split_arrivals(a, head, tail);
+                head_room[c]      = static_cast<chunk_offset_t>(h);
+                tail_room[c]      = static_cast<chunk_offset_t>(t);
             });
             chunk_offset_t is_short = 0;
             mkn::gpu::take(short_of, &is_short, 1);

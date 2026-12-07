@@ -55,6 +55,10 @@ class ParallelParticlesSynchronisedMover
 public:
     using Boxing_t = Super::Boxing_t;
 
+    // tiles of particles over untiled fields (SoAChunkedWinTS): the level's tiles synced at once
+    //  (sync_level_on_device), each crosser to its owner (no halo), then deposited at once
+    static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
+
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
     auto constexpr static synchronous = damn::core::ThreadPool::synchronous;
 
@@ -72,10 +76,11 @@ private:
     template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
     void updateAndDepositAll_(auto& accessor, PatchBoxings auto const& boxings);
 
-    // untiled GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push / deposit
+    // untiled fields in GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push /
+    //  deposit
     static constexpr bool moments_on_streams
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-          and not is_tiled(Particles_t::layout_mode);
+          and not tiles_fields(Particles_t::layout_mode);
 
     void reset_moments_(auto& accessor, auto& in);
 };
@@ -176,7 +181,27 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     reset_moments_(accessor, in);
     in.move(boxings);
 
-    if constexpr (spec.sync)
+    // a step over the level at once, after every patch's steps before it: every patch at a
+    //  barrier, one runs it, the others wait at the next
+    auto const level_step = [&](auto const fn) {
+        if constexpr (synchronous)
+            fn();
+        else
+        {
+            in.streamer.barrier();
+            in.streamer.host_group_idx(accessor.size(), 0, [=](auto const /*i*/) mutable { fn(); });
+            in.streamer.barrier();
+        }
+    };
+
+    if constexpr (spec.sync and windows)
+    { // after every patch's push (MultiBoris' sync step waits on its stream)
+        level_step([&]() {
+            MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
+                accessor, boxings);
+        });
+    }
+    else if constexpr (spec.sync)
     {
         auto post_move_sync = [&](auto const i) mutable {
             Super::template post_move_sync<spec>(accessor, boxings, i);
@@ -196,7 +221,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         // the push (and sync) alone: nothing deposited
     }
     else if constexpr (Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                       and is_tiled(Particles_t::layout_mode))
+                       and tiles_fields(Particles_t::layout_mode))
     {
         auto deposit = [&](auto const i) mutable {
             auto view      = accessor[i];
@@ -257,6 +282,35 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                 deposit(i);
         else
             in.streamer.host(std::move(deposit));
+    }
+    else if constexpr (windows)
+    { // the level's tile arrays (domain, patch ghosts) in one launch, a warp per cell, each
+      //  array into its patch's fields
+        level_step([&]() {
+            using View_t = decltype(accessor[0]);
+            using Pop_t
+                = std::remove_cvref_t<decltype(*std::get<0>(std::declval<View_t&>().args).begin())>;
+            using Deposit_t = Interpolating_t::template ArraysDeposit<
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().particleDensity())>,
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().flux())>,
+                std::remove_cvref_t<decltype(boxings.at(accessor[0].patchID()).layout)>>;
+            static thread_local Deposit_t deposit;
+            deposit.clear();
+            for (std::size_t i = 0; i < accessor.size(); ++i)
+            {
+                auto view          = accessor[i];
+                auto const& layout = boxings.at(view.patchID()).layout;
+                for (auto& pop : std::get<0>(view.args))
+                {
+                    deposit.target(pop.particleDensity(), pop.flux(), layout);
+                    for (auto& tile : pop.domainParticles()())
+                        deposit.add(tile());
+                    for (auto& tile : pop.patchGhostParticles()())
+                        deposit.add(tile());
+                }
+            }
+            deposit();
+        });
     }
     else
     {

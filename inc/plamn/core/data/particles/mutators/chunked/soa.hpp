@@ -323,10 +323,12 @@ private:
             [&](auto k) { std::get<k>(columns)[to] = std::get<k>(columns)[from]; });
     }
 
-    // n slots of that (an array of this type, host memory) from slot from into slots from to
+    // n slots of that (an array of this type, host memory) from slot from into slots from to;
+    //  unified memory on the host too, after the device's work on both
     void copy_slots_from_(std::size_t const to, SoAChunkedParticles const& that,
                           std::size_t const from, std::size_t const n)
-        requires(alloc_mode == damn::AllocatorMode::CPU)
+        requires(alloc_mode == damn::AllocatorMode::CPU
+                 or alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
         if (n == 0)
             return;

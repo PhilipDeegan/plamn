@@ -4,6 +4,7 @@
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
 #include "plamn/core/data/field/field_tiles.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp" // IWYU pragma: keep (GPU builds)
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -401,19 +402,19 @@ public:
             throw std::runtime_error("fail");
     }
 
-#if DAMN_HAVE_MKN_GPU_HW
-    // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
-    //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
-    //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
-    static std::size_t warp_cell_min_ppc()
+    // the lanes of a warp over chunk c's particles (any order), each with its chunk's cell (cell c
+    //  of shell), global atomics
+    static void chunk_cell_(auto const& cols, chunk_offset_t const* const starts,
+                            chunk_offset_t const* const sizes, auto const& shell,
+                            std::size_t const c, std::uint32_t const lane, auto rho, auto F,
+                            auto const& layout, double const coef) DAMN_ALL
     {
-        static auto const min
-            = mkn::kul::env::get_as("PLAMN_GPU_WARP_CELL_MIN_PPC", std::size_t{16});
-        return min;
+        auto const cell = Chunks<dim>::cell(shell, c);
+        for (std::size_t j = starts[c] + lane; j < starts[c] + sizes[c]; j += 32)
+            Interpolator_t{}.particleToMesh(cols.particle(j, cell), rho, F, layout, coef);
     }
 
-    // SoAChunked on the device, any order: a warp per chunk, each particle with its chunk's cell,
-    //  global atomics
+    // SoAChunked on the device, any order: a warp per chunk (chunk_cell_)
     template<typename Particles>
     void chunk_deposit_([[maybe_unused]] Particles const& particles,
                         [[maybe_unused]] auto const& layout, [[maybe_unused]] auto& rhoP,
@@ -432,33 +433,116 @@ public:
             auto flux_v             = untiled_view(flux);
             damn::kernel::launch(stream..., cells * 32, [=] DAMN_ALL() {
                 auto const i = damn::kernel::idx();
-                auto const c = i / 32;
-                if (c >= cells)
-                    return;
-                auto const cell = Chunks<dim>::cell(shell, c);
-                auto rho        = rho_v;
-                auto F          = flux_v;
-                for (std::size_t j = starts[c] + i % 32; j < starts[c] + sizes[c]; j += 32)
-                    Interpolator_t{}.particleToMesh(cols.particle(j, cell), rho, F, layout, coef);
+                if (i / 32 < cells)
+                    chunk_cell_(cols, starts, sizes, shell, i / 32,
+                                static_cast<std::uint32_t>(i % 32), rho_v, flux_v, layout, coef);
             });
         });
     }
 
-    // sorted SoAChunked, interp 1: a warp per cell of the chunks' shell, whose particles all
-    //  deposit on the cell's 2^dim nodes. Each lane sums its share of them in registers (4 fields
+#if DAMN_HAVE_MKN_GPU_HW
+    // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
+    //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
+    //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
+    static std::size_t warp_cell_min_ppc()
+    {
+        static auto const min
+            = mkn::kul::env::get_as("PLAMN_GPU_WARP_CELL_MIN_PPC", std::size_t{16});
+        return min;
+    }
+
+    // interp 1: chunk c's particles, which all deposit on cell c's 2^dim nodes, by the 32 lanes
+    //  of a warp (every lane: shuffles). Each lane sums its share of them in registers (4 fields
     //  x 2^dim values), the warp reduce-scatters those (lane L ends with value L's total): one
     //  global atomic per field and node a cell, not a particle. Why and how:
     //  doc/core/numerics/interpolator/interpolating.md
+    static void warp_cell_(auto const& cols, chunk_offset_t const* const starts,
+                           chunk_offset_t const* const sizes, auto const& shell,
+                           std::size_t const c, std::uint32_t const lane, auto const& rho_v,
+                           auto const& flux_v, auto const& origin, double const coef)
+        requires(interpOrder == 1)
+    DAMN_DEV
+    {
+        std::uint32_t constexpr static n_nodes  = 1u << dim;
+        std::uint32_t constexpr static n_values = 4 * n_nodes; // <= 32: one value a lane
+        static_assert(n_values <= 32);
+        auto const fshape = rho_v.shape();
+#if MKN_GPU_ROCM
+        // wave64: the cell is one 32 lane half of the wavefront (the xor offsets stay in it),
+        //  the other half may be another cell or have returned
+        auto const mask = 0xffffffffull << (__lane_id() & 32);
+#else
+        std::uint32_t constexpr mask = 0xffffffff;
+#endif
+
+        damn::core::Box<int, dim> nodes; // the cell's: [cell, cell + 1]
+        {
+            auto r = c;
+            for (std::size_t d = dim; d-- > 0;)
+            {
+                auto const extent = static_cast<std::size_t>(shell.upper[d] - shell.lower[d] + 1);
+                nodes.lower[d]    = shell.lower[d] + static_cast<int>(r % extent);
+                nodes.upper[d]    = nodes.lower[d] + 1;
+                r /= extent;
+            }
+        }
+
+        // value v: node v / 4 (bit d - 1 - k its offset in direction k), field v % 4; compile
+        //  time indices only (a run time index would put v in local memory)
+        double v[32] = {};
+        for (std::uint32_t j = lane; j < sizes[c]; j += 32)
+        {
+            auto const p  = cols.particle(starts[c] + j, nodes.lower); // its chunk's cell
+            auto const pw = p.weight();
+            Interpolator_t st;
+            st.p2m_setup(p, nodes); // starts 0: the cell's nodes
+            auto const& pv = p.v();
+            mkn::kul::for_N<n_nodes>([&](auto in) {
+                std::uint32_t constexpr n = in();
+                double s                  = pw;
+                mkn::kul::for_N<dim>([&](auto id) {
+                    s *= st.stencil().template weight<QtyCentering::primal>(
+                        id())[(n >> (dim - 1 - id())) & 1];
+                });
+                v[n * 4 + 0] += s;
+                v[n * 4 + 1] += s * pv[0];
+                v[n * 4 + 2] += s * pv[1];
+                v[n * 4 + 3] += s * pv[2];
+            });
+        }
+
+        // halving: after the step of h a lane holds h values, those whose index has the lane's
+        //  bit h, in the end value lane
+        mkn::kul::for_N<5>([&](auto is) {
+            std::uint32_t constexpr h = 32u >> (is() + 1);
+            bool const upper          = lane & h;
+#pragma unroll
+            for (std::uint32_t k = 0; k < h; ++k)
+            {
+                double const send = upper ? v[k] : v[k + h];
+                double const keep = upper ? v[k + h] : v[k];
+                v[k]              = keep + __shfl_xor_sync(mask, send, h);
+            }
+        });
+        if (lane >= n_values or v[0] == 0)
+            return;
+        auto const n   = lane / 4;
+        std::size_t at = 0;
+        for (std::size_t d = 0; d < dim; ++d)
+            at = at * fshape[d]
+                 + static_cast<std::size_t>(
+                     nodes.lower[d] + static_cast<int>((n >> (dim - 1 - d)) & 1) - origin[d]);
+        double* const dst[4] = {rho_v.data(), flux_v[0].data(), flux_v[1].data(), flux_v[2].data()};
+        atomicAdd(dst[lane % 4] + at, v[0] * coef);
+    }
+
+    // sorted SoAChunked, interp 1: a warp per cell of the chunks' shell (warp_cell_)
     template<typename Particles>
     void warp_cell_deposit(Particles const& particles, auto const& layout, auto& rhoP, auto& flux,
                            double const coef, auto&... stream)
         requires(interpOrder == 1)
     {
-        using Layout_t                          = std::decay_t<decltype(layout)>;
-        std::uint32_t constexpr static n_nodes  = 1u << dim;
-        std::uint32_t constexpr static n_values = 4 * n_nodes; // <= 32: one value a lane
-        static_assert(n_values <= 32);
-
+        using Layout_t = std::decay_t<decltype(layout)>;
         // read only: the columns' views take non const pointers
         auto const cols = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
         auto const* const starts = particles.starts_data();
@@ -468,7 +552,6 @@ public:
         auto flux_v              = untiled_view(flux);
         auto const origin
             = damn::core::grow(layout.cells, Layout_t::options.field_ghost_width).lower;
-        auto const fshape         = rho_v.shape();
         std::size_t const n_cells = shell.size();
 
         damn::kernel::launch(stream..., n_cells * 32, [=] __device__() {
@@ -476,78 +559,117 @@ public:
             auto const c = i / 32;
             if (c >= n_cells or sizes[c] == 0) // the whole warp: n_cells * 32 threads
                 return;
-            auto const lane = static_cast<std::uint32_t>(i % 32);
-#if MKN_GPU_ROCM
-            // wave64: the cell is one 32 lane half of the wavefront (the xor offsets stay in it),
-            //  the other half may be another cell or have returned
-            auto const mask = 0xffffffffull << (__lane_id() & 32);
-#else
-            std::uint32_t constexpr mask = 0xffffffff;
-#endif
-
-            damn::core::Box<int, dim> nodes; // the cell's: [cell, cell + 1]
-            {
-                auto r = c;
-                for (std::size_t d = dim; d-- > 0;)
-                {
-                    auto const extent
-                        = static_cast<std::size_t>(shell.upper[d] - shell.lower[d] + 1);
-                    nodes.lower[d] = shell.lower[d] + static_cast<int>(r % extent);
-                    nodes.upper[d] = nodes.lower[d] + 1;
-                    r /= extent;
-                }
-            }
-
-            // value v: node v / 4 (bit d - 1 - k its offset in direction k), field v % 4; compile
-            //  time indices only (a run time index would put v in local memory)
-            double v[32] = {};
-            for (std::uint32_t j = lane; j < sizes[c]; j += 32)
-            {
-                auto const p  = cols.particle(starts[c] + j, nodes.lower); // its chunk's cell
-                auto const pw = p.weight();
-                Interpolator_t st;
-                st.p2m_setup(p, nodes); // starts 0: the cell's nodes
-                auto const& pv = p.v();
-                mkn::kul::for_N<n_nodes>([&](auto in) {
-                    std::uint32_t constexpr n = in();
-                    double s                  = pw;
-                    mkn::kul::for_N<dim>([&](auto id) {
-                        s *= st.stencil().template weight<QtyCentering::primal>(
-                            id())[(n >> (dim - 1 - id())) & 1];
-                    });
-                    v[n * 4 + 0] += s;
-                    v[n * 4 + 1] += s * pv[0];
-                    v[n * 4 + 2] += s * pv[1];
-                    v[n * 4 + 3] += s * pv[2];
-                });
-            }
-
-            // halving: after the step of h a lane holds h values, those whose index has the lane's
-            //  bit h, in the end value lane
-            mkn::kul::for_N<5>([&](auto is) {
-                std::uint32_t constexpr h = 32u >> (is() + 1);
-                bool const upper          = lane & h;
-#pragma unroll
-                for (std::uint32_t k = 0; k < h; ++k)
-                {
-                    double const send = upper ? v[k] : v[k + h];
-                    double const keep = upper ? v[k + h] : v[k];
-                    v[k]              = keep + __shfl_xor_sync(mask, send, h);
-                }
-            });
-            if (lane >= n_values or v[0] == 0)
-                return;
-            auto const n   = lane / 4;
-            std::size_t at = 0;
-            for (std::size_t d = 0; d < dim; ++d)
-                at = at * fshape[d]
-                     + static_cast<std::size_t>(
-                         nodes.lower[d] + static_cast<int>((n >> (dim - 1 - d)) & 1) - origin[d]);
-            double* const dst[4]
-                = {rho_v.data(), flux_v[0].data(), flux_v[1].data(), flux_v[2].data()};
-            atomicAdd(dst[lane % 4] + at, v[0] * coef);
+            warp_cell_(cols, starts, sizes, shell, c, static_cast<std::uint32_t>(i % 32), rho_v,
+                       flux_v, origin, coef);
         });
     }
+
+    // SoAChunked arrays of many patches (each its untiled fields and layout) deposited in one
+    //  launch, a warp per cell, as particleToMesh deposits one: a dense array's cells at interp 1
+    //  by warp_cell_, the others' a particle an atomic (chunk_cell_). Per patch population its
+    //  fields (target), then its arrays, then run. Kept by its caller between deposits: the tables
+    //  in unified memory, no allocation once grown
+    template<typename Rho_t, typename Flux_t, typename Layout_t>
+    class ArraysDeposit
+    {
+        using Rho_v    = decltype(untiled_view(std::declval<Rho_t&>()));
+        using Flux_v   = decltype(untiled_view(std::declval<Flux_t&>()));
+        using Origin_t = decltype(damn::core::grow(std::declval<Layout_t const&>().cells,
+                                                   Layout_t::options.field_ghost_width)
+                                      .lower);
+        template<typename T>
+        using vec_t = damn::core::gpu::Vec_t<T>;
+
+        struct Target
+        {
+            Rho_v rho;
+            Flux_v flux;
+            Layout_t layout;
+            Origin_t origin; // the fields' first node (ghosts included)
+            double coef;
+        };
+        struct Array
+        {
+            chunked::DeviceColumns<dim> cols;
+            chunk_offset_t const* starts;
+            chunk_offset_t const* sizes;
+            damn::core::Box<int, dim> shell;
+            std::uint32_t target;
+            bool dense; // warp_cell_ (interp 1)
+            std::size_t first_cell;
+        };
+
+    public:
+        void clear()
+        {
+            targets_.clear();
+            arrays_.clear();
+            cells_ = 0;
+        }
+        // the fields the arrays added next deposit into
+        void target(Rho_t& rhoP, Flux_t& flux, Layout_t const& layout, double const coef = 1.)
+        {
+            targets_.push_back(Target{
+                untiled_view(rhoP), untiled_view(flux), layout,
+                damn::core::grow(layout.cells, Layout_t::options.field_ghost_width).lower, coef});
+        }
+        // a sorted array (laid out if not: its slots' cells are its chunks')
+        void add(auto& particles)
+        {
+            if (particles.size() == 0)
+                return;
+            if (!particles.sorted())
+                particles.sort();
+            auto const shell = particles.shell();
+            arrays_.push_back(Array{
+                chunked::DeviceColumns<dim>::of(particles), particles.starts_data(),
+                particles.sizes_data(), shell, static_cast<std::uint32_t>(targets_.size() - 1),
+                interpOrder == 1 and particles.size() >= warp_cell_min_ppc() * shell.size(),
+                cells_});
+            cells_ += shell.size();
+        }
+        void operator()(auto&... stream) const
+        {
+            if (cells_ == 0)
+                return;
+            auto const* const A     = arrays_.data();
+            auto const* const T     = targets_.data();
+            std::size_t const n     = arrays_.size();
+            std::size_t const cells = cells_;
+            damn::kernel::launch(stream..., cells * 32, [=] __device__() {
+                auto const i = damn::kernel::idx();
+                auto const g = i / 32;
+                if (g >= cells) // the whole warp
+                    return;
+                std::size_t lo = 0, hi = n; // the last array starting at or before g
+                while (hi - lo > 1)
+                    if (auto const mid = (lo + hi) / 2; A[mid].first_cell <= g)
+                        lo = mid;
+                    else
+                        hi = mid;
+                auto const& a = A[lo];
+                auto const c  = g - a.first_cell;
+                if (a.sizes[c] == 0) // the whole warp
+                    return;
+                auto const& t   = T[a.target];
+                auto const lane = static_cast<std::uint32_t>(i % 32);
+                if constexpr (interpOrder == 1)
+                    if (a.dense)
+                    {
+                        warp_cell_(a.cols, a.starts, a.sizes, a.shell, c, lane, t.rho, t.flux,
+                                   t.origin, t.coef);
+                        return;
+                    }
+                chunk_cell_(a.cols, a.starts, a.sizes, a.shell, c, lane, t.rho, t.flux, t.layout,
+                            t.coef);
+            });
+        }
+
+    private:
+        vec_t<Target> targets_;
+        vec_t<Array> arrays_;
+        std::size_t cells_ = 0;
+    };
 #endif
 
     // AoSPCTS GPU deposit, launched with gpu::TileCellLauncher: block = (tile, cell), the block's
