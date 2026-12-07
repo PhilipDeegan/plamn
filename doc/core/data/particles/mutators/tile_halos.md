@@ -17,6 +17,10 @@ owning tile through the outboxes.
 
 ## A crosser through a step
 
+On the host. On the device the sync sends each crosser straight to the tile owning its cell, a
+launch over the level's tiles, and no halo is used
+([particles_synchronised_mover.md](../../../numerics/particles_synchronised_mover/particles_synchronised_mover.md)).
+
 ![A crosser from tile A into tile B's cell through a step](img/tile_halo_step.svg)
 
 1. **Push and sync** (`MultiBorisBackend<SoAChunkedWinTS>::sync_level`): each tile's resettle

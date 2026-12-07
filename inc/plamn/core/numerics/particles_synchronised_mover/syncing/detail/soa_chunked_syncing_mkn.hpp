@@ -99,10 +99,81 @@ namespace detail
     }
 #endif
 
-    // each dirty chunk's holes (weight 0) in [start, start + kept) filled from its particles past
-    //  start + kept (kept: its particles), its size kept. On the device a warp a chunk: windows of
-    //  32 slots, a ballot of the head's holes and one of the tail's particles, the i-th hole taking
-    //  the i-th particle, a window read again only once used up
+#if DAMN_HAVE_MKN_GPU_HW
+    // chunk c's holes (weight 0) in [start, start + kept) filled from its particles past
+    //  start + kept (kept: its particles), its size kept; the lanes of a warp: windows of 32 slots,
+    //  a ballot of the head's holes and one of the tail's particles, the i-th hole taking the i-th
+    //  particle, a window read again only once used up
+    template<typename Columns>
+    void compact_chunk_(Columns const& s, chunk_offset_t const* const starts,
+                        chunk_offset_t* const sizes, std::size_t const c,
+                        std::uint32_t const lane) DAMN_DEV
+    {
+        std::size_t const b = starts[c], e = b + sizes[c];
+        std::size_t kept = 0;
+        for (std::size_t j = b; j < e; j += 32)
+            kept += __popc(ballot32(j + lane < e and s.weight[j + lane] != 0));
+        std::size_t const m = b + kept; // [b, m) the particles' after
+        std::size_t hp = b, tp = m;
+        auto holes  = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+        auto movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+        while (hp < m)
+        {
+            if (holes == 0)
+            {
+                hp += 32;
+                holes = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
+                continue;
+            }
+            if (movers == 0)
+            {
+                tp += 32;
+                movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
+                continue;
+            }
+            auto const n = static_cast<std::uint32_t>(
+                __popc(holes) < __popc(movers) ? __popc(holes) : __popc(movers));
+            if ((holes >> lane) & 1u)
+                if (auto const r = static_cast<std::uint32_t>(__popc(holes & ((1u << lane) - 1u)));
+                    r < n)
+                {
+                    auto const from = tp + (__ffs(drop_lowest(movers, r)) - 1);
+                    s.assign(hp + lane, s, from);
+                    s.filler(from);
+                }
+            holes  = drop_lowest(holes, n);
+            movers = drop_lowest(movers, n);
+        }
+        if (lane == 0)
+            sizes[c] = static_cast<chunk_offset_t>(kept);
+    }
+#endif
+
+    // compact_chunk_ by one thread (mkn.gpu's CPU backend)
+    template<typename Columns>
+    void compact_chunk_serial_(Columns const& s, chunk_offset_t const* const starts,
+                               chunk_offset_t* const sizes, std::size_t const c) DAMN_ALL
+    {
+        std::size_t j = starts[c], e = starts[c] + sizes[c];
+        while (j < e)
+        {
+            if (s.weight[j] != 0)
+            {
+                ++j;
+                continue;
+            }
+            while (e > j and s.weight[e - 1] == 0)
+                --e;
+            if (e > j)
+            {
+                s.assign(j, s, e - 1);
+                s.filler(--e);
+            }
+        }
+        sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
+    }
+
+    // each dirty chunk compacted (compact_chunk_): on the device a warp a chunk
     template<typename Columns>
     void compact_dirty_chunks(Columns const& s, chunk_offset_t const* const starts,
                               chunk_offset_t* const sizes, chunk_offset_t const* const dirty,
@@ -115,76 +186,20 @@ namespace detail
         // a block per dirty word (32 chunks), 8 warps a block, each 4 of its chunks
         std::uint32_t constexpr static threads = 256, warps = threads / 32;
         Launcher{(nc + 31) / 32, threads}([=] DAMN_ALL() {
-            auto const t    = Launcher::thread_idx();
-            auto const lane = t % 32;
+            auto const t = Launcher::thread_idx();
             for (std::uint32_t k = t / 32; k < 32; k += warps)
             {
                 auto const c = static_cast<std::size_t>(Launcher::block_idx()) * 32 + k;
-                if (c >= nc or !is_dirty(c))
-                    continue; // warp uniform
-                std::size_t const b = starts[c], e = b + sizes[c];
-                std::size_t kept = 0;
-                for (std::size_t j = b; j < e; j += 32)
-                    kept += __popc(ballot32(j + lane < e and s.weight[j + lane] != 0));
-                std::size_t const m = b + kept; // [b, m) the particles' after
-                std::size_t hp = b, tp = m;
-                auto holes  = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
-                auto movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
-                while (hp < m)
-                {
-                    if (holes == 0)
-                    {
-                        hp += 32;
-                        holes = ballot32(hp + lane < m and s.weight[hp + lane] == 0);
-                        continue;
-                    }
-                    if (movers == 0)
-                    {
-                        tp += 32;
-                        movers = ballot32(tp + lane < e and s.weight[tp + lane] != 0);
-                        continue;
-                    }
-                    auto const n = static_cast<std::uint32_t>(
-                        __popc(holes) < __popc(movers) ? __popc(holes) : __popc(movers));
-                    if ((holes >> lane) & 1u)
-                        if (auto const r
-                            = static_cast<std::uint32_t>(__popc(holes & ((1u << lane) - 1u)));
-                            r < n)
-                        {
-                            auto const from = tp + (__ffs(drop_lowest(movers, r)) - 1);
-                            s.assign(hp + lane, s, from);
-                            s.filler(from);
-                        }
-                    holes  = drop_lowest(holes, n);
-                    movers = drop_lowest(movers, n);
-                }
-                if (lane == 0)
-                    sizes[c] = static_cast<chunk_offset_t>(kept);
+                if (c < nc and is_dirty(c)) // warp uniform
+                    compact_chunk_(s, starts, sizes, c, t % 32);
             }
         });
 #else // mkn.gpu's CPU backend: a chunk at a time
         using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         Launcher{nc}([=] DAMN_ALL() {
             auto const c = damn::kernel::idx();
-            if (c >= nc or !is_dirty(c))
-                return;
-            std::size_t j = starts[c], e = starts[c] + sizes[c];
-            while (j < e)
-            {
-                if (s.weight[j] != 0)
-                {
-                    ++j;
-                    continue;
-                }
-                while (e > j and s.weight[e - 1] == 0)
-                    --e;
-                if (e > j)
-                {
-                    s.assign(j, s, e - 1);
-                    s.filler(--e);
-                }
-            }
-            sizes[c] = static_cast<chunk_offset_t>(e - starts[c]);
+            if (c < nc and is_dirty(c))
+                compact_chunk_serial_(s, starts, sizes, c);
         });
 #endif
     }

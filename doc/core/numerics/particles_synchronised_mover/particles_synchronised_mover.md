@@ -93,12 +93,19 @@ would come back as a duplicate.
   go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
   other layouts; [tile_halos.md](../../data/particles/mutators/tile_halos.md)).
 - **SoAChunkedWinTS, device** (unified memory, `mkn_xyz::ParallelParticlesSynchronisedMover`):
-  per patch on its stream. Each tile's chunks are pushed as SoAChunked's on the device, a key per
-  slot; the sync is the host's (`sync_patch`, the keys made its crossers by
-  `chunked::crossers_from_keys`), the patch's tiles in turn; the deposit is the device's, each
-  tile's array where its particles are; then the settle on the host (`settle_patch`). The host
-  steps, and the push's launch per tile, are `DAMN_SUBOPTIMAL`: logged once, thrown in a release
-  build (damn's `doc/core/suboptimal.md`).
+  each tile's chunks pushed as SoAChunked's on the device, a launch per patch for each tile set, a
+  key per slot. The sync is the level's at once, after every patch's push (the streams meet at a
+  barrier, one runs it, the others wait at the next): `detail::LevelSyncOnDevice`
+  (`syncing/detail/soa_chunked_wints_syncing_mkn.hpp`), each step a launch over every tile array
+  of the level, an array found from a block's index in the table of their ranges. Each particle
+  that changed cell goes straight to the tile array owning its new cell (the domain's, the level
+  ghosts', the patch ghosts'; `tile_of` on the device), or is dropped: no halo on the device, the
+  halo is the host's way of keeping a thread to its own array. The movers are counted, staged with
+  their destination and rank in its chunk, their chunks compacted, room reserved in each chunk's
+  region (an array without room laid out again), then placed. The deposit is the device's, each
+  tile's array; then the settle on the host (`settle_patch`). The steps still slower than they
+  need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
+  `doc/core/suboptimal.md`).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic

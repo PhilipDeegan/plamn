@@ -10,6 +10,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_wints_syncing_mkn.hpp"
 #include "plamn/core/utilities/grouped_weights.hpp"
 
 #include "damn/core/exec/work_graph.hpp"
@@ -27,6 +28,7 @@
 #include <memory>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 namespace plamn::core
@@ -174,7 +176,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // REF on the device: each tile's slots keyed (chunked::stayed, or its new cell's) for the
-    //  sync (sync_patch)
+    //  sync (sync_level_on_device)
     static void move_tiles_on_device_([[maybe_unused]] auto& in,
                                       [[maybe_unused]] auto const& boxings,
                                       [[maybe_unused]] auto const i)
@@ -265,31 +267,26 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
         }
     }
 
-    // sync_level of one patch on the host, its tiles one after another: after a device push
-    //  (its keys made the host's crossers first)
-    template<MoveSpec spec>
-    static void sync_patch(auto& view, auto const& boxing)
+    // the level's sync after a device push of every patch (LevelSyncOnDevice): each particle
+    //  that changed cell straight into the tile owning its new cell, a launch per step over every
+    //  tile array of the level
+    template<MoveSpec /*spec*/>
+    static void sync_level_on_device(auto& accessor, auto const& boxings)
     {
-        DAMN_SUBOPTIMAL("SoAChunkedWinTS device sync: on the host, a patch's tiles in turn");
-        PostMoveSyncCells const cells{boxing};
-        auto& s = scratch_();
-        for (auto& pop : std::get<0>(view.args))
+        static_assert(!Super::cpu, "unified memory: host arrays sync with sync_level");
+        using TileSet_t = std::remove_cvref_t<
+            decltype(std::get<0>(accessor[0].args).begin()->domainParticles())>;
+        static thread_local detail::LevelSyncOnDevice<TileSet_t> sync;
+        sync.clear();
+        for (std::size_t i = 0; i < accessor.size(); ++i)
         {
-            auto const tiles = pop.domainParticles()().size();
-            for (auto* v : {&s.out_domain, &s.out_ghost})
-                v->resize(tiles);
-            for (std::size_t t = 0; t < tiles; ++t)
-            {
-                chunked::crossers_from_keys(pop.domainParticles()()[t]());
-                chunked::crossers_from_keys(pop.levelGhostParticles()()[t](),
-                                            /*drop_leavers=*/true);
-                leave_tile_(pop, cells, t, s.out_domain[t], s.out_ghost[t]);
-            }
-            std::span const od{s.out_domain.data(), tiles}, og{s.out_ghost.data(), tiles};
-            for (std::size_t t = 0; t < tiles; ++t)
-                enter_tile_(pop, cells, t, od, og, s.in_domain, s.in_ghost);
-            leave_patch_(pop, cells, od, og, s.in_domain);
+            auto view          = accessor[i];
+            auto const& boxing = boxings.at(view.patchID());
+            for (auto& pop : std::get<0>(view.args))
+                sync.add(pop.domainParticles(), pop.levelGhostParticles(),
+                         pop.patchGhostParticles(), boxing);
         }
+        sync();
     }
 
     // settle_level of one patch on the host, its tiles one pass at a time
@@ -427,18 +424,6 @@ private:
     static auto outboxes_(auto& outs, std::vector<std::size_t> const& first, std::size_t const p)
     {
         return std::span{outs.data() + first[p], first[p + 1] - first[p]};
-    }
-
-    // sync_patch's (the thread's): per tile its leavers, the arrivals of one tile at a time
-    struct Scratch
-    {
-        std::vector<std::vector<Particle_t>> out_domain, out_ghost;
-        std::vector<Particle_t> in_domain, in_ghost;
-    };
-    static Scratch& scratch_()
-    {
-        static thread_local Scratch scratch;
-        return scratch;
     }
 
     // what a push keeps between steps (the thread's): the graph rebuilt without allocating once

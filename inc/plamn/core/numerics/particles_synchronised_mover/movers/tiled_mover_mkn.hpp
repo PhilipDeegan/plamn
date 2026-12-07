@@ -55,8 +55,8 @@ class ParallelParticlesSynchronisedMover
 public:
     using Boxing_t = Super::Boxing_t;
 
-    // tiles of particles over untiled fields (SoAChunkedWinTS): its backend syncs a patch's tiles
-    //  (sync_patch) and settles them after the deposit (settle_patch)
+    // tiles of particles over untiled fields (SoAChunkedWinTS): its backend syncs the level's
+    //  tiles at once (sync_level_on_device) and settles them after the deposit (settle_patch)
     static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
 
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
@@ -211,17 +211,26 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     reset_moments_(accessor, in);
     in.move(boxings);
 
-    if constexpr (spec.sync)
+    if constexpr (spec.sync and windows)
+    { // the level's at once, after every patch's push (MultiBoris' sync step waits on its stream)
+        auto const sync_level = [&]() {
+            MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
+                accessor, boxings);
+        };
+        if constexpr (synchronous)
+            sync_level();
+        else
+        { // every patch at the barrier, one runs it, the others wait at the next
+            in.streamer.barrier();
+            in.streamer.host_group_idx(accessor.size(), 0,
+                                       [=](auto const /*i*/) mutable { sync_level(); });
+            in.streamer.barrier();
+        }
+    }
+    else if constexpr (spec.sync)
     {
         auto post_move_sync = [&](auto const i) mutable {
-            if constexpr (windows)
-            {
-                auto view = accessor[i];
-                MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_patch<spec>(
-                    view, boxings.at(view.patchID()));
-            }
-            else
-                Super::template post_move_sync<spec>(accessor, boxings, i);
+            Super::template post_move_sync<spec>(accessor, boxings, i);
         };
 
         if constexpr (synchronous)
