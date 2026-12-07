@@ -6,7 +6,7 @@
 # a case is timed only if it deposited what the first did: its four moment sums against the first
 #  case's, within PLAMN_ATOL (the same particles, the sums in another order: ~6e-14 seen in 3D);
 #  the max difference printed, a mismatch fails the run
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/../../.."
 bin=bin/bench_deposit_level/plamn
 cores=${PLAMN_CORES:-0-7}
@@ -21,6 +21,8 @@ awk -v atol="$atol" '
   function abs(x) { return x < 0 ? -x : x }
   / sums / {
     n = split(substr($0, index($0, " sums ") + 6), s, " ")
+    for (i = 1; i <= n; ++i) # awk reads nan / inf as 0
+      if (s[i] !~ /^[-+]?[0-9]/) { bad = 1; printf "NONFINITE %s %s: sum %d %s\n", $1, $2, i, s[i] }
     if (!seen++) { for (i = 1; i <= n; ++i) ref[i] = s[i]; first = $1 " " $2; next }
     for (i = 1; i <= n; ++i) {
       d = abs(s[i] - ref[i])
