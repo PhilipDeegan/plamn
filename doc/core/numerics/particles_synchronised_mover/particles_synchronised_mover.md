@@ -102,9 +102,11 @@ would come back as a duplicate.
   ghosts', the patch ghosts'; `tile_of` on the device), or is dropped: no halo on the device, the
   halo is the host's way of keeping a thread to its own array. The movers are counted, staged with
   their destination and rank in its chunk, their chunks compacted, room reserved in each chunk's
-  region (an array without room laid out again), then placed. The deposit is the device's, each
-  tile's array; then the settle on the host (`settle_patch`). The steps still slower than they
-  need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
+  region (an array without room laid out again), then placed. The deposit is the level's too,
+  one launch over every tile array's cells, a warp a cell, each array into its patch's fields
+  (`Interpolating::ArraysDeposit`: a dense array's cells reduce-scattered at interp 1, the
+  others' a particle an atomic); then the settle on the host (`settle_patch`). The steps still
+  slower than they need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
   `doc/core/suboptimal.md`).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push

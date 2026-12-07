@@ -211,21 +211,25 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     reset_moments_(accessor, in);
     in.move(boxings);
 
-    if constexpr (spec.sync and windows)
-    { // the level's at once, after every patch's push (MultiBoris' sync step waits on its stream)
-        auto const sync_level = [&]() {
-            MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
-                accessor, boxings);
-        };
+    // a step over the level at once, after every patch's steps before it: every patch at a
+    //  barrier, one runs it, the others wait at the next
+    auto const level_step = [&](auto const fn) {
         if constexpr (synchronous)
-            sync_level();
+            fn();
         else
-        { // every patch at the barrier, one runs it, the others wait at the next
+        {
             in.streamer.barrier();
-            in.streamer.host_group_idx(accessor.size(), 0,
-                                       [=](auto const /*i*/) mutable { sync_level(); });
+            in.streamer.host_group_idx(accessor.size(), 0, [=](auto const /*i*/) mutable { fn(); });
             in.streamer.barrier();
         }
+    };
+
+    if constexpr (spec.sync and windows)
+    { // after every patch's push (MultiBoris' sync step waits on its stream)
+        level_step([&]() {
+            MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
+                accessor, boxings);
+        });
     }
     else if constexpr (spec.sync)
     {
@@ -309,6 +313,41 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         else
             in.streamer.host(std::move(deposit));
     }
+    else if constexpr (windows)
+    { // the level's tile arrays (domain, patch ghosts) in one launch, a warp per cell, each
+      //  array into its patch's fields
+        level_step([&]() {
+            using View_t = decltype(accessor[0]);
+            using Pop_t
+                = std::remove_cvref_t<decltype(*std::get<0>(std::declval<View_t&>().args).begin())>;
+            using Deposit_t = Interpolating_t::template ArraysDeposit<
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().particleDensity())>,
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().flux())>,
+                std::remove_cvref_t<decltype(boxings.at(accessor[0].patchID()).layout)>>;
+            static thread_local Deposit_t deposit;
+            deposit.clear();
+            for (std::size_t i = 0; i < accessor.size(); ++i)
+            {
+                auto view          = accessor[i];
+                auto const& layout = boxings.at(view.patchID()).layout;
+                for (auto& pop : std::get<0>(view.args))
+                {
+                    deposit.target(pop.particleDensity(), pop.flux(), layout);
+                    for (auto& tile : pop.domainParticles()())
+                        deposit.add(tile());
+                    for (auto& tile : pop.patchGhostParticles()())
+                        deposit.add(tile());
+                }
+            }
+            deposit();
+            mkn::gpu::sync(); // the settle reads the halos on the host
+            for (std::size_t i = 0; i < accessor.size(); ++i)
+            {
+                auto view = accessor[i];
+                MultiBoris<Accessor_t, Interpolator_t>::Backend::settle_patch(view);
+            }
+        });
+    }
     else
     {
         auto deposit = [&](auto const i) mutable {
@@ -321,23 +360,10 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                 Interpolating_t interp;
                 for (auto& pop : ions)
                 {
-                    auto const deposit_all = [&](auto& particles) {
-                        if constexpr (windows) // each tile's array, its halo too: where they are
-                            for (auto& tile : particles())
-                                interp.particleToMesh(tile(), boxing_i.layout,
-                                                      pop.particleDensity(), pop.flux(), 1.,
-                                                      stream);
-                        else
-                            interp.particleToMesh(particles, boxing_i.layout, pop.particleDensity(),
-                                                  pop.flux(), 1., stream);
-                    };
-                    deposit_all(pop.domainParticles());
-                    deposit_all(pop.patchGhostParticles());
-                }
-                if constexpr (windows)
-                { // the deposits done (they read the halos): each tile's halo to its owners
-                    stream.sync();
-                    MultiBoris<Accessor_t, Interpolator_t>::Backend::settle_patch(view);
+                    interp.particleToMesh(pop.domainParticles(), boxing_i.layout,
+                                          pop.particleDensity(), pop.flux(), 1., stream);
+                    interp.particleToMesh(pop.patchGhostParticles(), boxing_i.layout,
+                                          pop.particleDensity(), pop.flux(), 1., stream);
                 }
             }
             else
