@@ -25,15 +25,20 @@
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
+#include "mkn/kul/env.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <future>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -224,6 +229,48 @@ namespace detail
     }
 } // namespace detail
 
+
+namespace detail
+{
+    // the particles the push left in other tiles' cells (SoAChunkedWinTS's rings, deposited where
+    //  they are) to the tiles owning them, on the push's accessor (its graph). With graph threads:
+    //  on a thread of its own over k of the rank's T threads (it and graph threads 1 .. k - 1;
+    //  PLAMN_SETTLE_THREADS, default T - 1), the calling thread kept to the others (rest: itself
+    //  and threads k + 1 ..) while the moments' borders sum, the settle's future to wait on. One
+    //  thread a rank, or PLAMN_SETTLE_THREADS=0: now, no future
+    template<auto opts>
+    std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& rest)
+    {
+        using Patch_t     = HybridModel<opts>::Patch_t;
+        using LevelData_t = HybridModel<opts>::LevelData_t;
+        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+        using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+        if constexpr (!Mover_t::settles)
+            return {};
+        else
+        {
+            Accessor_t accessor{level.data()};
+            auto run            = Mover_t{accessor}.settler(); // the push's graph: this thread's
+            std::size_t const T = damn::core::GraphWorkers::INSTANCE().all();
+            static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
+                "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
+            if (T == 1 or wanted == 0)
+            {
+                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+                run();
+                return {};
+            }
+            std::size_t const k = std::clamp<std::size_t>(wanted, 1, T - 1);
+            rest.emplace(damn::core::WorkerRange{k + 1, T - 1 - k});
+            return std::async(std::launch::async, [run, k]() mutable {
+                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+                damn::core::WorkersScope const scope{{1, k - 1}};
+                run();
+            });
+        }
+    }
+} // namespace detail
+
 template<auto opts>
 void move_ions(HybridModel<opts>& model, auto& level, double const t, double const dt,
                core::UpdaterMode const mode)
@@ -257,6 +304,8 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             move(accessor, boxings);
         }
     }
+    std::future<void> settled;                    // the settle on its own thread, if it is
+    std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
     if (mode != core::UpdaterMode::domain_only)
     {
         // every particle deposited once, by the patch owning its cell (the domain_only
@@ -269,23 +318,24 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
             detail::deposit_domains<opts>(level);
         }
-        if constexpr (!Patch_t::per_patch_mover)
-        { // the particles the push left in other tiles' cells (SoAChunkedWinTS's rings, deposited
-          //  where they are) to the tiles owning them, on the push's accessor (its graph)
-            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
-            using LevelData_t = HybridModel<opts>::LevelData_t;
-            simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg> accessor{level.data()};
-            core::ParticlesSynchronisedMover<Patch_t::mover_spec, decltype(accessor)>{accessor}
-                .settle();
-        }
     }
-
-    // then the border sums: every patch's copy of a node the same
     {
         DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
         deposit_level_ghosts<opts>(level, t + dt);
     }
+    // the deposits done (they read the rings), the settle beside the border sums
+    if constexpr (!Patch_t::per_patch_mover)
+        if (mode != core::UpdaterMode::domain_only)
+            settled = detail::settle<opts>(level, rest);
+
+    // then the border sums: every patch's copy of a node the same
     fill_ion_borders(level);
+    if (settled.valid()) // every particle in its tile before anything reads them
+    {
+        DAMN_LOG_SCOPE(2, "Simulator::move_ions::settled");
+        settled.get();
+    }
+    rest.reset();
     compute_moments<opts>(level);
 }
 

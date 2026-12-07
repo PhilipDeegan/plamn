@@ -92,6 +92,9 @@ public:
 
     // after the domain deposit: a layout's particles left in other tiles' cells (SoAChunkedWinTS's
     //  rings, the push's sync leaves them there) to the tiles owning them
+    // whether settle() does anything
+    static constexpr bool settles = requires { requires Mover_t::template settles<Accessor_t>; };
+
     void settle()
         requires requires(Accessor_t& a) { Mover_t::settle(a); }
     {
@@ -100,6 +103,12 @@ public:
     void settle()
         requires(!requires(Accessor_t& a) { Mover_t::settle(a); })
     {
+    }
+    // settle() as a callable bound to this thread's push (its graph), to run on another thread
+    auto settler() const
+        requires(settles)
+    {
+        return Mover_t::settler(accessor);
     }
 
 private:

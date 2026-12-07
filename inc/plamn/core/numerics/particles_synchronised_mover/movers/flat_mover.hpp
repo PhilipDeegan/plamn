@@ -76,6 +76,9 @@ private:
         = requires(Accessor& a) { backend_t<Accessor>::settle_level(a); };
 
 public:
+    template<typename Accessor>
+    static constexpr bool settles = settles_level_<Accessor>;
+
     // after the domain deposit: particles a backend left in other tiles' cells (SoAChunkedWinTS's
     //  rings) to the tiles owning them; nothing for the others
     template<typename Accessor>
@@ -89,6 +92,13 @@ public:
     static void settle(Accessor& /*accessor*/)
         requires(!settles_level_<Accessor>)
     {
+    }
+    // settle(accessor) as a callable bound to this thread's push, to run on another thread
+    template<typename Accessor>
+    static auto settler(Accessor const& accessor)
+        requires(settles_level_<Accessor>)
+    {
+        return backend_t<Accessor>::settler(accessor);
     }
 
 private:

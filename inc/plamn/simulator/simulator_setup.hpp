@@ -89,7 +89,7 @@ void Simulator<opts>::setup_()
             or !Pool::INSTANCE().running()) // a reset stopped them
             Pool::INSTANCE().configure(pools, threads);
         auto& graph_workers = damn::core::GraphWorkers::INSTANCE();
-        if (auto const workers = pools * threads - 1; workers + 1 != graph_workers.size())
+        if (auto const workers = pools * threads - 1; workers + 1 != graph_workers.all())
             damn::core::init_graph(workers);
     }
 
