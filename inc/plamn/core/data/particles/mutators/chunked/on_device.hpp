@@ -111,12 +111,17 @@ chunk_offset_t key_of(auto const& shell, auto const& from, auto const& cell) DAM
 
 // a device push's record (a key per slot in slots_) as the host resettle's crossers (their slot,
 //  chunk and new cell): unified memory read on the host, after the push. A particle that left the
-//  shell has no cell to go to here: the caller's layout never has one (else it throws)
+//  shell has no cell to go to here: with drop_leavers (level ghosts: out of their shell is out of
+//  every box keeping them, as the flat device sync drops them) a cell no box holds, so the
+//  resettle gives it away and nothing takes it; else it throws (a domain array's shell reaches
+//  past any push)
 template<typename Particles_t>
-void crossers_from_keys(Particles_t& ps)
+void crossers_from_keys(Particles_t& ps, bool const drop_leavers = false)
 {
     static constexpr auto dim = Particles_t::dimension;
     auto const shell          = ps.shell();
+    std::array<int, dim> nowhere;
+    nowhere.fill(std::numeric_limits<int>::min() / 2);
     ps.crossers_.clear();
     for (std::size_t c = 0; c < ps.sizes_.size(); ++c)
         for (std::size_t j = ps.starts_[c]; j < ps.starts_[c] + ps.sizes_[c]; ++j)
@@ -125,7 +130,13 @@ void crossers_from_keys(Particles_t& ps)
             if (key == stayed)
                 continue;
             if (key == left_shell)
-                throw std::runtime_error("crossers_from_keys: a particle left its array's shell");
+            {
+                if (!drop_leavers)
+                    throw std::runtime_error(
+                        "crossers_from_keys: a particle left its array's shell");
+                ps.crossers_.push_back({j, c, nowhere});
+                continue;
+            }
             ps.crossers_.push_back({j, c, Chunks<dim>::cell(shell, key)});
         }
     ps.crossers_valid_ = true;

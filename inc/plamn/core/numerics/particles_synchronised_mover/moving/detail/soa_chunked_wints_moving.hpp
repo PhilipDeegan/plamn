@@ -203,8 +203,9 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // a tile set's tiles pushed on the device in one launch (Super's push_arrays_), with the
-    //  tables of patch i's population k and this type: each launch of a push its own (a push
-    //  joins its streams before the next: then reused, no allocation once grown)
+    //  tables of patch i's population k and this type: each launch of a push its own, reused by
+    //  the next push (no allocation once grown) once this one's streams are done: every update
+    //  ends with MultiBoris's StreamLauncher, which syncs its streams as it goes
     template<auto type, bool ref>
     static void push_tiles_(auto& stream, std::size_t const i, std::size_t const k, auto& particles,
                             auto const&... args)
@@ -280,7 +281,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
             for (std::size_t t = 0; t < tiles; ++t)
             {
                 chunked::crossers_from_keys(pop.domainParticles()()[t]());
-                chunked::crossers_from_keys(pop.levelGhostParticles()()[t]());
+                chunked::crossers_from_keys(pop.levelGhostParticles()()[t](),
+                                            /*drop_leavers=*/true);
                 leave_tile_(pop, cells, t, s.out_domain[t], s.out_ghost[t]);
             }
             std::span const od{s.out_domain.data(), tiles}, og{s.out_ghost.data(), tiles};

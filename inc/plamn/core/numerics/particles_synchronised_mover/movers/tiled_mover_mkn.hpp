@@ -55,6 +55,10 @@ class ParallelParticlesSynchronisedMover
 public:
     using Boxing_t = Super::Boxing_t;
 
+    // tiles of particles over untiled fields (SoAChunkedWinTS): its backend syncs a patch's tiles
+    //  (sync_patch) and settles them after the deposit (settle_patch)
+    static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
+
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
     auto constexpr static synchronous = damn::core::ThreadPool::synchronous;
 
@@ -67,6 +71,21 @@ public:
     template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
     void update(auto& accessor, PatchBoxings auto const& boxings, double const& dt);
 
+    // after a deposit of the caller's (an update without its own, its sync left crossers in
+    //  their source tiles' halos): each tile's halo to its owners (SoAChunkedWinTS); an update
+    //  that deposits settles after its deposit
+    template<typename Accessor>
+    static constexpr bool settles = windows;
+
+    static void settle(auto& accessor)
+        requires(windows);
+    // settle(accessor) as a callable, to run on another thread
+    static auto settler(auto const& accessor)
+        requires(windows)
+    {
+        return [accessor]() mutable { settle(accessor); };
+    }
+
 private:
     void updateAndDepositDomain_(auto& accessor, PatchBoxings auto const& boxings);
     template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
@@ -77,9 +96,6 @@ private:
     static constexpr bool moments_on_streams
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
           and not tiles_fields(Particles_t::layout_mode);
-    // tiles of particles over untiled fields (SoAChunkedWinTS): its backend syncs a patch's tiles
-    //  (sync_patch) and settles them after the deposit (settle_patch)
-    static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
 
     void reset_moments_(auto& accessor, auto& in);
 };
@@ -109,6 +125,21 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::reset_moments_(aut
                 zero(i);
         else
             in.streamer.host(std::move(zero));
+    }
+}
+
+
+template<typename Particles_t, typename Layout>
+void ParallelParticlesSynchronisedMover<Particles_t, Layout>::settle(auto& accessor)
+    requires(windows)
+{
+    DAMN_LOG_SCOPE(2, "mkn_xyz::ParticlesSynchronisedMover::settle");
+    using Accessor_t = std::remove_reference_t<decltype(accessor)>;
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync()); // the caller's deposits, on any stream, read the halos
+    for (std::size_t i = 0; i < accessor.size(); ++i)
+    {
+        auto view = accessor[i];
+        MultiBoris<Accessor_t, Interpolator_t>::Backend::settle_patch(view);
     }
 }
 
