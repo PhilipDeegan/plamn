@@ -79,10 +79,12 @@ def meta():
 
 
 def execute(config_fn, permutables, launches, skip=None, out=".plamn_bench",
-            mpirun="mpirun", monitoring=1):
+            mpirun="mpirun", monitoring=1, env_of=None, simulator_of=None):
+    """env_of(record): the run's extra environment; simulator_of(record): its Simulator class
+    (default plamn's)"""
     """parent: every permutation x launch as a child process; child: the one record it was given"""
     if CHILD_ARG in sys.argv:
-        return _child(config_fn, monitoring)
+        return _child(config_fn, monitoring, simulator_of)
 
     out_dir = Path(out) / now()
     out_dir.mkdir(parents=True)
@@ -96,14 +98,16 @@ def execute(config_fn, permutables, launches, skip=None, out=".plamn_bench",
             record = {**dict(zip(keys, values)), **launch}
             if skip and skip(record):
                 continue
-            failed += _run(script, record, out_dir / run_name(record), mpirun)
+            failed += _run(script, record, out_dir / run_name(record), mpirun,
+                           env_of(record) if env_of else {})
     print(f"{out_dir}: {len(failed)} failed", *failed, sep="\n", flush=True)
     return out_dir
 
 
-def _run(script, record, run_dir, mpirun):
+def _run(script, record, run_dir, mpirun, extra_env):
     env = {
         **os.environ,
+        **extra_env,
         "PHARE_SCOPE_TIMING": "1",
         "PHLOP_SCOPE_IO": "1",  # scopes built with io (harris.py --builds) record it
         **{k: str(v) for k, v in record.items() if is_env(k)},
@@ -132,18 +136,23 @@ def _run(script, record, run_dir, mpirun):
     return []
 
 
-def _child(config_fn, monitoring):
+def _child(config_fn, monitoring, simulator_of):
     """the run, stepped here (not pyphare's run(): its loop's calls differ between pyphare
     branches): setup and initialization timed, then each step; phlop's monitoring around them"""
-    import plamn.backend.phare as ph
     from pyphare.simulator import monitoring as mon
 
     record = json.loads(sys.argv[sys.argv.index(CHILD_ARG) + 1])
+    if simulator_of:
+        Simulator = simulator_of(record)
+    else:
+        import plamn.backend.phare as ph
+
+        Simulator = ph.Simulator
     kwargs = {k: v for k, v in record.items() if k not in LAUNCH_KEYS and not is_env(k)}
     sim = config_fn(**kwargs)
     mon.setup_monitoring(monitoring)
     t0 = time.time()
-    simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
+    simulator = Simulator(sim, log_to_file=False).setup().initialize()
     print(f"init: {time.time() - t0:.3f} s", flush=True)
     steps = []
     for _ in range(kwargs["steps"]):  # the config's steps: every record has them

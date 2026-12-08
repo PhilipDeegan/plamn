@@ -2,6 +2,7 @@
 """The layouts' stock take: a double Harris sheet per dimension, each layout and allocator its own
 run (permutor.py: a process a run, its timers and phlop's stats in a directory of its own).
 
+  Patches: 20 cells a side (largest = smallest patch size), so level 0 is cut alike in any code.
   L0: one level, 100^dim cells
   L2: three levels, fixed boxes on the sheets (every run refines the same cells: tagging finds
       nothing to refine in 1D, without the X points): L1 the band of 5 cells either side of
@@ -17,6 +18,7 @@ Launches are mpirun:pools:threads. Every value of a key below can be given on th
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -26,6 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import permutor  # noqa: E402
 
 LAYOUTS = ["AoSMapped", "AoSCMTS", "SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]
+# PHARE as a layout: the same input on PHARE's own modules (PHARE_BUILD, pyphare beside it)
+PHARE = "PHARE"
+PHARE_BUILD = Path(os.environ.get("PHARE_BUILD", Path.home() / "git/phare/master/build"))
 GPU_LAYOUTS = ["AoSCMTS", "SoAChunked", "SoAChunkedWinTS"]
 
 permutables = [
@@ -35,8 +40,10 @@ permutables = [
     ("allocator", ["CPU"]),
     ("steps", [5]),
     ("ppc", [100]),
+    ("patch", [20]),  # largest = smallest patch size, cells a side: the same level 0 in any code
 ]
-launches = [{"mpirun": 1, "pools": 1, "threads": 8}]
+# plamn: a rank, its threads; PHARE: a rank a core (no threads in a rank)
+launches = [{"mpirun": 1, "pools": 1, "threads": 8}, {"mpirun": 8, "pools": 1, "threads": 1}]
 
 DL, DT, SHEET = 0.4, 0.001, 0.5  # cell size, time step, sheet half thickness (di)
 
@@ -70,14 +77,41 @@ def refinement_boxes(ndim, cells, levels):
 
 
 def skip(record):
+    phare = record["model_layout"] == PHARE
+    if phare != (record["mpirun"] > 1):  # each code its launch
+        return True
     if record["allocator"] == "GPU_UNIFIED":
         return record["model_layout"] not in GPU_LAYOUTS
     return False
 
 
-def config(ndim, max_nbr_levels, model_layout, allocator, steps, ppc, cells=None):
-    """cells: the run's own (a smaller run to profile), else the case's"""
+def env_of(record):
+    """PHARE's runs: its build's modules first (pyphare imports pybindlibs.cpp_*)"""
+    if record["model_layout"] != PHARE:
+        return {}
+    paths = [str(PHARE_BUILD), str(PHARE_BUILD.parent / "pyphare")]
+    rest = [p for p in os.environ.get("PYTHONPATH", "").split(":") if p and p != "."]
+    return {"PYTHONPATH": ":".join(paths + rest)}
+
+
+def simulator_of(record):
+    if record["model_layout"] == PHARE:
+        from pyphare.simulator.simulator import Simulator, startMPI
+
+        startMPI()  # pyphare's: before anything asks the rank (plamn's starts its own)
+        return Simulator
     import plamn.backend.phare as ph
+
+    return ph.Simulator
+
+
+def config(ndim, max_nbr_levels, model_layout, allocator, steps, ppc, patch=None, cells=None):
+    """cells: the run's own (a smaller run to profile), else the case's"""
+    phare = model_layout == PHARE
+    if phare:
+        import pyphare.pharein as ph
+    else:
+        import plamn.backend.phare as ph
 
     cells = cells or cells_of(ndim, max_nbr_levels)
     sim = ph.Simulation(
@@ -90,8 +124,9 @@ def config(ndim, max_nbr_levels, model_layout, allocator, steps, ppc, cells=None
         hyper_resistivity=0.008,
         hyper_mode="spatial",
         resistivity=0.001,
-        model_layout=model_layout,
-        allocator=allocator,
+        **({} if phare else {"model_layout": model_layout, "allocator": allocator}),
+        # without them a level is one patch a rank (plamn), whatever SAMRAI picks (PHARE)
+        **({"largest_patch_size": patch, "smallest_patch_size": patch} if patch else {}),
         diag_options={"format": "pharevtkhdf",
                       "options": {"dir": ".phare/diags", "mode": "overwrite"}},
         write_reports=False,
@@ -186,15 +221,21 @@ def builds():
     values = dict(permutables)
     for ndim in values["ndim"]:
         for alloc in values["allocator"]:
-            layouts = [layout for layout in values["model_layout"]
-                       if not skip({"allocator": alloc, "model_layout": layout})]
+            layouts = [layout for layout in values["model_layout"] if layout != PHARE
+                       and not skip({"allocator": alloc, "model_layout": layout, "mpirun": 1})]
+            if not layouts:
+                continue
             settings = "res/mkn/clang_cuda_mpi" if alloc == "GPU_UNIFIED" else "res/mkn/mpi"
             print(f"./mkn.py --dim {ndim} --layout {' '.join(layouts)} --allocator {alloc}"
                   f" --no-etc --jobs 4 --scope-flags 1=time,io 2=time,io -- -q -g 0 -x {settings}")
+    if PHARE in values["model_layout"]:
+        targets = " ".join(f"cpp_{n}_1_{2 * n}" for n in values["ndim"])
+        print(f"ninja -C {PHARE_BUILD} -j 4 {targets}")
 
 
 if __name__ == "__main__":
     if parse_cli():
         builds()
     else:
-        permutor.execute(config, permutables, launches, skip=skip)
+        permutor.execute(config, permutables, launches, skip=skip, env_of=env_of,
+                         simulator_of=simulator_of)

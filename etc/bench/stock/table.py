@@ -19,9 +19,10 @@ from pathlib import Path
 
 def log_times(run):
     text = (run / "run.log").read_text(errors="replace") if (run / "run.log").exists() else ""
-    init = re.search(r"^init: ([0-9.]+) s", text, re.M)
-    mean = re.search(r"^steps: [0-9.]+ s, mean ([0-9.]+) s", text, re.M)
-    return (float(init.group(1)) if init else None, float(mean.group(1)) if mean else None)
+    # every rank prints its own: the slowest's
+    init = [float(v) for v in re.findall(r"^init: ([0-9.]+) s", text, re.M)]
+    mean = [float(v) for v in re.findall(r"^steps: [0-9.]+ s, mean ([0-9.]+) s", text, re.M)]
+    return (max(init) if init else None, max(mean) if mean else None)
 
 
 def peak_mem_mb(run):
@@ -85,6 +86,44 @@ def unscoped(run):
     return key, gaps[key] / 1e9
 
 
+DIAGS = {"B": "EM_B.vtkhdf", "E": "EM_E.vtkhdf", "n": "ions_pop_protons_density.vtkhdf"}
+
+
+def level_rms(path):
+    """{(level, component): rms over the level's points}: order and patch cut free"""
+    import h5py
+    import numpy as np
+
+    out = {}
+    with h5py.File(path) as f:
+        for name, level in f["VTKHDF"].items():
+            if not name.startswith("Level"):
+                continue
+            data = np.asarray(level["PointData"]["data"], dtype=float)
+            data = data.reshape(len(data), -1)
+            for c in range(data.shape[1]):
+                out[(name, c)] = float(np.sqrt(np.mean(data[:, c] ** 2)))
+    return out
+
+
+def consistency(run, ref):
+    """per quantity, the largest relative rms difference from ref over levels and components"""
+    if ref is None:
+        return None
+    worst = {}
+    for q, name in DIAGS.items():
+        a, b = run / ".phare" / "diags" / name, ref / ".phare" / "diags" / name
+        if not (a.exists() and b.exists()):
+            return None
+        ra, rb = level_rms(a), level_rms(b)
+        if ra.keys() != rb.keys():
+            worst[q] = float("inf")  # levels missing on one side
+            continue
+        scale = max(rb.values()) or 1.0
+        worst[q] = max(abs(ra[k] - rb[k]) / max(rb[k], 1e-3 * scale) for k in rb)
+    return worst
+
+
 def fmt(value, spec):
     return "-" if value is None else format(value, spec)
 
@@ -101,12 +140,17 @@ def section(out_dir, title=None, levels=None):
     date = meta["date"]
     lines = [f"## {date[:4]}-{date[4:6]}-{date[6:8]}{f': {title}' if title else ''}", "",
              f"{repos}; {meta['cpu']}; run `{out_dir.name}`.", ""]
-    head = ["ndim", "levels", "layout", "alloc", "ranks:pools:threads", "exit", "init s",
+    head = ["ndim", "levels", "patch", "layout", "alloc", "ranks:pools:threads", "exit", "init s",
             "step s (mean)", "wall s", "peak MiB", "read MiB", "written MiB",
-            "most unscoped (s)"]
+            "most unscoped (s)", "rms vs PHARE (B E n)"]
     lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     rows = []
-    for run in sorted(p for p in out_dir.iterdir() if (p / "record.json").exists()):
+    runs = sorted(p for p in out_dir.iterdir() if (p / "record.json").exists())
+    records = {run: json.loads((run / "record.json").read_text()) for run in runs}
+    case = lambda r: (r["ndim"], r["max_nbr_levels"], r.get("patch"), r["steps"], r["ppc"])
+    refs = {case(r): run for run, r in records.items()
+            if r["model_layout"] == "PHARE" and r["exit_code"] == 0}
+    for run in runs:
         r = json.loads((run / "record.json").read_text())
         if levels and r["max_nbr_levels"] not in levels:
             continue
@@ -114,11 +158,14 @@ def section(out_dir, title=None, levels=None):
         peak = peak_mem_mb(run)
         read, written = io_bytes(run)
         gap = unscoped(run)
+        diff = consistency(run, refs.get(case(r))) if r["model_layout"] != "PHARE" else None
         rows.append(((r["ndim"], r["max_nbr_levels"], r["allocator"], r["model_layout"]), [
-            str(r["ndim"]), str(r["max_nbr_levels"]), r["model_layout"], r["allocator"],
+            str(r["ndim"]), str(r["max_nbr_levels"]), str(r.get("patch") or "level"),
+            r["model_layout"], r["allocator"],
             f"{r['mpirun']}:{r['pools']}:{r['threads']}", str(r["exit_code"]),
             fmt(init, ".3f"), fmt(mean, ".4f"), fmt(r["wall_s"], ".1f"), fmt(peak, ".0f"),
-            mib(read), mib(written), "-" if gap is None else f"`{gap[0]}` {gap[1]:.2f}"]))
+            mib(read), mib(written), "-" if gap is None else f"`{gap[0]}` {gap[1]:.2f}",
+            "-" if diff is None else " ".join(f"{diff[q]:.1e}" for q in DIAGS)]))
     lines += ["| " + " | ".join(row) + " |" for _, row in sorted(rows)]
     return "\n".join(lines) + "\n"
 

@@ -7,6 +7,8 @@ result older than a change it depends on reads as stale, not wrong.
 
 The case:
 
+- Patches: 20 cells a side (`patch`, largest = smallest patch size) from the 2026-12-08
+  sections with it in their title; before, plamn's default: one patch a level a rank.
 - L0: one level, 100^dim cells, 100 particles a cell, 5 steps of 0.001.
 - L2: three levels, fixed boxes on the two sheets (L1 the band of 5 cells either side of each,
   L2 3 cells either side, across the domain in the other directions); 100^dim cells in 1D and
@@ -23,6 +25,58 @@ then `python3 etc/bench/stock/table.py .plamn_bench/<date>` for the section. Col
 (setup and initialization), the coarse steps' mean, the run's wall time (the process: python,
 imports, MPI), peak memory (rank 0's process, phlop sampling every second: none under a second),
 and what rank 0's main thread read and wrote within the outermost scopes (the diagnostics).
+
+## 2026-12-08: CPU, 20 cell patches, plamn 1 rank x 8 threads, PHARE master 8 ranks
+
+plamn 88ed6fa (stock_take, dirty), damn 8cd2de9 (master); AMD Ryzen 7 9800X3D 8-Core Processor; run `20261208-161150`.
+
+| ndim | levels | patch | layout | alloc | ranks:pools:threads | exit | init s | step s (mean) | wall s | peak MiB | read MiB | written MiB | most unscoped (s) | rms vs PHARE (B E n) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.016 | 0.0010 | 1.1 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 | 2.8e-04 2.2e-02 6.8e-04 |
+| 1 | 1 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 0.017 | 0.0010 | 0.9 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 | 2.8e-04 2.2e-02 6.8e-04 |
+| 1 | 1 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 0.017 | 0.0010 | 1.2 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 | 2.8e-04 2.2e-02 6.8e-04 |
+| 1 | 1 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.060 | 0.0010 | 1.0 | - | - | - | `DiagnosticsManager::dump` 0.00 | - |
+| 1 | 1 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 0.017 | 0.0010 | 0.9 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 | 2.8e-04 2.2e-02 6.8e-04 |
+| 1 | 1 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.016 | 0.0010 | 1.0 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 | 2.8e-04 2.2e-02 6.8e-04 |
+| 1 | 3 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.017 | 0.0080 | 1.1 | - | 1.3 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.01 | 2.8e-04 2.1e-02 6.8e-04 |
+| 1 | 3 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 0.018 | 0.0120 | 1.0 | - | 1.1 | 0.3 | `damn::amr::refine` 0.02 | 2.8e-04 2.1e-02 6.8e-04 |
+| 1 | 3 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 0.017 | 0.0050 | 1.0 | - | 1.1 | 0.3 | `Simulator::move_ions::push` 0.01 | 2.8e-04 2.1e-02 6.8e-04 |
+| 1 | 3 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.042 | 0.0040 | 0.9 | - | - | - | `SolverPPC::moveIons` 0.01 | - |
+| 1 | 3 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 0.017 | 0.0070 | 1.0 | - | 1.3 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move` 0.01 | 2.8e-04 2.1e-02 6.8e-04 |
+| 1 | 3 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.018 | 0.0070 | 1.1 | - | 1.4 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.01 | 2.8e-04 2.1e-02 6.8e-04 |
+| 2 | 1 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.079 | 0.0500 | 1.4 | 233 | 0.1 | 1.0 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.12 | 9.4e-03 9.5e-03 1.4e-03 |
+| 2 | 1 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 0.096 | 0.0240 | 1.2 | 257 | 0.1 | 1.0 | `MaxwellianParticleInitializer::loadParticles` 0.06 | 9.4e-03 9.5e-03 1.4e-03 |
+| 2 | 1 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 0.080 | 0.0400 | 1.3 | 234 | 0.1 | 1.0 | `Simulator::move_ions::push` 0.09 | 9.4e-03 9.5e-03 1.4e-03 |
+| 2 | 1 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.075 | 0.0100 | 1.0 | - | - | - | `SolverPPC::moveIons` 0.03 | - |
+| 2 | 1 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 0.084 | 0.0390 | 1.3 | 225 | 0.2 | 1.0 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.09 | 9.4e-03 9.5e-03 1.4e-03 |
+| 2 | 1 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.076 | 0.0130 | 1.1 | 271 | 0.4 | 1.0 | `MaxwellianParticleInitializer::loadParticles` 0.04 | 9.4e-03 9.5e-03 1.4e-03 |
+| 2 | 3 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.188 | 2.1020 | 11.6 | 676 | 4.7 | 3.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 4.36 | 2.5e-02 3.0e-02 1.4e-03 |
+| 2 | 3 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 0.260 | 1.2910 | 7.8 | 714 | 1.2 | 3.3 | `damn::amr::refine` 1.91 | 2.5e-02 3.0e-02 1.4e-03 |
+| 2 | 3 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 0.212 | 1.7930 | 10.2 | 569 | 1.7 | 3.3 | `Simulator::move_ions::push` 3.69 | 2.5e-02 3.0e-02 1.4e-03 |
+| 2 | 3 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.078 | 0.3630 | 2.8 | 179 | - | - | `SolverPPC::moveIons` 1.33 | - |
+| 2 | 3 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 0.229 | 1.7790 | 10.3 | 619 | 5.9 | 3.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 3.49 | 2.5e-02 3.0e-02 1.4e-03 |
+| 2 | 3 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.248 | 0.7550 | 5.3 | 729 | 11.1 | 3.3 | `damn::amr::refine` 0.92 | 2.5e-02 3.0e-02 1.4e-03 |
+| 3 | 1 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 6.399 | 10.2150 | 58.6 | 11112 | 0.4 | 44.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 29.28 | 9.5e-03 9.2e-03 1.4e-03 |
+| 3 | 1 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 8.128 | 2.4820 | 21.8 | 13873 | 0.1 | 44.3 | `MaxwellianParticleInitializer::loadParticles` 6.40 | 9.5e-03 9.2e-03 1.4e-03 |
+| 3 | 1 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 6.126 | 6.5370 | 39.8 | 10304 | 0.2 | 44.3 | `Simulator::move_ions::push` 17.25 | 9.5e-03 9.2e-03 1.4e-03 |
+| 3 | 1 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.962 | 1.9840 | 12.0 | 1390 | - | - | `SolverPPC::moveIons` 9.04 | - |
+| 3 | 1 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 7.263 | 5.7500 | 37.2 | 9227 | 0.7 | 44.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 9.14 | 9.5e-03 9.2e-03 1.4e-03 |
+| 3 | 1 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 5.986 | 2.2810 | 18.8 | 15991 | 3.9 | 44.3 | `SoAChunked::sort` 5.81 | 9.5e-03 9.2e-03 1.4e-03 |
+| 3 | 3 | 20 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 4.631 | 69.7550 | 354.7 | 9027 | 5.2 | 28.8 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 153.33 | 2.4e-02 2.8e-02 2.0e-04 |
+| 3 | 3 | 20 | AoSCMTS | CPU | 1:1:8 | 0 | 6.041 | 35.1770 | 183.5 | 12683 | 1.2 | 28.8 | `damn::amr::refine` 38.30 | 2.4e-02 2.8e-02 2.0e-04 |
+| 3 | 3 | 20 | AoSMapped | CPU | 1:1:8 | 0 | 2.782 | 43.4120 | 221.0 | 7769 | 1.8 | 28.8 | `Simulator::move_ions::push` 90.49 | 2.4e-02 2.8e-02 2.0e-04 |
+| 3 | 3 | 20 | PHARE | CPU | 8:1:1 | 0 | 0.837 | 12.6050 | 65.0 | 1380 | - | - | `SolverPPC::moveIons` 51.34 | - |
+| 3 | 3 | 20 | SoAChunked | CPU | 1:1:8 | 0 | 4.749 | 42.8260 | 220.1 | 8214 | 7.1 | 28.8 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 57.49 | 2.4e-02 2.8e-02 2.0e-04 |
+| 3 | 3 | 20 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 4.945 | 25.1330 | 132.1 | 10567 | 39.8 | 28.8 | `damn::amr::refine` 46.14 | 2.4e-02 2.8e-02 2.0e-04 |
+
+PHARE: master 683c5a583 (~/git/phare/master/build), the same input through pyphare, a rank a
+core; its init, peak and I/O are rank 0's alone (an eighth of its work), not comparable to
+plamn's single rank. "rms vs PHARE": per level and component, the relative difference of the
+rms from PHARE's run of the same case, the largest. Every plamn layout gives the same values:
+they compute the same; the difference to PHARE is the codes' (their initial particles differ,
+their random draws, so statistical, not a match: float32 diagnostics besides). 3D L2: PHARE's
+step 12.6 s, plamn's fastest (SoAChunkedWinTS) 25.1 s. AoSMapped still on one pool (a patch a
+pool): 125 patches do not help it under 1:1:8.
 
 ## 2026-12-08: CPU, L0 and L2, 1 rank x 1 pool x 8 threads, with this PR's fixes
 
