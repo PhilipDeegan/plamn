@@ -21,7 +21,6 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
-#include "damn/core/suboptimal.hpp"
 
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
@@ -79,6 +78,7 @@ public:
         damn::core::Box<int, dim> shell;
         std::uint32_t set, kind; // its population's in sets, its Destination there
         std::size_t cells, slots, first_slot, first_cell, first_word;
+        bool laid_out; // sorted with its regions: room for arrivals in its gaps
     };
     // a patch's population: its cells' fates, its tile sets (by Destination) and their first
     //  arrays
@@ -125,6 +125,18 @@ private:
         auto const& to = arrays[d];
         DAMN_ASSERT(isIn(p, to.shell)); // a tile's array holds the ghost cells it owns
         return {d, static_cast<chunk_offset_t>(Chunks<dim>::flat(to.shell, cell))};
+    }
+    // the chunk holding slot i of a (sorted): the last whose start is at or before i (a later
+    //  one starting at i would be empty, after i's chunk)
+    static std::size_t chunk_of_(Array const& a, std::size_t const i) DAMN_ALL
+    {
+        std::size_t lo = 0, hi = a.cells;
+        while (hi - lo > 1)
+            if (auto const mid = (lo + hi) / 2; a.starts[mid] <= i)
+                lo = mid;
+            else
+                hi = mid;
+        return lo;
     }
     // the last array whose range (field) starts at or before g
     template<auto field>
@@ -206,6 +218,7 @@ void LevelSyncOnDevice<TileSet_t>::refresh_(std::size_t const ai)
     a.head_room = arr.head_room_.data();
     a.tail_room = arr.tail_room_.data();
     a.regions   = arr.regions_.data();
+    a.laid_out  = arr.sorted() and arr.regions_.size() == a.cells + 1;
 }
 
 template<typename TileSet_t>
@@ -308,17 +321,20 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
         auto* const A               = arrays_.data();
         auto const* const S         = sets_.data();
 
-        // 1. the leavers counted, per source and per destination; the arrivals zeroed
+        // 1. per chunk zeroed: arrivals (the movers' ranks, below), head_room (its leavers here)
+        //  and tail_room (its arrivals here: room is split after compaction)
         counts_.resize(2 + 3 * n, /*copy=*/false);
         auto* const counts = counts_.data();
         damn::core::mem::fill<alloc>(counts, 2 + 3 * n, chunk_offset_t{0});
         Launcher{cells}([=] DAMN_ALL() {
             if (auto const g = damn::kernel::idx(); g < cells)
             {
-                auto const& a                = A[find_<&Array::first_cell>(A, n, g)];
-                a.arrivals[g - a.first_cell] = 0;
+                auto const& a = A[find_<&Array::first_cell>(A, n, g)];
+                auto const c  = g - a.first_cell;
+                a.arrivals[c] = a.head_room[c] = a.tail_room[c] = 0;
             }
         });
+        // the movers counted: per source and its chunks, per destination and its chunks
         auto const moved = [=] DAMN_ALL(Array const& a, std::size_t const i) {
             return a.keys[i] != chunked::stayed and a.cols.weight[i] != 0;
         };
@@ -332,20 +348,52 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             if (!moved(a, i))
                 return;
             Op{counts[2 + ai]}.increment_return_old();
+            Op{a.head_room[chunk_of_(a, i)]}.increment_return_old();
             if (auto const d = dest_(A, S, a, i); d.array != nowhere)
             {
                 Op{counts[0]}.increment_return_old();
                 Op{counts[2 + n + d.array]}.increment_return_old();
+                Op{A[d.array].tail_room[d.key]}.increment_return_old();
             }
         });
-        taken_.resize(2 + 2 * n);
-        DAMN_SUBOPTIMAL("SoAChunkedWinTS device sync: the host reads its counts between steps,"
-                        " a device wait each");
+        // the arrays a chunk's arrivals would not fit (its region less what it keeps), or
+        //  without the device layout, flagged: laid out after the compaction
+        Launcher{cells}([=] DAMN_ALL() {
+            auto const g = damn::kernel::idx();
+            if (g >= cells)
+                return;
+            auto const ai = find_<&Array::first_cell>(A, n, g);
+            auto const& a = A[ai];
+            auto const c  = g - a.first_cell;
+            if (a.tail_room[c] == 0)
+                return;
+            if (!a.laid_out
+                or a.tail_room[c]
+                       > (a.regions[c + 1] - a.regions[c]) - (a.sizes[c] - a.head_room[c]))
+                Op{counts[2 + 2 * n + ai]}.max_return_old(1); // many cells may flag it
+        });
+        // the level's one read: the staging's size, the totals, the arrays to lay out
+        taken_.resize(2 + 3 * n);
         mkn::gpu::take(counts, taken_.data(), taken_.size());
         std::size_t const m = taken_[0];
         std::size_t left    = 0;
         for (std::size_t ai = 0; ai < n; ++ai)
             left += taken_[2 + ai];
+        std::vector<std::size_t> lay_out;
+        for (std::size_t ai = 0; ai < n; ++ai)
+            if (taken_[2 + 2 * n + ai])
+                lay_out.push_back(ai);
+        for (std::size_t ai = 0; ai < n; ++ai)
+        { // the kernels below run in order after this: the counts are the arrays' already
+            auto& arr = *host_[ai];
+            arr.total_size_ += taken_[2 + n + ai];
+            if (arrays_[ai].keys)
+            {
+                arr.total_size_ -= taken_[2 + ai];
+                arr.crossers_valid_ = false;
+                arr.size_valid_     = true;
+            }
+        }
 
         // 2. the movers staged with their destination and rank there, every leaver's slot a hole
         if (left > 0)
@@ -406,43 +454,25 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             });
 #endif
         }
-        mkn::gpu::sync(); // the host's bookkeeping and lay outs read what the kernels wrote
-
-        for (std::size_t ai = 0; ai < n; ++ai)
-            if (arrays_[ai].keys)
-            {
-                auto& arr = *host_[ai];
-                arr.total_size_ -= taken_[2 + ai];
-                arr.crossers_valid_ = false;
-                arr.size_valid_     = true;
-            }
 
         if (m > 0)
         {
-            // 4. room for the arrivals within each chunk's region: an array without the device
-            //  layout, or short of room, laid out again (the arrivals in its gaps)
-            for (std::size_t ai = 0; ai < n; ++ai)
-                if (auto& arr = *host_[ai];
-                    taken_[2 + n + ai] > 0
-                    and (!arr.sorted() or arr.regions_.size() != arrays_[ai].cells + 1))
-                {
-                    arr.sort();
-                    refresh_(ai);
-                }
-            split_();
-            mkn::gpu::take(counts + 2 + 2 * n, taken_.data(), n);
-            bool laid_out = false;
-            for (std::size_t ai = 0; ai < n; ++ai)
-                if (taken_[ai])
+            // 4. room for the arrivals within each chunk's region; the flagged arrays laid out
+            //  first (sorted on the device, the arrivals in its gaps), after the kernels before:
+            //  as the flat sync when short of room, a wait and a read more
+            if (!lay_out.empty())
+            {
+                mkn::gpu::sync();
+                damn::core::mem::fill<alloc>(counts + 2 + 2 * n, n, chunk_offset_t{0});
+                for (auto const ai : lay_out)
                 {
                     host_[ai]->sort();
                     refresh_(ai);
-                    laid_out = true;
                 }
-            if (laid_out)
+            }
+            split_();
+            if (!lay_out.empty())
             {
-                damn::core::mem::fill<alloc>(counts + 2 + 2 * n, n, chunk_offset_t{0});
-                split_();
                 mkn::gpu::take(counts + 2 + 2 * n, taken_.data(), n);
                 for (std::size_t ai = 0; ai < n; ++ai)
                     if (taken_[ai])
@@ -474,10 +504,6 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
                 a.sizes[c] += a.head_room[c] + a.tail_room[c];
                 a.head_room[c] = a.tail_room[c] = a.arrivals[c] = 0;
             });
-            mkn::gpu::sync();
-            mkn::gpu::take(counts + 2 + n, taken_.data(), n);
-            for (std::size_t ai = 0; ai < n; ++ai)
-                host_[ai]->total_size_ += taken_[ai];
         }
     }
 #endif

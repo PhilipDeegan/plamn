@@ -103,9 +103,13 @@ would come back as a duplicate.
   of the level, an array found from a block's index in the table of their ranges. Each particle
   that changed cell goes straight to the tile array owning its new cell (the domain's, the level
   ghosts', the patch ghosts'; `tile_of` on the device), or is dropped: no halo on the device, the
-  halo is the host's way of keeping a thread to its own array. The movers are counted, staged with
-  their destination and rank in its chunk, their chunks compacted, room reserved in each chunk's
-  region (an array without room laid out again), then placed. The deposit is the level's too,
+  halo is the host's way of keeping a thread to its own array. The movers are counted per array
+  and per chunk (leavers and arrivals), which tells each chunk's room before anything moves
+  (its region less what it keeps), so the host reads the counts once: the staging's size, the
+  arrays' totals, the arrays to lay out. Then the movers are staged with their destination and
+  rank in its chunk, their chunks compacted, room split in each chunk's region, and placed. An
+  array short of room, or without the device layout, is laid out again (sorted on the device)
+  after the compaction: a wait and a read more, as the flat sync. The deposit is the level's too,
   one launch over every tile array's cells, a warp a cell, each array into its patch's fields
   (`Interpolating::ArraysDeposit`: a dense array's cells reduce-scattered at interp 1, the
   others' a particle an atomic). Nothing to settle: no halo. The steps still slower than they
