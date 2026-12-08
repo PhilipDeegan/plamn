@@ -107,6 +107,7 @@ Simulator<opts>::level_of_(int const ln, std::vector<Box_t> const& boxes)
 template<auto opts>
 void Simulator<opts>::make_level_(int const ln, std::vector<Box_t> const& boxes)
 {
+    DAMN_LOG_SCOPE(1, "Simulator::make_level_");
     damn::amr::set_level(hierarchy_, level_of_(ln, boxes));
     allocate_level_(ln);
 }

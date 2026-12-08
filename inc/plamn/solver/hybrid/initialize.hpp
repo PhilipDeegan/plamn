@@ -23,8 +23,12 @@
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/core/logger.hpp"
+
+#include "phlop/timing/scope.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 
 namespace plamn::solver::hybrid
@@ -33,6 +37,7 @@ namespace plamn::solver::hybrid
 template<auto opts>
 void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
 {
+    DAMN_LOG_SCOPE(1, "hybrid::initialize_root");
     using Patch_t = HybridModel<opts>::Patch_t;
     level.per_patch([&](auto& patch) {
         core::ElectromagInitializer<opts.dimension>{sim["electromag"]}(patch.em, patch.layout);
@@ -117,6 +122,7 @@ void refined_moments(HybridModel<opts> const&, auto&& level)
 template<auto opts>
 void initialize_refined(HybridModel<opts> const& model, auto&& level, double const t)
 {
+    DAMN_LOG_SCOPE(1, "hybrid::initialize_refined");
     using damn::amr::LevelRegion;
     using Splitter_t = HybridModel<opts>::Splitter_t;
     refine_magnetic(model, level);
