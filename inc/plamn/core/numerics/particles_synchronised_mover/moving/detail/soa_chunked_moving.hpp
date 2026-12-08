@@ -218,30 +218,35 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         return any;
     }
 
-    // a warp per chunk, a block per 32 chunks of an array, arrays(block) the block's array and
-    //  its block within it. REF: a word of dirty bits per block (set from the block's flags, no
-    //  atomics)
+    // push_chunk_ with one set of fields and coefficients, as push_blocks_ takes it
     template<auto type, bool ref>
-    static void
-    push_blocks_([[maybe_unused]] auto& stream, [[maybe_unused]] std::size_t blocks,
-                 [[maybe_unused]] auto const& arrays, [[maybe_unused]] auto const& emv,
-                 [[maybe_unused]] auto const& layout, [[maybe_unused]] auto const& ghostBox,
-                 [[maybe_unused]] auto const& halfdt, [[maybe_unused]] double const coef1,
-                 [[maybe_unused]] auto const& deposit)
+    static auto pushing_(auto const& emv, auto const& layout, auto const& ghostBox,
+                         auto const& halfdt, double const coef1, auto const& deposit)
     {
+        return [=] DAMN_ALL(PushChunks const& a, std::size_t const c, std::size_t const lane) {
+            return push_chunk_<type, ref>(a, c, lane, emv, layout, ghostBox, halfdt, coef1,
+                                          deposit);
+        };
+    }
+
+    // a warp per chunk, a block per 32 chunks of an array, arrays(block) the block's array (a
+    //  PushChunks, or derived) and its block within it, push(array, chunk, lane) a chunk's push
+    //  (whether a particle changed cell). REF: a word of dirty bits per block (set from the
+    //  block's flags, no atomics). On stream, else the default stream
+    template<bool ref>
+    static void push_blocks_([[maybe_unused]] std::size_t const blocks,
+                             [[maybe_unused]] auto const& arrays, [[maybe_unused]] auto const& push,
+                             [[maybe_unused]] auto&... stream)
+    {
+        static_assert(sizeof...(stream) < 2);
 #if DAMN_HAVE_MKN_GPU
         if (blocks == 0)
             return;
-        auto const push
-            = [=] DAMN_ALL(PushChunks const& a, std::size_t const c, std::size_t const lane) {
-                  return push_chunk_<type, ref>(a, c, lane, emv, layout, ghostBox, halfdt, coef1,
-                                                deposit);
-              };
 #if DAMN_HAVE_MKN_GPU_HW
         using Launcher = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
         // 8 warps a block (the push's registers: 1024 threads do not fit), each 4 of its chunks
         std::uint32_t constexpr static threads = 256, warps = threads / 32;
-        Launcher{blocks, threads}.stream(stream, [=] DAMN_ALL() {
+        auto const kernel = [=] DAMN_ALL() {
             __shared__ chunk_offset_t moved[32]; // a chunk had a particle change cell
             auto const t       = Launcher::thread_idx();
             auto const& [a, b] = arrays(static_cast<std::size_t>(Launcher::block_idx()));
@@ -262,9 +267,16 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                     a.dirty[b] = word;
                 }
             }
-        });
+        };
+        if constexpr (sizeof...(stream) > 0)
+            Launcher{blocks, threads}.stream(stream..., kernel);
+        else
+            Launcher{blocks, threads}(kernel);
 #else // mkn.gpu's CPU backend: the same per chunk, on the host
-        stream.sync();
+        if constexpr (sizeof...(stream) > 0)
+            (stream.sync(), ...);
+        else
+            mkn::gpu::sync();
         for (std::size_t block = 0; block < blocks; ++block)
         {
             auto const& [a, b]  = arrays(block);
@@ -303,55 +315,9 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
                 return {a, b};
             }
         };
-        push_blocks_<type, ref>(stream, (a.cells + 31) / 32, One{a}, emv, layout, ghostBox, halfdt,
-                                coef1, deposit);
-#endif
-    }
-
-    // push_arrays_'s tables in unified memory, read by its launch: the caller's, untouched until
-    //  the launch is done (kept between pushes: no allocation once grown)
-    struct PushTables
-    {
-#if DAMN_HAVE_MKN_GPU
-        damn::core::gpu::Vec_t<PushChunks> table;
-        damn::core::gpu::Vec_t<std::uint32_t> array_of; // per block, its array in table
-#endif
-    };
-
-    // the push of many arrays on the device (a tile set's: tiles of SoAChunked arrays) in one
-    //  launch: each array's blocks after the ones before it, a block's array from tables
-    template<auto type, bool ref>
-    static void
-    push_arrays_([[maybe_unused]] auto& stream, [[maybe_unused]] PushTables& tables,
-                 [[maybe_unused]] auto&& arrays_of, [[maybe_unused]] std::size_t const n_arrays,
-                 [[maybe_unused]] auto const& emv, [[maybe_unused]] auto const& layout,
-                 [[maybe_unused]] auto const& ghostBox, [[maybe_unused]] auto const& halfdt,
-                 [[maybe_unused]] double const coef1, [[maybe_unused]] auto const& deposit)
-    {
-#if DAMN_HAVE_MKN_GPU
-        auto& [table, array_of] = tables;
-        table.clear(), array_of.clear();
-        std::size_t blocks = 0;
-        for (std::size_t i = 0; i < n_arrays; ++i)
-            if (auto& particles = arrays_of(i); particles.size() > 0)
-            {
-                table.push_back(push_chunks_of_<ref>(particles, blocks));
-                auto const n = (table.back().cells + 31) / 32;
-                array_of.insert(array_of.end(), n, static_cast<std::uint32_t>(table.size() - 1));
-                blocks += n;
-            }
-        struct Many
-        {
-            PushChunks const* table;
-            std::uint32_t const* array_of;
-            std::pair<PushChunks const&, std::size_t> operator()(std::size_t const b) const DAMN_ALL
-            {
-                auto const& a = table[array_of[b]];
-                return {a, b - a.first_block};
-            }
-        };
-        push_blocks_<type, ref>(stream, blocks, Many{table.data(), array_of.data()}, emv, layout,
-                                ghostBox, halfdt, coef1, deposit);
+        push_blocks_<ref>((a.cells + 31) / 32, One{a},
+                          pushing_<type, ref>(emv, layout, ghostBox, halfdt, coef1, deposit),
+                          stream);
 #endif
     }
 

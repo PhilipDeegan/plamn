@@ -93,8 +93,11 @@ would come back as a duplicate.
   go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
   other layouts; [tile_halos.md](../../data/particles/mutators/tile_halos.md)).
 - **SoAChunkedWinTS, device** (unified memory, `mkn_xyz::ParallelParticlesSynchronisedMover`):
-  each tile's chunks pushed as SoAChunked's on the device, a launch per patch for each tile set, a
-  key per slot. The sync is the level's at once, after every patch's push (the streams meet at a
+  the push is the level's at once (the backend's `move_level`, from `MultiBoris::move` between
+  two barriers of its streams): one launch over every tile array of the level (each patch's
+  populations' domain and level ghost tiles), a warp a chunk, each array with its patch
+  population's fields and coefficients from a table, REF keying each slot, COPY depositing its
+  copies. The sync is the level's at once, after every patch's push (the streams meet at a
   barrier, one runs it, the others wait at the next): `detail::LevelSyncOnDevice`
   (`syncing/detail/soa_chunked_wints_syncing_mkn.hpp`), each step a launch over every tile array
   of the level, an array found from a block's index in the table of their ranges. Each particle

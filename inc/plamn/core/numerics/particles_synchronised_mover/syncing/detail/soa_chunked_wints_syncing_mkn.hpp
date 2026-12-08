@@ -21,6 +21,7 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
+#include "damn/core/suboptimal.hpp"
 
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
@@ -338,6 +339,8 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             }
         });
         taken_.resize(2 + 2 * n);
+        DAMN_SUBOPTIMAL("SoAChunkedWinTS device sync: the host reads its counts between steps,"
+                        " a device wait each");
         mkn::gpu::take(counts, taken_.data(), taken_.size());
         std::size_t const m = taken_[0];
         std::size_t left    = 0;
