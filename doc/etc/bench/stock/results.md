@@ -24,6 +24,48 @@ then `python3 etc/bench/stock/table.py .plamn_bench/<date>` for the section. Col
 imports, MPI), peak memory (rank 0's process, phlop sampling every second: none under a second),
 and what rank 0's main thread read and wrote within the outermost scopes (the diagnostics).
 
+## 2026-12-08: CPU, L0 and L2, 1 rank x 1 pool x 8 threads, with this PR's fixes
+
+plamn ac235b5 (stock_take, dirty), damn 8cd2de9 (master); AMD Ryzen 7 9800X3D 8-Core Processor; run `20261208-154217`.
+
+| ndim | levels | layout | alloc | ranks:pools:threads | exit | init s | step s (mean) | wall s | peak MiB | read MiB | written MiB | most unscoped (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.019 | 0.0010 | 1.0 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 |
+| 1 | 1 | AoSCMTS | CPU | 1:1:8 | 0 | 0.019 | 0.0010 | 1.0 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 |
+| 1 | 1 | AoSMapped | CPU | 1:1:8 | 0 | 0.019 | 0.0010 | 1.3 | - | 0.0 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 |
+| 1 | 1 | SoAChunked | CPU | 1:1:8 | 0 | 0.018 | 0.0010 | 1.0 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 |
+| 1 | 1 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.018 | 0.0010 | 0.9 | - | 0.1 | 0.1 | `Simulator::dump_vtkhdf_` 0.00 |
+| 1 | 3 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.019 | 0.0080 | 1.0 | - | 1.3 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.01 |
+| 1 | 3 | AoSCMTS | CPU | 1:1:8 | 0 | 0.020 | 0.0120 | 1.1 | - | 1.1 | 0.3 | `damn::amr::refine` 0.02 |
+| 1 | 3 | AoSMapped | CPU | 1:1:8 | 0 | 0.019 | 0.0050 | 1.1 | - | 1.1 | 0.3 | `Simulator::move_ions::push` 0.01 |
+| 1 | 3 | SoAChunked | CPU | 1:1:8 | 0 | 0.020 | 0.0090 | 1.1 | - | 1.3 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move` 0.01 |
+| 1 | 3 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.019 | 0.0080 | 1.1 | - | 1.4 | 0.3 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.01 |
+| 2 | 1 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.072 | 0.0430 | 1.2 | 218 | 0.1 | 0.9 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.10 |
+| 2 | 1 | AoSCMTS | CPU | 1:1:8 | 0 | 0.087 | 0.0140 | 1.2 | 253 | 0.1 | 0.9 | `MaxwellianParticleInitializer::loadParticles` 0.06 |
+| 2 | 1 | AoSMapped | CPU | 1:1:8 | 0 | 0.073 | 0.0410 | 1.3 | 226 | 0.0 | 0.9 | `Simulator::move_ions::push` 0.09 |
+| 2 | 1 | SoAChunked | CPU | 1:1:8 | 0 | 0.082 | 0.0380 | 1.2 | 210 | 0.1 | 0.9 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 0.09 |
+| 2 | 1 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.075 | 0.0220 | 1.2 | 278 | 0.3 | 0.9 | `MaxwellianParticleInitializer::loadParticles` 0.04 |
+| 2 | 3 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 0.175 | 1.9720 | 11.1 | 741 | 1.3 | 3.2 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 4.08 |
+| 2 | 3 | AoSCMTS | CPU | 1:1:8 | 0 | 0.245 | 0.8230 | 5.4 | 694 | 1.1 | 3.2 | `ParticlesSynchronisedMover::updateAndDepositDomain_` 0.75 |
+| 2 | 3 | AoSMapped | CPU | 1:1:8 | 0 | 0.193 | 1.7890 | 10.3 | 590 | 1.1 | 3.2 | `Simulator::move_ions::push` 3.73 |
+| 2 | 3 | SoAChunked | CPU | 1:1:8 | 0 | 0.251 | 1.6550 | 9.7 | 680 | 1.4 | 3.2 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 3.34 |
+| 2 | 3 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 0.250 | 1.1520 | 7.2 | 790 | 8.6 | 3.2 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 1.69 |
+| 3 | 1 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 6.288 | 8.3800 | 49.5 | 14836 | 0.1 | 39.4 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 24.03 |
+| 3 | 1 | AoSCMTS | CPU | 1:1:8 | 0 | 7.040 | 2.1990 | 19.6 | 13199 | 0.1 | 39.4 | `MaxwellianParticleInitializer::loadParticles` 5.57 |
+| 3 | 1 | AoSMapped | CPU | 1:1:8 | 0 | 5.810 | 6.1600 | 37.7 | 8822 | 0.0 | 39.4 | `Simulator::move_ions::push` 15.77 |
+| 3 | 1 | SoAChunked | CPU | 1:1:8 | 0 | 7.386 | 17.4180 | 95.7 | 11706 | 0.1 | 39.4 | `damn::amr::copy<gather_leaving>` 64.98 |
+| 3 | 1 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 6.013 | 2.2440 | 18.8 | 14811 | 3.3 | 39.4 | `SoAChunked::sort` 6.65 |
+| 3 | 3 | AoS4SoAChunked | CPU | 1:1:8 | 0 | 3.583 | 60.9720 | 309.8 | 7208 | 1.4 | 27.1 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 144.45 |
+| 3 | 3 | AoSCMTS | CPU | 1:1:8 | 0 | 4.062 | 25.1450 | 131.4 | 11398 | 1.2 | 27.1 | `damn::amr::refine` 20.43 |
+| 3 | 3 | AoSMapped | CPU | 1:1:8 | 0 | 2.673 | 42.5180 | 216.5 | 7125 | 1.1 | 27.1 | `Simulator::move_ions::push` 92.48 |
+| 3 | 3 | SoAChunked | CPU | 1:1:8 | 0 | 4.367 | 37.7120 | 194.3 | 8464 | 1.4 | 27.1 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 56.31 |
+| 3 | 3 | SoAChunkedWinTS | CPU | 1:1:8 | 0 | 4.076 | 19.7110 | 104.2 | 10502 | 21.2 | 27.1 | `damn::amr::refine` 23.57 |
+
+Dirty: the root mkn.yaml only (a profile unrelated to these runs). Against the sections below:
+SoAChunkedWinTS's 3D init 344 -> 6.0 s (L0), 26 -> 4.1 s (L2), tile by tile loading; peaks at
+3D L2 down with the sorts freeing their old columns (SoAChunkedWinTS 13.7 -> 10.5 GiB,
+SoAChunked 10.7 -> 8.5, AoS4SoAChunked 12.0 -> 7.2); step times as before, within a run's noise.
+
 ## 2026-12-08: CPU, L2, 1 rank x 1 pool x 8 threads
 
 plamn edd248d (wints_level_push, dirty), damn 8cd2de9 (master); AMD Ryzen 7 9800X3D 8-Core Processor; run `20261208-135926`.
