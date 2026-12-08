@@ -181,22 +181,9 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     reset_moments_(accessor, in);
     in.move(boxings);
 
-    // a step over the level at once, after every patch's steps before it: every patch at a
-    //  barrier, one runs it, the others wait at the next
-    auto const level_step = [&](auto const fn) {
-        if constexpr (synchronous)
-            fn();
-        else
-        {
-            in.streamer.barrier();
-            in.streamer.host_group_idx(accessor.size(), 0, [=](auto const /*i*/) mutable { fn(); });
-            in.streamer.barrier();
-        }
-    };
-
     if constexpr (spec.sync and windows)
-    { // after every patch's push (MultiBoris' sync step waits on its stream)
-        level_step([&]() {
+    { // after every patch's push
+        in.level_step([&]() {
             MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
                 accessor, boxings);
         });
@@ -286,7 +273,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
     else if constexpr (windows)
     { // the level's tile arrays (domain, patch ghosts) in one launch, a warp per cell, each
       //  array into its patch's fields
-        level_step([&]() {
+        in.level_step([&]() {
             using View_t = decltype(accessor[0]);
             using Pop_t
                 = std::remove_cvref_t<decltype(*std::get<0>(std::declval<View_t&>().args).begin())>;

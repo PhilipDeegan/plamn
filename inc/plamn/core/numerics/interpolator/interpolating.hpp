@@ -23,6 +23,7 @@
 #include "damn/core/geometry/range.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/suboptimal.hpp" // IWYU pragma: keep (DAMN_SUBOPTIMAL: GPU builds)
 
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
@@ -619,7 +620,11 @@ public:
             if (particles.size() == 0)
                 return;
             if (!particles.sorted())
+            {
+                DAMN_SUBOPTIMAL(
+                    "ArraysDeposit: an unsorted array laid out first, a sync leaves them sorted");
                 particles.sort();
+            }
             auto const shell = particles.shell();
             arrays_.push_back(Array{
                 chunked::DeviceColumns<dim>::of(particles), particles.starts_data(),
