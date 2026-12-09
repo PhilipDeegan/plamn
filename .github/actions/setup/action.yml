@@ -28,7 +28,7 @@ runs:
         if [ -x $venv/bin/python3 ]; then echo "$venv/bin" >> $GITHUB_PATH; break; fi
       done
   # phlop.run.test_cases: one process per test, in parallel; tst/plamn/python/.phlop.exec.yaml:
-  #  --tags mpi also runs the simulator tests on 3 ranks (mpirun)
+  #  --tags mpi,@ runs the untagged (@) and the simulator tests on 3 ranks (mpirun)
   - shell: bash
     run: |
       python3 -c "import dill, numpy, matplotlib; print('pyphare requirements from', __import__('sys').prefix)"

@@ -1,0 +1,5 @@
+# every test through phlop, its stall check killing a hung one (a test prints nothing until it
+#  ends, so quiet = running; MPI ranks spin while they wait, so busy too): no test takes a minute
+#  locally, 5 on CI's runners is a hang. A failing run's output is kept under .phlop/ (CI uploads
+#  it). The python tests: tst/plamn/python/.phlop.exec.yaml; the C++ tests: res/phlop/
+env: {PHLOP_STALL_TIMEOUT: 300, PHLOP_STALL_BUSY_TIMEOUT: 300}
