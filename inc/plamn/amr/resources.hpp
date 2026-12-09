@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -115,6 +116,15 @@ struct ParticleResource
     bool static constexpr on_device = Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     Particles* particles;
 };
+
+// particles staged for an array until a refine's last piece (ParticleSplitter, items_appended):
+//  the thread's, an array's entry kept between refines (no allocation once grown)
+template<typename Particle>
+auto& staged_children()
+{
+    static thread_local std::unordered_map<void const*, std::vector<Particle>> staged;
+    return staged;
+}
 
 // a chunked array's particles per cell (its chunks' sizes) over its shell, a restart's (with
 //  its columns, no cells): read back before the array's layout is rebuilt (adopt_counts)
@@ -497,6 +507,67 @@ void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
     }
 }
 
+// tile sets: the tiles near box (their own box grown by the ghost width: a tile's array holds its
+//  clamp-owned ghost cells' particles too), each one's particles in box; written as damn's
+//  default items (a count, then the particles), which its read takes. Visiting only those tiles,
+//  not every particle of the patch, for each piece of a refine
+template<typename Particles>
+concept ParticleTiles = core::is_tiled(std::remove_const_t<Particles>::layout_mode)
+                        and !ParticleColumns<Particles> and !ParticleStructs<Particles>;
+
+template<typename Particles, std::uint32_t gw>
+    requires ParticleTiles<Particles>
+void pack_items(ParticleResource<Particles, gw> const& r,
+                damn::core::Box<int, Particles::dimension> const& box,
+                damn::core::Point<int, Particles::dimension> const& shift,
+                std::vector<std::byte>& out)
+{
+    using P             = typename Particles::value_type;
+    auto constexpr dim  = Particles::dimension;
+    auto const own      = detail::unshifted(box, shift);
+    auto const reach    = mkn::kul::ConstArray<int, dim>(static_cast<int>(gw));
+    auto const count_at = out.size(); // the count is known only once visited
+    out.resize(count_at + sizeof(std::uint64_t));
+    std::uint64_t n = 0;
+    for (auto const& tile : (*r.particles)())
+    {
+        if (!(damn::core::grow(damn::core::Box<int, dim>{tile}, reach) * own))
+            continue;
+        core::for_each_particle(tile(), [&](auto const& p) {
+            if constexpr (core::is_chunked(std::remove_cvref_t<decltype(tile())>::layout_mode))
+                if (p.weight() == 0) // a chunks' gap
+                    return;
+            if (!isIn(damn::core::Point<int, dim>{p.iCell()}, own))
+                return;
+            P const q     = p;
+            auto const at = out.size();
+            out.resize(at + sizeof(P));
+            std::memcpy(out.data() + at, &q, sizeof(P));
+            ++n;
+        });
+    }
+    std::memcpy(out.data() + count_at, &n, sizeof(n));
+}
+
+// what pack_items wrote, each appended with its cell shifted
+template<typename Particles, std::uint32_t gw>
+    requires ParticleTiles<Particles>
+void unpack_items(ParticleResource<Particles, gw>& r, std::byte const*& at,
+                  damn::core::Point<int, Particles::dimension> const& shift)
+{
+    using P = typename Particles::value_type;
+    std::uint64_t n;
+    std::memcpy(&n, at, sizeof(n));
+    at += sizeof(n);
+    for (std::uint64_t k = 0; k < n; ++k)
+    {
+        P p;
+        std::memcpy(&p, at, sizeof(P));
+        at += sizeof(P);
+        append(r, p, shift);
+    }
+}
+
 // as pack_items then unpack_items, without the bytes (src may be dst: the selection copied first)
 template<typename Particles, typename Src, std::uint32_t gw>
     requires ParticleStructs<Particles> and std::same_as<std::remove_const_t<Src>, Particles>
@@ -562,6 +633,17 @@ template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))
 void items_appended(ParticleResource<Particles, gw>& r)
 {
+    if constexpr (requires(std::vector<typename Particles::value_type>& v) {
+                      r.particles->append_all(v);
+                  })
+    { // what a refine's pieces staged for it (ParticleSplitter): appended together
+        auto& staged = staged_children<typename Particles::value_type>();
+        if (auto const it = staged.find(r.particles); it != staged.end() and !it->second.empty())
+        {
+            r.particles->append_all(it->second);
+            it->second.clear(); // its capacity kept for the next refine
+        }
+    }
     if constexpr (requires { r.particles->incoming_; }) // damn's device items: into their chunks
         core::chunked::place_incoming_on_device(*r.particles);
     if (!r.particles->sorted()) // appended to, not only inserted into its gaps

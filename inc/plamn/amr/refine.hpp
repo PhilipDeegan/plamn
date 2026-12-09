@@ -4,6 +4,7 @@
 // refine operators (ratio 2) over plamn's resources: doc/amr/refine.md
 
 #include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
@@ -18,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -227,22 +229,21 @@ struct ParticleSplitter
                         [&](auto const& child) { dst.particles->emplace_back(child); });
     }
 
-    // chunked arrays: the children expected per cell, room reserved once, then appended (one at
-    //  a time would reserve per child, a walk over every cell each: refined levels start without
-    //  gaps)
+    // chunked arrays: the children staged, appended once after the refine's last piece
+    //  (items_appended: expected per cell, room reserved once). Appended per piece, each piece
+    //  reaching an array would reserve, and lay it out again when short (refined levels start
+    //  without gaps): a sort per piece, not per refine
     template<typename Particles, std::uint32_t gw, typename Particle>
-        requires requires(Particles& ps, damn::core::ScratchVector<Particle>& all) {
-            ps.append_all(*all);
-        }
+        requires(core::is_chunked(Particles::layout_mode)) // items_appended flushes the stage
+                and requires(Particles& ps, std::vector<Particle>& all) { ps.append_all(all); }
     void operator()(ParticleResource<Particles, gw>& dst,
                     damn::core::Box<int, Particles::dimension> const&,
                     damn::core::Box<int, Particles::dimension> const& box,
                     std::span<Particle const> const coarse,
                     damn::core::Point<int, Particles::dimension> const& shift) const
     {
-        damn::core::ScratchVector<Particle> children; // the thread's, reused
+        auto& children = staged_children<Particle>()[dst.particles];
         for_each_child_(box, coarse, shift, [&](auto const& child) { children.push_back(child); });
-        dst.particles->append_all(*children);
     }
 
 private:
