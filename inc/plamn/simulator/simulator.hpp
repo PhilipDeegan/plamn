@@ -162,6 +162,14 @@ public:
     MKN_KUL_FN_SIG_RET double endTime() override { return finalTime_; }
     MKN_KUL_FN_SIG_RET double timeStep() override { return dt_; }
     MKN_KUL_FN_SIG_RET double currentTime() override { return currentTime_; }
+    // a constant dt: steps counted (after time_step_nbr of them t is the final time give or take
+    //  the rounding of their sum); an adaptive dt's last step lands on the final time exactly
+    MKN_KUL_FN_SIG_RET bool finished() override
+    {
+        if (timestepper_.adaptive())
+            return !(currentTime_ < finalTime_);
+        return stepsTaken_ >= timeStepNbr_;
+    }
 
     void initialize() override;
     double advance() override;
@@ -1128,7 +1136,8 @@ private:
     //  (initialization with pretag or tag_boxes, rebalance), taken by level_of_, then cleared
     std::vector<damn::amr::Level<dimension>> planned_{};
     std::vector<int> level_steps_; // per level > 0: its substeps in the coarser level's step
-    int steps_ = 0;
+    int steps_      = 0;
+    int stepsTaken_ = 0; // by this job (steps_ is the run's, a restart's included)
     // simulation/AMR/loadbalancing (pyphare's LoadBalancer), with refinement="tagging"
     struct LoadBalancing
     {
