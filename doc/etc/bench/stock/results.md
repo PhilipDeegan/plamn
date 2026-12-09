@@ -9,7 +9,8 @@ The case:
 
 - Patches: 20 cells a side (`patch`, largest = smallest patch size) from the 2026-12-08
   sections with it in their title; before, plamn's default: one patch a level a rank.
-- L0: one level, 100^dim cells, 100 particles a cell, 5 steps of 0.001.
+- L0: one level, 100^dim cells, 100 particles a cell, 5 steps of 0.001 (1 step, every
+  level's substeps, from the sections saying so).
 - L2: three levels, fixed boxes on the two sheets (L1 the band of 5 cells either side of each,
   L2 3 cells either side, across the domain in the other directions); 100^dim cells in 1D and
   2D, 40x80x20 in 3D.
@@ -25,6 +26,23 @@ then `python3 etc/bench/stock/table.py .plamn_bench/<date>` for the section. Col
 (setup and initialization), the coarse steps' mean, the run's wall time (the process: python,
 imports, MPI), peak memory (rank 0's process, phlop sampling every second: none under a second),
 and what rank 0's main thread read and wrote within the outermost scopes (the diagnostics).
+
+## 2026-12-09: 3D L2 serial, one coarse step, WinTS vs PHARE phlop_perf
+
+plamn 0918d6e (stock_take, dirty), damn 8cd2de9 (master, dirty); AMD Ryzen 7 9800X3D 8-Core Processor; run `20261209-143455`.
+
+| ndim | levels | patch | layout | alloc | ranks:pools:threads | exit | init s | step s (mean) | wall s | peak MiB | read MiB | written MiB | most unscoped (s) | rms vs PHARE (B E n) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 | 3 | 20 | PHARE | CPU | 1:1:1 | 0 | 2.349 | 49.2800 | 52.9 | 8731 | - | - | `Boris::move_no_bc` 29.14 | - |
+| 3 | 3 | 20 | SoAChunkedWinTS | CPU | 1:1:1 | 0 | 3.977 | 44.4780 | 50.2 | 9903 | 174.5 | 28.8 | `FlatParallelParticlesSynchronisedMover::updatePopulations::move_copy` 12.51 | 1.8e-02 2.4e-02 1.9e-04 |
+
+One core each (1:1:1). Dirty: the tile set selective pack (refine's particle pieces visit only the
+tiles near them: pack::items ~9.6 -> ~1 s a step at 8 threads), PR'd separately with the refine
+work. PHARE: branch phlop_perf 5b5db99b7, log level 3 (the ion updater's scopes), phlop v0.1.2.
+Per phase (s, own): push PHARE Boris 29.3 / plamn move + move_copy 24.1; deposits 10.2 / 8.1;
+ghost particles from the coarser level ~3-4.5 / ~2 (refine split + pack); field ghosts 0.8
+(fillMagneticGhosts) / 2.7 (refine::fields + pack::values): plamn's deficit; tile sorts 1.8
+(plamn only). The 8 core gap (3D L2 12.6 vs 25.1 s) is scaling, not per core cost.
 
 ## 2026-12-08: CPU, 20 cell patches, plamn 1 rank x 8 threads, PHARE master 8 ranks
 

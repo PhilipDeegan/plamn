@@ -38,11 +38,11 @@ permutables = [
     ("max_nbr_levels", [1, 3]),
     ("model_layout", LAYOUTS),
     ("allocator", ["CPU"]),
-    ("steps", [5]),
+    ("steps", [1]),  # one coarse step: every level's substeps
     ("ppc", [100]),
     ("patch", [20]),  # largest = smallest patch size, cells a side: the same level 0 in any code
 ]
-# plamn: a rank, its threads; PHARE: a rank a core (no threads in a rank)
+# a rank and its threads (plamn only), a rank a core
 launches = [{"mpirun": 1, "pools": 1, "threads": 8}, {"mpirun": 8, "pools": 1, "threads": 1}]
 
 DL, DT, SHEET = 0.4, 0.001, 0.5  # cell size, time step, sheet half thickness (di)
@@ -77,9 +77,8 @@ def refinement_boxes(ndim, cells, levels):
 
 
 def skip(record):
-    phare = record["model_layout"] == PHARE
-    if phare != (record["mpirun"] > 1):  # each code its launch
-        return True
+    if record["model_layout"] == PHARE and record["pools"] * record["threads"] > 1:
+        return True  # PHARE does not thread in a rank: a rank a core
     if record["allocator"] == "GPU_UNIFIED":
         return record["model_layout"] not in GPU_LAYOUTS
     return False
