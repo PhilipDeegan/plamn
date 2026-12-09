@@ -17,6 +17,7 @@
 #include "damn/core/memory/scratch.hpp"
 
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -57,6 +58,11 @@ struct FieldRefiner
 {
     int stencil = 1; // coarse points around the coarsened target
 
+    // span by span along the last direction (memory order, the fine field's and the coarse
+    //  values'): the other directions' stencil is the span's, each of its coarse points a
+    //  coefficient and a coarse row; the last direction's is one of two by a fine point's parity.
+    //  The sum in the per point order: the last direction's offsets outermost, then the others
+    //  with the first fastest, each coefficient their weights' product in direction order
     template<typename Field, std::uint32_t gw, typename T>
     void operator()(FieldResource<Field, gw>& dst,
                     damn::core::Box<int, Field::dimension> const& cells,
@@ -64,33 +70,63 @@ struct FieldRefiner
                     damn::amr::BoxValues<T const, Field::dimension> const& coarse) const
     {
         auto constexpr dim   = Field::dimension;
+        auto constexpr last  = dim - 1;
         auto const centering = core::centering<dim>(*dst.field);
-        damn::core::for_each_point(box, [&](auto const& p) {
-            std::array<detail::Row, dim> rows;
-            for (std::size_t d = 0; d < dim; ++d)
-                rows[d] = detail::refine_row(centering[d], p[d]);
-            auto const anchor = damn::core::floor_div(p, 2);
+        detail::Row const by_parity[2]{detail::refine_row(centering[last], 0),
+                                       detail::refine_row(centering[last], 1)};
+        struct Line
+        {
+            double coef;  // the other directions' weights' product
+            T const* row; // the coarse row's value at coarse.box.lower[last]
+        };
+        // up to 3 points a direction: 3^(dim - 1) lines
+        std::array<Line, dim == 1 ? 1 : dim == 2 ? 3 : 9> lines;
 
-            T sum{0};
-            std::array<std::size_t, dim> at{}; // a point of the tensor product
+        damn::core::for_each_span(box, [&](auto const& start, std::uint32_t const size) {
+            std::array<detail::Row, dim> rows; // the other directions' (rows[last] unused)
+            for (std::size_t d = 0; d < last; ++d)
+                rows[d] = detail::refine_row(centering[d], start[d]);
+            auto anchor  = damn::core::floor_div(damn::core::Point<int, dim>{start}, 2);
+            anchor[last] = coarse.box.lower[last];
+
+            std::size_t n = 0;
+            std::array<std::size_t, dim> at{}; // a point of the other directions' product
             while (true)
             {
                 auto q      = anchor;
                 double coef = 1;
-                for (std::size_t d = 0; d < dim; ++d)
+                for (std::size_t d = 0; d < last; ++d)
                 {
                     q[d] += rows[d].points[at[d]].first;
                     coef *= rows[d].points[at[d]].second;
                 }
-                sum += coef * coarse(q);
-
+                lines[n++]    = Line{coef, &coarse(q)};
                 std::size_t d = 0;
-                for (; d < dim and ++at[d] == rows[d].size; ++d)
+                for (; d < last and ++at[d] == rows[d].size; ++d)
                     at[d] = 0;
-                if (d == dim)
+                if (d == last)
                     break;
             }
-            value(dst, cells, p) = sum;
+
+            damn::core::Point<int, dim> const first{start};
+            T* const out = &value(dst, cells, first);
+            assert(size < 2 or [&] { // the fine field's span contiguous too
+                auto next = first;
+                ++next[last];
+                return &value(dst, cells, next) == out + 1;
+            }());
+            int x = start[last];
+            for (std::uint32_t j = 0; j < size; ++j, ++x)
+            {
+                auto const& r = by_parity[x & 1]; // odd: 1, negatives too
+                auto const a  = damn::core::floor_div(x, 2) - coarse.box.lower[last];
+                T sum{0};
+                for (std::size_t k = 0; k < r.size; ++k)
+                    for (std::size_t l = 0; l < n; ++l)
+                        sum += (lines[l].coef * r.points[k].second)
+                               * lines[l].row[a + r.points[k].first];
+                out[j] = sum;
+            }
         });
     }
 };
