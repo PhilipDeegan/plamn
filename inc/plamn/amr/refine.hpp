@@ -84,7 +84,7 @@ struct FieldRefiner
 
         damn::core::for_each_span(box, [&](auto const& start, std::uint32_t const size) {
             std::array<detail::Row, dim> rows; // the other directions' (rows[last] unused)
-            for (std::size_t d = 0; d < last; ++d)
+            for (std::size_t d = 0; d != last; ++d)
                 rows[d] = detail::refine_row(centering[d], start[d]);
             auto anchor  = damn::core::floor_div(damn::core::Point<int, dim>{start}, 2);
             anchor[last] = coarse.box.lower[last];
@@ -95,14 +95,14 @@ struct FieldRefiner
             {
                 auto q      = anchor;
                 double coef = 1;
-                for (std::size_t d = 0; d < last; ++d)
+                for (std::size_t d = 0; d != last; ++d)
                 {
                     q[d] += rows[d].points[at[d]].first;
                     coef *= rows[d].points[at[d]].second;
                 }
                 lines[n++]    = Line{coef, &coarse(q)};
                 std::size_t d = 0;
-                for (; d < last and ++at[d] == rows[d].size; ++d)
+                for (; d != last and ++at[d] == rows[d].size; ++d)
                     at[d] = 0;
                 if (d == last)
                     break;
