@@ -205,6 +205,7 @@ double Simulator<opts>::advance()
     stepping_->advance(hierarchy_, hooks, currentTime_, dt_);
     currentTime_ = timestepper_.end_step();
     ++steps_;
+    ++stepsTaken_;
     if (regrid_mode_ == RegridMode::normal and tagging_ and steps_ % regrid_interval_ == 0)
         regrid_(currentTime_);
     if (decomposition_.every > 0 and steps_ % decomposition_.every == 0)
