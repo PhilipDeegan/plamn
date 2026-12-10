@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import permutor  # noqa: E402
+import permutor
 
 LAYOUTS = ["AoSMapped", "AoSCMTS", "SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]
 # PHARE as a layout: the same input on PHARE's own modules (PHARE_BUILD, pyphare beside it)
@@ -67,7 +67,7 @@ def refinement_boxes(ndim, cells, levels):
         ratio = 2**level
         bands = {}
         for b, centre in enumerate((0.3, 0.7)):
-            c = int(round(centre * cells[across]))
+            c = round(centre * cells[across])
             lower = [margin] * ndim
             upper = [n * ratio - 1 - margin for n in cells]
             lower[across], upper[across] = (c - half) * ratio, (c + half) * ratio - 1
@@ -198,7 +198,7 @@ def config(ndim, max_nbr_levels, model_layout, allocator, steps, ppc, patch=None
 
 def parse_cli():
     """--<key> values... per permutable, --launches m:p:t..., --builds"""
-    global permutables, launches
+    global permutables, launches  # noqa: PLW0603 (the command line narrows the defaults)
     if permutor.CHILD_ARG in sys.argv:
         return False
     parser = argparse.ArgumentParser(description=__doc__,
