@@ -89,12 +89,14 @@ class MHDSteps
 {
 public:
     // dissipation: the resistivity eta, the hyper resistivity nu and its mode (0, 0: ideal); with
-    //  either, or Hall (the patch's hall), J and the non ideal E (eta J - nu' laplacian J
+    //  either, or Hall (a run time choice), J and the non ideal E (eta J - nu' laplacian J
     //  + (J x B) / rho) are the patch's (J, E_nonideal)
     explicit MHDSteps(double const gamma,
-                      OhmInfo const& dissipation = {0., 0., HyperMode::constant})
+                      OhmInfo const& dissipation = {0., 0., HyperMode::constant},
+                      bool const hall            = false)
         : gamma_{gamma}
         , diss_{dissipation}
+        , hall_{hall}
     {
     }
 
@@ -102,10 +104,9 @@ public:
     void compute_fluxes(auto& level, std::size_t const s, double const t) const
     {
         level.per_patch([&](auto& p) {
-            auto constexpr static dim  = std::decay_t<decltype(p.layout)>::dimension;
-            auto constexpr static hall = std::decay_t<decltype(p)>::hall;
-            bool const non_ideal       = hall or dissipative_();
-            auto& u                    = p.states[s];
+            auto constexpr static dim = std::decay_t<decltype(p.layout)>::dimension;
+            bool const non_ideal      = hall_ or dissipative_();
+            auto& u                   = p.states[s];
             PrimitiveConservativeTransformer const pc{gamma_};
             GodunovTransformer<Reconstruction, Riemann> const godunov{gamma_};
 
@@ -113,7 +114,10 @@ public:
             if (non_ideal) // J = curl B
             {
                 AmpereTransformer{}(p.layout, u.B, p.J);
-                non_ideal_E_<hall>(p, u);
+                if (hall_) // the flag tested once, not per point
+                    non_ideal_E_<true>(p, u);
+                else
+                    non_ideal_E_<false>(p, u);
             }
             mkn::kul::for_N<dim>([&](auto d) {
                 auto& f = p.fluxes[d];
@@ -229,6 +233,7 @@ public:
 private:
     double gamma_;
     OhmInfo diss_;
+    bool hall_;
 
     bool dissipative_() const { return diss_.isResistive() or diss_.isHyperResistive(); }
 

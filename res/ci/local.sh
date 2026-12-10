@@ -29,9 +29,9 @@ python3 -m phlop.run.test_cases -i res/phlop/core -c 4
 step "slow tests compile (CI's slow.yml runs them)"
 mkn build -p test_plamn_core_slow -dKO -t "$J" "${W[@]}" -x res/mkn/mpi
 
-step "python modules (1D, 2D; 1D MHD only, ideal and Hall)"
+step "python modules (1D, 2D; 1D MHD only)"
 ./mkn.py --dim 1 2 -- "${W[@]}"
-./mkn.py --mhd --no-etc --hall false true -- "${W[@]}"
+./mkn.py --mhd --no-etc -- "${W[@]}"
 ./mkn.py --coupled --no-etc --dim 1 -- "${W[@]}" # MHD under hybrid (test_coupled)
 ./mkn.py --no-etc --dim 1 --layout AoSCMTS -- "${W[@]}" # a tiled layout builds (slow.yml's tiled rows)
 ./mkn.py --no-etc --dim 1 --layout SoAChunked AoS4SoAChunked -- "${W[@]}" # the chunked restarts

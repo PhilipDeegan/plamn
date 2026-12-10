@@ -84,6 +84,15 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
                 return *r;
             };
             auto const& cells = ld.patches[i].box;
+            // a criterion reading past the field ghosts leaves its excess untagged at the border
+            auto const margin = std::visit(
+                [](auto const& c) {
+                    return std::max(std::decay_t<decltype(c)>::template reach<dimension>
+                                        - static_cast<int>(Patch_t::field_ghost_width),
+                                    0);
+                },
+                tag.criterion);
+            auto const taggable = damn::core::shrink(cells, margin);
             if (tag.denoise > 0)
             { // the tags of a halo of ghost cells too, a tag's neighbours on other patches, where
               //  the ghosts reach the criterion's stencil around the halo; else the patch's own
@@ -93,7 +102,7 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
                                    std::decay_t<decltype(c)>::template reach<dimension> + 1);
                     },
                     tag.criterion);
-                auto around   = damn::core::grow(cells, halo ? 1 : 0);
+                auto around   = damn::core::grow(taggable, halo ? 1 : 0);
                 auto const lv = damn::amr::level_domain(hierarchy_, ln);
                 for (std::size_t d = 0; d < dimension; ++d)
                     if (!hierarchy_.periodic[d])
@@ -102,12 +111,12 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
                         around.upper[d] = std::min(around.upper[d], lv.upper[d]);
                     }
                 for (auto const& c :
-                     amr::denoised(amr::tagged_cells(tag, cells, around, dx, resource), cells,
+                     amr::denoised(amr::tagged_cells(tag, cells, around, dx, resource), taggable,
                                    around, tag.denoise))
                     tagged.push_back(c);
             }
             else
-                for (auto const& c : amr::tagged_cells(tag, cells, dx, resource))
+                for (auto const& c : amr::tagged_cells(tag, cells, taggable, dx, resource))
                     tagged.push_back(c);
         }
     });

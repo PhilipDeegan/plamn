@@ -17,8 +17,6 @@ levels' data. It is an empty specialization when the build does not enable MHD.
 | `scheme`, the time integration | `simulation/algo/time_integrator_type`: Euler, TVDRK2, TVDRK3, SSPRK4_5 | required |
 | `boundaries`, the physical boundaries' conditions | `simulation/grid/domain_boundaries` | none |
 
-- The time integration scheme is a run time choice; the reconstruction (and its slope limiter)
-  and the Riemann solver are the simulation's compile time options.
-- Hall is a build's choice too (a template flag in its module's name): the input's
-  `hall` must match the module's, else it throws (`./mkn.py --mhd --hall true|false`).
+- The time integration scheme and Hall are run time choices; the reconstruction (and its slope
+  limiter) and the Riemann solver are the simulation's compile time options.
 - Hyper resistivity is only allowed alongside the Hall term.

@@ -36,13 +36,15 @@ interpolate the mesh. It is rounded up to even, see [Even widths](#even-widths).
 
 ## MHD
 
-`nbrGhostsFromReconstruction` is the reconstruction stencil width plus one, rounded up to even:
+`nbrGhostsFromReconstruction` is the reconstruction stencil width, rounded up to even
+(Constant 2, Linear 2, WENO3 2, WENOZ 4, MP5 4):
 
-- the extra layer: Ampere computes `J` on the ghost box shrunk by one, so `J` is only valid on
-  `ghost_width - 1` layers, while the reconstruction reads it out to the stencil width;
-- there is no hyper-resistivity layer: the non ideal electric field takes its Laplacian on `J`
-  at its native edge location, and the flux contributions project it to the face, so they stay
-  within the reconstruction reach.
+- there is no layer for `J`: Ampere computes it on the ghost box shrunk by one, and only the non
+  ideal electric field reads it, on the domain edges (the resistive term at the edge, Hall and
+  the hyper-resistive Laplacian one cell away); the flux contributions project that field to
+  the face, so they stay within the domain.
+- A tagging criterion that reads further than the ghost width (the 1D default reads 3 cells)
+  leaves that excess of cell layers untagged at each patch's border.
 
 ## Even widths
 

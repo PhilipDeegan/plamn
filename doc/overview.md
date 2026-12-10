@@ -37,8 +37,8 @@ balancing during the run.
 ## Build permutations
 
 The simulator is compiled per permutation: dimension, interpolation order, refined
-particle number, particle layout and allocator (and for MHD the reconstruction, limiter, Riemann
-solver and Hall). Each permutation is its own python module, named after pyphare's simulator id:
+particle number, particle layout and allocator (and for MHD the reconstruction, limiter and Riemann
+solver; Hall is a run time choice). Each permutation is its own python module, named after pyphare's simulator id:
 
 ```
 plamn/plamn_cpp_<dim>_<interp>_<refined>_<layout>_<allocator>.so

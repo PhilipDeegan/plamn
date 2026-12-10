@@ -48,16 +48,15 @@ def cpp_lib(sim):
     if not getattr(sim, "interp_order", None) and getattr(sim, "mhd_timestepper", None):
         # MHD only: pyphare's MHD id (the scheme is a run time choice). No particles: the
         #  layout only picks the grids, untiled for all but the tile set layouts (pyphare branches
-        #  differ in an MHD simulation's default: AoS, AoSMapped): plamn's AoS module
-        hall = "true" if getattr(sim, "hall", False) else "false"
+        #  differ in an MHD simulation's default: AoS, AoSMapped): plamn's AoS module. Hall is
+        #  a run time choice too
         if "TS" not in layout:
             layout = "AoS"
         choices = (sim.reconstruction, sim.limiter, sim.riemann)
-        sim_id = f"{sim.ndim}_{layout}_{allocator}_" + "_".join(choices) + f"_{hall}"
+        sim_id = f"{sim.ndim}_{layout}_{allocator}_" + "_".join(choices)
         build = (
             f"./mkn.py --mhd --dim {sim.ndim} --layout {layout} --allocator {allocator}"
             f" --reconstruction {choices[0]} --limiter {choices[1]} --riemann {choices[2]}"
-            f" --hall {hall}"
         )
     else:
         sim_id = (
@@ -69,12 +68,11 @@ def cpp_lib(sim):
         )
         if getattr(sim, "mhd_timestepper", None):
             # MHD levels under hybrid ones (AMR/max_mhd_level): the hybrid id, then MHD's
-            hall = "true" if getattr(sim, "hall", False) else "false"
             choices = (sim.reconstruction, sim.limiter, sim.riemann)
-            sim_id += "_" + "_".join(choices) + f"_{hall}"
+            sim_id += "_" + "_".join(choices)
             build += (
                 f" --coupled --reconstruction {choices[0]} --limiter {choices[1]}"
-                f" --riemann {choices[2]} --hall {hall}"
+                f" --riemann {choices[2]}"
             )
     name = f"plamn.plamn_cpp_{sim_id}"
     try:
@@ -272,10 +270,11 @@ def _patch_tag_boxes():
 
 
 def _patch_layout_for():
-    """pharesee's hierarchy_from_sim builds hybrid layouts with fixed ghost widths (field 2, 4, 4
-    and particles 1, 2, 2 for interp 1, 2, 3, in HybridGridLayoutFor): use the width each patch
-    data carries (nGhosts, from plamn's allowed particle cell jump) instead. Both the tiling_gpu
-    (no model argument) and pyphare master signatures."""
+    """pharesee's hierarchy_from_sim builds layouts with fixed ghost widths (hybrid: field 2, 4,
+    4 and particles 1, 2, 2 for interp 1, 2, 3, in HybridGridLayoutFor; MHD: a table per
+    reconstruction, pyphare's own version's): use the width each patch data carries (nGhosts:
+    hybrid from plamn's allowed particle cell jump, MHD from the reconstruction) instead. Both
+    signatures: with a model argument (wrangler) and without (master, MHD by the qty's name)."""
     try:  # pharesee needs matplotlib, not every plamn user has it
         from pyphare.pharesee.hierarchy import fromsim
     except ImportError:
@@ -288,9 +287,15 @@ def _patch_layout_for():
     )
 
     def make_layout_for(simulator, patch_data, qty, dl, *model):
-        if model and model[0] == "MHD":
-            return original(simulator, patch_data, qty, dl, *model)
         box = Box(patch_data.lower, patch_data.upper)
+        if (model and model[0] == "MHD") or str(qty).startswith("mhd"):
+            return gridlayout.MHDGridLayoutFor(
+                box,
+                patch_data.origin,
+                dl,
+                simulator.simulation.reconstruction,
+                ghosts_nbr=[patch_data.nGhosts] * box.ndim,
+            )
         return gridlayout.HybridGridLayoutFor(
             box,
             patch_data.origin,

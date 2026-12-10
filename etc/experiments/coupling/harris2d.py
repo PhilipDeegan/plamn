@@ -6,7 +6,7 @@ isothermal Te so that the coupling's Pi = max(p - Te n, 0) stays positive (Te 0.
     PYTHONPATH=.:$PHARE/pyphare python3 etc/experiments/coupling/harris2d.py [--steps N]
         [--hybrid-only]
 needs the 2D coupled module (./mkn.py --coupled --dim 2 --layout AoSMapped --reconstruction Linear
---limiter VanLeer --riemann Rusanov --hall false), and the 2D hybrid one for --hybrid-only
+--limiter VanLeer --riemann Rusanov), and the 2D hybrid one for --hybrid-only
 --hybrid-only: the same harris, hybrid on both levels (the reference to compare level 1 with)
 """
 

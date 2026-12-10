@@ -36,7 +36,7 @@ tasks is still to do.
 
 - `compute_fluxes(level, s, t)`: from `states[s]`, to primitive, Godunov per direction, to
   conservative (rhoV and Etot are recomputed from V and P), constrained
-  transport; then E's ghosts. A non ideal patch (Hall, `Patch::hall`, fixed by the build; or
+  transport; then E's ghosts. A non ideal level (Hall, the input's `hall`, a run time choice; or
   dissipation) computes J and the non ideal E every time (below); the Godunov faces and the
   constrained transport are ideal.
 - `euler_using(level, si, so, E_of, fluxes_of, t, dt)`: `states[so] = states[si] - dt div(F)`,

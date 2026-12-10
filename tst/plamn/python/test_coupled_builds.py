@@ -68,7 +68,7 @@ def run(model):
 
     module = plamn.cpp_lib(ph.global_vars.sim).__name__
     assert module.startswith("plamn.plamn_cpp_1_1_") and module.endswith(
-        "_Linear_VanLeer_Rusanov_false"
+        "_Linear_VanLeer_Rusanov"
     ), module  # the coupled build
     for _ in range(STEPS):
         simulator.advance()
