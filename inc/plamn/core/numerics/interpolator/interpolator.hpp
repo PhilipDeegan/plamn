@@ -118,6 +118,9 @@ public:
     template<typename ParticleRange>
     void operator()(ParticleRange&& particleRange, auto& momentumTensor, auto const& layout,
                     double mass = 1.);
+
+    // one particle, any layout's (for_each_particle's)
+    void deposit(auto const& particle, auto& momentumTensor, auto const& layout, double mass = 1.);
 };
 
 } // namespace plamn::core::detail
@@ -295,17 +298,20 @@ void MomentumTensorInterpolator<interp_spec>::operator()(ParticleRange&& particl
                                                          auto& momentumTensor, auto const& layout,
                                                          double mass)
 {
+    DAMN_LOG_START(3, "ParticleToMesh::operator()");
+    for (auto const& particle : particleRange)
+        deposit(particle, momentumTensor, layout, mass);
+    DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
+}
+
+template<InterpolatorSpec interp_spec>
+void MomentumTensorInterpolator<interp_spec>::deposit(auto const& particle, auto& momentumTensor,
+                                                      auto const& layout, double const mass)
+{
     auto constexpr spec            = hybrid_specs::momentum_tensor<interp_spec.dimension>;
     auto& [xx, xy, xz, yy, yz, zz] = momentumTensor();
-
-    DAMN_LOG_START(3, "ParticleToMesh::operator()");
-
-    for (auto currPart = particleRange.begin(); currPart != particleRange.end(); ++currPart)
-    {
-        mesh::set<spec.centerings()>(this->stencil_, this->local_to(layout), *currPart);
-        mesh::scatter(spec, this->stencil_, *currPart, mass, xx, xy, xz, yy, yz, zz);
-    }
-    DAMN_LOG_STOP(3, "ParticleToMesh::operator()");
+    mesh::set<spec.centerings()>(this->stencil_, this->local_to(layout), particle);
+    mesh::scatter(spec, this->stencil_, particle, mass, xx, xy, xz, yy, yz, zz);
 }
 
 } // namespace plamn::core::detail

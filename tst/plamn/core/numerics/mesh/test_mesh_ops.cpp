@@ -1,8 +1,12 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
+#include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/mesh/gather.hpp"
 #include "plamn/core/numerics/mesh/scatter.hpp"
@@ -151,6 +155,39 @@ struct MeshOpsTest : public ::testing::Test
         return out;
     }
 
+    // particles of layout mode, empty: chunked ones on the layout's box
+    template<LayoutMode mode>
+    auto empty_of() const
+    {
+        using Ps = Particles<ParticlesOptions{dim, mode}>;
+        if constexpr (is_chunked(mode))
+            return make_particles<Ps>(layout.cells, Layout_t::options.particle_ghost_width);
+        else
+            return Ps{};
+    }
+
+    // made into ps: chunked ones with gaps between their chunks (weight 0 slots)
+    void fill(auto& ps, std::vector<Particle<dim>> const& made) const
+    {
+        using Ps = std::decay_t<decltype(ps)>;
+        if constexpr (requires { ps.reserve_arrivals(); }) // no cells in the slots
+        {
+            for (auto const& p : made)
+                ps.expect_arrival(p.iCell());
+            ps.reserve_arrivals();
+            for (auto const& p : made)
+                ps.append_reserved(p);
+        }
+        else
+            for (auto const& p : made)
+                ps.push_back(p);
+        if constexpr (is_chunked(Ps::layout_mode))
+        {
+            ps.set_slack(.5, layout.cells);
+            ps.sort();
+        }
+    }
+
     auto to_local() const
     {
         return [this](auto const& p) { return core::to_local(layout, p); };
@@ -270,6 +307,45 @@ TYPED_TEST(MeshOpsTest, momentumTensorIsTheReferences)
         ps, M1, this->layout, 1.7);
     for (std::size_t c = 0; c < 6; ++c)
         this->near(M0[c], M1[c], "M" + std::to_string(c));
+}
+
+
+// the same particles in every untiled layout (MomentumTensorInterpolating: AoS4SoAChunked's gaps
+//  skipped): the AoS deposit's tensor, the sums in another order
+TYPED_TEST(MeshOpsTest, momentumTensorInEveryLayout)
+{
+    using T         = TestFixture;
+    using TF        = UsableTensorField<T::vf.with_rank(2)>;
+    auto const made = this->particles(2000);
+
+    TF M0{"M0", this->layout, HybridQuantity::Tensor::M};
+    for (auto& c : M0)
+        T::zero(c);
+    ParticlesAoS<T::dim> aos;
+    for (auto const& p : made)
+        aos.emplace_back(p);
+    MomentumTensorInterpolator<InterpolatorSpec{.dimension = T::dim, .interp_order = T::order}>{}(
+        aos, M0, this->layout, 1.7);
+
+    auto const run = [&]<LayoutMode mode>(std::string const& name) {
+        auto ps = this->template empty_of<mode>();
+        this->fill(ps, made);
+        std::size_t visited = 0; // the particles, not the gaps
+        for_each_particle(ps, [&](auto const&) { ++visited; });
+        EXPECT_EQ(visited, made.size()) << name;
+        if constexpr (is_chunked(mode))
+            EXPECT_GT(ps.slots(), made.size()) << name << ": no gaps";
+        TF M1{"M1", this->layout, HybridQuantity::Tensor::M};
+        for (auto& c : M1)
+            T::zero(c);
+        MomentumTensorInterpolating<T::dim, T::order>{}.particleToMesh(ps, M1, this->layout, 1.7);
+        for (std::size_t c = 0; c < 6; ++c)
+            this->near(M0[c], M1[c], name + " M" + std::to_string(c));
+    };
+    run.template operator()<LayoutMode::AoS>("AoS");
+    run.template operator()<LayoutMode::SoA>("SoA");
+    run.template operator()<LayoutMode::SoAChunked>("SoAChunked");
+    run.template operator()<LayoutMode::AoS4SoAChunked>("AoS4SoAChunked");
 }
 
 
