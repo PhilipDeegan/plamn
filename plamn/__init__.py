@@ -23,7 +23,7 @@ _dict = None
 
 def current_dict():
     """the Dict pyphare is filling, made on first use"""
-    global _dict
+    global _dict  # noqa: PLW0603 (one Dict per process)
     if _dict is None:
         _dict = etc.Dict()
     return _dict
@@ -31,7 +31,7 @@ def current_dict():
 
 def clear_dict():
     """forget the current Dict, releasing the python functions it holds"""
-    global _dict
+    global _dict  # noqa: PLW0603 (one Dict per process)
     if _dict is not None:
         _dict.clear()
     _dict = None
@@ -436,7 +436,7 @@ def _patch_coupled_input():
 
 def patch():
     """idempotent (nothing runs at import)"""
-    global _patched
+    global _patched  # noqa: PLW0603
     if _patched:
         return
     _patched = True
@@ -445,7 +445,6 @@ def patch():
     from pyphare import cpp
     from pyphare.cpp import validate
     from pyphare.pharein.initialize import dict_populator
-    from pyphare.simulator import simulator
 
     dict_populator.dictator = current_dict
     ph.clearDict = clear_dict

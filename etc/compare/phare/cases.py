@@ -24,6 +24,8 @@ Nothing runs on import: ``simulation(case, out, ...)`` declares the input (pypha
 whichever code imported pyphare.
 """
 
+import os
+
 import numpy as np
 
 NDIM = 2
@@ -31,7 +33,6 @@ INTERP = 1
 CELLS = 14
 DL = 0.2
 TIME_STEP = 0.001
-import os
 
 PPC = int(os.environ.get("LADDER_PPC", "10"))  # per cell: few, so particles can be compared too
 SEED = 1337
@@ -333,8 +334,8 @@ def _harris_2d(ph, out, case, largest_patch_size, fmt, fine_dump):
     def density(x, y):
         return 0.4 + 1.0 / np.cosh((y - Ly * 0.3) / L) ** 2 + 1.0 / np.cosh((y - Ly * 0.7) / L) ** 2
 
-    def S(y, y0, l):
-        return 0.5 * (1.0 + np.tanh((y - y0) / l))
+    def S(y, y0, width):
+        return 0.5 * (1.0 + np.tanh((y - y0) / width))
 
     def by(x, y):
         x0, y1, y2 = x - 0.5 * Lx, y - 0.3 * Ly, y - 0.7 * Ly
@@ -407,8 +408,8 @@ def _harris_3d(ph, out, case, largest_patch_size, fmt, fine_dump):
     def density(x, y, z):
         return 0.4 + 1.0 / np.cosh((y - Ly * 0.3) / L) ** 2 + 1.0 / np.cosh((y - Ly * 0.7) / L) ** 2
 
-    def S(y, y0, l):
-        return 0.5 * (1.0 + np.tanh((y - y0) / l))
+    def S(y, y0, width):
+        return 0.5 * (1.0 + np.tanh((y - y0) / width))
 
     def by(x, y, z):
         x0, y1, y2 = x - 0.5 * Lx, y - 0.3 * Ly, y - 0.7 * Ly

@@ -7,6 +7,7 @@ timed; B, E, the density and the particle count saved to compare runs. Optional:
 """
 import sys
 import time
+
 import numpy as np
 
 

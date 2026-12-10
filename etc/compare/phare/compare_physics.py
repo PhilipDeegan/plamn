@@ -70,7 +70,7 @@ def composite(path, component, time=None, qty="B"):
     times = sorted(f["/t"].keys(), key=float)
     t = times[-1] if time is None else time
     g = f[f"/t/{t}"]
-    names = sorted((k for k in g.keys() if k.startswith("pl")), key=lambda k: int(k[2:]))
+    names = sorted((k for k in g if k.startswith("pl")), key=lambda k: int(k[2:]))
     ndim = len(g[names[0]][next(iter(g[names[0]]))].attrs["lower"])
     _, ds, primal = field(qty, component, ndim)
     levels = []
@@ -136,7 +136,7 @@ def compare_pairs(qty, pairs):
     """compare's rows from (component, ref composite, cmp composite, their times, their
     levels) per component"""
     pairs = [(c, *_same_shape(a, b), ta, tb, la, lb) for c, a, b, ta, tb, la, lb in pairs]
-    scale = max(max(np.max(np.abs(a)) for _, a, *_ in pairs), 1e-300)
+    scale = max(*(np.max(np.abs(a)) for _, a, *_ in pairs), 1e-300)
     rows = []
     for c, a, b, ta, tb, la, lb in pairs:
         d = np.abs(a - b)
@@ -265,7 +265,7 @@ def _source_key(path):
 
     def git(*args):
         return subprocess.run(["git", "-C", str(path), *args], capture_output=True,
-                              text=True).stdout
+                              text=True, check=False).stdout
     return dict(commit=git("rev-parse", "HEAD").strip(),
                 diff=hashlib.sha256(git("diff", "HEAD").encode()).hexdigest()[:16])
 

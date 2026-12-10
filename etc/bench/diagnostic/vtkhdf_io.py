@@ -160,6 +160,7 @@ def scope_ms(path, key):
 def run(args):
     """one configuration: every rank dumps, writes its numbers, rank 0 gathers them"""
     import numpy as np
+
     import plamn
 
     plamn.patch()
@@ -248,7 +249,7 @@ def run(args):
         )
         for k in range(args.dumps)
     ]
-    med = lambda key: statistics.median(d[key] for d in per_dump)  # noqa: E731
+    med = lambda key: statistics.median(d[key] for d in per_dump)
     result = dict(
         ranks=size,
         pools=int(os.environ.get("PHARE_THREAD_POOLS", "1")),
@@ -330,8 +331,9 @@ def sweep(args):
             env=dict(env, PHARE_THREAD_POOLS=str(pools), **driver_env),
             capture_output=True,
             text=True,
+            check=False,
         )
-        lines = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
+        lines = [line for line in p.stdout.splitlines() if line.startswith("RESULT ")]
         if p.returncode or not lines:
             print(
                 f"{label} {ranks:>5} {pools:>5}  failed:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"

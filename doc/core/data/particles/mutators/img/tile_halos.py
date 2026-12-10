@@ -116,7 +116,7 @@ def figure_step():
         for row, name in enumerate(["A's array", "B's array"]):
             y = y0 + row * (W + 14)
             b.append(text(ox - 10, y + W / 2 + 4, name, "end"))
-            own = range(0, 10) if row == 0 else range(10, 20)
+            own = range(10) if row == 0 else range(10, 20)
             lo, hi = (-W_RING, 9 + W_RING) if row == 0 else (10 - W_RING, 19 + W_RING)
             for c in cells:
                 x = ox + (c - cells[0]) * W

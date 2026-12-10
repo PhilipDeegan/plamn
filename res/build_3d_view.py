@@ -38,7 +38,7 @@ SCAN = os.environ.get("CLANG_SCAN_DEPS", "")
 
 def clang_check():
     """clang >= 20, and the clang-scan-deps of its version"""
-    global SCAN
+    global SCAN  # noqa: PLW0603 (found once)
     out = subprocess.run(["clang++", "--version"], capture_output=True, text=True,
                          check=False).stdout
     m = re.search(r"clang version (\d+)", out)
@@ -196,7 +196,7 @@ def main():
     # mkn's link line, with every object
     words = link
     o = words.index("-o")
-    head = [w for w in words[: o + 2]]
+    head = words[: o + 2]
     rest = [w for w in words[o + 2:] if not w.endswith(".o")]
     run([*head, *objects, *rest])
     print(f"linked {words[o + 1]}", flush=True)

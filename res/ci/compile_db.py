@@ -27,7 +27,7 @@ def unwrapped(args):
 
     def show(what):
         out = subprocess.run(
-            [wrapper, f"--showme:{what}"], capture_output=True, text=True
+            [wrapper, f"--showme:{what}"], capture_output=True, text=True, check=False
         )
         return shlex.split(out.stdout) if out.returncode == 0 else []
 
@@ -45,7 +45,8 @@ def dry_run(profile, extra):
     built = set()
     while True:
         run = subprocess.run(
-            ["mkn", "build", "-p", profile, "-RD", *extra], capture_output=True, text=True
+            ["mkn", "build", "-p", profile, "-RD", *extra], capture_output=True, text=True,
+            check=False,
         )
         if run.returncode == 0:
             return

@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tst.plamn.python.test_layouts import INTERP, LAYOUTS, REF, REFINED, module_built
+from tst.plamn.python.test_layouts import LAYOUTS, REF, module_built
 
 NDIM = 2
 RANKS = 3
@@ -82,6 +82,7 @@ class LayoutsRebalanceTest(unittest.TestCase):
              layout, str(out)],
             capture_output=True,
             text=True,
+            check=False,
         )
         self.assertEqual(done.returncode, 0, f"{layout}\n{done.stdout}\n{done.stderr}")
         return dict(np.load(out))
@@ -89,7 +90,8 @@ class LayoutsRebalanceTest(unittest.TestCase):
     def test_rebalanced_layouts_match_the_reference(self):
         if not module_built(NDIM, *REF):
             self.skipTest(f"no {REF} module (./mkn.py --dim {NDIM} --layout {REF[0]})")
-        layouts = [l for l, alloc in LAYOUTS if alloc == "CPU" and module_built(NDIM, l, alloc)]
+        layouts = [layout for layout, alloc in LAYOUTS
+                   if alloc == "CPU" and module_built(NDIM, layout, alloc)]
         if not layouts:
             self.skipTest(f"no module to compare (./mkn.py --dim {NDIM} --layout SoAChunked)")
         import numpy as np

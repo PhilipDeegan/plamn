@@ -155,7 +155,7 @@ class Translation:
 class PolytropicClosureTest(unittest.TestCase):
     def uniform(self, ln, **layout):
         U = Uniform
-        level = lambda cpp: entropy(cpp, ln)  # noqa: E731
+        level = lambda cpp: entropy(cpp, ln)
         out = run(U.config, U.steps, at={0: level, U.steps: level}, **layout)
         (_, n0, s0), (_, n, s) = out[0], out[U.steps]
         compression = np.max(np.abs(n - n0) / n0)
@@ -185,7 +185,7 @@ class PolytropicClosureTest(unittest.TestCase):
         out = run(
             U.config,
             U.steps,
-            at={k: level1 for k in steps},
+            at=dict.fromkeys(steps, level1),
             bz=lambda x: 1.0 + np.exp(-(((x - 0.35 * U.L) / 3.0) ** 2)),
             refinement="tagging",
             max_nbr_levels=2,
@@ -201,7 +201,7 @@ class PolytropicClosureTest(unittest.TestCase):
 
         def at_end(cpp):
             x, _, s = entropy(cpp, ln)
-            pe = {l: domain_nodes(cpp, "Pe", l) for l in range(cpp.n_levels())}
+            pe = {ln: domain_nodes(cpp, "Pe", ln) for ln in range(cpp.n_levels())}
             return x * T.dl / 2**ln, s, pe
 
         x, s, pe = run(T.config, T.steps, at={T.steps: at_end}, **layout)[T.steps]

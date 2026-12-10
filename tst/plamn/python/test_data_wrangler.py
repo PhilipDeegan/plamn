@@ -15,7 +15,7 @@ import plamn.backend.phare as ph
 try:
     from pyphare.pharesee.hierarchy.fromsim import hierarchy_from_sim
     from pyphare.pharesee.hierarchy.patchdata import (
-        LiveParticleData,
+        LiveParticleData,  # noqa: F401 (only its presence)
     )
 except ImportError:  # a pyphare without the live DataWrangler
     hierarchy_from_sim = None

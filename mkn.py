@@ -79,7 +79,8 @@ RIEMANNS = ["Rusanov", "HLL", "HLLD"]
 def has_name_option():
     """mkn's -N/--name (build directory bin/<name> for the profile): newer than some mkn builds"""
     try:
-        return "-N/--name" in subprocess.run(["mkn", "-h"], capture_output=True, text=True).stdout
+        help_text = subprocess.run(["mkn", "-h"], capture_output=True, text=True, check=False)
+        return "-N/--name" in help_text.stdout
     except OSError:
         return False
 

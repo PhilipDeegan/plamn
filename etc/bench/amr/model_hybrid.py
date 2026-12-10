@@ -35,10 +35,10 @@ REACH = 4
 def bands(n_y, fraction, centres=(0.3, 0.7)):
     """y ranges (lower, upper) of len(centres) bands around those fractions of n_y, together the
     fraction of n_y"""
-    width = int(round(fraction * n_y / len(centres)))
+    width = round(fraction * n_y / len(centres))
     out = []
     for c in centres:
-        lo = int(round(c * n_y - width / 2))
+        lo = round(c * n_y - width / 2)
         out.append((lo, lo + width - 1))
     return out
 
@@ -57,7 +57,7 @@ def level_boxes(cells, ratio, fractions):
             shrunk = []
             for lo, up in y_ranges:
                 w = up - lo + 1
-                keep = int(round(f * w)) // ratio * ratio
+                keep = round(f * w) // ratio * ratio
                 start = lo + (w - keep) // 2 // ratio * ratio
                 shrunk.append((start * ratio, (start + keep) * ratio - 1))
             y_ranges = shrunk
@@ -445,9 +445,8 @@ def main():
             partition = getattr(plamn_etc, f"partition_{nd}")
             damn_tiles = getattr(plamn_etc, f"tile_cells_{nd}") if a.tiles == "damn" else None
             step, imbs, xc = 0.0, [], []
-            curve = lambda patches, w: partition(  # noqa: E731
-                [(lo, up) for lo, up in patches], list(map(float, w)), node_of_rank,
-                numa_of_rank)
+            curve = lambda patches, w, part=partition, nodes=node_of_rank, numas=numa_of_rank: (
+                part([(lo, up) for lo, up in patches], list(map(float, w)), nodes, numas))
             owners = [None] * len(per_level)
             if a.backend == "cpp":
                 owners = decompose_owners(plamn_etc, a, nd, r, boxes, sizes, levels, mode, tol,
@@ -499,7 +498,7 @@ def main():
             row = dict(key=f"{size}|{topology}|{threads}|{name}".replace(" ", "_"), patch=size,
                        topology=topology, threads=threads, partition=mode, spill=tol,
                        processes=n, serial=float(serial), step=float(step), levels=[])
-            for ln, (patches, w, cells, particles) in enumerate(per_level):
+            for ln, (patches, _w, cells, particles) in enumerate(per_level):
                 own = np.asarray(owners[ln], dtype=np.int32)
                 owner_arrays[f"{row['key']}_L{ln}"] = own
                 lvl = dict(patches=len(patches), cells=float(cells), particles=float(particles),

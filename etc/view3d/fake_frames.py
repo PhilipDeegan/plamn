@@ -34,7 +34,7 @@ def arrows(xyz, vec, half):
 
 
 def level(n, lo, hi, dx):
-    c = [np.arange(l, h) * dx + dx / 2 for l, h in zip(lo, hi)]
+    c = [np.arange(lo_d, hi_d) * dx + dx / 2 for lo_d, hi_d in zip(lo, hi)]
     return np.stack(np.meshgrid(*c, indexing="ij"), -1).reshape(-1, 3)
 
 

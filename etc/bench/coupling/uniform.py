@@ -17,7 +17,6 @@ import time
 
 def main(argv):
     import numpy as np
-
     import test_coupled as tc
 
     parser = argparse.ArgumentParser(description=__doc__)

@@ -19,6 +19,7 @@ across the patches unbalances the ranks; rebalancing brings them back without ch
 when whole patches are too coarse to balance (level 0 cut on blocks, damn::amr::cut_partition).
 """
 
+import itertools
 import os
 import shutil
 import unittest
@@ -719,7 +720,7 @@ class HybridRefinementTest(unittest.TestCase):
         self.assertGreaterEqual(last["critical_path"], 1.0)
         # busy time: every second of a level's patch work is a patch's of the decomposition it
         #  ran on (the cost fit: test_load_balancing, where particles do not follow cells)
-        for prev, r in zip(lines, lines[1:]):
+        for prev, r in itertools.pairwise(lines):
             for ln, m in enumerate(r["levels"]):
                 if m["busy"]:
                     self.assertEqual(len(m["busy"]), len(prev["hierarchy"].levels[ln]))
