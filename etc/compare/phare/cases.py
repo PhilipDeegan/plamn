@@ -24,6 +24,8 @@ Nothing runs on import: ``simulation(case, out, ...)`` declares the input (pypha
 whichever code imported pyphare.
 """
 
+import os
+
 import numpy as np
 
 NDIM = 2
@@ -31,7 +33,6 @@ INTERP = 1
 CELLS = 14
 DL = 0.2
 TIME_STEP = 0.001
-import os
 
 PPC = int(os.environ.get("LADDER_PPC", "10"))  # per cell: few, so particles can be compared too
 SEED = 1337

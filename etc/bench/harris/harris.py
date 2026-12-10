@@ -195,6 +195,7 @@ def perf_env():
         env=dict(os.environ, PYTHONPATH=str(PLAMN / "tpp/damn/tpp/phlop")),
         capture_output=True,
         text=True,
+        check=False,
     ).stdout
     env = {}
     for line in out.splitlines():
@@ -261,7 +262,7 @@ def parent(args):
     phlop = f"PYTHONPATH={PLAMN / 'tpp/damn/tpp/phlop'} python3 -m phlop.timing"
     timers = {r["code"]: out / r["code"] / ".phare/timings/rank.0.txt" for r in rows}
     print("\nscope timers (phlop, perf -v: the counts per scope):")
-    for code, path in timers.items():
+    for path in timers.values():
         print(f"  {phlop}.scope_timer times {path}")
         print(f"  {phlop}.scope_timer perf -v {path}")
     # scope_compare matches scopes by path: PHARE codes against each other only (plamn's scopes
@@ -273,7 +274,7 @@ def parent(args):
 
 
 def main(argv):
-    global PLAMN
+    global PLAMN  # noqa: PLW0603 (--plamn picks the checkout)
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument(
         "--codes", nargs="+", default=CODES, help="PHARE dirs under /mkn/git/phare, or plamn"

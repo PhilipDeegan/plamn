@@ -15,7 +15,6 @@ mass density and the bulk velocity where both have the same boxes. --plots: the 
 import argparse
 from pathlib import Path
 
-import h5py
 import numpy as np
 
 FILES = {
@@ -27,6 +26,8 @@ FILES = {
 
 def read(path):
     """[(time, {level: [(lo, hi, values (z, y, x, components)), ...], spacing}), ...]"""
+    import h5py
+
     out = []
     with h5py.File(path, "r") as h:
         times = h["VTKHDF/Steps/Values"][:]

@@ -378,7 +378,7 @@ def _h5_patches(group):
     for name in sorted(group.keys()):
         p = group[name]
         data = {k: (p[k][:], int(p[k].attrs.get("ghosts", p.attrs.get("ghosts", 0))))
-                for k in p.keys()}
+                for k in p}
         out.append((np.asarray(p.attrs["lower"], dtype=np.int64),
                     np.asarray(p.attrs["upper"], dtype=np.int64), data, dict(p.attrs)))
     return out
@@ -497,7 +497,7 @@ def compare_h5_runs(ref_dir, cmp_dir, min_overlap=0.9, margin=2, quantities=None
     stems = sorted((set(ref_files) & set(cmp_files)) - particle_stems)
     if quantities:
         stems = [s for s in stems if s in quantities]
-    for stem in sorted((set(ref_files) ^ set(cmp_files))):
+    for stem in sorted(set(ref_files) ^ set(cmp_files)):
         if not quantities or stem in quantities:
             report.fail(f"{stem}: only in {'ref' if stem in ref_files else 'cmp'}")
     for stem in stems:
@@ -507,8 +507,8 @@ def compare_h5_runs(ref_dir, cmp_dir, min_overlap=0.9, margin=2, quantities=None
             for t in sorted(rt ^ ct):
                 report.fail(f"{stem}: time {t} in {'ref' if t in rt else 'cmp'} only")
             for t in sorted(rt & ct, key=float):
-                rl = {int(k[2:]): _h5_patches(rf["t"][t][k]) for k in rf["t"][t].keys()}
-                cl = {int(k[2:]): _h5_patches(cf["t"][t][k]) for k in cf["t"][t].keys()}
+                rl = {int(k[2:]): _h5_patches(rf["t"][t][k]) for k in rf["t"][t]}
+                cl = {int(k[2:]): _h5_patches(cf["t"][t][k]) for k in cf["t"][t]}
                 for lvl in sorted(set(rl) ^ set(cl)):
                     report.fail(f"{stem} t={t}: level {lvl} in {'ref' if lvl in rl else 'cmp'} only")
                 for lvl in sorted(set(rl) & set(cl)):
@@ -576,9 +576,9 @@ def compare_h5_particles(ref_dir, cmp_dir, report, atol=1e-12):
                     g = min(ghosts) if ghosts else 0
                     masks = []
                     for pp in parts:
-                        def within(b, by):
-                            return (_in_boxes(pp["icell"], b[0] - by, b[1] + by) if len(b[0])
-                                    else np.zeros(len(pp["icell"]), bool))
+                        def within(b, by, icell=pp["icell"]):
+                            return (_in_boxes(icell, b[0] - by, b[1] + by) if len(b[0])
+                                    else np.zeros(len(icell), bool))
                         inside = [within(b, 0) for b in boxes]
                         ring = [within(b, g) for b in boxes]
                         masks.append(inside[0] & inside[1] if kind == "domain"

@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tst.plamn.python.test_layouts import INTERP, LAYOUTS, REF, REFINED, module_built
+from tst.plamn.python.test_layouts import LAYOUTS, REF, module_built
 
 NDIM = 2
 RANKS = 3
@@ -82,6 +82,7 @@ class LayoutsRebalanceTest(unittest.TestCase):
              layout, str(out)],
             capture_output=True,
             text=True,
+            check=False,
         )
         self.assertEqual(done.returncode, 0, f"{layout}\n{done.stdout}\n{done.stderr}")
         return dict(np.load(out))

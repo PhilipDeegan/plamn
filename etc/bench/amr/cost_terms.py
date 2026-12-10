@@ -15,7 +15,6 @@ import argparse
 import os
 from pathlib import Path
 
-import numpy as np
 
 def config(ph, patch, steps, ndim, cells, ppc):
     ph.global_vars.sim = None

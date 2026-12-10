@@ -4,6 +4,7 @@ without) running it, to compare decompositions: doc/plamn/amr.md
     h = Chopper(sim, ranks=6, ranks_per_node=6, mode="even").chop(tag_boxes, weights)
 """
 
+import itertools
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -635,7 +636,7 @@ def cost_fit(records, ratio=None, terms=("particles", "cells"), reduce=None):
     rows, y, imbalance = [], [], []
     for ri, run in enumerate(runs):
         fastest, weights_of = {}, {}  # reduce: (level, box, owner) -> (s, row); level -> weights
-        for prev, rec in zip(run, run[1:]):
+        for prev, rec in itertools.pairwise(run):
             h = prev["hierarchy"]
             r = ratio or h.ratio
             steps = rec["busy_steps"]

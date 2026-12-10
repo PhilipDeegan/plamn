@@ -294,6 +294,7 @@ class Layouts:
                  str(out)],
                 capture_output=True,
                 text=True,
+                check=False,
                 env={**os.environ, **CASES[case].get("env", {})},
             )
             self.assertEqual(done.returncode, 0, f"{key}\n{done.stdout}\n{done.stderr}")

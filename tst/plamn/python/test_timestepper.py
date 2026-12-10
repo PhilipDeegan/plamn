@@ -218,7 +218,7 @@ class TimestepperTest(unittest.TestCase):
         return s, steps
 
     def test_adaptive_dt_is_the_whistler_bound(self):
-        s, steps = self.check_adaptive(final_time=0.05)
+        _, steps = self.check_adaptive(final_time=0.05)
         self.assertGreater(steps, 2)
 
     def test_adaptive_dt_with_a_refined_level(self):

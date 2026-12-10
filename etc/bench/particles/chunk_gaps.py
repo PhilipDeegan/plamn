@@ -47,9 +47,8 @@ def child(case, vbulk, steps, ppc):
     import plamn
 
     plamn.patch()
-    from pyphare.simulator.simulator import Simulator, startMPI
-
     import pyphare.pharein as ph
+    from pyphare.simulator.simulator import Simulator, startMPI
 
     if vbulk:
         model = ph.MaxwellianFluidModel
@@ -81,7 +80,7 @@ def scope_times(path):
 
     lines = [l for l in Path(path).read_text().splitlines(True) if not l.startswith("#")]
     timers = scope_timer.lines_parser(lines)  # without damn's '#clock' header
-    totals = {name: 0.0 for name in SCOPES}
+    totals = dict.fromkeys(SCOPES, 0.0)
     totals["sorts"] = 0
     stack = list(timers.roots)
     while stack:
@@ -105,7 +104,7 @@ def run(slack, args):
         out = subprocess.run(
             [sys.executable, __file__, "--child", "--case", args.case, "--vbulk",
              str(args.vbulk), "--steps", str(args.steps), "--ppc", str(args.ppc)],
-            cwd=tmp, env=env, capture_output=True, text=True,
+            cwd=tmp, env=env, capture_output=True, text=True, check=False,
         )
         if out.returncode:
             sys.exit(out.stdout[-3000:] + out.stderr[-3000:])
