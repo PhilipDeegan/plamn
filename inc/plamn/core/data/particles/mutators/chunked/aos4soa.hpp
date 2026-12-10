@@ -268,7 +268,7 @@ private:
             if (auto const slot = to(i); slot != std::numeric_limits<std::size_t>::max())
                 dst[slot] = src[i];
         std::swap(static_cast<AoSVector<opts>&>(*this), scratch);
-        scratch = std::remove_cvref_t<decltype(scratch)>{};
+        scratch.free();
     }
 };
 

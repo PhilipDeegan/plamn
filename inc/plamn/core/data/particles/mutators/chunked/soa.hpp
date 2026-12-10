@@ -445,7 +445,7 @@ private:
         auto theirs = this->scratch_.as_tuple();
         mkn::kul::for_N<std::tuple_size_v<decltype(mine)>>(
             [&](auto c) { std::get<c>(mine).swap(std::get<c>(theirs)); });
-        std::apply([](auto&... c) { ((c.clear(), c.shrink_to_fit()), ...); }, theirs);
+        this->scratch_.free();
     }
 };
 
