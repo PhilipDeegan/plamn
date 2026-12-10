@@ -384,7 +384,7 @@ struct MultiBorisFunctors
     using Vecfield_t    = Electromag_t::vecfield_type;
     using Field_t       = Vecfield_t::field_type;
     using Tile_vt       = Field_t::value_type::value_type;
-    using VecField_vt   = basic::TensorField<Tile_vt, 1>;
+    using VecField_vt   = basic::VecField<Tile_vt>;
     using Electromag_vt = basic::Electromag<VecField_vt>;
 
     static constexpr auto dim = Layout_t::dimension;
