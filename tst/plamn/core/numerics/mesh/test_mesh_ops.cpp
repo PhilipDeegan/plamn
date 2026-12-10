@@ -1,7 +1,7 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle.hpp"
-#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
+#include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/def.hpp"
@@ -334,7 +334,9 @@ TYPED_TEST(MeshOpsTest, momentumTensorInEveryLayout)
         for_each_particle(ps, [&](auto const&) { ++visited; });
         EXPECT_EQ(visited, made.size()) << name;
         if constexpr (is_chunked(mode))
+        {
             EXPECT_GT(ps.slots(), made.size()) << name << ": no gaps";
+        }
         TF M1{"M1", this->layout, HybridQuantity::Tensor::M};
         for (auto& c : M1)
             T::zero(c);
