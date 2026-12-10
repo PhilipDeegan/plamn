@@ -175,7 +175,6 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         return;
 
     using Accessor_t = std::remove_reference_t<decltype(accessor)>;
-    using Tile_vt    = Accessor_t::Model_t::electromag_type::vecfield_type::field_type::value_type;
 
     MultiBoris<Accessor_t, Interpolator_t> in{this->dt_, accessor};
     reset_moments_(accessor, in);
@@ -232,8 +231,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                         auto flux     = untiled_view(pop.flux());
                         Launcher{parts().size(), max_cells, threads}.stream(
                             in.streamer.streams[i], [=] __device__() mutable {
-                                Interpolating_t::template on_tile_cells<Tile_vt, Launcher>(
-                                    parts, flux, pdensity, threads);
+                                Interpolating_t::on_tile_cells(parts, flux, pdensity, threads);
                             });
                     };
                     deposit_tiles(pop.domainParticles());
@@ -251,13 +249,15 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                     with_tile_deposit(mode, [&](auto deposit_c) {
                         using Launcher = damn::core::gpu::ChunkLauncher<false>;
                         Launcher launcher{1, 0};
+                        static_assert(
+                            deposit_spec.warps >= 1 and deposit_spec.warps <= 32,
+                            "DepositSpec warps: 1 to 32 (a block of at most 1024 threads)");
                         launcher.b.x = damn::kernel::warp_size() * deposit_spec.warps;
                         launcher.g.x = domain().size();
                         launcher.ds  = tile_deposit_bytes(deposit_c(), n_points);
                         launcher.stream(in.streamer.streams[i], [=] __device__() mutable {
-                            Interpolating_t::template on_tiles<Tile_vt, decltype(deposit_c)::value,
-                                                               deposit_spec.warps>(domain, flux,
-                                                                                   pdensity);
+                            Interpolating_t::on_tiles(domain, flux, pdensity, deposit_c,
+                                                      deposit_spec.warps);
                         });
                     });
                 }

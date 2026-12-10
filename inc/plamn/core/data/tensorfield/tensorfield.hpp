@@ -180,6 +180,10 @@ struct TensorField
 };
 
 
+// a rank 1 tensor field
+template<typename Field_t>
+using VecField = TensorField<Field_t, 1>;
+
 } // namespace plamn::core::basic
 
 namespace plamn::core

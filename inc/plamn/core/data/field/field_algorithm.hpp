@@ -381,7 +381,7 @@ void accumulate_field(Field_t& dst, Field_t const& src, auto const coef)
 
 
 template<typename Field_t>
-void accumulate(basic::TensorField<Field_t, 1>& dst, basic::TensorField<Field_t, 1> const& src,
+void accumulate(basic::VecField<Field_t>& dst, basic::VecField<Field_t> const& src,
                 auto const coeff)
 {
     for (std::size_t c = 0; c < dst.size(); ++c)

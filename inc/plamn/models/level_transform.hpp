@@ -114,9 +114,9 @@ namespace detail
               std::size_t const t, auto const& layout)
     {
         using Component_t = View_t<Sets>;
-        return core::basic::TensorField<Component_t, 1>{
-            std::array{v[0].view(sets, slot, t, layout), v[1].view(sets, slot, t, layout),
-                       v[2].view(sets, slot, t, layout)}};
+        return core::basic::VecField<Component_t>{std::array{v[0].view(sets, slot, t, layout),
+                                                             v[1].view(sets, slot, t, layout),
+                                                             v[2].view(sets, slot, t, layout)}};
     }
 
     // what t's item is on a tile of these fields

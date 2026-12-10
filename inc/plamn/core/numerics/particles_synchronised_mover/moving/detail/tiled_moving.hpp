@@ -308,7 +308,6 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
 
 #if DAMN_HAVE_GPU
     static_assert(has_gpu_copy);
-    using Tile_vt_       = Electromag_t::vecfield_type::field_type::value_type;
     using Interpolating_ = Interpolating<dim, Layout_t::options.interp_order,
                                          /*atomic_ops=*/true, Interpolator_t>;
 
@@ -350,10 +349,8 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
                 Launcher launcher{parts().size(), gpu_copy_threads, blocks_per_tile};
                 launcher.ds = tile_deposit_bytes(deposit_c(), n_points, extra);
                 launcher.stream(in.streamer.streams[i], [=] __device__() mutable {
-                    Interpolating_::template on_tiles_push_deposit<Tile_vt_, ParticleType::Domain,
-                                                                   Particles_t::alloc_mode,
-                                                                   decltype(deposit_c)::value>(
-                        parts, emv, flux, rhop, filter_box, coef1, halfdt);
+                    Interpolating_::on_tiles_push_deposit(parts, emv, flux, rhop, filter_box, coef1,
+                                                          halfdt, deposit_c);
                 });
             });
         };
@@ -384,7 +381,7 @@ struct MultiBorisFunctors
     using Vecfield_t    = Electromag_t::vecfield_type;
     using Field_t       = Vecfield_t::field_type;
     using Tile_vt       = Field_t::value_type::value_type;
-    using VecField_vt   = basic::TensorField<Tile_vt, 1>;
+    using VecField_vt   = basic::VecField<Tile_vt>;
     using Electromag_vt = basic::Electromag<VecField_vt>;
 
     static constexpr auto dim = Layout_t::dimension;

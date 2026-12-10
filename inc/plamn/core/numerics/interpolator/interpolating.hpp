@@ -12,6 +12,7 @@
 #include "plamn/core/data/particles/particles_detail.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
+#include "plamn/core/numerics/interpolator/deposit_dao.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
 
 #include "damn/core/def.hpp"
@@ -25,6 +26,7 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/suboptimal.hpp" // IWYU pragma: keep (DAMN_SUBOPTIMAL: GPU builds)
 
+#include "mkn/kul/dao/fn.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
@@ -41,7 +43,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 
 namespace plamn::core
 {
@@ -678,14 +679,20 @@ public:
 
     // AoSPCTS GPU deposit, launched with gpu::TileCellLauncher: block = (tile, cell), the block's
     // threads stride the cell's particles. Cells share field nodes, so the interpolator must be
-    // atomic. Field_t as on_tiles (tiled field value_type)
-    template<typename Field_t, typename Launcher>
-    static void on_tile_cells(auto& particles, auto& Flux, auto& Rhop, std::size_t const threads,
-                              double coef = 1.) DAMN_DEV
+    // atomic
+    template<typename... T>
+    static void on_tile_cells([[maybe_unused]] OnTileCellsDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
         static_assert(atomic_ops, "GPU must be atomic");
-        using TensorField_t = basic::TensorField<typename Field_t::value_type, 1>;
+        using Launcher     = damn::core::gpu::TileCellLauncher<false>;
+        auto& particles    = dao.particles;
+        auto& Flux         = dao.flux;
+        auto& Rhop         = dao.rho;
+        auto const threads = dao.threads;
+        auto const coef    = dao.coef;
+        using Scalar_vt    = std::decay_t<decltype(Rhop[0]())>; // a tile's field
+        using VecField_vt  = basic::VecField<Scalar_vt>;
 
         auto const tidx   = Launcher::tile_idx();
         auto& cps         = particles()[tidx]();
@@ -695,19 +702,25 @@ public:
 
         auto& parts        = cps(damn::core::point_at(lobox, Launcher::cell_idx()));
         auto& rhop_tile    = Rhop[tidx];
-        auto flux          = Flux.template as<TensorField_t>([&](auto& c) { return c[tidx](); });
+        auto flux          = Flux.template as<VecField_vt>([&](auto& c) { return c[tidx](); });
         auto const& layout = rhop_tile.layout();
         auto& pdensity     = rhop_tile();
         for (std::size_t pid = Launcher::thread_idx(); pid < parts.size(); pid += threads)
             Interpolator_t{}.particleToMesh(parts[pid], pdensity, flux, layout, coef);
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tile_cells, OnTileCellsDAO_rt)
 
-    template<bool in_box = false, typename Particles>
-    static void box_kernel(Particles& particles, auto& layout, auto& flux, auto& density,
-                           double coef = 1.) DAMN_ALL
+    template<typename... T>
+    static void box_kernel([[maybe_unused]] BoxKernelDAO_rt<T...> const& dao) DAMN_ALL
     {
 #if DAMN_HAVE_MKN_GPU_HW
+        auto& particles       = dao.particles;
+        auto& layout          = dao.layout;
+        auto& flux            = dao.flux;
+        auto& density         = dao.rho;
+        auto const coef       = dao.coef;
+        using Particles       = std::decay_t<decltype(particles)>;
         using lobox_t         = Particles::lobox_t;
         using Launcher        = damn::core::gpu::BoxCellNLauncher<lobox_t>;
         auto const& lobox     = particles.local_box();
@@ -720,73 +733,20 @@ public:
         };
 
         if (threadIdx < parts.size())
-        {
-            if constexpr (!in_box)
-            {
-                interp();
-            }
-            else
-            {
-                if (isIn(parts[threadIdx], particles.box()))
-                    interp();
-            }
-        }
+            interp();
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
+    MKN_KUL_DAO_FN(static DAMN_ALL void, box_kernel, BoxKernelDAO_rt)
 
-#if 0 // old unused
-    static void chunk_kernel_ts(auto& particles, auto& layout, auto& flux,
-                                auto& density, double coef = 1.) DAMN_ALL
-    {
-#if DAMN_HAVE_MKN_GPU_HW
-
-        damn::core::Point<std::uint32_t, 3> const rcell{threadIdx.z, threadIdx.y, threadIdx.x};
-        extern __shared__ double data[];
-
-        auto& tile        = *particles().at(rcell + 2);
-        auto& parts       = tile();
-        auto const each   = parts.size() / 8;
-        auto const tile_p = rcell % 2;
-        auto const pidx   = tile_p[2] + tile_p[1] * 2 + tile_p[0] * 2 * 2;
-        auto const ji     = [&](auto const i) { return i * 8 + pidx; };
-        auto doX          = [&]<std::uint8_t IDX = 0>(auto& feeld) {
-            auto v = damn::core::make_array_view(&data[0], feeld.shape());
-            if (damn::kernel::idx() == 0)
-                for (auto& e : v)
-                    e = 0;
-            Interpolator_t interp;
-            std::size_t i = 0, j = ji(i);
-            __syncthreads();
-            for (; i < each; ++i, j = ji(i))
-                interp.p2m_setup(parts[j], layout),
-                    interp.template p2m_per_component<IDX>(parts[j], v);
-            if (pidx < parts.size() - (8 * each))
-                interp.p2m_setup(parts[j], layout),
-                    interp.template p2m_per_component<IDX>(parts[j], v);
-            __syncthreads();
-            if (damn::kernel::idx() == 0)
-                for (i = 0; i < v.size(); ++i)
-                    feeld.data()[i] = v.data()[i];
-        };
-
-        doX(density);
-        doX.template operator()<1>(flux[0]);
-        doX.template operator()<2>(flux[1]);
-        doX.template operator()<3>(flux[2]);
-
-
-#endif // DAMN_HAVE_MKN_GPU_HW
-    }
-#endif
 
     // accumulates into one tile's rhoP + flux (global memory) as deposit_v says (TileDeposit).
     //  each_particle(dep) must call dep(particle) for every particle this thread deposits; every
     //  thread of the block calls it, and it may __syncthreads. With shared_one it runs four times
+#if DAMN_HAVE_MKN_GPU_HW
     template<auto deposit_v>
     static void tile_deposit(auto pdensity, auto flux, auto const& tbox, double const coef,
                              auto&& each_particle) DAMN_DEV
     {
-#if DAMN_HAVE_MKN_GPU_HW
         static_assert(atomic_ops, "GPU must be atomic");
         using enum TileDeposit;
 
@@ -873,25 +833,32 @@ public:
                 __syncthreads(); // shared memory is reused by the next field
             });
         }
-#endif
     }
+#endif // DAMN_HAVE_MKN_GPU_HW
 
 
-    template<typename Field_t, auto deposit_v = TileDeposit::shared_all, std::size_t warps = 1>
-    static void on_tiles(auto& particles, auto& Flux, auto& Rhop, double coef = 1.) DAMN_DEV
+    template<typename... T>
+    static void on_tiles([[maybe_unused]] OnTilesDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
-        using TensorField_t = basic::TensorField<typename Field_t::value_type, 1>;
+        auto constexpr deposit_v = std::decay_t<decltype(dao.deposit)>::value;
+        auto const warps         = dao.warps;
+        auto& particles          = dao.particles;
+        auto& Flux               = dao.flux;
+        auto& Rhop               = dao.rho;
+        auto const coef          = dao.coef;
+        using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
+        using VecField_vt        = basic::VecField<Scalar_vt>;
 
         auto& rhop_tile = Rhop[blockIdx.x];
-        auto const ft   = Flux.template as<TensorField_t>([&](auto& c) { return c[blockIdx.x](); });
+        auto const ft   = Flux.template as<VecField_vt>([&](auto& c) { return c[blockIdx.x](); });
         auto& parts     = particles()[blockIdx.x]();
 
         // a contiguous share of the tile's particles per group of blockDim.x / warps threads (a
         //  warp each, launched as warp_size() * warps, see DepositSpec): sorted particles keep each
         //  group on its own cells, so groups don't contend for the same staged nodes. From the
         //  launch, not warpSize: correct whatever width the host launched for
-        static_assert(warps > 0);
+        assert(warps > 0);
         auto const width = blockDim.x / warps;
         auto const group = threadIdx.x / width;
         auto const lane  = threadIdx.x % width;
@@ -904,6 +871,7 @@ public:
         });
 #endif
     }
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tiles, OnTilesDAO_rt)
 
     // dynamic shared memory on_tiles_push_deposit needs after its staged fields, for block_size
     //  threads per block
@@ -916,23 +884,28 @@ public:
     // Boris push + deposit in one kernel on register copies (originals untouched), the deposited
     //  ones batched through a block buffer in shared memory: doc/core/numerics/interpolator/
     //  interpolating.md
-    template<typename Field_t, auto particle_type_v, auto alloc_mode_v,
-             auto deposit_v = TileDeposit::shared_all>
-    static void on_tiles_push_deposit(auto& particles, auto const& electromag, auto& Flux,
-                                      auto& Rhop, auto const& filter_box, double const coef1,
-                                      auto const& halfdt, double const coef = 1.) DAMN_DEV
+    template<typename... T>
+    static void on_tiles_push_deposit([[maybe_unused]] PushDepositDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
-        using TensorField_t = basic::TensorField<typename Field_t::value_type, 1>;
-        using Scalar_vt     = typename Field_t::value_type;
-        using VecField_vt   = basic::TensorField<Scalar_vt, 1>;
-        using Electromag_vt = basic::Electromag<VecField_vt>;
-        using Particle_t    = ParticleDefaults<dim>::Particle_t;
+        auto constexpr deposit_v = std::decay_t<decltype(dao.deposit)>::value;
+        auto& particles          = dao.particles;
+        auto const& electromag   = dao.electromag;
+        auto& Flux               = dao.flux;
+        auto& Rhop               = dao.rho;
+        auto const& filter_box   = dao.filter_box;
+        auto const coef1         = dao.coef1;
+        auto const& halfdt       = dao.halfdt;
+        auto const coef          = dao.coef;
+        using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
+        using VecField_vt        = basic::VecField<Scalar_vt>;
+        using Electromag_vt      = basic::Electromag<VecField_vt>;
+        using Particle_t         = ParticleDefaults<dim>::Particle_t;
 
         extern __shared__ double data[];
 
         auto& rhop_tile = Rhop[blockIdx.x];
-        auto const ft   = Flux.template as<TensorField_t>([&](auto& c) { return c[blockIdx.x](); });
+        auto const ft   = Flux.template as<VecField_vt>([&](auto& c) { return c[blockIdx.x](); });
         auto const tbox = rhop_tile.ghost_box();
         auto const ziz  = mkn::kul::math::product(tbox.shape());
         auto const tidx = threadIdx.x;
@@ -952,6 +925,7 @@ public:
         auto const& layout = electromag.E[0][blockIdx.x].layout();
 
         auto& parts        = particles()[blockIdx.x]();
+        using Parts_t      = std::decay_t<decltype(parts)>;
         auto const n       = parts.size();
         auto const stride  = static_cast<std::size_t>(ws) * gridDim.y; // a batch over all blocks
         auto const nbatch  = (n + stride - 1) / stride;
@@ -969,12 +943,12 @@ public:
                 {
                     Particle_t p = parts[pidx]; // register copy — original untouched
 
-                    p.iCell() = boris::advance<alloc_mode_v>(p, halfdt);
+                    p.iCell() = boris::advance<Parts_t::alloc_mode>(p, halfdt);
                     {
                         Interpolator_t interp;
                         boris::accelerate(p, interp.m2p(p, em, layout), coef1);
                     }
-                    p.iCell() = boris::advance<alloc_mode_v>(p, halfdt);
+                    p.iCell() = boris::advance<Parts_t::alloc_mode>(p, halfdt);
 
                     if (isIn(p.iCell(), filter_box))
                     {
@@ -1010,12 +984,14 @@ public:
         tile_deposit<deposit_v>(rhop_tile(), ft, tbox, coef, push_and_deposit);
 #endif
     }
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tiles_push_deposit, PushDepositDAO_rt)
 
 
     template<typename Field>
     static void on_cpu_tiles(auto& particles, auto& /*layout*/, double coef = 1.) DAMN_ALL
     {
-        using TensorField_t = basic::TensorField<typename Field::Super, 1>;
+        using Component_t = Field::Super;
+        using VecField_t  = basic::VecField<Component_t>;
 
         for (auto& tile : particles())
         {
@@ -1024,7 +1000,7 @@ public:
             auto const& [density, flux0, flux1, flux2] = tile.fields();
             auto const r0                              = density;
 
-            TensorField_t flux{flux0, flux1, flux2};
+            VecField_t flux{flux0, flux1, flux2};
             Interpolator_t interp;
             std::size_t pid = 0;
 
@@ -1033,111 +1009,6 @@ public:
     }
 
 
-    template<typename Layout>
-    static void chunk_kernel(auto& particles, Layout& layout, auto& flux, auto& density,
-                             double /*coef*/ = 1.) DAMN_DEV
-    {
-#if DAMN_HAVE_MKN_GPU_HW
-        auto constexpr static nghosts = Layout::options.field_ghost_width;
-        extern __shared__ double data[];
-        auto const& lobox = particles.local_box();
-        auto const ziz    = 9 * 9 * 9;
-
-        auto const t_x = threadIdx.x;
-        auto const t_y = threadIdx.y;
-        auto const t_z = threadIdx.z;
-
-        damn::core::Point<std::uint32_t, 3> const tcell{t_x, t_y, t_z};
-        damn::core::Point<std::uint32_t, 3> const locell = tcell + nghosts;
-
-        {
-            Interpolator_t interp;
-            auto& parts = particles(locell);
-
-            { // rho
-                auto const r0 = density.data();
-                auto v        = damn::core::make_array_view(&data[0], density.shape());
-                density.setData(v.data());
-                if (damn::kernel::idx() == 0)
-                    for (auto& e : v)
-                        e = 0;
-                __syncthreads();
-                for (std::size_t i = 0; i < parts.size(); ++i)
-                {
-                    p2m_setup(parts[i], layout);
-                    p2m_per_component(parts[i], v);
-                }
-                __syncthreads();
-                density.setData(r0);
-                if (damn::kernel::idx() == 0)
-                    for (std::size_t i = 0; i < ziz; ++i)
-                        density.data()[i] = v.data()[i];
-            }
-
-            {
-                auto const f0 = flux[0].data();
-                auto v        = damn::core::make_array_view(&data[0], flux[0].shape());
-                flux[0].setData(v.data());
-                if (damn::kernel::idx() == 0)
-                    for (auto& e : v)
-                        e = 0;
-                __syncthreads();
-                for (std::size_t i = 0; i < parts.size(); ++i)
-                {
-                    p2m_setup(parts[i], layout);
-                    p2m_per_component(parts[i], flux[0]);
-                }
-                __syncthreads();
-                flux[0].setData(f0);
-                if (damn::kernel::idx() == 0)
-                    for (std::size_t i = 0; i < ziz; ++i)
-                        flux[0].data()[i] = v.data()[i];
-            }
-
-            {
-                auto const f1 = flux[1].data();
-                auto v        = damn::core::make_array_view(&data[0], flux[1].shape());
-                flux[1].setData(v.data());
-                if (damn::kernel::idx() == 0)
-                    for (auto& e : v)
-                        e = 0;
-                __syncthreads();
-                for (std::size_t i = 0; i < parts.size(); ++i)
-                {
-                    p2m_setup(parts[i], layout);
-                    p2m_per_component(parts[i], flux[1]);
-                }
-                __syncthreads();
-                flux[1].setData(f1);
-                if (damn::kernel::idx() == 0)
-                    for (std::size_t i = 0; i < ziz; ++i)
-                        flux[1].data()[i] = v.data()[i];
-            }
-
-            {
-                auto const f2 = flux[2].data();
-                auto v        = damn::core::make_array_view(&data[0], flux[2].shape());
-                flux[2].setData(v.data());
-                if (damn::kernel::idx() == 0)
-                    for (auto& e : v)
-                        e = 0;
-                __syncthreads();
-                for (std::size_t i = 0; i < parts.size(); ++i)
-                {
-                    p2m_setup(parts[i], layout);
-                    p2m_per_component(parts[i], flux[2]);
-                }
-                __syncthreads();
-                flux[2].setData(f2);
-                if (damn::kernel::idx() == 0)
-                    for (std::size_t i = 0; i < ziz; ++i)
-                        flux[2].data()[i] = v.data()[i];
-            }
-        }
-
-
-#endif // DAMN_HAVE_MKN_GPU_HW
-    }
 
 
     Interpolator_t interp_;
