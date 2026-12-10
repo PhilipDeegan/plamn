@@ -20,7 +20,6 @@ import datetime
 import itertools
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -28,7 +27,6 @@ from pathlib import Path
 
 CHILD_ARG = "--permutation"
 LAUNCH_KEYS = ("mpirun", "pools", "threads")
-STATS_DIR = Path(".phare")  # the simulator's timers, phlop's stats, the diagnostics
 
 
 def now():
@@ -114,19 +112,21 @@ def _run(script, record, run_dir, mpirun, extra_env):
         "PHARE_THREAD_POOLS": str(record["pools"]),
         "PHARE_THREADS_PER_POOL": str(record["threads"]),
     }
+    # the child runs in its run directory (its .phare there, no other sweep's): the parent's
+    #  relative module paths resolved first
+    env["PYTHONPATH"] = ":".join(
+        str(Path(p).resolve()) for p in env.get("PYTHONPATH", "").split(":") if p)
     cores = record["pools"] * record["threads"]
     # mpirun binds a rank to one core by default: its pools' threads would share it
     cmd = [mpirun, "-n", str(record["mpirun"]), "--map-by", f"slot:PE={cores}", "--bind-to",
            "core", sys.executable, "-u", str(script), CHILD_ARG, json.dumps(record)]
-    shutil.rmtree(STATS_DIR, ignore_errors=True)  # only this run's stats in its directory
+    run_dir = run_dir.resolve()
     run_dir.mkdir(parents=True)
     print(run_dir.name, flush=True)
     t0 = time.time()
     with open(run_dir / "run.log", "w") as log:
-        code = subprocess.call(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
+        code = subprocess.call(cmd, env=env, cwd=run_dir, stdout=log, stderr=subprocess.STDOUT)
     wall = time.time() - t0
-    if STATS_DIR.exists():
-        shutil.copytree(STATS_DIR, run_dir / STATS_DIR.name)
     with open(run_dir / "record.json", "w") as f:
         json.dump({**record, "exit_code": code, "wall_s": wall}, f, indent=2)
     if code != 0:

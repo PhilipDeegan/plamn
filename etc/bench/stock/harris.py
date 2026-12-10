@@ -10,7 +10,7 @@ run (permutor.py: a process a run, its timers and phlop's stats in a directory o
       the nesting buffer (a box one cell inside its coarser level's).
       3D 40x80x20 cells, 1D and 2D 100^dim
 
-  PYTHONPATH=.:<pyphare>:<phlop> python3 etc/bench/stock/harris.py --ndim 1 --levels 1 3 \
+  PYTHONPATH=.:<pyphare>:<phlop> python3 etc/bench/stock/harris.py --ndim 1 --max_nbr_levels 1 3 \
       --model_layout AoSMapped SoAChunked --launches 1:1:8
   ... --builds    the modules the permutations need (./mkn.py commands), nothing run
 
@@ -204,7 +204,9 @@ def parse_cli():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     for key, values in permutables:
-        parser.add_argument(f"--{key}", nargs="+", type=type(values[0]))
+        # the refinement boxes are L0's and L1's: one level, or three
+        choices = [1, 3] if key == "max_nbr_levels" else None
+        parser.add_argument(f"--{key}", nargs="+", type=type(values[0]), choices=choices)
     parser.add_argument("--launches", nargs="+")
     parser.add_argument("--builds", action="store_true")
     args = vars(parser.parse_args())
