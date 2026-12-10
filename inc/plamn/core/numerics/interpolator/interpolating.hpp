@@ -26,6 +26,7 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/suboptimal.hpp" // IWYU pragma: keep (DAMN_SUBOPTIMAL: GPU builds)
 
+#include "mkn/kul/dao.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
@@ -44,7 +45,6 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <utility>
 
 namespace plamn::core
 {
@@ -681,18 +681,19 @@ public:
 
     // AoSPCTS GPU deposit, launched with gpu::TileCellLauncher: block = (tile, cell), the block's
     // threads stride the cell's particles. Cells share field nodes, so the interpolator must be
-    // atomic. Field_t as on_tiles (tiled field value_type)
-    template<typename Field_t, typename Launcher, typename... T>
+    // atomic
+    template<typename... T>
     static void on_tile_cells([[maybe_unused]] OnTileCellsDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
         static_assert(atomic_ops, "GPU must be atomic");
+        using Launcher     = damn::core::gpu::TileCellLauncher<false>;
         auto& particles    = dao.particles;
         auto& Flux         = dao.flux;
         auto& Rhop         = dao.rho;
         auto const threads = dao.threads;
         auto const coef    = dao.coef;
-        using Scalar_vt    = Field_t::value_type;
+        using Scalar_vt    = std::decay_t<decltype(Rhop[0]())>; // a tile's field
         using VecField_vt  = basic::VecField<Scalar_vt>;
 
         auto const tidx   = Launcher::tile_idx();
@@ -710,14 +711,9 @@ public:
             Interpolator_t{}.particleToMesh(parts[pid], pdensity, flux, layout, coef);
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
-    template<typename Field_t, typename Launcher>
-    static void on_tile_cells(auto& particles, auto&&... args) DAMN_DEV
-    {
-        on_tile_cells<Field_t, Launcher>(
-            OnTileCellsDAO_rt{particles, std::forward<decltype(args)>(args)...});
-    }
+    MKN_KUL_DAO_FN(static DAMN_DEV, on_tile_cells, OnTileCellsDAO_rt)
 
-    template<bool in_box = false, typename... T>
+    template<typename... T>
     static void box_kernel([[maybe_unused]] BoxKernelDAO_rt<T...> const& dao) DAMN_ALL
     {
 #if DAMN_HAVE_MKN_GPU_HW
@@ -739,24 +735,10 @@ public:
         };
 
         if (threadIdx < parts.size())
-        {
-            if constexpr (!in_box)
-            {
-                interp();
-            }
-            else
-            {
-                if (isIn(parts[threadIdx], particles.box()))
-                    interp();
-            }
-        }
+            interp();
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
-    template<bool in_box = false>
-    static void box_kernel(auto& particles, auto&&... args) DAMN_ALL
-    {
-        box_kernel<in_box>(BoxKernelDAO_rt{particles, std::forward<decltype(args)>(args)...});
-    }
+    MKN_KUL_DAO_FN(static DAMN_ALL, box_kernel, BoxKernelDAO_rt)
 
 
     // accumulates into one tile's rhoP + flux (global memory) as deposit_v says (TileDeposit).
@@ -857,17 +839,18 @@ public:
 #endif // DAMN_HAVE_MKN_GPU_HW
 
 
-    template<typename Field_t, auto deposit_v = TileDeposit::shared_all, std::size_t warps = 1,
-             typename... T>
+    template<typename... T>
     static void on_tiles([[maybe_unused]] OnTilesDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
-        auto& particles   = dao.particles;
-        auto& Flux        = dao.flux;
-        auto& Rhop        = dao.rho;
-        auto const coef   = dao.coef;
-        using Scalar_vt   = Field_t::value_type;
-        using VecField_vt = basic::VecField<Scalar_vt>;
+        auto constexpr deposit_v = std::decay_t<decltype(dao.deposit)>::value;
+        auto const warps         = dao.warps;
+        auto& particles          = dao.particles;
+        auto& Flux               = dao.flux;
+        auto& Rhop               = dao.rho;
+        auto const coef          = dao.coef;
+        using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
+        using VecField_vt        = basic::VecField<Scalar_vt>;
 
         auto& rhop_tile = Rhop[blockIdx.x];
         auto const ft   = Flux.template as<VecField_vt>([&](auto& c) { return c[blockIdx.x](); });
@@ -877,7 +860,7 @@ public:
         //  warp each, launched as warp_size() * warps, see DepositSpec): sorted particles keep each
         //  group on its own cells, so groups don't contend for the same staged nodes. From the
         //  launch, not warpSize: correct whatever width the host launched for
-        static_assert(warps > 0);
+        assert(warps > 0);
         auto const width = blockDim.x / warps;
         auto const group = threadIdx.x / width;
         auto const lane  = threadIdx.x % width;
@@ -890,12 +873,7 @@ public:
         });
 #endif
     }
-    template<typename Field_t, auto deposit_v = TileDeposit::shared_all, std::size_t warps = 1>
-    static void on_tiles(auto& particles, auto&&... args) DAMN_DEV
-    {
-        on_tiles<Field_t, deposit_v, warps>(
-            OnTilesDAO_rt{particles, std::forward<decltype(args)>(args)...});
-    }
+    MKN_KUL_DAO_FN(static DAMN_DEV, on_tiles, OnTilesDAO_rt)
 
     // dynamic shared memory on_tiles_push_deposit needs after its staged fields, for block_size
     //  threads per block
@@ -908,23 +886,23 @@ public:
     // Boris push + deposit in one kernel on register copies (originals untouched), the deposited
     //  ones batched through a block buffer in shared memory: doc/core/numerics/interpolator/
     //  interpolating.md
-    template<typename Field_t, auto particle_type_v, auto alloc_mode_v,
-             auto deposit_v = TileDeposit::shared_all, typename... T>
+    template<typename... T>
     static void on_tiles_push_deposit([[maybe_unused]] PushDepositDAO_rt<T...> const& dao) DAMN_DEV
     {
 #if DAMN_HAVE_MKN_GPU_HW
-        auto& particles        = dao.particles;
-        auto const& electromag = dao.electromag;
-        auto& Flux             = dao.flux;
-        auto& Rhop             = dao.rho;
-        auto const& filter_box = dao.filter_box;
-        auto const coef1       = dao.coef1;
-        auto const& halfdt     = dao.halfdt;
-        auto const coef        = dao.coef;
-        using Scalar_vt        = Field_t::value_type;
-        using VecField_vt      = basic::VecField<Scalar_vt>;
-        using Electromag_vt    = basic::Electromag<VecField_vt>;
-        using Particle_t       = ParticleDefaults<dim>::Particle_t;
+        auto constexpr deposit_v = std::decay_t<decltype(dao.deposit)>::value;
+        auto& particles          = dao.particles;
+        auto const& electromag   = dao.electromag;
+        auto& Flux               = dao.flux;
+        auto& Rhop               = dao.rho;
+        auto const& filter_box   = dao.filter_box;
+        auto const coef1         = dao.coef1;
+        auto const& halfdt       = dao.halfdt;
+        auto const coef          = dao.coef;
+        using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
+        using VecField_vt        = basic::VecField<Scalar_vt>;
+        using Electromag_vt      = basic::Electromag<VecField_vt>;
+        using Particle_t         = ParticleDefaults<dim>::Particle_t;
 
         extern __shared__ double data[];
 
@@ -949,6 +927,7 @@ public:
         auto const& layout = electromag.E[0][blockIdx.x].layout();
 
         auto& parts        = particles()[blockIdx.x]();
+        using Parts_t      = std::decay_t<decltype(parts)>;
         auto const n       = parts.size();
         auto const stride  = static_cast<std::size_t>(ws) * gridDim.y; // a batch over all blocks
         auto const nbatch  = (n + stride - 1) / stride;
@@ -966,12 +945,12 @@ public:
                 {
                     Particle_t p = parts[pidx]; // register copy — original untouched
 
-                    p.iCell() = boris::advance<alloc_mode_v>(p, halfdt);
+                    p.iCell() = boris::advance<Parts_t::alloc_mode>(p, halfdt);
                     {
                         Interpolator_t interp;
                         boris::accelerate(p, interp.m2p(p, em, layout), coef1);
                     }
-                    p.iCell() = boris::advance<alloc_mode_v>(p, halfdt);
+                    p.iCell() = boris::advance<Parts_t::alloc_mode>(p, halfdt);
 
                     if (isIn(p.iCell(), filter_box))
                     {
@@ -1007,13 +986,7 @@ public:
         tile_deposit<deposit_v>(rhop_tile(), ft, tbox, coef, push_and_deposit);
 #endif
     }
-    template<typename Field_t, auto particle_type_v, auto alloc_mode_v,
-             auto deposit_v = TileDeposit::shared_all>
-    static void on_tiles_push_deposit(auto& particles, auto&&... args) DAMN_DEV
-    {
-        on_tiles_push_deposit<Field_t, particle_type_v, alloc_mode_v, deposit_v>(
-            PushDepositDAO_rt{particles, std::forward<decltype(args)>(args)...});
-    }
+    MKN_KUL_DAO_FN(static DAMN_DEV, on_tiles_push_deposit, PushDepositDAO_rt)
 
 
     template<typename Field>

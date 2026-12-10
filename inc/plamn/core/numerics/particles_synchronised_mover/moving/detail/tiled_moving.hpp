@@ -308,7 +308,6 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
 
 #if DAMN_HAVE_GPU
     static_assert(has_gpu_copy);
-    using Tile_vt_       = Electromag_t::vecfield_type::field_type::value_type;
     using Interpolating_ = Interpolating<dim, Layout_t::options.interp_order,
                                          /*atomic_ops=*/true, Interpolator_t>;
 
@@ -350,10 +349,8 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_gpu_copy(
                 Launcher launcher{parts().size(), gpu_copy_threads, blocks_per_tile};
                 launcher.ds = tile_deposit_bytes(deposit_c(), n_points, extra);
                 launcher.stream(in.streamer.streams[i], [=] __device__() mutable {
-                    Interpolating_::template on_tiles_push_deposit<Tile_vt_, ParticleType::Domain,
-                                                                   Particles_t::alloc_mode,
-                                                                   decltype(deposit_c)::value>(
-                        parts, emv, flux, rhop, filter_box, coef1, halfdt);
+                    Interpolating_::on_tiles_push_deposit(parts, emv, flux, rhop, filter_box, coef1,
+                                                          halfdt, deposit_c);
                 });
             });
         };
