@@ -176,6 +176,7 @@ struct ColumnsVector : public Columns
     auto size() const DAMN_ALL { return this->weight_.size(); }
     void pop_back();
     void clear();
+    void free(); // empty, every column's memory released
 
     // damn::resize_columns: past the capacity half as much again (appends grow a little each
     //  step), the columns' regrow copies queued before any old buffer is freed: one wait
@@ -296,6 +297,15 @@ template<typename Columns, auto alloc_mode_>
 void ColumnsVector<Columns, alloc_mode_>::clear()
 {
     mkn::kul::apply(this->as_tuple(), [](auto& column) { column.clear(); });
+}
+
+template<typename Columns, auto alloc_mode_>
+void ColumnsVector<Columns, alloc_mode_>::free()
+{
+    mkn::kul::apply(this->as_tuple(), [](auto& column) {
+        column.clear();
+        column.shrink_to_fit();
+    });
 }
 
 template<typename Columns, auto alloc_mode_>
