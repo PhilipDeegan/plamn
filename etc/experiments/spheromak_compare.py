@@ -70,8 +70,8 @@ def covered(lo, hi, fine):
         if np.all(chi >= clo):
             mask[
                 tuple(
-                    slice(a - l, b - l + 1)
-                    for a, b, l in zip(clo[::-1], chi[::-1], lo[::-1])
+                    slice(a - lo_d, b - lo_d + 1)
+                    for a, b, lo_d in zip(clo[::-1], chi[::-1], lo[::-1])
                 )
             ] = True
     return mask

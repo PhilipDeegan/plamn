@@ -333,7 +333,7 @@ def sweep(args):
             text=True,
             check=False,
         )
-        lines = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
+        lines = [line for line in p.stdout.splitlines() if line.startswith("RESULT ")]
         if p.returncode or not lines:
             print(
                 f"{label} {ranks:>5} {pools:>5}  failed:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"

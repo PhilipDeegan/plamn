@@ -90,7 +90,8 @@ class LayoutsRebalanceTest(unittest.TestCase):
     def test_rebalanced_layouts_match_the_reference(self):
         if not module_built(NDIM, *REF):
             self.skipTest(f"no {REF} module (./mkn.py --dim {NDIM} --layout {REF[0]})")
-        layouts = [l for l, alloc in LAYOUTS if alloc == "CPU" and module_built(NDIM, l, alloc)]
+        layouts = [layout for layout, alloc in LAYOUTS
+                   if alloc == "CPU" and module_built(NDIM, layout, alloc)]
         if not layouts:
             self.skipTest(f"no module to compare (./mkn.py --dim {NDIM} --layout SoAChunked)")
         import numpy as np

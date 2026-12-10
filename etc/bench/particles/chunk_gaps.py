@@ -78,7 +78,7 @@ def scope_times(path):
     """{scope: seconds} summed over every call, from a phlop scope timer file (ns)."""
     from phlop.timing import scope_timer
 
-    lines = [l for l in Path(path).read_text().splitlines(True) if not l.startswith("#")]
+    lines = [line for line in Path(path).read_text().splitlines(True) if not line.startswith("#")]
     timers = scope_timer.lines_parser(lines)  # without damn's '#clock' header
     totals = dict.fromkeys(SCOPES, 0.0)
     totals["sorts"] = 0
@@ -108,7 +108,7 @@ def run(slack, args):
         )
         if out.returncode:
             sys.exit(out.stdout[-3000:] + out.stderr[-3000:])
-        line = next(l for l in out.stdout.splitlines() if l.startswith("RESULT"))
+        line = next(ln for ln in out.stdout.splitlines() if ln.startswith("RESULT"))
         seconds, levels, particles = line.split()[1:]
         timings = Path(tmp) / ".phare" / "timings" / "rank.0.txt"
         scopes = scope_times(timings) if timings.exists() else {}

@@ -201,7 +201,7 @@ class PolytropicClosureTest(unittest.TestCase):
 
         def at_end(cpp):
             x, _, s = entropy(cpp, ln)
-            pe = {l: domain_nodes(cpp, "Pe", l) for l in range(cpp.n_levels())}
+            pe = {ln: domain_nodes(cpp, "Pe", ln) for ln in range(cpp.n_levels())}
             return x * T.dl / 2**ln, s, pe
 
         x, s, pe = run(T.config, T.steps, at={T.steps: at_end}, **layout)[T.steps]

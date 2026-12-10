@@ -32,8 +32,8 @@ def setup_model(ppc=100, polytropic=False):
     sim = ph.global_vars.sim
     L = sim.simulation_domain()[0]
 
-    def S(x, x0, l):
-        return 0.5 * (1 + np.tanh((x - x0) / l))
+    def S(x, x0, width):
+        return 0.5 * (1 + np.tanh((x - x0) / width))
 
     def by(x):
         v1, v2 = -1, 1.0

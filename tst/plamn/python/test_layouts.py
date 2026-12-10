@@ -307,7 +307,7 @@ class Layouts:
         ndim = self.NDIM
         if not module_built(ndim, *REF):
             self.skipTest(f"no {REF} module (./mkn.py --dim {ndim} --layout {REF[0]})")
-        layouts = [l for l in LAYOUTS if module_built(ndim, *l)]
+        layouts = [layout for layout in LAYOUTS if module_built(ndim, *layout)]
         if not layouts:
             self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAChunked)")
         import numpy as np
