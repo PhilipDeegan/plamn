@@ -302,10 +302,8 @@ void ColumnsVector<Columns, alloc_mode_>::clear()
 template<typename Columns, auto alloc_mode_>
 void ColumnsVector<Columns, alloc_mode_>::free()
 {
-    mkn::kul::apply(this->as_tuple(), [](auto& column) {
-        column.clear();
-        column.shrink_to_fit();
-    });
+    mkn::kul::apply(this->as_tuple(),
+                    [](auto& column) { column = std::remove_cvref_t<decltype(column)>{}; });
 }
 
 template<typename Columns, auto alloc_mode_>
