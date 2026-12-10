@@ -88,9 +88,6 @@ struct MHDPatch
     using Fluxes_t = core::MHDFaceFluxes<Storage_t, VecField>;
     using CT_t     = core::MHDFaceCT<Storage_t, VecField>;
 
-    // Hall MHD (the build's opts.Hall): its E is in the non ideal E
-    auto static constexpr hall = opts.Hall;
-
     // states[s]: a scheme's states, made at the patch's making
     struct States
     {

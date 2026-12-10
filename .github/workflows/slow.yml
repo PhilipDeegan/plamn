@@ -71,7 +71,6 @@ jobs:
         - { name: wenoz, args: "--mhd --no-etc --reconstruction WENOZ --limiter None" }
         - { name: hll, args: "--mhd --no-etc --riemann HLL" }
         - { name: hlld, args: "--mhd --no-etc --riemann HLLD" }
-        - { name: hall, args: "--mhd --no-etc --hall true" }
 
     steps:
     - uses: actions/checkout@v4
@@ -95,9 +94,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp_1_1_2, cpp_1_Linear_VanLeer_Rusanov_false, cpp_1_WENOZ_None_Rusanov_false,
-                 cpp_1_Linear_VanLeer_HLL_false, cpp_1_Linear_VanLeer_HLLD_false,
-                 cpp_1_Linear_VanLeer_Rusanov_true, cpp_3_1_6]
+        # MHD: Hall is a run time option, one module serves the ideal and the Hall cases
+        target: [cpp_1_1_2, cpp_1_Linear_VanLeer_Rusanov, cpp_1_WENOZ_None_Rusanov,
+                 cpp_1_Linear_VanLeer_HLL, cpp_1_Linear_VanLeer_HLLD, cpp_3_1_6]
 
     steps:
     - uses: actions/checkout@v4 # this file only: its hash keys the module cache (build flags)
@@ -127,7 +126,7 @@ jobs:
       if: steps.built.outputs.cache-hit != 'true'
       run: |
         set -ex
-        printf '1,1,2\n1,Linear,VanLeer,Rusanov,false\n1,WENOZ,None,Rusanov,false\n1,Linear,VanLeer,HLL,false\n1,Linear,VanLeer,HLLD,false\n1,Linear,VanLeer,Rusanov,true\n3,1,6\n' > "$PWD/phare_permutations.txt"
+        printf '1,1,2\n1,Linear,VanLeer,Rusanov\n1,WENOZ,None,Rusanov\n1,Linear,VanLeer,HLL\n1,Linear,VanLeer,HLLD\n3,1,6\n' > "$PWD/phare_permutations.txt"
         mkdir -p phare/build && cd phare/build
         cmake .. --fresh -DSAMRAI_ROOT=/usr/local -DCMAKE_BUILD_TYPE=Release \
               -DdevMode=OFF -Dasan=OFF -Dbench=OFF -Dtest=OFF -DPHARE_EXE=OFF \

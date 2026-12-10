@@ -59,7 +59,7 @@ jobs:
           regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*(chunked|wints)|test_layouts Layouts1dTest)).*tst\.plamn\.python\.'
         - group: mhd # test_watch draws a hybrid run too
           modules: --dim 1
-          more: --mhd --hall false true
+          more: --mhd
           regex: 'tst\.plamn\.python\.(test_mhd_|test_watch)'
         - group: coupled # MHD under hybrid levels
           modules: --dim 1

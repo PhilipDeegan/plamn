@@ -9,14 +9,14 @@
     ./mkn.py --sync-pools                 # damn's thread pools run tasks on the calling thread
     ./mkn.py --dim 2 --diag-doubles       # diagnostics in double precision, as PHARE_DIAG_DOUBLES=1
     ./mkn.py --dim 2 --cell-jump 1        # jump 1 ghost widths (particles may move 1 cell a step)
-    ./mkn.py --mhd                        # MHD only, 1D: plamn_cpp_1_AoS_CPU_Linear_VanLeer_Rusanov_false
+    ./mkn.py --mhd                        # MHD only, 1D: plamn_cpp_1_AoS_CPU_Linear_VanLeer_Rusanov
     ./mkn.py --mhd --limiter VanLeer MinMod   # every combination of the MHD choices
 
 The permutation is set with compile definitions (PLAMN_SIM_*, see src/python3/plamn_sim.cpp)
 and the module named as plamn looks for it: plamn_cpp_<dim>_<interp>_<refined>_<layout>_<alloc>,
 pyphare's simulator id; MHD only (--mhd, no hybrid: interp 0), pyphare's MHD id
-plamn_cpp_<dim>_<layout>_<alloc>_<reconstruction>_<limiter>_<riemann>_<hall> (the time
-integration scheme is a run time choice). Run from the plamn root; py_etc is built once first unless --no-etc.
+plamn_cpp_<dim>_<layout>_<alloc>_<reconstruction>_<limiter>_<riemann> (the time
+integration scheme and Hall are run time choices). Run from the plamn root; py_etc is built once first unless --no-etc.
 The modules use MPI: built with res/mkn/mpi's settings (mpicxx) unless -x is given after --.
 
 Scopes (DAMN_LOG_SCOPE(level, "name")) up to --log-level (default 2) are phlop scopes; what each
@@ -56,20 +56,17 @@ def module_name(dim, interp, refined, layout, allocator):
     return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}"
 
 
-def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann, hall=False):
+def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann):
     """pyphare's simulator id of an MHD only simulation (pyphare/cpp/__init__.py)"""
-    return (
-        f"plamn_cpp_{dim}_{layout}_{allocator}_{reconstruction}_{limiter}_{riemann}_"
-        + ("true" if hall else "false")
-    )
+    return f"plamn_cpp_{dim}_{layout}_{allocator}_{reconstruction}_{limiter}_{riemann}"
 
 
 def coupled_module_name(dim, interp, refined, layout, allocator, reconstruction, limiter,
-                        riemann, hall=False):
+                        riemann):
     """MHD and hybrid levels in one simulation (AMR/max_mhd_level): the hybrid id, then MHD's"""
     return (
         f"{module_name(dim, interp, refined, layout, allocator)}_{reconstruction}_{limiter}_"
-        f"{riemann}_" + ("true" if hall else "false")
+        f"{riemann}"
     )
 
 
@@ -135,8 +132,6 @@ def main(argv):
     parser.add_argument("--reconstruction", nargs="+", default=["Linear"], choices=RECONSTRUCTIONS)
     parser.add_argument("--limiter", nargs="+", default=["VanLeer"], choices=LIMITERS)
     parser.add_argument("--riemann", nargs="+", default=["Rusanov"], choices=RIEMANNS)
-    parser.add_argument("--hall", nargs="+", default=["false"], choices=["false", "true"],
-                        help="--mhd / --coupled: Hall MHD (true), ideal (false), or both")
     parser.add_argument("--no-etc", action="store_true", help="don't build py_etc")
     parser.add_argument("--jobs", type=int, default=8, help="mkn -t (CI: 4)")
     parser.add_argument("--optimise", type=int, default=None,
@@ -202,12 +197,11 @@ def main(argv):
         return 1
 
     if args.mhd:
-        for dim, layout, allocator, reconstruction, limiter, riemann, hall in itertools.product(
+        for dim, layout, allocator, reconstruction, limiter, riemann in itertools.product(
             args.dim, args.layout, args.allocator, args.reconstruction, args.limiter,
-            args.riemann, args.hall,
+            args.riemann,
         ):
-            hall = hall == "true"
-            name = mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann, hall)
+            name = mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann)
             defines = [
                 f"-DPLAMN_SIM_DIM={dim}",
                 "-DPLAMN_SIM_INTERP=0",
@@ -217,7 +211,6 @@ def main(argv):
                 f"-DPLAMN_SIM_RECONSTRUCTION={reconstruction}",
                 f"-DPLAMN_SIM_LIMITER={limiter}",
                 f"-DPLAMN_SIM_RIEMANN={riemann}",
-                f"-DPLAMN_SIM_HALL={'true' if hall else 'false'}",
                 f"-DPLAMN_SIM_MODULE={name}",
             ] + scoping
             if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
@@ -245,17 +238,15 @@ def main(argv):
                    out=name, own_dir=True):
                 return 1
             continue
-        for reconstruction, limiter, riemann, hall in itertools.product(
-            args.reconstruction, args.limiter, args.riemann, args.hall
+        for reconstruction, limiter, riemann in itertools.product(
+            args.reconstruction, args.limiter, args.riemann
         ):
-            hall = hall == "true"
             name = coupled_module_name(dim, interp, refined, layout, allocator, reconstruction,
-                                       limiter, riemann, hall)
+                                       limiter, riemann)
             mhd = [
                 f"-DPLAMN_SIM_RECONSTRUCTION={reconstruction}",
                 f"-DPLAMN_SIM_LIMITER={limiter}",
                 f"-DPLAMN_SIM_RIEMANN={riemann}",
-                f"-DPLAMN_SIM_HALL={'true' if hall else 'false'}",
                 f"-DPLAMN_SIM_MODULE={name}",
             ]
             if mkn("py_sim", extra, args.jobs, defines + mhd, out=name, own_dir=True):

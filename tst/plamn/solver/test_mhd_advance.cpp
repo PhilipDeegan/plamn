@@ -145,12 +145,16 @@ TEST(MHDModel, hyperResistivityNeedsHall)
     EXPECT_DOUBLE_EQ(Model_t::from(sim).resistivity, .01);
 }
 
-// Hall is a build's (a template flag): an input asking for it on an ideal build fails
-TEST(MHDModel, hallMustMatchTheBuild)
+// Hall is the input's, any build runs it either way; with it, hyper resistivity is allowed
+TEST(MHDModel, hallIsTheInputs)
 {
-    auto sim                         = input(Scheme::TVDRK2, core::BoundaryType::Open);
-    sim["algo"]["fv_method"]["hall"] = true;
-    EXPECT_THROW((void)Model_t::from(sim), std::runtime_error);
+    auto sim = input(Scheme::TVDRK2, core::BoundaryType::Open);
+    EXPECT_FALSE(Model_t::from(sim).hall);
+    sim["algo"]["fv_method"]["hall"]              = true;
+    sim["algo"]["fv_method"]["hyper_resistivity"] = .01;
+    auto const m                                  = Model_t::from(sim);
+    EXPECT_TRUE(m.hall);
+    EXPECT_DOUBLE_EQ(m.hyper_resistivity, .01);
 }
 
 TEST(MHDModel, needsSchemeAndBoundaries)
