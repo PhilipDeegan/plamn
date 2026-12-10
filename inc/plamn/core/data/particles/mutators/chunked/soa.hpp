@@ -97,7 +97,7 @@ struct SoAChunkedVector
 
     bool sorted() const { return this->sorted_ and this->sorted_size_ == Super::size(); }
 
-    Super scratch_; // the columns sort() scatters into, then swaps in
+    Super scratch_; // the columns sort() scatters into, swaps in, then frees
     Super staged_;  // the device sync's movers, out of their slots until placed (a lay out
                     //  in between swaps scratch_); damn's device items arriving
     std::array<container_t<int>, dim> incoming_cells_; // those items' cells (no iCell column)
@@ -375,7 +375,8 @@ private:
     }
 
     // every chunk c copied whole, column by column, from slot from[c] to slot to[c] of the
-    //  scratch columns (slots_total of them), swapped in
+    //  scratch columns (slots_total of them), swapped in; the old columns freed (kept, every
+    //  array laid out once would hold its particles twice: a tile set, all of them)
     void copy_chunks_(chunk_offset_t const* const from, chunk_offset_t const* const to,
                       chunk_offset_t const* const sizes, std::size_t const cells,
                       std::size_t const slots_total)
@@ -444,6 +445,7 @@ private:
         auto theirs = this->scratch_.as_tuple();
         mkn::kul::for_N<std::tuple_size_v<decltype(mine)>>(
             [&](auto c) { std::get<c>(mine).swap(std::get<c>(theirs)); });
+        std::apply([](auto&... c) { ((c.clear(), c.shrink_to_fit()), ...); }, theirs);
     }
 };
 

@@ -7,12 +7,16 @@
 #include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
 #include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/point.hpp"
+#include "damn/core/logger.hpp"
 #include "damn/core/math/random.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/span.hpp"
@@ -21,8 +25,10 @@
 #include "mkn/kul/random.hpp"
 #include "mkn/kul/span.hpp"
 #include "mkn/kul/std/array.hpp"
+#include "phlop/timing/scope.hpp"
 
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -224,6 +230,7 @@ template<typename Particles_t, typename Layout>
 void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles_t& particles,
                                                                        Layout const& layout) const
 {
+    DAMN_LOG_SCOPE(2, "MaxwellianParticleInitializer::loadParticles");
     auto const cells = coordinate_vectors(
         layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
 
@@ -258,7 +265,10 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
     }();
     Staging_t& out = staging;
 
-    if constexpr (is_tiled(Particles_t::layout_mode))
+    // tiles of chunked arrays: a tile at a time, below
+    bool constexpr static chunked_tiles
+        = is_tiled(Particles_t::layout_mode) and requires { requires Particles_t::chunked; };
+    if constexpr (is_tiled(Particles_t::layout_mode) and !chunked_tiles)
     { // per tile storage: reserve where the particles will land, with room for arrivals
         core::reserve(particles, layout.cells, nbrParticlePerCell_, over_alloc_factor_);
     }
@@ -282,25 +292,51 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
         out.reserve_arrivals();
     }
 
-    for (std::size_t flatCellIdx = 0; flatCellIdx < cells.size(); ++flatCellIdx)
-    {
-        if (n[flatCellIdx] < densityCutOff_)
-            continue;
-
+    // cell c's particles (its index in cells) into to
+    auto const load_cell = [&](auto& to, std::size_t const flatCellIdx) {
         std::array<std::array<double, 3>, 3> basis{}; // set and read only for Basis::Magnetic
         if (basis_ == Basis::Magnetic)
         {
             auto const B = fns.B();
             localMagneticBasis({B[0][flatCellIdx], B[1][flatCellIdx], B[2][flatCellIdx]}, basis);
         }
-        load_maxwellian_cell(out, cells.points[flatCellIdx].toArray(), n[flatCellIdx],
+        load_maxwellian_cell(to, cells.points[flatCellIdx].toArray(), n[flatCellIdx],
                              {V[0][flatCellIdx], V[1][flatCellIdx], V[2][flatCellIdx]},
                              {Vth[0][flatCellIdx], Vth[1][flatCellIdx], Vth[2][flatCellIdx]},
                              nbrParticlePerCell_,
                              damn::core::cell_key(seed, populationKey_, layout.level,
                                                   cells.points[flatCellIdx].toArray()),
                              basis_ == Basis::Magnetic ? &basis : nullptr);
+    };
+
+    if constexpr (chunked_tiles)
+    { // each tile's own cells: their particles reserved in its array once, then written in place
+        //  (an append per particle would reserve a cell per particle, each a pass over the tile)
+        for (auto& tile : particles())
+            if (auto const own = layout.cells * tile)
+            {
+                auto& array    = tile();
+                auto const idx = [&](auto const& p) { // its index in cells
+                    damn::core::Point<int, dimension> const cell{p};
+                    auto const i = Chunks<dimension>::flat(layout.cells, cell);
+                    assert(cells.points[i] == cell);
+                    return i;
+                };
+                damn::core::for_each_point(*own, [&](auto const& p) {
+                    if (auto const i = idx(p); n[i] >= densityCutOff_)
+                        array.expect_arrivals(cells.points[i].toArray(), nbrParticlePerCell_);
+                });
+                array.reserve_arrivals();
+                damn::core::for_each_point(*own, [&](auto const& p) {
+                    if (auto const i = idx(p); n[i] >= densityCutOff_)
+                        load_cell(array, i);
+                });
+            }
     }
+    else
+        for (std::size_t flatCellIdx = 0; flatCellIdx < cells.size(); ++flatCellIdx)
+            if (n[flatCellIdx] >= densityCutOff_)
+                load_cell(out, flatCellIdx);
 
     if constexpr (staged)
         particles.append_columns(out);

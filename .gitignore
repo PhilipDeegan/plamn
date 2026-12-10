@@ -9,5 +9,6 @@ __pycache__
 *.so
 plamn_test_scope_timing
 .phare
+.plamn_bench
 phare_outputs
 compile_commands.json
