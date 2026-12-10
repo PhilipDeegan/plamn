@@ -249,6 +249,9 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                     with_tile_deposit(mode, [&](auto deposit_c) {
                         using Launcher = damn::core::gpu::ChunkLauncher<false>;
                         Launcher launcher{1, 0};
+                        static_assert(
+                            deposit_spec.warps >= 1 and deposit_spec.warps <= 32,
+                            "DepositSpec warps: 1 to 32 (a block of at most 1024 threads)");
                         launcher.b.x = damn::kernel::warp_size() * deposit_spec.warps;
                         launcher.g.x = domain().size();
                         launcher.ds  = tile_deposit_bytes(deposit_c(), n_points);
