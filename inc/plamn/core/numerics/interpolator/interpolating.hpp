@@ -33,7 +33,6 @@
 #include "cell_gather.hpp"
 #endif
 
-#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -1168,30 +1167,16 @@ public:
         interp_(particles, momentumTensor, layout, mass);
     }
 
-    // SoA columns have no particle reference to iterate: deposited from an AoS buffer
-    //  loaded in batches, on the host (diagnostics only)
+    // any untiled layout but mapped (AoS, AoSPC, SoA, SoAChunked, AoS4SoAChunked): particle by
+    //  particle as for_each_particle walks them, chunks' gaps skipped
     template<auto type = ParticleType::Domain, typename Particles_t>
     void particleToMesh(Particles_t& particles, auto& momentumTensor, auto const& layout,
                         double mass = 1.)
-        requires(is_soa(Particles_t::layout_mode))
+        requires(!is_tiled(Particles_t::layout_mode)
+                 and Particles_t::layout_mode != LayoutMode::AoSMapped)
     {
-        static constexpr std::size_t batch = 1024;
-        using Buffer_t = Particles<ParticlesOptions{Particles_t::dimension, LayoutMode::AoS}>;
-
-        Buffer_t buffer;
-        buffer.reserve(std::min(batch, particles.size()));
-        auto const flush = [&]() {
-            if (buffer.size() == 0)
-                return;
-            interp_(buffer, momentumTensor, layout, mass);
-            buffer.clear();
-        };
-        for_each_particle(particles, [&](auto const& p) {
-            buffer.emplace_back(p);
-            if (buffer.size() == batch)
-                flush();
-        });
-        flush();
+        for_each_particle(particles,
+                          [&](auto const& p) { interp_.deposit(p, momentumTensor, layout, mass); });
     }
 
     // tiles of particles over untiled fields (windows: SoAChunkedWinTS): each tile's particles
