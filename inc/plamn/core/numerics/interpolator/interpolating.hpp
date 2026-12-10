@@ -26,7 +26,7 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/suboptimal.hpp" // IWYU pragma: keep (DAMN_SUBOPTIMAL: GPU builds)
 
-#include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/fn.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
@@ -711,7 +711,7 @@ public:
             Interpolator_t{}.particleToMesh(parts[pid], pdensity, flux, layout, coef);
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
-    MKN_KUL_DAO_FN(static DAMN_DEV, on_tile_cells, OnTileCellsDAO_rt)
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tile_cells, OnTileCellsDAO_rt)
 
     template<typename... T>
     static void box_kernel([[maybe_unused]] BoxKernelDAO_rt<T...> const& dao) DAMN_ALL
@@ -738,7 +738,7 @@ public:
             interp();
 #endif // DAMN_HAVE_MKN_GPU_HW
     }
-    MKN_KUL_DAO_FN(static DAMN_ALL, box_kernel, BoxKernelDAO_rt)
+    MKN_KUL_DAO_FN(static DAMN_ALL void, box_kernel, BoxKernelDAO_rt)
 
 
     // accumulates into one tile's rhoP + flux (global memory) as deposit_v says (TileDeposit).
@@ -873,7 +873,7 @@ public:
         });
 #endif
     }
-    MKN_KUL_DAO_FN(static DAMN_DEV, on_tiles, OnTilesDAO_rt)
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tiles, OnTilesDAO_rt)
 
     // dynamic shared memory on_tiles_push_deposit needs after its staged fields, for block_size
     //  threads per block
@@ -986,7 +986,7 @@ public:
         tile_deposit<deposit_v>(rhop_tile(), ft, tbox, coef, push_and_deposit);
 #endif
     }
-    MKN_KUL_DAO_FN(static DAMN_DEV, on_tiles_push_deposit, PushDepositDAO_rt)
+    MKN_KUL_DAO_FN(static DAMN_DEV void, on_tiles_push_deposit, PushDepositDAO_rt)
 
 
     template<typename Field>
