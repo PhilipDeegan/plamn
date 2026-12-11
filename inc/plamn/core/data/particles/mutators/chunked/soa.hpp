@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -386,6 +387,38 @@ private:
                       std::size_t const slots_total)
     {
         auto static constexpr gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+        if (this->weight_.size() == 0)
+        { // nothing to copy (an emptied array's first fill): its own columns sized, their
+          //  capacity kept
+            std::apply([&](auto&... c) { (c.resize(slots_total, false), ...); }, this->as_tuple());
+            return;
+        }
+        if constexpr (!gpu)
+            if (static bool const in_place = std::getenv("PLAMN_INPLACE"); in_place)
+            { // PROTOTYPE: in place, no scratch: the layout keeps the chunks' order, so those
+              // moving
+              //  down go first ascending, then those moving up descending: none lands on a source
+              //  not yet copied. The columns grown first (their values kept), shrunk after
+                auto const n = (std::max)(this->weight_.size(), slots_total);
+                std::apply([&](auto&... col) { (col.resize(n, true), ...); }, this->as_tuple());
+                auto const each = [&](auto&& fn) {
+                    std::apply([&](auto&... col) { (fn(col.data()), ...); }, this->as_tuple());
+                };
+                for (std::size_t c = 0; c < cells; ++c)
+                    if (sizes[c] and to[c] < from[c])
+                        each([&](auto* p) {
+                            std::copy(p + from[c], p + from[c] + sizes[c], p + to[c]);
+                        });
+                for (std::size_t c = cells; c-- > 0;)
+                    if (sizes[c] and to[c] > from[c])
+                        each([&](auto* p) {
+                            std::copy_backward(p + from[c], p + from[c] + sizes[c],
+                                               p + to[c] + sizes[c]);
+                        });
+                std::apply([&](auto&... col) { (col.resize(slots_total, true), ...); },
+                           this->as_tuple());
+                return;
+            }
         // the scratch columns with at least the live ones' capacity: swapped in, the sort keeps
         //  the headroom (the initializer's reserve, growth) instead of an exact fit
         auto const capacity = std::max(slots_total, this->weight_.capacity());
