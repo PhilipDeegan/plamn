@@ -370,12 +370,16 @@ public:
     }
 
     // a particle into cell's chunk, its tail or head gap, whichever is larger: false if neither
-    //  has room (or cell is outside the shell, or the array was appended to since its sort)
-    bool insert(auto const& particle);
+    //  has room (or cell is outside the shell, or the array was appended to since its sort).
+    //  Host memory only, as remove: managed memory is not faulted on the host (the device's
+    //  arrivals: expected, reserved by kernels, appended)
+    bool insert(auto const& particle)
+        requires(alloc_mode != damn::AllocatorMode::GPU_UNIFIED);
 
     // the particle of slot i, in the chunk of cell c (flat), out: the end of the chunk with the
     //  smaller gap next to it fills the hole, so the gaps either side even out
-    void remove(std::size_t c, std::size_t i);
+    void remove(std::size_t c, std::size_t i)
+        requires(alloc_mode != damn::AllocatorMode::GPU_UNIFIED);
 
     // after particles' cells changed (a push: its crossers, or every chunk scanned for layouts
     //  with cells in their slots): those keep(cell) (or in the box keep) moved into their new
@@ -462,6 +466,12 @@ public:
     //  lays the gaps out again
     void compact()
     {
+        if (auto const cells = chunk_count_(); cells > 0)
+        { // its unclaimed reservations dropped: the layout would keep them (as tail room)
+            auto const v = self().layout_.view();
+            damn::core::mem::fill<alloc_mode>(v.head, cells, chunk_offset_t{0});
+            damn::core::mem::fill<alloc_mode>(v.tail, cells, chunk_offset_t{0});
+        }
         auto const slack = self().slack_;
         self().slack_    = 0;
         sort();
@@ -616,6 +626,7 @@ protected:
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
 bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
+    requires(alloc_mode != damn::AllocatorMode::GPU_UNIFIED)
 {
     if (!self().sorted()) // appended to since: the chunks no longer bound the particles
         return false;
@@ -638,6 +649,7 @@ bool ChunkedOps<Derived, dim, alloc_mode>::insert(auto const& particle)
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::remove(std::size_t const c, std::size_t const i)
+    requires(alloc_mode != damn::AllocatorMode::GPU_UNIFIED)
 {
     DAMN_ASSERT(self().sizes_data()[c] > 0 and i >= self().starts_data()[c]
                 and i < self().starts_data()[c] + self().sizes_data()[c]);
