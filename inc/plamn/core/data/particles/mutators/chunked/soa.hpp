@@ -10,6 +10,7 @@
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
@@ -17,20 +18,21 @@
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
-#include "mkn/gpu.hpp"
-#include "mkn/kul/for.hpp"
 #include "damn/core/vector.hpp"
+
+#include "mkn/gpu.hpp"
 #include "mkn/gpu/scan.hpp"
+#include "mkn/kul/for.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 
 namespace plamn::core
