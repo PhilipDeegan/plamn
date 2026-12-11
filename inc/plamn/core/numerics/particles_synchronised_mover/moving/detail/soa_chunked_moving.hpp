@@ -172,8 +172,8 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         auto const shell        = particles.shell();
         std::size_t const cells = shell.size();
         PushChunks a{chunked::DeviceColumns<dim>::of(particles),
-                     particles.starts_.data(),
-                     particles.sizes_.data(),
+                     particles.layout_.view().starts,
+                     particles.layout_.view().sizes,
                      nullptr,
                      nullptr,
                      shell,

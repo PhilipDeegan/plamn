@@ -54,7 +54,7 @@ class LevelSyncOnDevice
 {
     using Array_t             = std::remove_cvref_t<decltype(std::declval<TileSet_t&>()()[0]())>;
     using Span_t              = decltype(tile_set_span_(std::declval<TileSet_t const&>()));
-    using offsets_t           = std::remove_cvref_t<decltype(std::declval<Array_t&>().starts_)>;
+    using offsets_t           = std::remove_cvref_t<decltype(std::declval<Array_t&>().old_starts_)>;
     using staged_t            = std::remove_cvref_t<decltype(std::declval<Array_t&>().staged_)>;
     static constexpr auto dim = Array_t::dimension;
     template<typename T>
@@ -186,9 +186,8 @@ auto LevelSyncOnDevice<TileSet_t>::entry_(Array_t& arr, bool const source, std::
 {
     auto const shell     = arr.shell();
     std::size_t const nc = shell.size();
-    arr.arrivals_.resize(nc, /*copy=*/false);
-    arr.head_room_.resize(nc, /*copy=*/false);
-    arr.tail_room_.resize(nc, /*copy=*/false);
+    if (arr.layout_.spans() != nc) // never laid out: no chunks yet
+        arr.layout_.resize(nc);
     Array a{};
     a.shell      = shell;
     a.set        = set;
@@ -209,16 +208,17 @@ auto LevelSyncOnDevice<TileSet_t>::entry_(Array_t& arr, bool const source, std::
 template<typename TileSet_t>
 void LevelSyncOnDevice<TileSet_t>::refresh_(std::size_t const ai)
 {
-    auto& arr   = *host_[ai];
-    auto& a     = arrays_[ai];
-    a.cols      = chunked::DeviceColumns<dim>::of(arr);
-    a.starts    = arr.starts_.data();
-    a.sizes     = arr.sizes_.data();
-    a.arrivals  = arr.arrivals_.data();
-    a.head_room = arr.head_room_.data();
-    a.tail_room = arr.tail_room_.data();
-    a.regions   = arr.regions_.data();
-    a.laid_out  = arr.sorted() and arr.regions_.size() == a.cells + 1;
+    auto& arr        = *host_[ai];
+    auto& a          = arrays_[ai];
+    a.cols           = chunked::DeviceColumns<dim>::of(arr);
+    auto const state = arr.layout_.state();
+    a.starts         = state.view.starts;
+    a.sizes          = state.view.sizes;
+    a.arrivals       = state.arrivals;
+    a.head_room      = state.view.head;
+    a.tail_room      = state.view.tail;
+    a.regions        = state.regions;
+    a.laid_out       = arr.sorted() and *state.regions_laid;
 }
 
 template<typename TileSet_t>
@@ -268,11 +268,13 @@ void LevelSyncOnDevice<TileSet_t>::split_()
             auto const g = damn::kernel::idx();
             if (g >= cells)
                 return;
-            auto const ai  = find_<&Array::first_cell>(A, n, g);
-            auto const& a  = A[ai];
-            auto const c   = g - a.first_cell;
+            auto const ai = find_<&Array::first_cell>(A, n, g);
+            auto const& a = A[ai];
+            auto const c  = g - a.first_cell;
+            // a lay out's room for them reserved already: split again with the rest
+            std::size_t const arriving
+                = std::size_t{a.arrivals[c]} + a.head_room[c] + a.tail_room[c];
             a.head_room[c] = a.tail_room[c] = 0;
-            std::size_t const arriving      = a.arrivals[c];
             if (arriving == 0)
                 return;
             std::size_t const head = a.starts[c] - a.regions[c];
@@ -460,6 +462,14 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             // 4. room for the arrivals within each chunk's region; the flagged arrays laid out
             //  first (sorted on the device, the arrivals in its gaps), after the kernels before:
             //  as the flat sync when short of room, a wait and a read more
+            Launcher{cells}([=] DAMN_ALL() { // the counts of 1. done with: no room reserved
+                if (auto const g = damn::kernel::idx(); g < cells)
+                {
+                    auto const& a  = A[find_<&Array::first_cell>(A, n, g)];
+                    auto const c   = g - a.first_cell;
+                    a.head_room[c] = a.tail_room[c] = 0;
+                }
+            });
             if (!lay_out.empty())
             {
                 mkn::gpu::sync();

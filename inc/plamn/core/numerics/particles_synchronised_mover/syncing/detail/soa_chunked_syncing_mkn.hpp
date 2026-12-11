@@ -257,8 +257,8 @@ namespace detail
             std::size_t const nc   = shell.size();
             auto const* keys       = src.slots_.data();
             auto const* dirty      = src.dirty_.data();
-            auto const* starts     = src.starts_.data();
-            auto* const sizes      = src.sizes_.data();
+            auto const* starts     = src.starts_data();
+            auto* const sizes      = src.layout_.view().sizes;
             auto const s           = chunked::DeviceColumns<dim>::of(src);
             auto const destination = [=] DAMN_ALL(std::size_t const i) {
                 if (keys[i] == chunked::left_shell)

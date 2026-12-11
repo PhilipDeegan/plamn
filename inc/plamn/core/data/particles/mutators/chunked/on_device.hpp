@@ -124,19 +124,21 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
         using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
         using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         std::size_t const cells = dst.shell().size();
-        dst.arrivals_.resize(cells, /*copy=*/false);
-        damn::core::mem::fill<Particles_t::alloc_mode>(dst.arrivals_.data(), cells,
-                                                       chunk_offset_t{0});
-        auto* const arrivals = dst.arrivals_.data();
+        if (dst.layout_.spans() != cells) // never laid out: no chunks yet
+            dst.layout_.resize(cells);
+        auto const state     = dst.layout_.state(); // its arrivals none (none expected)
+        auto* const arrivals = state.arrivals;
         Launcher{n}([=] DAMN_ALL() {
             if (auto const k = damn::kernel::idx(); k < n)
                 ranks[k] = Op{arrivals[key_at(k)]}.increment_return_old();
         });
-        dst.reserve_arrivals(); // the room per chunk: head_room_ / tail_room_
+        *state.expected = true;
+        dst.reserve_arrivals(); // the room per chunk: its head and tail room
+        auto const v          = dst.layout_.view();
         auto const d          = DeviceColumns<dim>::of(dst);
-        auto const* starts    = dst.starts_.data();
-        auto const* sizes     = dst.sizes_.data();
-        auto const* head_room = dst.head_room_.data();
+        auto const* starts    = v.starts;
+        auto const* sizes     = v.sizes;
+        auto const* head_room = v.head;
         Launcher{n}([=] DAMN_ALL() {
             auto const k = damn::kernel::idx();
             if (k >= n)
@@ -146,10 +148,10 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
             auto const h = head_room[c];
             write(d, r < h ? starts[c] - h + r : starts[c] + sizes[c] + (r - h), k);
         });
-        auto* const st = dst.starts_.data();
-        auto* const sz = dst.sizes_.data();
-        auto* const hr = dst.head_room_.data();
-        auto* const tr = dst.tail_room_.data();
+        auto* const st = v.starts;
+        auto* const sz = v.sizes;
+        auto* const hr = v.head;
+        auto* const tr = v.tail;
         dst.total_size_ += n;
         Launcher{cells}([=] DAMN_ALL() { // the chunks with their arrivals
             auto const c = damn::kernel::idx();
@@ -176,13 +178,14 @@ void drop_chunks(Particles_t& ps, auto const& drop)
             using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
             using Blocks   = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
             using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
-            std::size_t const cells = ps.sizes_.size();
+            std::size_t const cells = ps.layout_.spans();
             if (cells == 0)
                 return;
             auto const shell   = ps.shell();
             auto const cols    = DeviceColumns<dim>::of(ps);
-            auto const* starts = ps.starts_.data();
-            auto* const sizes  = ps.sizes_.data();
+            auto const v       = ps.layout_.view();
+            auto const* starts = v.starts;
+            auto* const sizes  = v.sizes;
             ps.counts_.resize(1, /*copy=*/false);
             auto* const dropped = ps.counts_.data();
             damn::core::mem::fill<Particles_t::alloc_mode>(dropped, 1, chunk_offset_t{0});
@@ -221,13 +224,13 @@ void move_chunks(Particles_t& dst, Particles_t& src, auto const& take)
             static constexpr auto dim = Particles_t::dimension;
             using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
             using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
-            std::size_t const cells = src.sizes_.size();
+            std::size_t const cells = src.layout_.spans();
             if (cells == 0)
                 return;
             auto const shell     = src.shell();
             auto const dst_shell = dst.shell(); // the shells may differ: keys in dst's
-            auto const* starts   = src.starts_.data();
-            auto const* sizes    = src.sizes_.data();
+            auto const* starts   = src.starts_data();
+            auto const* sizes    = src.sizes_data();
             src.counts_.resize(2, /*copy=*/false);
             auto* const counts = src.counts_.data(); // [0] the particles, [1] a cursor
             damn::core::mem::fill<Particles_t::alloc_mode>(counts, 2, chunk_offset_t{0});
