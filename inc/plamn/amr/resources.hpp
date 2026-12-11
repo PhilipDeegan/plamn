@@ -147,12 +147,14 @@ MKN_KUL_FN_SIG_RET auto ghost_box(ChunkCountsResource<Particles> const& r, auto 
 template<typename Particles>
 MKN_KUL_FN_SIG_RET auto& value(ChunkCountsResource<Particles>& r, auto const&, auto const& p)
 {
-    return r.particles->sizes_[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
+    return r.particles->layout_.view()
+        .sizes[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
 }
 template<typename Particles>
 MKN_KUL_FN_SIG_RET auto value(ChunkCountsResource<Particles> const& r, auto const&, auto const& p)
 {
-    return r.particles->sizes_[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
+    return r.particles
+        ->sizes_data()[core::Chunks<Particles::dimension>::flat(r.particles->shell(), p)];
 }
 
 template<std::uint32_t gw, typename Particles>

@@ -308,6 +308,17 @@ TEST_F(Gaps1D, withoutSlackChunksAreContiguous)
     EXPECT_EQ(slots_of(ps), 200u);
 }
 
+// compact: the particles only, an unclaimed reservation dropped with the slack
+TEST_F(Gaps1D, compactDropsUnclaimedRoom)
+{
+    auto ps = make(.1);
+    ps.expect_arrival(Cell_t{5});
+    ps.reserve_arrivals(); // a slot reserved, never claimed
+    ps.compact();
+    expect_consistent(ps, "compacted");
+    EXPECT_EQ(slots_of(ps), 200u);
+}
+
 TEST_F(Gaps1D, aLeavingParticleFreesTheEndWithTheSmallerGap)
 {
     auto ps          = make(.1);

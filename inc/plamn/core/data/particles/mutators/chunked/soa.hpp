@@ -57,8 +57,8 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/fals
         , sorted_{particles.sorted()}
         , total_size_{particles.total_size_}
     {
-        if constexpr (requires { particles.sizes_.size(); })
-            cells_ = particles.sizes_.size();
+        if constexpr (requires { particles.layout_; })
+            cells_ = particles.layout_.spans();
         else
             cells_ = particles.cells_;
     }
@@ -80,10 +80,11 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/fals
 template<std::size_t dim, auto alloc_mode_>
 struct SoAChunkedVector
     : public SoAVector<dim, alloc_mode_, /*cells=*/false>,
-      public ChunkState<dim, SoAVector<dim, alloc_mode_, /*cells=*/false>::template container_t>
+      public ChunkState<dim, SoAVector<dim, alloc_mode_, /*cells=*/false>::template container_t,
+                        alloc_mode_>
 {
     using Super  = SoAVector<dim, alloc_mode_, /*cells=*/false>;
-    using Chunks = ChunkState<dim, Super::template container_t>;
+    using Chunks = ChunkState<dim, Super::template container_t, alloc_mode_>;
     using box_t  = damn::core::Box<int, dim>;
 
     template<typename T>
@@ -252,10 +253,13 @@ public:
             auto const that_columns = that.as_tuple();
             mkn::kul::for_N<std::tuple_size_v<decltype(columns)>>(
                 [&](auto c) { copy(std::get<c>(columns), std::get<c>(that_columns)); });
-            copy(this->starts_, that.starts_);
-            copy(this->sizes_, that.sizes_);
-            this->regions_.resize(0); // not that's: the next reservation lays out first
-            this->empty_rooms_();
+            // that's chunks, nothing reserved (not that's regions: the next reservation lays out)
+            auto const cells = that.layout_.spans();
+            this->layout_.resize(cells);
+            auto const v = this->layout_.view();
+            damn::core::mem::copy<alloc_mode>(v.starts, that.starts_data(), cells);
+            damn::core::mem::copy<alloc_mode>(v.sizes, that.sizes_data(), cells);
+            this->layout_.adopt(slots());
             this->crossers_valid_ = false;
             this->sorted_         = true;
             this->sorted_size_    = slots();

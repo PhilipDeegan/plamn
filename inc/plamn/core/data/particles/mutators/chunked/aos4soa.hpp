@@ -67,10 +67,11 @@ public:
 template<auto opts>
 class AoS4SoAChunkedVector
     : public AoSVector<opts>,
-      public ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>
+      public ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type, opts.alloc_mode>
 {
-    using Super  = AoSVector<opts>;
-    using Chunks = ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>;
+    using Super = AoSVector<opts>;
+    using Chunks
+        = ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type, opts.alloc_mode>;
 
 public:
     static_assert(opts.alloc_mode == damn::AllocatorMode::CPU, "AoS4SoAChunked: host only");
