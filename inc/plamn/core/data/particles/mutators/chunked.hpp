@@ -273,6 +273,7 @@ struct ChunkState
                                          //  device sync's fates before it
     container_t<chunk_offset_t> counts_; // the device sync's counters (kept: no allocation)
     container_t<chunk_offset_t> movers_; // the device resettle's slots of movers / leavers
+    container_t<chunk_offset_t> chains_; // the device sort's chains of moves (kept: no allocation)
     container_t<chunk_offset_t> dirty_;  // per cell: the device resettle compacts its chunk
     container_t<double> cell_weights_;   // per cell, the device sort's gap weights' running total
     double slack_       = 0;
