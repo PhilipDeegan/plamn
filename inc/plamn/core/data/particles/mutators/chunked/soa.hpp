@@ -98,7 +98,7 @@ struct SoAChunkedVector
 
     bool sorted() const { return this->sorted_ and this->sorted_size_ == Super::size(); }
 
-    Super scratch_; // the columns sort() scatters into, swaps in, then frees
+    Super scratch_; // the columns the device's sort() copies into, swaps in, then frees
     Super staged_;  // the device sync's movers, out of their slots until placed (a lay out
                     //  in between swaps scratch_); damn's device items arriving
     std::array<container_t<int>, dim> incoming_cells_; // those items' cells (no iCell column)
@@ -378,15 +378,46 @@ private:
         };
     }
 
-    // every chunk c copied whole, column by column, from slot from[c] to slot to[c] of the
-    //  scratch columns (slots_total of them), swapped in; the old columns freed (kept, every
-    //  array laid out once would hold its particles twice: a tile set, all of them)
+    // every chunk c copied whole, column by column, from slot from[c] to slot to[c], the columns
+    //  slots_total long after. The host's in place (no second copy of the particles); the
+    //  device's into the scratch columns, swapped in, the old ones freed (kept, every array
+    //  laid out once would hold its particles twice: a tile set, all of them)
     void copy_chunks_(chunk_offset_t const* const from, chunk_offset_t const* const to,
                       chunk_offset_t const* const sizes, std::size_t const cells,
                       std::size_t const slots_total)
     {
         auto static constexpr gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-        // the scratch columns with at least the live ones' capacity: swapped in, the sort keeps
+        if (this->weight_.size() == 0)
+        { // nothing to copy (an emptied array's first fill): the columns sized, capacity kept
+            std::apply([&](auto&... c) { (c.resize(slots_total, false), ...); }, this->as_tuple());
+            return;
+        }
+        if constexpr (!gpu)
+        { // in place: the layout keeps the chunks' order, so those moving down are copied first
+          //  ascending, then those moving up descending: none lands on a slot not copied yet. The
+          //  columns grown first (their values kept), cut to the new block after
+            auto const each = [&](auto&& fn) {
+                std::apply([&](auto&... c) { (fn(c), ...); }, this->as_tuple());
+            };
+            each([&](auto& c) { c.resize((std::max)(c.size(), slots_total), true); });
+            for (std::size_t c = 0; c < cells; ++c)
+                if (sizes[c] and to[c] < from[c])
+                    each([&](auto& col) {
+                        auto* const p = col.data();
+                        std::copy(p + from[c], p + from[c] + sizes[c], p + to[c]);
+                    });
+            for (std::size_t c = cells; c-- > 0;)
+                if (sizes[c] and to[c] > from[c])
+                    each([&](auto& col) {
+                        auto* const p = col.data();
+                        std::copy_backward(p + from[c], p + from[c] + sizes[c],
+                                           p + to[c] + sizes[c]);
+                    });
+            each([&](auto& c) { c.resize(slots_total, true); });
+            return;
+        }
+        // the device: the scratch columns with at least the live ones' capacity: swapped in, the
+        // sort keeps
         //  the headroom (the initializer's reserve, growth) instead of an exact fit
         auto const capacity = std::max(slots_total, this->weight_.capacity());
         std::apply([&](auto&... c) { (c.reserve(capacity, false), ...); },

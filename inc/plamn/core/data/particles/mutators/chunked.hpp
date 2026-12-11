@@ -1100,7 +1100,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     s.layout_.layout(moves, gaps); // the arrivals each chunk's tail room
     std::size_t const slots_total = s.layout_.capacity();
 
-    // 3. the particles into their slots of the scratch storage, swapped in, the gaps filled
+    // 3. the particles into their slots (cells in their slots: the scratch storage, swapped in;
+    //  else each chunk whole, in place), the gaps filled
     if constexpr (Derived::cells_in_slots)
         s.scatter_sorted_(to, n, slots_total);
     else
