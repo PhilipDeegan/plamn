@@ -1030,8 +1030,7 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
                 }
                 gaps[c] = gap;
             });
-            mkn::gpu::sync();
-            s.layout_.layout(moves, gaps); // synchronised
+            s.layout_.layout(moves, gaps); // after the gaps' kernel on the stream; returns laid
             std::size_t const slots_total = s.layout_.capacity();
             auto const state              = s.layout_.state();
             auto const* const regions     = state.regions;
