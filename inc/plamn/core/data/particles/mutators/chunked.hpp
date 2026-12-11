@@ -30,9 +30,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -395,6 +399,8 @@ public:
     //  larger side first, an empty chunk placed mid gap; else the array laid out again with them
     //  in its gaps. Returns whether it laid out
     bool reserve_arrivals();
+    void window_stats_();      // PROTOTYPE: the window of spans each short one needed
+    bool rebalance_windows_(); // PROTOTYPE
     // whether cell's chunk (flat c) has a reserved slot left
     MKN_KUL_FN_SIG_RET bool reserved_(std::size_t const c) const
     {
@@ -858,6 +864,44 @@ void ChunkedOps<Derived, dim, alloc_mode>::expect_arrivals(auto const& cell, std
 }
 
 
+// PROTOTYPE: for each short span (its arrivals past the free slots either side), the smallest
+//  w with the spans [k - w, k + w] holding as many free slots as their arrivals
+struct WindowStats
+{
+    std::mutex m;
+    std::map<std::size_t, std::size_t> hist; // w (spans) -> count
+    std::size_t fallbacks = 0, shorts = 0, global = 0, cells = 0, row = 0, need = 0, held = 0;
+    std::map<std::array<bool, 3>, std::size_t> globals; // slack, no free slot, empty
+    std::size_t rebalanced = 0, still_short = 0, windows = 0, moved = 0, window_spans = 0,
+                stencil_short = 0;
+    std::map<std::array<int, 2>, std::size_t> short_at; // edge distance (4: 4+), stencils wide
+    std::size_t max_in_flight = 0;
+    std::map<std::size_t, std::size_t> widths; // stencils wide -> windows
+    ~WindowStats()
+    {
+        std::fprintf(stderr, "WINDOW max_in_flight %zu\n", max_in_flight);
+        for (auto const& [k, c] : widths)
+            std::fprintf(stderr, "WINDOW width %zu stencils: %zu\n", k, c);
+        for (auto const& [k, c] : short_at)
+            std::fprintf(stderr, "WINDOW short edge %d stencils %d: %zu\n", k[0], k[1], c);
+        if (!fallbacks)
+            return;
+        std::fprintf(stderr, "WINDOW fallbacks %zu shorts %zu global %zu (cells %zu row %zu)\n",
+                     fallbacks, shorts, global, cells, row);
+        std::fprintf(stderr, "WINDOW global: needed %zu held %zu\n", need, held);
+        std::fprintf(stderr,
+                     "WINDOW rebalanced %zu still_short %zu windows %zu spans %zu moved %zu "
+                     "stencil_short %zu\n",
+                     rebalanced, still_short, windows, window_spans, moved, stencil_short);
+        for (auto const& [k, c] : globals)
+            std::fprintf(stderr, "WINDOW global slack %d nofree %d empty %d: %zu\n", k[0], k[1],
+                         k[2], c);
+        for (auto const& [w, c] : hist)
+            std::fprintf(stderr, "WINDOW w %zu: %zu\n", w, c);
+    }
+};
+inline WindowStats window_stats;
+
 template<typename Derived, std::size_t dim, auto alloc_mode>
 bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
 {
@@ -876,7 +920,216 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
     carry_slides_(slides);
     if (fits)
         return false;
+    if constexpr (alloc_mode != damn::AllocatorMode::GPU_UNIFIED)
+    { // PROTOTYPE: the short spans' windows laid out again in place, then reserved again
+        window_stats_();
+        if (std::getenv("PLAMN_WINDOWS") and rebalance_windows_())
+        {
+            slides.clear();
+            bool const now = s.layout_.reserve(slides);
+            carry_slides_(slides);
+            std::lock_guard<std::mutex> lock{window_stats.m};
+            ++(now ? window_stats.rebalanced : window_stats.still_short);
+            if (now)
+                return false;
+        }
+    }
     sort(); // laid out again, the arrivals in each chunk's room
+    return true;
+}
+
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::window_stats_()
+{
+    auto& s                 = self();
+    auto const v            = s.layout_.view();
+    auto const* const arr   = s.layout_.state().arrivals;
+    std::size_t const spans = v.spans;
+    // free slots after span k up to the next span holding any (packed: sizes only, head/tail 0)
+    std::vector<std::size_t> lo(spans), hi(spans);
+    {
+        std::size_t prev_end = 0;
+        for (std::size_t k = 0; k < spans; ++k)
+        {
+            lo[k] = prev_end;
+            if (v.sizes[k])
+                prev_end = std::size_t{v.starts[k]} + v.sizes[k];
+        }
+        std::size_t next_start = v.capacity;
+        for (std::size_t k = spans; k-- > 0;)
+        {
+            hi[k] = next_start;
+            if (v.sizes[k])
+                next_start = v.starts[k];
+        }
+    }
+    std::vector<std::size_t> sz(spans + 1, 0), ar(spans + 1, 0);
+    for (std::size_t k = 0; k < spans; ++k)
+        sz[k + 1] = sz[k] + v.sizes[k], ar[k + 1] = ar[k] + arr[k];
+    auto const fits = [&](std::size_t i, std::size_t j) { // spans [i, j]
+        auto const room = hi[j] - lo[i] - (sz[j + 1] - sz[i]);
+        return room >= ar[j + 1] - ar[i];
+    };
+    std::lock_guard<std::mutex> lock{window_stats.m};
+    ++window_stats.fallbacks;
+    window_stats.cells = spans;
+    auto const sh      = this->shell();
+    window_stats.row   = static_cast<std::size_t>(sh.upper[dim - 1] - sh.lower[dim - 1] + 1);
+    if (!fits(0, spans - 1))
+    {
+        auto const room = v.capacity - sz[spans];
+        ++window_stats.globals[{s.slack_ > 0, room == 0, sz[spans] == 0}];
+        window_stats.need += ar[spans], window_stats.held += sz[spans];
+        ++window_stats.global;
+        return;
+    }
+    for (std::size_t k = 0; k < spans; ++k)
+    {
+        if (!arr[k] or fits(k, k))
+            continue;
+        ++window_stats.shorts;
+        std::size_t w = 1;
+        while (!fits(k > w ? k - w : 0, (std::min)(k + w, spans - 1)))
+            ++w;
+        ++window_stats.hist[w];
+    }
+}
+
+
+// PROTOTYPE: each short span's window (the fewest spans either side holding as many free slots
+//  as their arrivals) laid out again within its own slots: each span its arrivals and an even
+//  share of the window's spare slots, centred; the values moved in place (the moves keep the
+//  spans' order: those down ascending, then those up descending, nothing overwritten). False: no
+//  window fits (the array's free slots short of its arrivals)
+template<typename Derived, std::size_t dim, auto alloc_mode>
+bool ChunkedOps<Derived, dim, alloc_mode>::rebalance_windows_()
+{
+    auto& s                 = self();
+    auto const v            = s.layout_.view();
+    auto const* const arr   = s.layout_.state().arrivals;
+    std::size_t const spans = v.spans;
+    if (spans == 0)
+        return false;
+    std::vector<std::size_t> lo(spans), hi(spans), sz(spans + 1), ar(spans + 1);
+    auto const bounds = [&]() {
+        std::size_t prev_end = 0;
+        for (std::size_t k = 0; k < spans; ++k)
+        {
+            lo[k] = prev_end;
+            if (v.sizes[k])
+                prev_end = std::size_t{v.starts[k]} + v.sizes[k];
+        }
+        std::size_t next_start = v.capacity;
+        for (std::size_t k = spans; k-- > 0;)
+        {
+            hi[k] = next_start;
+            if (v.sizes[k])
+                next_start = v.starts[k];
+        }
+        sz[0] = ar[0] = 0;
+        for (std::size_t k = 0; k < spans; ++k)
+            sz[k + 1] = sz[k] + v.sizes[k], ar[k + 1] = ar[k] + arr[k];
+    };
+    bounds();
+    auto const room
+        = [&](std::size_t i, std::size_t j) { return hi[j] - lo[i] - (sz[j + 1] - sz[i]); };
+    auto const fits = [&](std::size_t i, std::size_t j) { return room(i, j) >= ar[j + 1] - ar[i]; };
+    if (!fits(0, spans - 1))
+        return false;
+    using Move = typename std::decay_t<decltype(s.layout_)>::Move;
+    std::vector<Move> down, up;
+    std::size_t windows = 0, moved = 0, window_spans = 0, stencil_short = 0;
+    for (std::size_t k = 0; k < spans; ++k)
+    {
+        if (!arr[k] or fits(k, k))
+            continue;
+        // the stencil's flat extent: every neighbour (3^dim) of k's cell within it
+        std::size_t w = 0;
+        {
+            auto const sh      = this->shell();
+            std::size_t stride = 1;
+            for (std::size_t d = dim; d-- > 0;)
+            {
+                w += stride;
+                stride *= static_cast<std::size_t>(sh.upper[d] - sh.lower[d] + 1);
+            }
+        }
+        std::size_t const stencil = w;
+        for (std::size_t g = 1; g < 4 and !fits(k > w ? k - w : 0, (std::min)(k + w, spans - 1));
+             ++g)
+            w += stencil; // a stencil more each side, up to 4
+        std::size_t const i = k > w ? k - w : 0, j = (std::min)(k + w, spans - 1);
+        if (!fits(i, j))
+        {
+            ++stencil_short;
+            { // PROTOTYPE: how far from the shell's edge, the window it needed
+                auto const cell = cell_of_(k);
+                auto const sh   = this->shell();
+                int edge        = 1 << 20;
+                for (std::size_t d = 0; d < dim; ++d)
+                    edge = (std::min)({edge, cell[d] - sh.lower[d], sh.upper[d] - cell[d]});
+                std::size_t x = w;
+                while (!fits(k > x ? k - x : 0, (std::min)(k + x, spans - 1)) and x < spans)
+                    x += w;
+                std::lock_guard<std::mutex> lock{window_stats.m};
+                ++window_stats.short_at[{(std::min)(edge, 4), static_cast<int>(x / w)}];
+            }
+            continue;
+        }
+        std::size_t const n = j - i + 1, spare = room(i, j) - (ar[j + 1] - ar[i]);
+        // the new starts, the moves
+        down.clear(), up.clear();
+        std::size_t pos = lo[i];
+        for (std::size_t c = i; c <= j; ++c)
+        {
+            std::size_t const share = spare / n + (c - i < spare % n ? 1 : 0);
+            std::size_t const free  = arr[c] + share;
+            std::size_t const start = pos + free / 2;
+            if (v.sizes[c] and start != v.starts[c])
+            {
+                Move const m{v.starts[c], static_cast<chunk_offset_t>(start), v.sizes[c]};
+                (start < v.starts[c] ? down : up).push_back(m);
+                moved += v.sizes[c];
+            }
+            v.starts[c] = static_cast<chunk_offset_t>(start);
+            pos += v.sizes[c] + free;
+        }
+        DAMN_ASSERT(pos == hi[j]);
+        for (auto const& m : down) // ascending, each slot ascending
+            for (std::size_t x = 0; x < m.count; ++x)
+                s.move_slot_(m.to + x, m.from + x);
+        for (auto it = up.rbegin(); it != up.rend(); ++it) // descending, each slot descending
+            for (std::size_t x = it->count; x-- > 0;)
+                s.move_slot_(it->to + x, it->from + x);
+        // every slot of the window outside the spans: a gap
+        std::size_t at = lo[i];
+        for (std::size_t c = i; c <= j; ++c)
+            if (v.sizes[c])
+            {
+                for (; at < v.starts[c]; ++at)
+                    filler_(at, 0);
+                at = std::size_t{v.starts[c]} + v.sizes[c];
+            }
+        for (; at < hi[j]; ++at)
+            filler_(at, 0);
+        ++windows, window_spans += n;
+        {
+            std::size_t in_flight = 0;
+            for (auto const& m : down)
+                in_flight += m.count;
+            for (auto const& m : up)
+                in_flight += m.count;
+            std::lock_guard<std::mutex> lock{window_stats.m};
+            window_stats.max_in_flight = (std::max)(window_stats.max_in_flight, in_flight);
+            ++window_stats.widths[w / stencil];
+        }
+        bounds();
+    }
+    std::lock_guard<std::mutex> lock{window_stats.m};
+    window_stats.windows += windows, window_stats.moved += moved,
+        window_stats.window_spans += window_spans, window_stats.stencil_short += stencil_short;
     return true;
 }
 
