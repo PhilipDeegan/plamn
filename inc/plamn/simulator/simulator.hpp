@@ -39,6 +39,7 @@
 #include "plamn/solver/stacks.hpp"
 
 #include "plamn/simulator/coupling.hpp"
+#include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
@@ -267,6 +268,11 @@ public:
     };
     MKN_KUL_FN_SIG_RET LevelField level_field(std::string const& name, std::size_t ln = 0);
 
+    // per level: mass, momentum x y z, energy over its cells the next level does not cover, every
+    //  rank's (collective): simulator_budget.hpp
+    MKN_KUL_FN_SIG_RET std::vector<std::array<double, 5>> composite_totals();
+    MKN_KUL_FN_SIG_RET auto const& coupling_spec() const { return coupling_spec_; }
+
     // on rank 0 ("" elsewhere, collective): per level
     //  lvl:<n> (<patches>,<cells>,<patch ghost cells>,<level ghost cells>) parts(<particles>),
     //  then tot:<particles>; ghost cells within field_ghost_width of a patch, patch ghosts where
@@ -390,6 +396,7 @@ private:
 
     // the models and the levels each owns (their levels' patch data)
     solver::Models<opts> models_;
+    simulator::coupling::Spec coupling_spec_; // the MHD -> hybrid boundary's feedback
     // level ln's patch data (made if new)
     MKN_KUL_FN_SIG_RET auto& data_(std::size_t const ln)
     {
@@ -403,6 +410,15 @@ private:
     }
     // hybrid(the hybrid model) or mhd(the MHD model, its level), whichever owns level ln
     void step_model_(std::size_t ln, auto&& hybrid, auto&& mhd);
+
+    // composite_totals' parts: a model's level, its uncovered cells' sums into totals
+    double field_total_(auto& ld, std::string const& name, auto const& uncovered, auto&& of);
+    void composite_totals_(auto& ld, auto const& uncovered, double dV,
+                           std::array<double, 5>& totals)
+        requires(!requires { ld.data[0]->ions; });
+    void composite_totals_(auto& ld, auto const& uncovered, double dV,
+                           std::array<double, 5>& totals)
+        requires(requires { ld.data[0]->ions; });
 
     // one patch's work, for every local patch of level ln
     void per_patch_(std::size_t const ln, auto&& fn)
@@ -1227,6 +1243,7 @@ private:
 // the definitions, by concern
 #include "plamn/simulator/simulator_access.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_advance.hpp"       // IWYU pragma: export
+#include "plamn/simulator/simulator_budget.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
 #include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
 #include "plamn/simulator/simulator_diagnostics.hpp"   // IWYU pragma: export

@@ -36,3 +36,22 @@ There is one ion population for now: MHD's `rho` is that species' mass density.
 The random streams of a spawn start from the population's seed, salted
 so they differ from the root loader's and from other spawns of the same cells (a coarse step's
 new level ghosts are salted by its end time's bits).
+
+## Feedback (hybrid to MHD)
+
+None yet: the MHD cells under the hybrid level evolve their own copy, and what the hybrid does
+never reaches them (#238). What it will feed back is picked per model boundary from pieces,
+`simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
+`coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
+both), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
+`pressure`, `mass`, `momentum`, `energy`, `timing`. Anything but `feedback=none` is refused
+until built.
+
+`Simulator::composite_totals()` (`simulator_budget.hpp`) measures it: per level, mass,
+momentum and energy over the cells the next level does not cover. MHD's from `rho`, `rhoV`,
+`Etot`; the hybrid's from its particles, B^2 / 2 and (over MHD) the isothermal electrons'
+Pe / (gamma - 1), so its energy compares with `Etot`. `etc/experiments/coupling/budget.py`
+prints their drift for a plasma drifting through the hybrid level, with a density bump in
+pressure balance if asked. Without feedback a structure crossing it leaves no lasting drift:
+MHD's own copy comes out the other side, the hybrid's is dropped; the totals differ only while
+the models do (about 1e-2 at the exit, at 100 ppc's noise of about 5e-3).

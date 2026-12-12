@@ -161,6 +161,7 @@ void Simulator<opts>::setup_()
              ++ln, box = damn::core::refine(box, hierarchy_.ratio))
             level_size_.push_back(box.shape().toArray());
     models_.set_levels(sim, hierarchy_.max_levels);
+    coupling_spec_ = simulator::coupling::spec_from(sim);
     if constexpr (Models_t::mhd_on)
         if (models_.has_mhd_levels()) // a coupled build's hybrid only input has no MHD options
         {

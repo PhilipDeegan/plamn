@@ -8,6 +8,7 @@
 
 #include "plamn/reset.hpp"
 
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
@@ -112,6 +113,7 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("all_domain_values", &Simulator::all_domain_values, nb::arg("name"),
              nb::arg("level") = 0)
         .def("level_values", &Simulator::level_values, nb::arg("name"), nb::arg("level") = 0)
+        .def("composite_totals", &Simulator::composite_totals)
         .def(
             "level_field", // (points: dimension ints per point, values, dual per direction)
             [](Simulator& self, std::string const& name, std::size_t const level) {
