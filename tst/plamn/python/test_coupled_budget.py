@@ -25,7 +25,7 @@ def const(v):
     return lambda x: v + 0.0 * x
 
 
-def simulator(coupling=None):
+def simulator(coupling=None, **extra):
     ph.global_vars.sim = None
     ph.clearDict()
     ph.Simulation(
@@ -48,6 +48,7 @@ def simulator(coupling=None):
         mhd_timestepper="TVDRK2",
         model_options=["MHDModel", "HybridModel"],
         **({"coupling": coupling} if coupling else {}),
+        **extra,
     )
     ph.MHDModel(
         density=const(1.0), vx=const(0.5), vy=const(0.0), vz=const(0.0),
@@ -83,6 +84,13 @@ class CoupledBudgetTest(unittest.TestCase):
                 with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
                     sim.setup()
                 sim.reset()
+
+    def test_feedback_periodic_only(self):
+        open_x = {"xlower": {"type": "open"}, "xupper": {"type": "open"}}
+        sim = simulator({"feedback": "sync"}, domain_boundaries=open_x)
+        with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
+            sim.setup()
+        sim.reset()
 
     def test_spec_accepted(self):
         sim = simulator({"feedback": "none", "area": "band", "band_cells": 2,

@@ -44,7 +44,8 @@ copy, and what the hybrid does never reaches them (#238). What it will feed back
 `simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
 `coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
 sync_and_reflux), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
-`pressure`, `mass`, `momentum`, `energy`, `timing`. A reflux needs `area=level`,
+`pressure`, `mass`, `momentum`, `energy`, `timing`. Any feedback needs a periodic domain for
+now (its boundary meets no physical one). A reflux needs `area=level`,
 `reflux=redo_step`, `mass=moments`, `timing=end_of_substep` for now (the others refused).
 
 The reflux (`feedback=reflux`): each substep of the hybrid level over MHD adds its fluxes on its
@@ -80,3 +81,9 @@ prints their drift for a plasma drifting through the hybrid level, with a densit
 pressure balance if asked. Without feedback a structure crossing it leaves no lasting drift:
 MHD's own copy comes out the other side, the hybrid's is dropped; the totals differ only while
 the models do (about 1e-2 at the exit, at 100 ppc's noise of about 5e-3).
+
+The sync and the reflux read the hybrid level by AMR index (`coupling::At`, `HybridFields`): its
+population's density and flux, B, E, the ions' charge density, leased for reading, their outputs
+leased for filling (`Simulator::with_hybrid_fields_`), the momentum tensor's scratch grids leased
+from the patch's pool: a tiled layout's untiled temporaries. A coupled tiled build needs the MHD
+solver on tiles too (#241).

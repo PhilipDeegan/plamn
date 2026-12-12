@@ -199,61 +199,73 @@ MKN_KUL_FN_SIG_RET double stencil_mean(std::array<core::QtyCentering, dim> const
     return sum / n;
 }
 
-template<typename Field>
-MKN_KUL_FN_SIG_RET double mean_at(Field const& field, auto const& local,
-                                  std::array<core::QtyCentering, Field::dimension> const& at)
+// a field's values by AMR index over a patch's cells (r: a field resource, tiled fields' leased
+//  untiled temporaries)
+template<typename Resource, typename Box>
+struct At
 {
-    return stencil_mean(core::centering<Field::dimension>(field), at, local,
-                        [&](auto const& p) { return field(p); });
+    Resource r;
+    Box cells;
+
+    static constexpr std::size_t dimension = Box::dimension;
+
+    double& operator()(auto const& p) const { return value(r, cells, p); }
+    MKN_KUL_FN_SIG_RET auto centering() const { return core::centering<dimension>(*r.field); }
+};
+
+template<typename R, typename B>
+MKN_KUL_FN_SIG_RET double mean_at(At<R, B> const& f, auto const& p,
+                                  std::array<core::QtyCentering, B::dimension> const& at)
+{
+    return stencil_mean(f.centering(), at, p, f);
 }
 
 // a field's mean over a cell (its centre's)
-template<typename Field>
-MKN_KUL_FN_SIG_RET double cell_mean(Field const& field, auto const& local)
+template<typename R, typename B>
+MKN_KUL_FN_SIG_RET double cell_mean(At<R, B> const& f, auto const& p)
 {
     return mean_at(
-        field, local,
-        mkn::kul::ConstArray<core::QtyCentering, Field::dimension>(core::QtyCentering::dual));
+        f, p, mkn::kul::ConstArray<core::QtyCentering, B::dimension>(core::QtyCentering::dual));
 }
 
-// hybrid level patch's to_mhd (its domain cells) from its moments, momentum tensor (computed),
-//  B and the isothermal electrons' Pe = Te n_e: the conserved state MHD holds, its pressure split
-//  by spec.pressure
-template<auto opts>
-void sync_state(models::HybridPatch<opts>& patch, Spec const& spec, double const Te,
-                double const gamma)
+// what a feedback reads of a hybrid patch: its one population's density and flux (and mass), B,
+//  E, the ions' charge density, the momentum tensor (computed: xx xy xz yy yz zz)
+template<typename F, typename T>
+struct HybridFields
 {
-    auto& ions         = patch.ions;
-    auto const& rho    = ions.massDensity();
-    auto const& V      = ions.velocity();
-    auto const& M      = ions.momentumTensor(); // xx xy xz yy yz zz
-    auto const& B      = patch.em.B;
-    auto const& n_e    = ions.chargeDensity();
-    auto& out          = *patch.to_mhd; // rho, rhoV x y z, Etot
-    auto const& layout = patch.layout;
-    auto const cell
-        = mkn::kul::ConstArray<core::QtyCentering, opts.dimension>(core::QtyCentering::dual);
-    core::for_each_amr_local(layout, layout.cells, [&](auto const&, auto const& local) {
-        double const r = cell_mean(rho, local);
+    double mass;
+    F n;
+    std::array<F, 3> flux, B, E;
+    F n_e;
+    std::array<T, 6> M;
+};
+
+// a hybrid patch's to_mhd fields (out: rho, rho V x y z, Etot) on its cells from its fields and
+//  the isothermal electrons' Pe = Te n_e: the conserved state MHD holds, its pressure split by
+//  spec.pressure
+template<typename F, typename T>
+void sync_state(HybridFields<F, T> const& f, auto const& out, auto const& cells, Spec const& spec,
+                double const Te, double const gamma)
+{
+    damn::core::for_each_point(cells, [&](auto const& p) {
+        double const r = f.mass * cell_mean(f.n, p);
         std::array<double, 3> rv{}, b{};
         for (std::size_t c = 0; c < 3; ++c)
         {
-            // rho V at the nodes then meaned: the deposits' momentum, not the means' product
-            rv[c] = stencil_mean(core::centering<opts.dimension>(rho), cell, local,
-                                 [&](auto const& p) { return rho(p) * V[c](p); });
-            b[c]  = cell_mean(B[c], local);
+            rv[c] = f.mass * cell_mean(f.flux[c], p); // the deposits' momentum
+            b[c]  = cell_mean(f.B[c], p);
         }
-        double const trM = cell_mean(M[0], local) + cell_mean(M[3], local) + cell_mean(M[5], local);
+        double const trM       = cell_mean(f.M[0], p) + cell_mean(f.M[3], p) + cell_mean(f.M[5], p);
         double const bulk      = r > 0 ? (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]) / r : 0.;
-        double const Pe        = Te * cell_mean(n_e, local);
+        double const Pe        = Te * cell_mean(f.n_e, p);
         double const B2        = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
         double const thermal_i = std::max(trM - bulk, 0.); // tr(M - rho V V) = 3 Pi
         double const ions_e
             = spec.pressure == Pressure::three_halves ? thermal_i / 2 : thermal_i / 3 / (gamma - 1);
-        (*out[0])(local) = r;
+        out[0](p) = r;
         for (std::size_t c = 0; c < 3; ++c)
-            (*out[1 + c])(local) = rv[c];
-        (*out[4])(local) = bulk / 2 + ions_e + Pe / (gamma - 1) + B2 / 2;
+            out[1 + c](p) = rv[c];
+        out[4](p) = bulk / 2 + ions_e + Pe / (gamma - 1) + B2 / 2;
     });
 }
 
@@ -272,83 +284,59 @@ inline std::vector<damn::amr::LevelPair> const& sync_pairs()
     return pairs;
 }
 
-// the hybrid level's fluxes along each direction, on its faces (all of the patch's: Area::level),
-//  += coef times into patch's reflux_sums: from its moments, momentum tensor (computed), B, E and
-//  the isothermal electrons' Pe = Te n_e (Ve = V), as MHD's fluxes of rho, rho V, Etot. The ions'
-//  pressure by spec.pressure (tensor: the full one in the momentum and enthalpy fluxes), Pe in the
-//  momentum flux by spec.momentum, no ion heat flux
-template<auto opts>
-void accumulate_reflux(models::HybridPatch<opts>& patch, Spec const& spec, double const Te,
-                       double const gamma, double const coef)
+// a hybrid patch's fluxes along direction d on its faces there (all of the patch's: Area::level)
+//  += coef times into sums (rho, rho V x y z, Etot), from its fields and the isothermal electrons'
+//  Pe = Te n_e (Ve = V), as MHD's fluxes. The ions' pressure by spec.pressure (tensor: the full
+//  one in the momentum and enthalpy fluxes), Pe in the momentum flux by spec.momentum, no ion heat
+//  flux
+template<typename F, typename T>
+void accumulate_reflux(HybridFields<F, T> const& f, auto const& sums, std::size_t const d,
+                       auto const& cells, Spec const& spec, double const Te, double const gamma,
+                       double const coef)
 {
-    auto constexpr dim = opts.dimension;
-    auto& ions         = patch.ions;
-    auto const& rho    = ions.massDensity();
-    auto const& V      = ions.velocity();
-    auto const& M      = ions.momentumTensor(); // xx xy xz yy yz zz
-    auto const& B      = patch.em.B;
-    auto const& E      = patch.em.E;
-    auto const& n_e    = ions.chargeDensity();
-    auto const& layout = patch.layout;
-    auto const nodes   = core::centering<dim>(rho);
     std::array<std::array<std::size_t, 3>, 3> constexpr ij{{{0, 1, 2}, {1, 3, 4}, {2, 4, 5}}};
     bool const tensor           = spec.pressure == Pressure::tensor;
     double const pe_in_momentum = spec.momentum == Momentum::with_pe ? 1. : 0.;
-
-    for (std::size_t d = 0; d < dim; ++d)
-    {
-        auto& sums       = (*patch.reflux_sums)[d]; // rho, rho V x y z, Etot
-        auto const faces = core::centering<dim>(*sums[0]);
-        core::for_each_amr_local(
-            layout, core::qty_box(layout.cells, faces), [&](auto const&, auto const& local) {
-                auto const at  = [&](auto const& f) { return mean_at(f, local, faces); };
-                double const r = at(rho);
-                std::array<double, 3> rv{}, b{}, e{};
-                std::array<double, 6> m{};
-                for (std::size_t c = 0; c < 3; ++c)
-                {
-                    rv[c] = stencil_mean(nodes, faces, local,
-                                         [&](auto const& p) { return rho(p) * V[c](p); });
-                    b[c]  = at(B[c]);
-                    e[c]  = at(E[c]);
-                }
-                for (std::size_t k = 0; k < 6; ++k)
-                    m[k] = at(M[k]);
-                std::array<double, 3> v{};
-                for (std::size_t c = 0; c < 3; ++c)
-                    v[c] = r > 0 ? rv[c] / r : 0.;
-                // the thermal tensor, M - rho V V, and Pi its trace's third
-                auto const thermal
-                    = [&](std::size_t i, std::size_t j) { return m[ij[i][j]] - r * v[i] * v[j]; };
-                double const trT = thermal(0, 0) + thermal(1, 1) + thermal(2, 2);
-                double const Pi  = trT / 3;
-                double const Pe  = Te * at(n_e);
-                double const B2  = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
-                double const v2  = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-
-                auto const add = [&](std::size_t const k, double const flux) {
-                    (*sums[k])(local) += coef * flux;
-                };
-                add(0, rv[d]);
-                for (std::size_t c = 0; c < 3; ++c)
-                {
-                    double const ions_p = tensor ? thermal(d, c) : (c == d ? Pi : 0.);
-                    double const iso    = c == d ? pe_in_momentum * Pe + B2 / 2 : 0.;
-                    add(1 + c, r * v[d] * v[c] + ions_p + iso - b[d] * b[c]);
-                }
-                // energy: the ions' bulk and thermal energy carried, their pressure's work, the
-                //  electrons' enthalpy, Poynting's E x B
-                double const ions_e
-                    = spec.pressure == Pressure::three_halves ? trT / 2 : Pi / (gamma - 1);
-                double work = 0;
-                for (std::size_t j = 0; j < 3; ++j)
-                    work += (tensor ? thermal(d, j) : (j == d ? Pi : 0.)) * v[j];
-                std::size_t const d1 = (d + 1) % 3, d2 = (d + 2) % 3;
-                double const poynting = e[d1] * b[d2] - e[d2] * b[d1];
-                add(4, (r * v2 / 2 + ions_e) * v[d] + work + gamma / (gamma - 1) * Pe * v[d]
-                           + poynting);
-            });
-    }
+    auto const faces            = sums[0].centering();
+    damn::core::for_each_point(core::qty_box(cells, faces), [&](auto const& p) {
+        auto const at  = [&](auto const& g) { return mean_at(g, p, faces); };
+        double const r = f.mass * at(f.n);
+        std::array<double, 3> v{}, b{}, e{};
+        std::array<double, 6> m{};
+        for (std::size_t c = 0; c < 3; ++c)
+        {
+            v[c] = r > 0 ? f.mass * at(f.flux[c]) / r : 0.;
+            b[c] = at(f.B[c]);
+            e[c] = at(f.E[c]);
+        }
+        for (std::size_t k = 0; k < 6; ++k)
+            m[k] = at(f.M[k]);
+        // the thermal tensor, M - rho V V, and Pi its trace's third
+        auto const thermal
+            = [&](std::size_t i, std::size_t j) { return m[ij[i][j]] - r * v[i] * v[j]; };
+        double const trT = thermal(0, 0) + thermal(1, 1) + thermal(2, 2);
+        double const Pi  = trT / 3;
+        double const Pe  = Te * at(f.n_e);
+        double const B2  = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
+        double const v2  = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        auto const add = [&](std::size_t const k, double const flux) { sums[k](p) += coef * flux; };
+        add(0, r * v[d]);
+        for (std::size_t c = 0; c < 3; ++c)
+        {
+            double const ions_p = tensor ? thermal(d, c) : (c == d ? Pi : 0.);
+            double const iso    = c == d ? pe_in_momentum * Pe + B2 / 2 : 0.;
+            add(1 + c, r * v[d] * v[c] + ions_p + iso - b[d] * b[c]);
+        }
+        // energy: the ions' bulk and thermal energy carried, their pressure's work, the
+        //  electrons' enthalpy, Poynting's E x B
+        double const ions_e = spec.pressure == Pressure::three_halves ? trT / 2 : Pi / (gamma - 1);
+        double work         = 0;
+        for (std::size_t j = 0; j < 3; ++j)
+            work += (tensor ? thermal(d, j) : (j == d ? Pi : 0.)) * v[j];
+        std::size_t const d1 = (d + 1) % 3, d2 = (d + 2) % 3;
+        double const poynting = e[d1] * b[d2] - e[d2] * b[d1];
+        add(4, (r * v2 / 2 + ions_e) * v[d] + work + gamma / (gamma - 1) * Pe * v[d] + poynting);
+    });
 }
 
 // {MHD level's step fluxes, hybrid level's sums} along each direction: by spec.energy, Etot's

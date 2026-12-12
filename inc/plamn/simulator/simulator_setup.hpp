@@ -162,6 +162,12 @@ void Simulator<opts>::setup_()
             level_size_.push_back(box.shape().toArray());
     models_.set_levels(sim, hierarchy_.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
+    // a feedback's boundary meets no physical one for now: periodic domains only
+    if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
+        for (std::size_t d = 0; d < dimension; ++d)
+            if (!hierarchy_.periodic[d])
+                throw std::runtime_error("plamn: AMR/coupling/feedback: periodic domains only "
+                                         "for now (#238)");
     if constexpr (Models_t::mhd_on)
         if (models_.has_mhd_levels()) // a coupled build's hybrid only input has no MHD options
         {

@@ -353,6 +353,10 @@ private:
     // hybrid level ln's momentum tensor at t, its level ghosts' between their coarser step's
     //  start and end
     void coupling_tensor_(std::size_t ln, double t);
+    // fn(fields, outs, cells) per patch of hybrid level ln: the coupling's inputs
+    //  (coupling::HybridFields) and outputs (by name, written back) by AMR index, tiled fields'
+    //  on leased untiled temporaries
+    void with_hybrid_fields_(std::size_t ln, std::vector<std::string> const& outputs, auto&& fn);
     // hybrid level ln's level ghost particles (old or new) spawned from the scratch primitives,
     //  each kept by its cell's owner
     void spawn_level_ghosts_(std::size_t ln, bool new_ghosts, std::uint64_t salt);

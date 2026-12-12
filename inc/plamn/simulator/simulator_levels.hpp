@@ -461,6 +461,109 @@ void Simulator<opts>::initialize_refined_(std::size_t const ln, double const t)
     }
 }
 
+namespace detail
+{
+    // a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
+    //  leased untiled temporary, else its storage
+    template<std::uint32_t gw>
+    auto coupling_field(TiledFieldsPatch auto& patch, std::string const& name, auto const& cells)
+    {
+        auto* const f = patch.untiled.find(name);
+        if (!f)
+            throw std::logic_error("plamn coupling: " + name + " not leased");
+        using F = std::remove_pointer_t<decltype(f)>;
+        return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
+    }
+    template<std::uint32_t gw>
+    auto coupling_field(auto& patch, std::string const& name, auto const& cells)
+        requires(!TiledFieldsPatch<decltype(patch)>)
+    {
+        using S = std::decay_t<decltype(patch)>::Storage_t;
+        S* f    = nullptr;
+        models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
+                if (n == name)
+                    f = std::addressof(grid);
+        });
+        if (!f)
+            throw std::logic_error("plamn coupling: no field " + name);
+        return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
+    }
+    // a computed scratch grid (not a named resource): leased here if tiled
+    template<std::uint32_t gw>
+    auto coupling_scratch(TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
+                          auto const& cells)
+    {
+        auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
+        using F = std::decay_t<decltype(f)>;
+        return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
+    }
+    template<std::uint32_t gw>
+    auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
+        requires(!TiledFieldsPatch<decltype(patch)>)
+    {
+        return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
+    }
+} // namespace detail
+
+template<auto opts>
+void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
+                                          std::vector<std::string> const& outputs, auto&& fn)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        using Patch_t         = solver::HybridModel<opts>::Patch_t;
+        auto constexpr gw     = Patch_t::field_ghost_width;
+        auto& model           = models_.hybrid;
+        auto& ld              = model.levels[static_cast<int>(ln)];
+        std::string const key = "/ions/momentum_tensor";
+        if (damn::amr::size(ld) == 0)
+            return;
+        if (ld.data[0]->ions.size() != 1)
+            throw std::runtime_error("plamn coupling: one ion population for now");
+        auto const pop = ld.data[0]->ions.begin()->name();
+        std::vector<std::string> inputs{pop + "_density", "ions_charge_density"};
+        for (auto const c : {"x", "y", "z"})
+        {
+            inputs.push_back(pop + "_flux_" + c);
+            inputs.push_back(std::string{"EM_B_"} + c);
+            inputs.push_back(std::string{"EM_E_"} + c);
+        }
+        Leases leases;
+        leases.add(ld, inputs, amr::Lease::read);
+        leases.add(ld, outputs, amr::Lease::fill);
+        auto const& tensor_names = solver::hybrid::computed_of(model, key).grids;
+        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+        {
+            auto& patch       = *ld.data[i];
+            auto const& cells = ld.patches[i].box;
+            auto const field  = [&](std::string const& name) {
+                return detail::coupling_field<gw>(patch, name, cells);
+            };
+            auto const grids   = solver::hybrid::computed_grids(model, patch, key);
+            auto const scratch = [&](std::size_t k) {
+                return detail::coupling_scratch<gw>(patch, tensor_names[k].first, *grids[k], cells);
+            };
+            auto const xyz = [&](std::string const& prefix) {
+                return std::array{field(prefix + "x"), field(prefix + "y"), field(prefix + "z")};
+            };
+            simulator::coupling::HybridFields fields{.mass = patch.ions.begin()->mass(),
+                                                     .n    = field(pop + "_density"),
+                                                     .flux = xyz(pop + "_flux_"),
+                                                     .B    = xyz("EM_B_"),
+                                                     .E    = xyz("EM_E_"),
+                                                     .n_e  = field("ions_charge_density"),
+                                                     .M    = std::array{scratch(0), scratch(1),
+                                                                        scratch(2), scratch(3),
+                                                                        scratch(4), scratch(5)}};
+            std::vector<decltype(field(""))> outs;
+            for (auto const& name : outputs)
+                outs.push_back(field(name));
+            fn(fields, outs, cells);
+        }
+    }
+}
+
 template<auto opts>
 void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
 {
@@ -469,8 +572,10 @@ void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
         coupling_tensor_(ln, t);
         double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
         double const gamma = models_.mhd.gamma;
-        level_services_(ln).per_patch_threaded([&](auto& patch) {
-            simulator::coupling::sync_state(patch, coupling_spec_, Te, gamma);
+        static std::vector<std::string> const names(models::hybrid::mhd_sync_names.begin(),
+                                                    models::hybrid::mhd_sync_names.end());
+        with_hybrid_fields_(ln, names, [&](auto const& fields, auto const& out, auto const& cells) {
+            simulator::coupling::sync_state(fields, out, cells, coupling_spec_, Te, gamma);
         });
         coarsen_(ln, amr::ElectricFieldCoarsener{}, simulator::coupling::sync_pairs());
         MHDLevel{*this, ln - 1}.fill_state_ghosts(0, t);
@@ -510,9 +615,15 @@ void Simulator<opts>::accumulate_reflux_(std::size_t const ln, double const t, d
         coupling_tensor_(ln, t);
         double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
         double const gamma = models_.mhd.gamma;
-        level_services_(ln).per_patch_threaded([&](auto& patch) {
-            simulator::coupling::accumulate_reflux(patch, coupling_spec_, Te, gamma, coef);
-        });
+        for (std::size_t d = 0; d < dimension; ++d)
+        {
+            auto const names = models::hybrid::mhd_reflux_names(d);
+            with_hybrid_fields_(ln, {names.begin(), names.end()},
+                                [&](auto const& fields, auto const& sums, auto const& cells) {
+                                    simulator::coupling::accumulate_reflux(
+                                        fields, sums, d, cells, coupling_spec_, Te, gamma, coef);
+                                });
+        }
     }
 }
 
