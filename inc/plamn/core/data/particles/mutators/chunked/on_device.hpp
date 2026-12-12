@@ -16,7 +16,9 @@
 #include "damn/core/operators.hpp"
 
 #include "mkn/gpu.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -108,6 +110,40 @@ chunk_offset_t key_of(auto const& shell, auto const& from, auto const& cell) DAM
     return static_cast<chunk_offset_t>(Chunks<dim>::flat(shell, cell));
 }
 
+// the slot of a chunk's r-th arrival (its room reserved: head room h, starts s, size z): before
+//  the chunk while its head room lasts, after it beyond
+MKN_KUL_FN_SIG_ALL_RET inline std::size_t arrival_slot(chunk_offset_t const s,
+                                                       chunk_offset_t const z,
+                                                       chunk_offset_t const h, std::size_t const r)
+{
+    return r < h ? s - h + r : s + z + (r - h);
+}
+
+// n arrivals written into their reserved room: the chunks take them (each its head and tail
+//  room), the array its n particles more
+template<typename Particles_t>
+void adopt_arrivals([[maybe_unused]] Particles_t& dst, [[maybe_unused]] std::size_t const n)
+{
+    DAMN_WITH_MKN_GPU({
+        using Launcher          = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        std::size_t const cells = dst.shell().size();
+        auto const v            = dst.layout_.view();
+        auto* const st          = v.starts;
+        auto* const sz          = v.sizes;
+        auto* const hr          = v.head;
+        auto* const tr          = v.tail;
+        dst.total_size_ += n;
+        Launcher{cells}([=] DAMN_ALL() {
+            auto const c = damn::kernel::idx();
+            if (c >= cells)
+                return;
+            st[c] -= hr[c];
+            sz[c] += hr[c] + tr[c];
+            hr[c] = tr[c] = 0;
+        });
+    });
+}
+
 // n items appended to dst (GPU_UNIFIED) on the device: item k into the chunk of key_at(k) (a key
 //  of dst's shell), written by write(dst columns, slot, k); ranks: n of scratch. Each ranked in its
 //  chunk (an atomic per item), the room reserved (dst.reserve_arrivals: within each chunk's region,
@@ -144,24 +180,73 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
             if (k >= n)
                 return;
             auto const c = key_at(k);
-            auto const r = ranks[k];
-            auto const h = head_room[c];
-            write(d, r < h ? starts[c] - h + r : starts[c] + sizes[c] + (r - h), k);
-        });
-        auto* const st = v.starts;
-        auto* const sz = v.sizes;
-        auto* const hr = v.head;
-        auto* const tr = v.tail;
-        dst.total_size_ += n;
-        Launcher{cells}([=] DAMN_ALL() { // the chunks with their arrivals
-            auto const c = damn::kernel::idx();
-            if (c >= cells)
-                return;
-            st[c] -= hr[c];
-            sz[c] += hr[c] + tr[c];
-            hr[c] = tr[c] = 0;
+            write(d, arrival_slot(starts[c], sizes[c], head_room[c], ranks[k]), k);
         });
     });
+    adopt_arrivals(dst, n);
+}
+
+// cells' particles to append (append_cells_on_device): cells of them, particles in all, cell j's
+//  count_at(j) into the chunk of key_at(j) (keys of dst's shell, every cell its own), its p-th
+//  written by write(dst columns, slot, j, p); all device callable
+template<typename KeyAt, typename CountAt, typename Write>
+struct AppendCells
+{
+    std::size_t cells, particles;
+    KeyAt key_at;
+    CountAt count_at;
+    Write write;
+};
+
+// a's cells' particles appended to dst (GPU_UNIFIED) on the device. Each cell's count known: its
+//  chunk's arrivals set (no atomic per particle), the room reserved, then a team of lanes a cell
+//  (teams striding the cells, none competing for one), its lanes over its particles: consecutive
+//  slots, the writes coalesced
+template<typename Particles_t, typename... Fns>
+void append_cells_on_device([[maybe_unused]] Particles_t& dst,
+                            [[maybe_unused]] AppendCells<Fns...> const& a)
+{
+    if (a.cells == 0)
+        return;
+    DAMN_WITH_MKN_GPU({
+        static constexpr auto dim = Particles_t::dimension;
+        using Launcher          = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        std::size_t const cells = dst.shell().size();
+        if (dst.layout_.spans() != cells) // never laid out: no chunks yet
+            dst.layout_.resize(cells);
+        auto const state     = dst.layout_.state(); // its arrivals none (none expected)
+        auto* const arrivals = state.arrivals;
+        auto const m         = a.cells;
+        auto const key_at    = a.key_at;
+        auto const count_at  = a.count_at;
+        auto const write     = a.write;
+        Launcher{m}([=] DAMN_ALL() {
+            if (auto const j = damn::kernel::idx(); j < m)
+                arrivals[key_at(j)] = static_cast<chunk_offset_t>(count_at(j));
+        });
+        *state.expected = true;
+        dst.reserve_arrivals(); // the room per chunk: its head and tail room
+        auto const v                       = dst.layout_.view();
+        auto const d                       = DeviceColumns<dim>::of(dst);
+        auto const* starts                 = v.starts;
+        auto const* sizes                  = v.sizes;
+        auto const* head_room              = v.head;
+        std::size_t constexpr static lanes = 32;
+        std::size_t const teams            = (std::min)(m, std::size_t{1} << 16);
+        Launcher{teams * lanes}([=] DAMN_ALL() {
+            auto const g = damn::kernel::idx();
+            if (g >= teams * lanes)
+                return;
+            for (std::size_t j = g / lanes; j < m; j += teams)
+            {
+                auto const c = key_at(j);
+                auto const s = starts[c], z = sizes[c], h = head_room[c];
+                for (std::size_t p = g % lanes, e = count_at(j); p < e; p += lanes)
+                    write(d, arrival_slot(s, z, h, p), j, p);
+            }
+        });
+    });
+    adopt_arrivals(dst, a.particles);
 }
 
 // the chunks of the cells drop(cell) (device callable) emptied, their slots gaps: the array's own

@@ -152,9 +152,14 @@ void spawn(models::HybridPatch<opts>& patch,
                 auto const Pi  = std::max(at("P", local) - Te * q * n, 0.);
                 auto const vth = std::sqrt(Pi / (n * m));
                 core::load_maxwellian_cell(
-                    particles, amr.toArray(), n,
-                    {at("V_x", local), at("V_y", local), at("V_z", local)}, {vth, vth, vth}, nppc,
-                    damn::core::cell_key(seed, pop_key, layout.level, amr.toArray()));
+                    particles,
+                    core::MaxwellianCell{
+                        amr.toArray(),
+                        {n,
+                         {at("V_x", local), at("V_y", local), at("V_z", local)},
+                         {vth, vth, vth}},
+                        nppc,
+                        damn::core::cell_key(seed, pop_key, layout.level, amr.toArray())});
             });
     }
 }
