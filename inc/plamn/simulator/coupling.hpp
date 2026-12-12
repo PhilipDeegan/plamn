@@ -7,14 +7,18 @@
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/hybrid/sets.hpp"
 
 #include "plamn/simulator/coupling_spec.hpp"
 
 #include "damn/amr/level_map.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/math/random.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/random.hpp"
 #include "mkn/kul/std/array.hpp"
 
@@ -22,9 +26,11 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -33,11 +39,6 @@
 #include <utility>
 #include <vector>
 
-namespace damn::core
-{
-template<typename Type, std::size_t dim>
-struct Box;
-} // namespace damn::core
 namespace plamn::models
 {
 template<auto opts>
