@@ -7,12 +7,14 @@
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (launchers: GPU builds)
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
+
 #include "mkn/gpu.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 

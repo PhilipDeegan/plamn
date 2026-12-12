@@ -2,6 +2,7 @@
 #define PLAMN_FLUID_PARTICLE_INITIALIZER_HPP
 
 #include "plamn/initializer/data_provider.hpp"
+
 #include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
 #include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
@@ -12,20 +13,22 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
 #include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/math/random.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 #include "damn/core/memory/scratch.hpp"
 #include "damn/core/memory/span.hpp"
+
 #include "mkn/kul/random.hpp"
 #include "mkn/kul/span.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
-#include "damn/core/def/damn_config.hpp"
-#include "damn/core/memory/operators.hpp"
 
 #include <array>
 #include <cassert>
