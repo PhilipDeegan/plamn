@@ -43,7 +43,7 @@ Without it (`feedback=none`, the default) the MHD cells under the hybrid level e
 copy, and what the hybrid does never reaches them (#238). What it will feed back is picked per model boundary from pieces,
 `simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
 `coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
-both), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
+sync_and_reflux), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
 `pressure`, `mass`, `momentum`, `energy`, `timing`. A reflux is refused until built.
 
 The sync (`feedback=sync`), at the end of each MHD step under the hybrid level: the hybrid

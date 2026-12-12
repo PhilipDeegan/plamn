@@ -23,6 +23,11 @@ def const(v):
 
 
 def run(args):
+    # P = 1 everywhere, Pi = P - Te n: the bump's peak must leave the ions a pressure (the
+    #  spawns clamp Pi at 0, and the models would start apart)
+    if args.te * (1.0 + max(args.bump, 0.0)) >= 1.0:
+        raise ValueError(f"--te {args.te} --bump {args.bump}: Te n >= P = 1 at the bump's peak")
+
     import plamn.backend.phare as ph
 
     ph.global_vars.sim = None

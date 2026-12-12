@@ -110,10 +110,23 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
                 electrons += w * q;
             });
         }
-    for (std::size_t c = 0; c < 3; ++c)
-        totals[4] += dV
-                     * field_total_(ld, std::string{"EM_B_"} + "xyz"[c], uncovered,
-                                    [](double const b) { return b * b / 2; });
+    // B^2 / 2 of the cell centred B, as MHD's Etot and the sync have it (faces meaned)
+    Leases leases; // tiled fields: read on untiled temporaries
+    leases.add(ld, {"EM_B_x", "EM_B_y", "EM_B_z"}, amr::Lease::read);
+    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+    {
+        auto& patch = *ld.data[i];
+        core::for_each_amr_local(patch.layout, patch.layout.cells,
+                                 [&](auto const& amr, auto const& local) {
+                                     if (!uncovered(amr))
+                                         return;
+                                     for (auto const& B : patch.em.B)
+                                     {
+                                         double const b = simulator::coupling::cell_mean(B, local);
+                                         totals[4] += dV * b * b / 2;
+                                     }
+                                 });
+    }
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
         if (models_.has_mhd_levels())
             totals[4] += electrons * core::hybrid::coupling_Te(*models_.hybrid.electron_closure)
