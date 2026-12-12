@@ -273,6 +273,7 @@ struct ChunkState
                                          //  device sync's fates before it
     container_t<chunk_offset_t> counts_; // the device sync's counters (kept: no allocation)
     container_t<chunk_offset_t> movers_; // the device resettle's slots of movers / leavers
+    container_t<chunk_offset_t> chains_; // the device sort's chains of moves (kept: no allocation)
     container_t<chunk_offset_t> dirty_;  // per cell: the device resettle compacts its chunk
     container_t<double> cell_weights_;   // per cell, the device sort's gap weights' running total
     double slack_       = 0;
@@ -1099,7 +1100,8 @@ void ChunkedOps<Derived, dim, alloc_mode>::sort()
     s.layout_.layout(moves, gaps); // the arrivals each chunk's tail room
     std::size_t const slots_total = s.layout_.capacity();
 
-    // 3. the particles into their slots of the scratch storage, swapped in, the gaps filled
+    // 3. the particles into their slots (cells in their slots: the scratch storage, swapped in;
+    //  else each chunk whole, in place), the gaps filled
     if constexpr (Derived::cells_in_slots)
         s.scatter_sorted_(to, n, slots_total);
     else

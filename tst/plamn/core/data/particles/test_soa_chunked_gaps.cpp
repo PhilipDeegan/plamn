@@ -451,6 +451,54 @@ std::size_t gap_after(auto const& ps, std::array<int, 2> const& cell)
     return next - (start + size);
 }
 
+// a sort's chunks moved down (less slack: the block shrinks) then up (more: it grows), each
+//  particle whole (every column); in place: shrinking keeps the columns where they are
+TEST_F(Gaps2D, sortMovesChunksDownThenUpEveryColumnWhole)
+{
+    auto ps          = make(.3);
+    auto const whole = [&](std::string const& when) {
+        expect_consistent(ps, when);
+        damn::core::for_each_point(box, [&](auto const& point) {
+            Cell_t const cell{point[0], point[1]};
+            auto const [start, size] = ps.cell_range(cell);
+            for (std::size_t i = start; i < start + size; ++i)
+            {
+                auto const p = [&](auto const& a) { // dependent: one branch compiled
+                    if constexpr (std::decay_t<decltype(a)>::cells_in_slots)
+                        return a.copy(i);
+                    else
+                        return a.copy(i, cell);
+                }(ps);
+                for (std::size_t d = 0; d < dim; ++d)
+                    EXPECT_EQ(p.delta()[d], .5) << when;
+                EXPECT_EQ(p.v(), (std::array<double, 3>{.1, .2, .3})) << when;
+            }
+        });
+    };
+    // a column's storage, if the layout has columns
+    auto const column = [](auto const& p) -> void const* {
+        if constexpr (requires { p.weight().data(); })
+            return p.weight().data();
+        else
+            return nullptr;
+    };
+    whole("sorted");
+    auto const slots   = slots_of(ps);
+    auto const* before = column(ps);
+    ps.set_slack(0, box);
+    ps.sort();
+    whole("shrunk");
+    EXPECT_EQ(slots_of(ps), box.size() * ppc);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_EQ(column(ps), before); // in place: no second copy
+    }
+    ps.set_slack(5, box);
+    ps.sort();
+    whole("grown");
+    EXPECT_GT(slots_of(ps), slots);
+}
+
 TEST_F(Gaps2D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
 {
     // 2000 particles, 200 slots: 36 border cells weight 3, 64 inside 1 (172)
