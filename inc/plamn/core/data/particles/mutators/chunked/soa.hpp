@@ -18,6 +18,7 @@
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/operators.hpp"
+#include "damn/core/memory/scratch.hpp"
 #include "damn/core/vector.hpp"
 
 #include "mkn/gpu.hpp"
@@ -28,6 +29,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -380,8 +382,10 @@ private:
         };
     }
 
-    // every chunk c moved whole, column by column, from slot from[c] to slot to[c], in place (no
-    //  second copy of the particles), the columns slots_total long after
+    // every chunk c moved whole, column by column, from slot from[c] to slot to[c], the columns
+    //  slots_total long after: in place within the columns' capacity (no second copy of the
+    //  particles), else into new columns (a growth reallocates anyway: one copy, not a regrow's
+    //  then the moves)
     void copy_chunks_(chunk_offset_t const* const from, chunk_offset_t const* const to,
                       chunk_offset_t const* const sizes, std::size_t const cells,
                       std::size_t const slots_total)
@@ -392,6 +396,8 @@ private:
             std::apply([&](auto&... c) { (c.resize(slots_total, false), ...); }, this->as_tuple());
             return;
         }
+        if (slots_total > this->weight_.capacity())
+            return copy_chunks_grown_(from, to, sizes, cells, slots_total);
         if constexpr (!gpu)
         { // in place: the layout keeps the chunks' order, so those moving down are copied first
           //  ascending, then those moving up descending: none lands on a slot not copied yet. The
@@ -424,7 +430,119 @@ private:
             DAMN_WITH_MKN_GPU(copy_chunks_on_device_(from, to, sizes, cells, slots_total));
     }
 
-    // copy_chunks_' device chains (chains_: each chunk's chain, then each chain's first chunk)
+    // copy_chunks_ past the capacity: each chunk copied from the old columns into new ones (half
+    //  as much again: appends grow a little each step), the old ones freed (after the device's
+    //  copies: a free waits for the device)
+    void copy_chunks_grown_(chunk_offset_t const* const from, chunk_offset_t const* const to,
+                            chunk_offset_t const* const sizes, std::size_t const cells,
+                            std::size_t const slots_total)
+    {
+        auto static constexpr gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+        std::decay_t<decltype(this->staged_)> grown;
+        std::apply(
+            [&](auto&... c) {
+                (c.reserve(slots_total + slots_total / 2, false), ...);
+                (c.resize(slots_total, false), ...);
+            },
+            grown.as_tuple());
+        std::size_t constexpr static n_reals = 1 + dimension + 3; // weight, delta, v
+        auto const columns                   = [](auto& v) {
+            std::array<double*, n_reals> c{};
+            c[0] = v.weight_.data();
+            for (std::size_t d = 0; d < dimension; ++d)
+                c[1 + d] = v.delta_[d].data();
+            for (std::size_t d = 0; d < 3; ++d)
+                c[1 + dimension + d] = v.v_[d].data();
+            return c;
+        };
+        auto const src = columns(*this);
+        auto const dst = columns(grown);
+        if constexpr (gpu)
+        { // the new pages placed on the device first (else the copy faults them in one by one),
+          //  a block a chunk, its threads striding it
+            DAMN_WITH_MKN_GPU({
+                for (auto* const c : dst)
+                    mkn::gpu::prefetch(c, slots_total);
+                using Blocks = damn::core::gpu::BlockPerLauncher</*sync=*/false>;
+                if (cells > 0)
+                    Blocks{cells}([=] DAMN_ALL() {
+                        auto const c = Blocks::block_idx();
+                        for (std::size_t k = 0; k < n_reals; ++k)
+                            for (std::size_t j = Blocks::thread_idx(); j < sizes[c];
+                                 j += Blocks::threads())
+                                dst[k][to[c] + j] = src[k][from[c] + j];
+                    });
+            });
+        }
+        else
+            for (std::size_t c = 0; c < cells; ++c)
+                for (std::size_t k = 0; k < n_reals; ++k)
+                    std::copy(src[k] + from[c], src[k] + from[c] + sizes[c], dst[k] + to[c]);
+        auto mine   = this->as_tuple();
+        auto theirs = grown.as_tuple();
+        mkn::kul::for_N<std::tuple_size_v<decltype(mine)>>(
+            [&](auto c) { std::get<c>(mine).swap(std::get<c>(theirs)); });
+    } // the old columns freed
+
+    // a long chain's chunks [s, e), slots [lo, hi), moved in waves of a window of slots through
+    //  the thread's scratch: every slot of the window loaded (its target noted), a kernel
+    //  boundary, every one stored. Waves from the chain's leading end (up: its top first, down: its
+    //  bottom), so a wave's targets only reach slots already loaded: those not yet loaded are all
+    //  behind it
+    template<std::size_t n_reals>
+    void move_long_chain_(std::array<double*, n_reals> const& columns,
+                          chunk_offset_t const* const from, chunk_offset_t const* const to,
+                          chunk_offset_t const* const sizes, std::size_t const s,
+                          std::size_t const e, std::size_t const lo, std::size_t const hi,
+                          bool const up)
+    {
+        using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        auto static constexpr none          = std::numeric_limits<chunk_offset_t>::max();
+        std::size_t constexpr static window = 1 << 16;
+        damn::core::Scratch<double, alloc_mode> held_{n_reals * window};
+        damn::core::Scratch<chunk_offset_t, alloc_mode> target_{window};
+        auto* const held   = held_.data();
+        auto* const target = target_.data();
+        auto const wave    = [&](std::size_t const a, std::size_t const z) { // slots [a, z)
+            auto const n = z - a;
+            Launcher{n}([=] DAMN_ALL() {
+                auto const u = damn::kernel::idx();
+                if (u >= n)
+                    return;
+                auto const i  = a + u;
+                std::size_t l = s, r = e; // the last chunk starting at or before i
+                while (r - l > 1)
+                    if (auto const m = (l + r) / 2; from[m] <= i)
+                        l = m;
+                    else
+                        r = m;
+                if (i >= std::size_t{from[l]} + sizes[l])
+                {
+                    target[u] = none; // a gap
+                    return;
+                }
+                target[u] = static_cast<chunk_offset_t>(to[l] + (i - from[l]));
+                for (std::size_t k = 0; k < n_reals; ++k)
+                    held[k * window + u] = columns[k][i];
+            });
+            Launcher{n}([=] DAMN_ALL() {
+                auto const u = damn::kernel::idx();
+                if (u >= n or target[u] == none)
+                    return;
+                for (std::size_t k = 0; k < n_reals; ++k)
+                    columns[k][target[u]] = held[k * window + u];
+            });
+        };
+        if (up)
+            for (std::size_t z = hi; z > lo; z = z > lo + window ? z - window : lo)
+                wave(z > lo + window ? z - window : lo, z);
+        else
+            for (std::size_t a = lo; a < hi; a += window)
+                wave(a, (std::min)(a + window, hi));
+    }
+
+    // copy_chunks_' device chains (chains_: each chunk's chain, each chain's first chunk, then
+    //  per chain its first slot, its slots and its direction)
     void copy_chunks_on_device_(chunk_offset_t const* const from, chunk_offset_t const* const to,
                                 chunk_offset_t const* const sizes, std::size_t const cells,
                                 std::size_t const slots_total)
@@ -444,10 +562,15 @@ private:
             columns[1 + d] = this->delta_[d].data();
         for (std::size_t d = 0; d < 3; ++d)
             columns[1 + dimension + d] = this->v_[d].data();
+        // the columns' pages on the device first: written on the host (an initializer's appends)
+        //  they would fault in one by one under the moves
+        for (auto* const c : columns)
+            mkn::gpu::prefetch(c, grown);
 
-        this->chains_.resize(2 * cells + 1, /*copy=*/false);
+        this->chains_.resize(5 * cells + 1, /*copy=*/false);
         auto* const chain = this->chains_.data();
         auto* const first = chain + cells;
+        auto* const info  = first + cells + 1; // per chain: its first slot, its slots, its way
         // chunk c starts a chain: what it covers (where it is, where it goes) all past what
         //  the chunk before covers. Empty chunks' starts keep the order: a move reaching over
         //  one reaches into it
@@ -469,6 +592,30 @@ private:
             if (c == cells)
                 first[chains] = static_cast<chunk_offset_t>(cells);
         });
+        // each chain's slots from its first chunk's start to its last's end, and its direction
+        //  (its chunks all move one way: 1 up, 2 down, 0 none)
+        Launcher{chains}([=] DAMN_ALL() {
+            if (auto const b = damn::kernel::idx(); b < chains)
+            {
+                auto const s = first[b], e = first[b + 1];
+                info[3 * b]     = from[s];
+                info[3 * b + 1] = from[e - 1] + sizes[e - 1] - from[s];
+                info[3 * b + 2] = 0;
+            }
+        });
+        Launcher{cells}([=] DAMN_ALL() {
+            auto const c = damn::kernel::idx();
+            if (c >= cells or sizes[c] == 0 or to[c] == from[c])
+                return;
+            auto const b    = starts_chain(c) ? chain[c] : chain[c] - 1;
+            info[3 * b + 2] = to[c] > from[c] ? 1 : 2; // every writer the same
+        });
+        // chains past long_chain slots move in waves (a block a chain would take them alone)
+        std::size_t constexpr static long_chain = 1 << 14;
+        damn::core::Scratch<chunk_offset_t> spans{3 * std::size_t{chains}};
+        damn::core::Scratch<chunk_offset_t> firsts{std::size_t{chains} + 1};
+        mkn::gpu::take(info, spans.data(), spans.size());
+        mkn::gpu::take(first, firsts.data(), firsts.size());
         Blocks{chains, /*threads=*/256}([=] DAMN_ALL() {
             std::uint32_t constexpr R = 4; // values a thread holds
             auto const t = Blocks::thread_idx(), T = Blocks::threads();
@@ -490,7 +637,9 @@ private:
                           __syncthreads();
                       }
                   };
-            auto const b         = Blocks::block_idx();
+            auto const b = Blocks::block_idx();
+            if (info[3 * b + 1] > long_chain)
+                return; // in waves
             std::size_t const lo = first[b], hi = first[b + 1];
             for (std::size_t c = lo; c < hi; ++c) // down: ascending, each from its start
                 if (to[c] < from[c])
@@ -501,6 +650,10 @@ private:
                     for (std::size_t end = sizes[c]; end > 0; end = end > P ? end - P : 0)
                         piece(c, end > P ? end - P : 0, end);
         });
+        for (std::size_t b = 0; b < chains; ++b)
+            if (spans[3 * b + 1] > long_chain and spans[3 * b + 2] != 0)
+                move_long_chain_(columns, from, to, sizes, firsts[b], firsts[b + 1], spans[3 * b],
+                                 spans[3 * b] + spans[3 * b + 1], spans[3 * b + 2] == 1);
         // cut to the block: within the capacity, nothing freed (the moves queued still see it)
         std::apply([&](auto&... c) { (c.resize(slots_total, true), ...); }, this->as_tuple());
     }

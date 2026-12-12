@@ -88,9 +88,9 @@ struct GapsTest : public ::testing::Test
                 for (std::size_t d = 0; d < dim; ++d)
                 {
                     p.iCell()[d] = point[d];
-                    p.delta()[d] = .5;
+                    p.delta()[d] = delta_of(p.weight(), d);
                 }
-                p.v()             = {.1, .2, .3};
+                p.v()             = v_of(p.weight());
                 where[p.weight()] = p.iCell();
                 made.push_back(p);
             }
@@ -110,6 +110,14 @@ struct GapsTest : public ::testing::Test
         ps.sort();
         return ps;
     }
+
+    // each particle's payload its own, from its id: a column copied out of its particles' order
+    //  shows
+    static double delta_of(double const id, std::size_t const d)
+    {
+        return static_cast<double>((static_cast<std::size_t>(id) * (d + 3)) % 97) / 97;
+    }
+    static std::array<double, 3> v_of(double const id) { return {id, -id, 2 * id}; }
 
     // the chunk of cell, its first slot and size
     static auto chunk(Chunked_t const& ps, Cell_t const& cell) { return ps.cell_range(cell); }
@@ -451,8 +459,9 @@ std::size_t gap_after(auto const& ps, std::array<int, 2> const& cell)
     return next - (start + size);
 }
 
-// a sort's chunks moved down (less slack: the block shrinks) then up (more: it grows), each
-//  particle whole (every column); in place: shrinking keeps the columns where they are
+// a sort's chunks moved down (less slack: the block shrinks), up within the columns' capacity,
+//  then up past it, each particle whole (every column): in place the columns stay where they
+//  are, past the capacity they are new
 TEST_F(Gaps2D, sortMovesChunksDownThenUpEveryColumnWhole)
 {
     auto ps          = make(.3);
@@ -470,8 +479,8 @@ TEST_F(Gaps2D, sortMovesChunksDownThenUpEveryColumnWhole)
                         return a.copy(i, cell);
                 }(ps);
                 for (std::size_t d = 0; d < dim; ++d)
-                    EXPECT_EQ(p.delta()[d], .5) << when;
-                EXPECT_EQ(p.v(), (std::array<double, 3>{.1, .2, .3})) << when;
+                    EXPECT_EQ(p.delta()[d], delta_of(p.weight(), d)) << when;
+                EXPECT_EQ(p.v(), v_of(p.weight())) << when;
             }
         });
     };
@@ -493,10 +502,23 @@ TEST_F(Gaps2D, sortMovesChunksDownThenUpEveryColumnWhole)
     {
         EXPECT_EQ(column(ps), before); // in place: no second copy
     }
-    ps.set_slack(5, box);
+    ps.set_slack(.3 * static_cast<double>(box.size()) / static_cast<double>(border_cells(box)),
+                 box);
     ps.sort();
-    whole("grown");
+    whole("grown back");
+    EXPECT_EQ(slots_of(ps), slots);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_EQ(column(ps), before); // within the capacity: in place
+    }
+    ps.set_slack(50, box);
+    ps.sort();
+    whole("grown past the capacity");
     EXPECT_GT(slots_of(ps), slots);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_NE(column(ps), before); // new columns
+    }
 }
 
 TEST_F(Gaps2D, sortLeavesTheSlackBetweenChunksBorderCellsMore)
