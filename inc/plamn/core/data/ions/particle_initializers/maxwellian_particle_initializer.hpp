@@ -2,7 +2,6 @@
 #define PLAMN_FLUID_PARTICLE_INITIALIZER_HPP
 
 #include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
 #include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
@@ -12,7 +11,6 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
-
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -20,8 +18,6 @@
 #include "damn/core/math/random.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/span.hpp"
-
-#include "mkn/kul/for.hpp"
 #include "mkn/kul/random.hpp"
 #include "mkn/kul/span.hpp"
 #include "mkn/kul/std/array.hpp"
@@ -33,8 +29,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
-#include <numeric>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -49,17 +46,124 @@ namespace plamn::core
 enum class Basis { Magnetic, Cartesian };
 
 
-void maxwellianVelocity(std::array<double, 3> const& V, std::array<double, 3> const& Vth,
-                        auto& generator, std::array<double, 3>& partVelocity)
+// a cell's Maxwellian: its density, bulk and thermal velocities, and the frame its velocities
+//  are drawn in (in_basis: basis's, its rows the frame's axes; else Cartesian)
+struct Maxwellian
 {
-    std::normal_distribution<> maxwellX(V[0], Vth[0]);
-    std::normal_distribution<> maxwellY(V[1], Vth[1]);
-    std::normal_distribution<> maxwellZ(V[2], Vth[2]);
+    double n;
+    std::array<double, 3> V, Vth;
+    bool in_basis = false;
+    std::array<std::array<double, 3>, 3> basis{};
+};
 
-    partVelocity[0] = maxwellX(generator);
-    partVelocity[1] = maxwellY(generator);
-    partVelocity[2] = maxwellZ(generator);
+// one cell's particles to draw: nppc of weight n / nppc from its Maxwellian, from the stream
+//  keyed by key (a cell's damn::core::cell_key: the same particles whichever patch or rank
+//  loads the cell)
+template<std::size_t dim>
+struct MaxwellianCell
+{
+    std::array<int, dim> iCell;
+    Maxwellian maxwellian;
+    std::uint32_t nppc;
+    std::uint64_t key;
+};
+
+// a particle's draws: as many for every particle, so particle p's are found directly (the n-th
+//  number of SplitMix64 from key is mix(key + (n + 1) * golden_gamma)) and a cell's particles
+//  can be drawn in any order or at once: four uniforms for the velocity (Box-Muller, two normals
+//  a pair, the fourth unused), then one per delta
+template<std::size_t dim>
+std::uint32_t constexpr maxwellian_draws = 4 + dim;
+
+// the n-th uniform in [0, 1) of the stream keyed by key: its number's top 53 bits
+MKN_KUL_FN_SIG_ALL_RET inline double uniform_draw(std::uint64_t const key, std::uint64_t const n)
+{
+    return static_cast<double>(mkn::kul::splitmix64_mix(key + (n + 1) * mkn::kul::golden_gamma)
+                               >> 11)
+           * 0x1.0p-53;
 }
+
+template<std::size_t dim>
+struct MaxwellianDraw
+{
+    std::array<double, dim> delta;
+    std::array<double, 3> v;
+};
+
+// particle p of cell: its velocity from the Maxwellian (Box-Muller normals), its delta uniform
+//  in [0, 1 - epsilon)
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET MaxwellianDraw<dim> maxwellian_particle(MaxwellianCell<dim> const& cell,
+                                                           std::uint32_t const p)
+{
+    auto const first = std::uint64_t{p} * maxwellian_draws<dim>;
+    auto const u     = [&](std::uint32_t const i) { return uniform_draw(cell.key, first + i); };
+    // 1 - u in (0, 1]: the log finite
+    auto const r0 = std::sqrt(-2. * std::log(1. - u(0))), t0 = 2. * std::numbers::pi * u(1);
+    auto const r1 = std::sqrt(-2. * std::log(1. - u(2))), t1 = 2. * std::numbers::pi * u(3);
+    std::array<double, 3> const z{r0 * std::cos(t0), r0 * std::sin(t0), r1 * std::cos(t1)};
+
+    auto const& m = cell.maxwellian;
+    MaxwellianDraw<dim> d;
+    for (std::size_t i = 0; i < 3; ++i)
+        d.v[i] = m.V[i] + m.Vth[i] * z[i];
+    if (m.in_basis)
+        d.v = basisTransform(m.basis, d.v);
+    for (std::uint32_t i = 0; i < dim; ++i)
+        d.delta[i] = u(4 + i) * (1. - std::numeric_limits<double>::epsilon());
+    return d;
+}
+
+template<std::size_t dim>
+void load_maxwellian_cell(auto& out, MaxwellianCell<dim> const& cell)
+{
+    double const weight = cell.maxwellian.n / cell.nppc;
+    for (std::uint32_t p = 0; p < cell.nppc; ++p)
+    {
+        auto const [delta, v] = maxwellian_particle(cell, p);
+        out.emplace_back(weight, cell.iCell, delta, v);
+    }
+}
+
+class MaxwellianInitFunctions
+{
+public:
+    template<typename FunctionArray>
+    MaxwellianInitFunctions(auto& density, FunctionArray& bulkVelocity,
+                            FunctionArray& thermalVelocity, FunctionArray& magneticField,
+                            auto const& basis, auto const& xyz)
+        : _n{density(xyz)}
+
+    {
+        for (std::uint32_t i = 0; i < 3; i++)
+        {
+            _V[i]   = bulkVelocity[i](xyz);
+            _Vth[i] = thermalVelocity[i](xyz);
+        }
+        if (basis == Basis::Magnetic)
+            for (std::uint32_t i = 0; i < 3; i++)
+                _B[i] = magneticField[i](xyz);
+    }
+
+    MKN_KUL_FN_SIG_RET std::array<double const*, 3> B() const { return ptrs(_B); }
+
+    MKN_KUL_FN_SIG_RET auto operator()() const
+    {
+        return std::make_tuple(_n->data(), ptrs(_V), ptrs(_Vth));
+    }
+
+private:
+    MKN_KUL_FN_SIG_RET std::array<double const*, 3>
+    ptrs(std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>,
+                    3> const& v) const
+    {
+        return {v[0]->data(), v[1]->data(), v[2]->data()};
+    }
+
+    std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>> const _n, _ppc;
+    std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V,
+        _Vth;
+};
 
 
 /** @brief a MaxwellianParticleInitializer is a ParticleInitializer that loads particles from a
@@ -68,32 +172,9 @@ void maxwellianVelocity(std::array<double, 3> const& V, std::array<double, 3> co
  * Each cell draws its particles from its own generator, keyed by (seed, population name, level,
  * global AMR cell index), so a seeded load does not depend on the patch tiling, the number of
  * MPI ranks or the load balancing. Without a seed, the key base is drawn from std::random_device.
- * Seeded values are reproducible for a given standard library only, since the std distributions
- * used to draw positions and velocities are implementation-defined.
+ * The draws are plamn's own (maxwellian_particle), so a seed gives the same particles with any
+ * standard library, on the host or the device.
  */
-// one cell's particles: nppc of weight n / nppc, Maxwellian velocities (V, Vth; in basis's
-//  frame if given) and uniform positions in the cell, drawn from a stream keyed by key (a cell's
-//  damn::core::cell_key: the same particles whichever patch or rank loads the cell)
-void load_maxwellian_cell(auto& out, auto const& iCell, double const n,
-                          std::array<double, 3> const& V, std::array<double, 3> const& Vth,
-                          std::uint32_t const nppc, std::uint64_t const key,
-                          std::array<std::array<double, 3>, 3> const* const basis = nullptr)
-{
-    auto constexpr dim = std::tuple_size_v<std::decay_t<decltype(iCell)>>;
-    mkn::kul::SplitMix64 randGen{key};
-    ParticleDeltaDistribution<double> deltaDistrib;
-    std::array<double, 3> particleVelocity;
-    for (std::uint32_t ipart = 0; ipart < nppc; ++ipart)
-    {
-        maxwellianVelocity(V, Vth, randGen, particleVelocity);
-        if (basis)
-            particleVelocity = basisTransform(*basis, particleVelocity);
-        auto const delta
-            = mkn::kul::for_N_make_array<dim>([&](auto) { return deltaDistrib(randGen); });
-        out.emplace_back(n / nppc, iCell, delta, particleVelocity);
-    }
-}
-
 template<typename Particles, typename Layout>
 class MaxwellianParticleInitializer : public ParticleInitializer<Particles, Layout>
 {
@@ -149,6 +230,70 @@ public:
     }
 
 private:
+    // a patch's load: its layout, its cells' centres, the profiles there (n: the density with the
+    //  background) and the streams' base seed
+    struct PatchLoad
+    {
+        Layout const& layout;
+        CoordinateVectors<dimension> cells;
+        MaxwellianInitFunctions fns;
+        std::vector<double> n;
+        std::uint64_t seed;
+    };
+
+    PatchLoad patch_load_(Layout const& layout) const
+    {
+        auto cells
+            = coordinate_vectors(layout.dx, layout.cells,
+                                 mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
+        MaxwellianInitFunctions fns{density_,       bulkVelocity_, thermalVelocity_,
+                                    magneticField_, basis_,        cells.spans()};
+        auto const density = std::get<0>(fns());
+        std::vector<double> n(density, density + cells.size());
+        for (auto& v : n)
+            v += densityBackground_;
+        return {layout, std::move(cells), std::move(fns), std::move(n), baseSeed(rngSeed_)};
+    }
+
+    bool populated_(PatchLoad const& load, std::size_t const c) const
+    {
+        return load.n[c] >= densityCutOff_;
+    }
+
+    // cell c's particles to draw (c its index in load.cells)
+    MaxwellianCell<dimension> cell_(PatchLoad const& load, std::size_t const c) const
+    {
+        auto const [density, V, Vth] = load.fns();
+        auto const iCell             = load.cells.points[c].toArray();
+        MaxwellianCell<dimension> cell{
+            iCell,
+            {load.n[c], {V[0][c], V[1][c], V[2][c]}, {Vth[0][c], Vth[1][c], Vth[2][c]}},
+            nbrParticlePerCell_,
+            damn::core::cell_key(load.seed, populationKey_, load.layout.level, iCell)};
+        if (basis_ == Basis::Magnetic)
+        {
+            auto const B             = load.fns.B();
+            cell.maxwellian.in_basis = true;
+            localMagneticBasis({B[0][c], B[1][c], B[2][c]}, cell.maxwellian.basis);
+        }
+        return cell;
+    }
+
+    // room for the populated cells' particles, and for arrivals
+    void reserve_(auto& out, PatchLoad const& load) const;
+
+    // the populated cells' particles into out
+    void fill_(auto& out, PatchLoad const& load) const
+    {
+        for (std::size_t c = 0; c < load.cells.size(); ++c)
+            if (populated_(load, c))
+                load_maxwellian_cell(out, cell_(load, c));
+    }
+
+    // chunked tiles: each tile's own cells' particles reserved in its array once, then written in
+    //  place (an append per particle would reserve a cell per particle, each a pass over the tile)
+    void fill_tiles_(Particles& particles, PatchLoad const& load) const;
+
     InputFunction density_;
     std::array<InputFunction, 3> bulkVelocity_;
     std::array<InputFunction, 3> thermalVelocity_;
@@ -164,47 +309,6 @@ private:
     //  varies, never taking the density below the cutoff where the background is above it): a
     //  background at least the cutoff populates every cell (declared last: initialized last)
     double densityBackground_ = 0.;
-};
-
-
-class MaxwellianInitFunctions
-{
-public:
-    template<typename FunctionArray>
-    MaxwellianInitFunctions(auto& density, FunctionArray& bulkVelocity,
-                            FunctionArray& thermalVelocity, FunctionArray& magneticField,
-                            auto const& basis, auto const& xyz)
-        : _n{density(xyz)}
-
-    {
-        for (std::uint32_t i = 0; i < 3; i++)
-        {
-            _V[i]   = bulkVelocity[i](xyz);
-            _Vth[i] = thermalVelocity[i](xyz);
-        }
-        if (basis == Basis::Magnetic)
-            for (std::uint32_t i = 0; i < 3; i++)
-                _B[i] = magneticField[i](xyz);
-    }
-
-    MKN_KUL_FN_SIG_RET std::array<double const*, 3> B() const { return ptrs(_B); }
-
-    MKN_KUL_FN_SIG_RET auto operator()() const
-    {
-        return std::make_tuple(_n->data(), ptrs(_V), ptrs(_Vth));
-    }
-
-private:
-    MKN_KUL_FN_SIG_RET std::array<double const*, 3>
-    ptrs(std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>,
-                    3> const& v) const
-    {
-        return {v[0]->data(), v[1]->data(), v[2]->data()};
-    }
-
-    std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>> const _n, _ppc;
-    std::array<std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>, 3> _B, _V,
-        _Vth;
 };
 
 
@@ -227,119 +331,92 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
 
 
 template<typename Particles_t, typename Layout>
-void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles_t& particles,
-                                                                       Layout const& layout) const
+void MaxwellianParticleInitializer<Particles_t, Layout>::reserve_(auto& out,
+                                                                  PatchLoad const& load) const
 {
-    DAMN_LOG_SCOPE(2, "MaxwellianParticleInitializer::loadParticles");
-    auto const cells = coordinate_vectors(
-        layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
-
-    auto const fns = MaxwellianInitFunctions{density_,       bulkVelocity_, thermalVelocity_,
-                                             magneticField_, basis_,        cells.spans()};
-
-    auto const [density, V, Vth] = fns();
-    auto const seed              = baseSeed(rngSeed_);
-
-    // the density: the function's values plus the background
-    std::vector<double> with_background;
-    double const* n = density;
-    if (densityBackground_ != 0.)
-    {
-        with_background.assign(density, density + cells.size());
-        for (auto& v : with_background)
-            v += densityBackground_;
-        n = with_background.data();
-    }
-
-    // GPU_UNIFIED SoAChunked: filled on the host in a CPU array, then one bulk copy per
-    //  column (append_columns), instead of a host write into managed memory per particle
-    bool constexpr static staged = Particles_t::layout_mode == LayoutMode::SoAChunked
-                                   and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    using Staging_t              = std::conditional_t<
-        staged, Particles<Particles_t::options.with_alloc(damn::AllocatorMode::CPU)>, Particles_t>;
-    auto staging = [&]() {
-        if constexpr (staged)
-            return Staging_t{particles.box()};
-        else
-            return std::ref(particles);
-    }();
-    Staging_t& out = staging;
-
-    // tiles of chunked arrays: a tile at a time, below
-    bool constexpr static chunked_tiles
-        = is_tiled(Particles_t::layout_mode) and requires { requires Particles_t::chunked; };
-    if constexpr (is_tiled(Particles_t::layout_mode) and !chunked_tiles)
+    auto const& layout = load.layout;
+    if constexpr (is_tiled(Particles_t::layout_mode)
+                  and !requires { requires Particles_t::chunked; })
     { // per tile storage: reserve where the particles will land, with room for arrivals
-        core::reserve(particles, layout.cells, nbrParticlePerCell_, over_alloc_factor_);
+        core::reserve(out, layout.cells, nbrParticlePerCell_, over_alloc_factor_);
     }
     else
     { // flat storage: cells above the density cutoff, plus room for incoming particles
-        auto const expected_size = std::accumulate(
-            n, n + cells.size(), std::size_t{0}, [&](auto const& sum, auto const& density_value) {
-                return (density_value >= densityCutOff_) ? sum + nbrParticlePerCell_ : sum;
-            });
-
+        std::size_t expected_size = 0;
+        for (std::size_t c = 0; c < load.cells.size(); ++c)
+            expected_size += populated_(load, c) ? nbrParticlePerCell_ : 0;
         if constexpr (requires { out.reserve(expected_size); }) // not per cell (AoSPCTS)
             out.reserve(expected_size
                         + arrival_room(layout.cells, nbrParticlePerCell_, over_alloc_factor_));
     }
 
-    if constexpr (Staging_t::layout_mode == LayoutMode::SoAChunked)
+    if constexpr (std::decay_t<decltype(out)>::layout_mode == LayoutMode::SoAChunked)
     { // each cell's particles reserved first, then written in place
-        for (std::size_t c = 0; c < cells.size(); ++c)
-            if (n[c] >= densityCutOff_)
-                out.expect_arrivals(cells.points[c].toArray(), nbrParticlePerCell_);
+        for (std::size_t c = 0; c < load.cells.size(); ++c)
+            if (populated_(load, c))
+                out.expect_arrivals(load.cells.points[c].toArray(), nbrParticlePerCell_);
         out.reserve_arrivals();
     }
+}
 
-    // cell c's particles (its index in cells) into to
-    auto const load_cell = [&](auto& to, std::size_t const flatCellIdx) {
-        std::array<std::array<double, 3>, 3> basis{}; // set and read only for Basis::Magnetic
-        if (basis_ == Basis::Magnetic)
+
+template<typename Particles_t, typename Layout>
+void MaxwellianParticleInitializer<Particles_t, Layout>::fill_tiles_(Particles_t& particles,
+                                                                     PatchLoad const& load) const
+{
+    auto const& layout = load.layout;
+    for (auto& tile : particles())
+        if (auto const own = layout.cells * tile)
         {
-            auto const B = fns.B();
-            localMagneticBasis({B[0][flatCellIdx], B[1][flatCellIdx], B[2][flatCellIdx]}, basis);
+            auto& array    = tile();
+            auto const idx = [&](auto const& p) { // its index in cells
+                damn::core::Point<int, dimension> const cell{p};
+                auto const i = Chunks<dimension>::flat(layout.cells, cell);
+                assert(load.cells.points[i] == cell);
+                return i;
+            };
+            damn::core::for_each_point(*own, [&](auto const& p) {
+                if (auto const i = idx(p); populated_(load, i))
+                    array.expect_arrivals(load.cells.points[i].toArray(), nbrParticlePerCell_);
+            });
+            array.reserve_arrivals();
+            damn::core::for_each_point(*own, [&](auto const& p) {
+                if (auto const i = idx(p); populated_(load, i))
+                    load_maxwellian_cell(array, cell_(load, i));
+            });
         }
-        load_maxwellian_cell(to, cells.points[flatCellIdx].toArray(), n[flatCellIdx],
-                             {V[0][flatCellIdx], V[1][flatCellIdx], V[2][flatCellIdx]},
-                             {Vth[0][flatCellIdx], Vth[1][flatCellIdx], Vth[2][flatCellIdx]},
-                             nbrParticlePerCell_,
-                             damn::core::cell_key(seed, populationKey_, layout.level,
-                                                  cells.points[flatCellIdx].toArray()),
-                             basis_ == Basis::Magnetic ? &basis : nullptr);
-    };
+}
 
-    if constexpr (chunked_tiles)
-    { // each tile's own cells: their particles reserved in its array once, then written in place
-        //  (an append per particle would reserve a cell per particle, each a pass over the tile)
-        for (auto& tile : particles())
-            if (auto const own = layout.cells * tile)
-            {
-                auto& array    = tile();
-                auto const idx = [&](auto const& p) { // its index in cells
-                    damn::core::Point<int, dimension> const cell{p};
-                    auto const i = Chunks<dimension>::flat(layout.cells, cell);
-                    assert(cells.points[i] == cell);
-                    return i;
-                };
-                damn::core::for_each_point(*own, [&](auto const& p) {
-                    if (auto const i = idx(p); n[i] >= densityCutOff_)
-                        array.expect_arrivals(cells.points[i].toArray(), nbrParticlePerCell_);
-                });
-                array.reserve_arrivals();
-                damn::core::for_each_point(*own, [&](auto const& p) {
-                    if (auto const i = idx(p); n[i] >= densityCutOff_)
-                        load_cell(array, i);
-                });
-            }
+
+// the patch's profiles, room for its particles, then each populated cell's particles
+template<typename Particles_t, typename Layout>
+void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles_t& particles,
+                                                                       Layout const& layout) const
+{
+    DAMN_LOG_SCOPE(2, "MaxwellianParticleInitializer::loadParticles");
+    auto const load = patch_load_(layout);
+
+    if constexpr (is_tiled(Particles_t::layout_mode)
+                  and requires { requires Particles_t::chunked; })
+    {
+        reserve_(particles, load);
+        fill_tiles_(particles, load);
+    }
+    else if constexpr (Particles_t::layout_mode == LayoutMode::SoAChunked
+                       and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+    { // filled on the host in a CPU array, then one bulk copy per column (append_columns),
+      //  instead of a host write into managed memory per particle
+        Particles<Particles_t::options.with_alloc(damn::AllocatorMode::CPU)> staging{
+            particles.box()};
+        reserve_(staging, load);
+        fill_(staging, load);
+        particles.append_columns(staging);
     }
     else
-        for (std::size_t flatCellIdx = 0; flatCellIdx < cells.size(); ++flatCellIdx)
-            if (n[flatCellIdx] >= densityCutOff_)
-                load_cell(out, flatCellIdx);
-
-    if constexpr (staged)
-        particles.append_columns(out);
+    {
+        reserve_(particles, load);
+        fill_(particles, load);
+    }
     particles.template on_appended<ParticleType::Domain>();
 }
 
