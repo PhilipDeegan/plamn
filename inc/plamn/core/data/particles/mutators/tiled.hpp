@@ -1,6 +1,7 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
 #define PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
 
+#include "plamn/core/data/particles/mutators/tiled/device_items.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 
@@ -443,6 +444,12 @@ public:
     void trim()
     {
     }
+
+    // chunked tiles in unified memory: damn's device items over the set (TileSetDeviceItems).
+    //  Not copied: a copy builds its own
+    typename tile_set_device_items<std::remove_cvref_t<decltype(std::declval<Tile_t&>()())>,
+                                   chunked and alloc_mode == damn::AllocatorMode::GPU_UNIFIED>::type
+        device_items_;
 
 protected:
     using Base::add_into_;

@@ -1,8 +1,9 @@
 #ifndef PLAMN_AMR_DEVICE_ITEMS_HPP
 #define PLAMN_AMR_DEVICE_ITEMS_HPP
 
-// damn's device item hooks for unified memory SoAChunked particles: their columns, the cells
-//  their chunks: doc/amr/device_items.md
+// damn's device item hooks for unified memory SoAChunked particles (their columns, the cells
+//  their chunks) and SoAChunkedWinTS tile sets (each ghost cell's runs in the tile arrays holding
+//  it): doc/amr/device_items.md
 
 #include "damn/core/def/damn_config.hpp"
 
@@ -10,16 +11,20 @@
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
+#include "plamn/core/data/particles/mutators/tiled/device_items.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/def.hpp"
 
 #include "plamn/amr/resources.hpp"
 
 #include "damn/amr/copy.hpp" // damn::amr::DeviceItems (device_items.hpp, after copy.hpp)
+#include "damn/core/exec/kernels.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 
 namespace plamn::amr
@@ -29,6 +34,9 @@ namespace detail
     template<typename P>
     bool constexpr is_device_chunked = P::layout_mode == core::LayoutMode::SoAChunked
                                        and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+    template<typename P>
+    bool constexpr is_device_wints = P::layout_mode == core::LayoutMode::SoAChunkedWinTS
+                                     and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
 
     // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell)
     template<std::size_t dim>
@@ -51,6 +59,23 @@ namespace detail
         for (std::size_t k = 0; k < 3; ++k)
             columns[1 + dim + k] = reinterpret_cast<byte_t*>(&c.v[k][0]);
     }
+
+    // n arriving items into staged columns and their cells (no iCell column), from item was
+    template<std::size_t dim>
+    damn::amr::DeviceItemsOut<dim> staged_out(auto& staged, auto& cells, std::size_t const was,
+                                              std::size_t const now)
+    {
+        std::apply([&](auto&... col) { (col.resize(now), ...); }, staged.as_tuple());
+        for (auto& c : cells)
+            c.resize(now);
+        damn::amr::DeviceItemsOut<dim> out{{}, columns_layout<dim>(), {}};
+        columns_of<dim>(core::chunked::DeviceColumns<dim>::of(staged), out.columns);
+        for (std::size_t k = 0; k < out.layout.n; ++k)
+            out.columns[k] += was * sizeof(double);
+        for (std::size_t d = 0; d < dim; ++d)
+            out.cell[d] = cells[d].data() + was;
+        return out;
+    }
 } // namespace detail
 
 template<typename Particles, std::uint32_t gw>
@@ -61,11 +86,71 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
     auto const& p      = *r.particles;
     if (!p.sorted()) // its chunks give a cell's particles only once sorted
         throw std::runtime_error("plamn::amr::device_items: particles not sorted");
-    damn::amr::DeviceItems<dim> items{
-        p.shell(), p.starts_data(), p.sizes_data(), {}, detail::columns_layout<dim>()};
+    std::array<std::byte const*, damn::amr::max_item_columns> columns{};
     detail::columns_of<dim>(
         core::chunked::DeviceColumns<dim>::of(const_cast<std::remove_const_t<Particles>&>(p)),
-        items.columns); // addresses only
+        columns); // addresses only
+    return damn::amr::one_block_items<dim>(p.shell(), p.starts_data(), p.sizes_data(), columns,
+                                           detail::columns_layout<dim>());
+}
+
+// a tile set's ghost box cells, each a run per tile array holding it (a domain leaver stays in its
+//  tile's halo): the runs' offsets and sizes from the tiles' chunks, on the device
+template<typename Particles, std::uint32_t gw>
+    requires(detail::is_device_wints<std::remove_const_t<Particles>>)
+damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Particles, gw> const& r)
+{
+    auto constexpr dim    = Particles::dimension;
+    auto constexpr layout = detail::columns_layout<dim>();
+    auto& p               = const_cast<std::remove_const_t<Particles>&>(*r.particles);
+    auto& di              = p.device_items_;
+    auto& tiles           = p();
+    std::size_t const nt  = tiles.size();
+    auto const cells      = p.ghost_box();
+    if (di.runs.size() != cells.size() + 1)
+        core::build_tile_runs(p);
+    di.starts.resize(nt, /*copy=*/false);
+    di.counts.resize(nt, /*copy=*/false);
+    di.bases.resize(layout.n * nt, /*copy=*/false);
+    for (std::size_t t = 0; t < nt; ++t) // addresses only
+    {
+        auto& arr       = tiles[t]();
+        bool const some = arr.size() > 0;
+        if (some and !arr.sorted()) // its chunks give a cell's particles only once sorted
+            throw std::runtime_error("plamn::amr::device_items: tile particles not sorted");
+        di.starts[t] = some ? arr.starts_data() : nullptr;
+        di.counts[t] = some ? arr.sizes_data() : nullptr;
+        std::array<std::byte const*, damn::amr::max_item_columns> columns{};
+        detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(arr), columns);
+        for (std::size_t k = 0; k < layout.n; ++k)
+            di.bases[k * nt + t] = columns[k];
+    }
+    std::size_t const nr = di.groups.size();
+    di.offsets.resize(nr, /*copy=*/false);
+    di.sizes.resize(nr, /*copy=*/false);
+    if (nr > 0)
+    {
+        auto const* const groups = di.groups.data();
+        auto const* const local  = di.local.data();
+        auto const* const starts = di.starts.data();
+        auto const* const counts = di.counts.data();
+        auto* const offsets      = di.offsets.data();
+        auto* const sizes        = di.sizes.data();
+        damn::kernel::launch(nr, [=] DAMN_ALL() {
+            auto const i = damn::kernel::idx();
+            auto const t = groups[i];
+            offsets[i]   = starts[t] ? starts[t][local[i]] : 0;
+            sizes[i]     = starts[t] ? counts[t][local[i]] : 0;
+        });
+    }
+    damn::amr::DeviceItems<dim> items{cells, {}, layout, di.runs.data()};
+    for (std::size_t k = 0; k < layout.n; ++k)
+        items.columns[k] = {.bases   = di.bases.data() + k * nt,
+                            .groups  = di.groups.data(),
+                            .offsets = di.offsets.data(),
+                            .sizes   = di.sizes.data(),
+                            .leaves  = nr,
+                            .scale   = layout.bytes[k]};
     return items;
 }
 
@@ -76,20 +161,23 @@ template<typename Particles, std::uint32_t gw>
 damn::amr::DeviceItemsOut<Particles::dimension>
 device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
 {
-    auto constexpr dim = Particles::dimension;
-    auto& p            = *r.particles;
-    auto const was     = p.incoming_;
+    auto& p        = *r.particles;
+    auto const was = p.incoming_;
     p.incoming_ += n;
-    std::apply([&](auto&... col) { (col.resize(p.incoming_), ...); }, p.staged_.as_tuple());
-    for (auto& cells : p.incoming_cells_)
-        cells.resize(p.incoming_);
-    damn::amr::DeviceItemsOut<dim> out{{}, detail::columns_layout<dim>(), {}};
-    detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(p.staged_), out.columns);
-    for (std::size_t k = 0; k < out.layout.n; ++k)
-        out.columns[k] += was * sizeof(double);
-    for (std::size_t d = 0; d < dim; ++d)
-        out.cell[d] = p.incoming_cells_[d].data() + was;
-    return out;
+    return detail::staged_out<Particles::dimension>(p.staged_, p.incoming_cells_, was, p.incoming_);
+}
+
+// the arriving items staged for the tile set: items_appended puts each in the tile owning its
+//  cell
+template<typename Particles, std::uint32_t gw>
+    requires(detail::is_device_wints<Particles>)
+damn::amr::DeviceItemsOut<Particles::dimension>
+device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
+{
+    auto& di       = r.particles->device_items_;
+    auto const was = di.incoming;
+    di.incoming += n;
+    return detail::staged_out<Particles::dimension>(di.staged, di.cells, was, di.incoming);
 }
 
 } // namespace plamn::amr

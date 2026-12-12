@@ -161,8 +161,8 @@ jobs:
           -x res/mkn/hpc_ci
     - name: GPU modules
       run: |
-        KLOG=3 ./mkn.py --no-etc --dim 1 2 3 --layout SoAChunked --allocator GPU_UNIFIED \
-          --jobs 4 -- -q -x res/mkn/clang_cuda_mpi_ci -l "-ldl"
+        KLOG=3 ./mkn.py --no-etc --dim 1 2 3 --layout SoAChunked SoAChunkedWinTS \
+          --allocator GPU_UNIFIED --jobs 4 -- -q -x res/mkn/clang_cuda_mpi_ci -l "-ldl"
     - uses: actions/checkout@v6
       with:
         repository: PhilipDeegan/PHARE

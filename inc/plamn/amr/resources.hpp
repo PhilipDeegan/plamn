@@ -7,6 +7,7 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
+#include "plamn/core/data/particles/mutators/tiled/device_items.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -648,6 +649,8 @@ void items_appended(ParticleResource<Particles, gw>& r)
     }
     if constexpr (requires { r.particles->incoming_; }) // damn's device items: into their chunks
         core::chunked::place_incoming_on_device(*r.particles);
+    if constexpr (requires { r.particles->device_items_.incoming; }) // into their tiles' chunks
+        core::place_incoming_in_tiles(*r.particles);
     if (!r.particles->sorted()) // appended to, not only inserted into its gaps
         r.particles->sort();
 }
