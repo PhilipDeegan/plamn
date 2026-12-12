@@ -1,5 +1,5 @@
-// the Maxwellian initializer's draws: a cell's particles drawn in any order are the same, and
-//  their statistics are the Maxwellian's
+// the Maxwellian initializer's draws: stream's are the std distributions' (libstdc++), counter's
+//  a cell's particles drawn in any order are the same, and both give the Maxwellian's statistics
 
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 
@@ -12,6 +12,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <random>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace plamn::core
@@ -38,6 +42,23 @@ namespace
         std::vector<std::array<int, 3>> cell;
         std::vector<std::array<double, 3>> delta, v;
     };
+
+    // a particle initializer's dict of strings, as maxwellian_draws_of reads it
+    struct StringDict
+    {
+        struct Value
+        {
+            std::string s;
+            template<typename T>
+            T to() const
+            {
+                return s;
+            }
+        };
+        bool contains(std::string const& k) const { return d.contains(k); }
+        Value operator[](std::string const& k) const { return {d.at(k)}; }
+        std::map<std::string, std::string> d;
+    };
 } // namespace
 
 
@@ -49,11 +70,50 @@ TEST(MaxwellianDraws, uniformDrawIsSplitMix64sNthNumber)
         EXPECT_EQ(uniform_draw(key, n), static_cast<double>(gen() >> 11) * 0x1.0p-53);
 }
 
+TEST(MaxwellianDraws, theStreamIsTheStdDistributions)
+{
+#if defined(__GLIBCXX__)
+    auto const cell = cell_of(64);
+    auto const& m   = cell.maxwellian;
+    Appended out;
+    load_maxwellian_cell(out, cell, MaxwellianDraws::stream);
+    ASSERT_EQ(out.v.size(), 64u);
+    // a loader of the same key with the std distributions: a fresh normal one per component
+    mkn::kul::SplitMix64 gen{cell.key};
+    std::uniform_real_distribution<double> delta{0, 1. - std::numeric_limits<double>::epsilon()};
+    for (std::uint32_t p = 0; p < cell.nppc; ++p)
+    {
+        std::array<double, 3> v, d;
+        for (std::size_t i = 0; i < 3; ++i)
+            v[i] = std::normal_distribution<>{m.V[i], m.Vth[i]}(gen);
+        for (auto& di : d)
+            di = delta(gen);
+        EXPECT_EQ(out.v[p], v);
+        EXPECT_EQ(out.delta[p], d);
+        EXPECT_EQ(out.weight[p], m.n / cell.nppc);
+    }
+#else
+    GTEST_SKIP() << "the std distributions are libstdc++'s";
+#endif
+}
+
+TEST(MaxwellianDraws, theDrawsAreReadFromTheDict)
+{
+    StringDict dict;
+    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::stream);
+    dict.d["draws"] = "counter";
+    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::counter);
+    dict.d["draws"] = "stream";
+    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::stream);
+    dict.d["draws"] = "polar";
+    EXPECT_THROW(maxwellian_draws_of(dict), std::runtime_error);
+}
+
 TEST(MaxwellianDraws, aCellsParticlesAreTheSameInAnyOrder)
 {
     auto const cell = cell_of(64);
     Appended out;
-    load_maxwellian_cell(out, cell);
+    load_maxwellian_cell(out, cell, MaxwellianDraws::counter);
     ASSERT_EQ(out.v.size(), 64u);
     for (std::uint32_t p = cell.nppc; p-- > 0;) // backwards
     {
@@ -66,15 +126,21 @@ TEST(MaxwellianDraws, aCellsParticlesAreTheSameInAnyOrder)
     EXPECT_NE(maxwellian_particle(cell_of(1, 0x1235), 0).v, out.v[0]); // another cell's stream
 }
 
-TEST(MaxwellianDraws, theParticlesAreTheCellsMaxwellian)
+class MaxwellianDrawsStats : public ::testing::TestWithParam<MaxwellianDraws>
+{
+};
+
+TEST_P(MaxwellianDrawsStats, theParticlesAreTheCellsMaxwellian)
 {
     std::uint32_t constexpr N = 1 << 20;
     auto const cell           = cell_of(N);
     auto const& m             = cell.maxwellian;
+    MaxwellianStream stream{mkn::kul::SplitMix64{cell.key}};
     std::array<double, 3> sum{}, sum2{}, delta_sum{};
     for (std::uint32_t p = 0; p < N; ++p)
     {
-        auto const d = maxwellian_particle(cell, p);
+        auto const d = GetParam() == MaxwellianDraws::counter ? maxwellian_particle(cell, p)
+                                                              : maxwellian_particle<3>(m, stream);
         for (std::size_t i = 0; i < 3; ++i)
         {
             ASSERT_GE(d.delta[i], 0.);
@@ -92,6 +158,9 @@ TEST(MaxwellianDraws, theParticlesAreTheCellsMaxwellian)
         EXPECT_NEAR(delta_sum[i] / N, .5, 5 * std::sqrt(1. / 12 / N));
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(MaxwellianDraws, MaxwellianDrawsStats,
+                         ::testing::Values(MaxwellianDraws::stream, MaxwellianDraws::counter));
 
 TEST(MaxwellianDraws, aMagneticBasisRotatesTheVelocity)
 {

@@ -149,6 +149,7 @@ void spawn(models::HybridPatch<opts>& patch,
                                  : 1e-16;
         auto const m = pop.mass(), q = pop.charge();
         auto const seed    = spawn_seed(pop, salt);
+        auto const draws   = core::maxwellian_draws_of(info);
         auto const pop_key = mkn::kul::fnv1a64(pop.name());
         auto& particles    = out(pop);
         for (auto const& box : cells)
@@ -166,7 +167,8 @@ void spawn(models::HybridPatch<opts>& patch,
                          {at("V_x", local), at("V_y", local), at("V_z", local)},
                          {vth, vth, vth}},
                         nppc,
-                        damn::core::cell_key(seed, pop_key, layout.level, amr.toArray())});
+                        damn::core::cell_key(seed, pop_key, layout.level, amr.toArray())},
+                    draws);
             });
     }
 }

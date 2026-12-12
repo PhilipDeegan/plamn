@@ -81,35 +81,46 @@ def cpp_lib(sim):
         raise ModuleNotFoundError(f"{name} is not built: {build}") from e
 
 
-def _patch_density_background():
+DRAWS = ("stream", "counter")
+
+
+def _patch_population_options():
     """a population's density_background (default 0): the constant part of its density, added
     to its density function (which then holds what varies, and must not take the density below
     the cut-off where the background is above it); a background at least the population's
-    density_cut_off populates every cell, so counting its particles samples nothing. pyphare's
-    add_population takes a fixed keyword list: take it here, write it next to density_cut_off"""
+    density_cut_off populates every cell, so counting its particles samples nothing. Its draws
+    (default "stream"): how each cell's particles are drawn from its random stream, "stream" in
+    order as the C++ standard library's distributions (libstdc++'s) draw them, "counter" each
+    particle at its own place in the stream, any particle on its own (in parallel on a GPU).
+    pyphare's add_population takes a fixed keyword list: take them here, write them next to
+    density_cut_off"""
     from pyphare.pharein.initialize import hybrid
     from pyphare.pharein.maxwellian_fluid_model import MaxwellianFluidModel
 
     add_population = MaxwellianFluidModel.add_population
 
-    def add_population_with_background(self, name, density_background=0.0, **kwargs):
+    def add_population_with_options(self, name, density_background=0.0, draws="stream", **kwargs):
         add_population(self, name, **kwargs)
         if not density_background >= 0.0:
             raise ValueError(f"population {name}: density_background must be >= 0")
+        if draws not in DRAWS:
+            raise ValueError(f"population {name}: draws must be one of {DRAWS}, not {draws!r}")
         self.model_dict[name]["density_background"] = float(density_background)
+        self.model_dict[name]["draws"] = draws
 
-    MaxwellianFluidModel.add_population = add_population_with_background
+    MaxwellianFluidModel.add_population = add_population_with_options
 
     populate = hybrid._populate_populations
 
-    def populate_with_background(dp, sim):
+    def populate_with_options(dp, sim):
         populate(dp, sim)
         model = sim.model.model_dict
         for i, pop in enumerate(sim.model.populations):
-            path = f"simulation/ions/pop{i:d}/particle_initializer/density_background"
-            dp.add_double(path, model[pop].get("density_background", 0.0))
+            path = f"simulation/ions/pop{i:d}/particle_initializer"
+            dp.add_double(f"{path}/density_background", model[pop].get("density_background", 0.0))
+            dp.add_string(f"{path}/draws", model[pop].get("draws", "stream"))
 
-    hybrid._populate_populations = populate_with_background
+    hybrid._populate_populations = populate_with_options
 
 
 def _patch_electron_closures():
@@ -462,7 +473,7 @@ def patch():
     _patch_layout_for()
     _patch_enum_int()
     _patch_live_simulators()
-    _patch_density_background()
+    _patch_population_options()
     _patch_electron_closures()
     _patch_tag_boxes()
     _patch_time_step_keys()
