@@ -99,6 +99,9 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
         for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)
             fn(hybrid::mhd_prim_names[i], (*patch.over_mhd)[i]);
+    if (patch.to_mhd)
+        for (std::size_t i = 0; i < patch.to_mhd->size(); ++i)
+            fn(hybrid::mhd_sync_names[i], (*patch.to_mhd)[i]);
 }
 
 // fn(name, grid) for each field grid damn's schedules may move, by the name they know it as

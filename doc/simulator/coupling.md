@@ -39,13 +39,25 @@ new level ghosts are salted by its end time's bits).
 
 ## Feedback (hybrid to MHD)
 
-None yet: the MHD cells under the hybrid level evolve their own copy, and what the hybrid does
-never reaches them (#238). What it will feed back is picked per model boundary from pieces,
+Without it (`feedback=none`, the default) the MHD cells under the hybrid level evolve their own
+copy, and what the hybrid does never reaches them (#238). What it will feed back is picked per model boundary from pieces,
 `simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
 `coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
 both), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
-`pressure`, `mass`, `momentum`, `energy`, `timing`. Anything but `feedback=none` is refused
-until built.
+`pressure`, `mass`, `momentum`, `energy`, `timing`. A reflux is refused until built.
+
+The sync (`feedback=sync`), at the end of each MHD step under the hybrid level: the hybrid
+level's `hybrid_sync` set (only when synced) gets, per cell, the means of its node moments, rho
+and rho V (the nodes' rho V, not the means' product), and Etot = rho V^2 / 2 + the ions' thermal
+energy + Pe / (gamma - 1) + B^2 / 2, from the momentum tensor M (computed) and the isothermal
+electrons' Pe = Te n_e. The ions' thermal energy by `pressure`: `trace` (and `tensor`, a flux's
+only) 3 Pi / 2 with Pi = tr(M - rho V V) / 3 over gamma - 1, `three_halves` tr(M - rho V V) / 2;
+equal at gamma 5 / 3. These and B (`EM_B`, faces as MHD's) are averaged onto the MHD cells and
+faces under the level, then MHD's ghosts filled. The tensor has only the domain particles'
+deposits: the nodes on the level's border miss the level ghosts'. A sync without reflux leaves
+the boundary's fluxes unmatched. B's coarse faces on the level's border take the fine ones too,
+which the uncovered MHD cells beside them share: div B there is the reflux's (E) to keep (2D,
+3D; 1D's Bx is constant).
 
 `Simulator::composite_totals()` (`simulator_budget.hpp`) measures it: per level, mass,
 momentum and energy over the cells the next level does not cover. MHD's from `rho`, `rhoV`,

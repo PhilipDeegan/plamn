@@ -180,7 +180,8 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
             model.n_states(), layouts, under_hybrid_(ln),
             {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
     else
-        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln));
+        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln),
+                                  over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_));
 }
 
 template<auto opts>
@@ -456,6 +457,22 @@ void Simulator<opts>::initialize_refined_(std::size_t const ln, double const t)
         solver::hybrid::initialize_refined(models_.hybrid, level, t);
         // the initial hierarchy: the closure's state from the input, as the root's
         solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        compute(ln, "/ions/momentum_tensor");
+        double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+        double const gamma = models_.mhd.gamma;
+        level_services_(ln).per_patch_threaded([&](auto& patch) {
+            simulator::coupling::sync_state(patch, coupling_spec_, Te, gamma);
+        });
+        coarsen_(ln, amr::ElectricFieldCoarsener{}, simulator::coupling::sync_pairs());
+        MHDLevel{*this, ln - 1}.fill_state_ghosts(0, t);
     }
 }
 

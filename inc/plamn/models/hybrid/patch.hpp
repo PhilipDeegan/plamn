@@ -95,7 +95,7 @@ struct HybridPatch
 
     // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
     static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict,
-                                               bool const over_mhd = false)
+                                               bool const over_mhd = false, bool const sync = false)
     {
         std::vector<std::string> populations;
         auto const& ions = dict["ions"];
@@ -107,16 +107,16 @@ struct HybridPatch
             populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
             {core::has_external_field(dict),
              core::has_external_field(dict) and core::external_field_depends_on_time(dict)},
-            over_mhd);
+            over_mhd, sync);
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
-    //  the level over an MHD level
+    //  the level over an MHD level, sync: its feedback syncs
     static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
                                              std::vector<Layout_t> const& layouts,
-                                             bool const over_mhd = false)
+                                             bool const over_mhd = false, bool const sync = false)
     {
-        return Storage::make_sets(set_specs(dict, over_mhd), layouts,
+        return Storage::make_sets(set_specs(dict, over_mhd, sync), layouts,
                                   dict["ions"]["nbrPopulations"].template to<std::size_t>());
     }
 
@@ -317,6 +317,13 @@ struct HybridPatch
                         auto const* name = hybrid::mhd_prim_names[i];
                         return store_(name, name, core::HybridQuantity::Scalar::AllDual);
                     }));
+        if (binding_.sets->has(hybrid::mhd_sync_names[0]))
+            to_mhd.emplace(
+                mkn::kul::for_N<hybrid::mhd_sync_names.size(), mkn::kul::for_N_R_mode::make_array>(
+                    [&](auto i) {
+                        auto const* name = hybrid::mhd_sync_names[i];
+                        return store_(name, name, core::HybridQuantity::Scalar::AllDual);
+                    }));
 
         bind_views_();
 
@@ -350,6 +357,9 @@ struct HybridPatch
         }
         if (over_mhd)
             for (auto& g : *over_mhd)
+                fn(g);
+        if (to_mhd)
+            for (auto& g : *to_mhd)
                 fn(g);
     }
 
@@ -438,6 +448,8 @@ struct HybridPatch
     std::deque<ElectronField> electron_fields; // emplaced in place, never moved
     // over an MHD level: its primitives (hybrid::mhd_prim_names), refined each coarser step
     std::optional<std::array<Storage_t, hybrid::mhd_prim_names.size()>> over_mhd;
+    // and its feedback syncs: the state it gives MHD (hybrid::mhd_sync_names)
+    std::optional<std::array<Storage_t, hybrid::mhd_sync_names.size()>> to_mhd;
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
     void for_each_electron_grid(auto&& fn)

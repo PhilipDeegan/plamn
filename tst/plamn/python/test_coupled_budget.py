@@ -1,7 +1,9 @@
 """The MHD -> hybrid boundary's pieces (simulation/AMR/coupling, coupling_spec.hpp) and the
 composite totals measuring it (simulator_budget.hpp, #238): at t = 0 a uniform plasma's totals
 are exact (the hybrid level's weights n / ppc: its mass to rounding); the spec's unknown values and
-pieces not built yet are refused at setup.
+pieces not built yet are refused at setup. The sync: after a coarse step the MHD cells under the
+hybrid level hold its state, the cell means of its node moments coarsened (exact, one species of
+mass 1: rho the density, rho V the flux); its pressure splits agree at gamma 5 / 3.
 
 needs py_etc and the coupled 1D module (./mkn.py --coupled --dim 1), then from the plamn root:
     PYTHONPATH=.:$PHARE/pyphare:tst/plamn/python python3 -m phlop.run.test_cases -i tst
@@ -74,7 +76,7 @@ class CoupledBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(totals[1][4] / fine, 2.125, delta=0.1)
 
     def test_spec_refusals(self):
-        for coupling in ({"feedback": "sync"}, {"area": "everywhere"}, {"band_cells": 0}):
+        for coupling in ({"feedback": "reflux"}, {"area": "everywhere"}, {"band_cells": 0}):
             with self.subTest(coupling=coupling):
                 sim = simulator(coupling)
                 with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
@@ -86,6 +88,51 @@ class CoupledBudgetTest(unittest.TestCase):
                          "momentum": "without_pe", "timing": "end_of_substep"})
         sim.setup().initialize()
         sim.reset()
+
+
+    def synced(self, pressure):
+        sim = simulator({"feedback": "sync", "pressure": pressure}).setup().initialize()
+        try:
+            sim.advance()
+            cpp = sim.cpp_sim
+
+            def field(name, level):
+                points, values, _ = cpp.level_field(name, level)
+                return np.asarray(points), np.asarray(values)
+
+            out = {n: field(n, 0)[1] for n in ("rho", "rhoV_x", "rhoV_y", "Etot")}
+            out["cells0"] = field("rho", 0)[0]
+            for n in ("sync_rho", "sync_rhoV_x", "sync_rhoV_y", "sync_Etot"):
+                out[n] = field(n, 1)[1]
+            for n in ("protons_density", "protons_flux_x", "protons_flux_y"):
+                out[n] = field(n, 1)[1]
+        finally:
+            sim.reset()
+        return out
+
+    def test_sync(self):
+        s = self.synced("trace")
+        node_mean = lambda v: (v[:-1] + v[1:]) / 2
+        pair_mean = lambda v: (v[0::2] + v[1::2]) / 2
+        np.testing.assert_allclose(s["sync_rho"], node_mean(s["protons_density"]), rtol=1e-14)
+        for c in "xy":
+            sync = s[f"sync_rhoV_{c}"]
+            np.testing.assert_allclose(sync, node_mean(s[f"protons_flux_{c}"]), rtol=1e-12,
+                                       atol=1e-14)
+        covered = (s["cells0"] >= LOWER) & (s["cells0"] <= UPPER)
+        for mhd, sync in (("rho", "sync_rho"), ("rhoV_x", "sync_rhoV_x"),
+                          ("rhoV_y", "sync_rhoV_y"), ("Etot", "sync_Etot")):
+            with self.subTest(mhd=mhd):
+                np.testing.assert_allclose(s[mhd][covered], pair_mean(s[sync]), rtol=1e-14,
+                                           atol=1e-15)
+        # P / (gamma - 1) + rho V^2 / 2 + B^2 / 2: the tensor's trace to the sampling's noise
+        self.assertAlmostEqual(np.mean(s["sync_Etot"]), 2.125, delta=0.1)
+        # the uncovered cells keep MHD's uniform state
+        np.testing.assert_allclose(s["rho"][~covered], 1.0, rtol=1e-12)
+
+    def test_sync_pressure_splits(self):
+        trace, three_halves = self.synced("trace"), self.synced("three_halves")
+        np.testing.assert_allclose(trace["sync_Etot"], three_halves["sync_Etot"], rtol=1e-13)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 
+#include "plamn/simulator/coupling_spec.hpp"
+
 #include "damn/amr/level_map.hpp"
 #include "damn/core/math/random.hpp"
 
@@ -157,6 +159,97 @@ void spawn(models::HybridPatch<opts>& patch,
                     damn::core::cell_key(seed, pop_key, layout.level, amr.toArray()));
             });
     }
+}
+
+// a field's mean over a cell: its points on the cell's faces / edges / corners along its primal
+//  directions, the point itself along its dual ones
+template<typename Field>
+MKN_KUL_FN_SIG_RET double cell_mean(Field const& field, auto const& local)
+{
+    auto constexpr dim   = Field::dimension;
+    auto const centering = core::centering<dim>(field);
+    double sum = 0, n = 0;
+    for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
+    {
+        auto p  = local;
+        bool on = true;
+        for (std::size_t d = 0; d < dim; ++d)
+            if (corner >> d & 1)
+            {
+                if (centering[d] == core::QtyCentering::dual)
+                    on = false; // one point along a dual direction
+                ++p[d];
+            }
+        if (!on)
+            continue;
+        sum += field(p);
+        ++n;
+    }
+    return sum / n;
+}
+
+// hybrid level patch's to_mhd (its domain cells) from its moments, momentum tensor (computed),
+//  B and the isothermal electrons' Pe = Te n_e: the conserved state MHD holds, its pressure split
+//  by spec.pressure
+template<auto opts>
+void sync_state(models::HybridPatch<opts>& patch, Spec const& spec, double const Te,
+                double const gamma)
+{
+    auto& ions         = patch.ions;
+    auto const& rho    = ions.massDensity();
+    auto const& V      = ions.velocity();
+    auto const& M      = ions.momentumTensor(); // xx xy xz yy yz zz
+    auto const& B      = patch.em.B;
+    auto const& n_e    = ions.chargeDensity();
+    auto& out          = *patch.to_mhd; // rho, rhoV x y z, Etot
+    auto const& layout = patch.layout;
+    core::for_each_amr_local(layout, layout.cells, [&](auto const&, auto const& local) {
+        double const r = cell_mean(rho, local);
+        std::array<double, 3> rv{}, b{};
+        for (std::size_t c = 0; c < 3; ++c)
+        {
+            // rho V at the nodes then meaned: the deposits' momentum, not the means' product
+            auto p   = local;
+            double m = 0, k = 0;
+            auto constexpr dim = opts.dimension;
+            for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
+            {
+                p = local;
+                for (std::size_t d = 0; d < dim; ++d)
+                    p[d] += static_cast<int>(corner >> d & 1);
+                m += rho(p) * V[c](p);
+                ++k;
+            }
+            rv[c] = m / k;
+            b[c]  = cell_mean(B[c], local);
+        }
+        double const trM = cell_mean(M[0], local) + cell_mean(M[3], local) + cell_mean(M[5], local);
+        double const bulk      = r > 0 ? (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]) / r : 0.;
+        double const Pe        = Te * cell_mean(n_e, local);
+        double const B2        = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
+        double const thermal_i = std::max(trM - bulk, 0.); // tr(M - rho V V) = 3 Pi
+        double const ions_e
+            = spec.pressure == Pressure::three_halves ? thermal_i / 2 : thermal_i / 3 / (gamma - 1);
+        (*out[0])(local) = r;
+        for (std::size_t c = 0; c < 3; ++c)
+            (*out[1 + c])(local) = rv[c];
+        (*out[4])(local) = bulk / 2 + ions_e + Pe / (gamma - 1) + B2 / 2;
+    });
+}
+
+// {MHD level's, hybrid level's}: the state to_mhd holds, B
+inline std::vector<damn::amr::LevelPair> const& sync_pairs()
+{
+    static auto const pairs = [] {
+        std::vector<damn::amr::LevelPair> out{{"rho", "sync_rho", ""}, {"Etot", "sync_Etot", ""}};
+        for (auto const c : {"x", "y", "z"})
+        {
+            out.push_back({std::string{"rhoV_"} + c, std::string{"sync_rhoV_"} + c, ""});
+            out.push_back({std::string{"B_"} + c, std::string{"EM_B_"} + c, ""});
+        }
+        return out;
+    }();
+    return pairs;
 }
 
 } // namespace plamn::simulator::coupling

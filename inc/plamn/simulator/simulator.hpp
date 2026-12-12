@@ -340,6 +340,8 @@ private:
     // the MHD level ln - 1's primitives now into hybrid level ln's scratch: its level ghosts, and
     //  its interior too if asked
     void mhd_prims_over_(std::size_t ln, bool interior);
+    // the coupling's sync: hybrid level ln's state onto the MHD level ln - 1's cells under it
+    void sync_to_mhd_(std::size_t ln, double t);
     // hybrid level ln's level ghost particles (old or new) spawned from the scratch primitives,
     //  each kept by its cell's owner
     void spawn_level_ghosts_(std::size_t ln, bool new_ghosts, std::uint64_t salt);

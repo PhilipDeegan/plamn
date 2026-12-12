@@ -22,6 +22,9 @@ namespace plamn::simulator::coupling
 enum class Feedback : std::uint8_t { none, sync, reflux, sync_and_reflux };
 enum class Area : std::uint8_t { boundary, band, level }; // where the feedback acts
 enum class Reflux : std::uint8_t { redo_step, band_correction };
+// the ions' pressure as MHD gets it, P = Pi + Pe: trace, Pi = tr(M - rho V V) / 3; tensor, the
+//  full tensor where it enters a flux (a sync's scalar: the trace's); three_halves, the thermal
+//  energy tr(M - rho V V) / 2 + Pe / (gamma - 1) (the trace's at gamma 5 / 3)
 enum class Pressure : std::uint8_t { trace, tensor, three_halves };
 enum class MassFlux : std::uint8_t { moments, particle_crossings };
 enum class Momentum : std::uint8_t { with_pe, without_pe };
@@ -45,6 +48,15 @@ struct Spec
 
 // sim: the input's "simulation" dict
 MKN_KUL_FN_SIG_RET inline Spec spec_from(initializer::Dict const& sim);
+
+MKN_KUL_FN_SIG_RET constexpr bool syncs(Spec const& spec)
+{
+    return spec.feedback == Feedback::sync or spec.feedback == Feedback::sync_and_reflux;
+}
+MKN_KUL_FN_SIG_RET constexpr bool refluxes(Spec const& spec)
+{
+    return spec.feedback == Feedback::reflux or spec.feedback == Feedback::sync_and_reflux;
+}
 
 } // namespace plamn::simulator::coupling
 
@@ -122,8 +134,9 @@ inline Spec spec_from(initializer::Dict const& sim)
                          std::array{std::pair{"end_of_substep", Timing::end_of_substep},
                                     std::pair{"substep_average", Timing::substep_average}},
                          spec.timing);
-    if (spec.feedback != Feedback::none)
-        throw std::runtime_error("plamn: AMR/coupling/feedback: only none so far (#238)");
+    if (refluxes(spec))
+        throw std::runtime_error("plamn: AMR/coupling/feedback: no reflux yet (#238)");
+
     return spec;
 }
 } // namespace plamn::simulator::coupling

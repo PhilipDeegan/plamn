@@ -376,8 +376,12 @@ void Simulator<opts>::synchronize_(int const ln, double const t)
     step_model_(
         l,
         [&](auto& model) {
-            if (models_.is_mhd(l - 1))
-                return; // hybrid -> MHD (sync and reflux at the model boundary): not yet
+            if (models_.is_mhd(l - 1)) // the coupling's feedback, as its spec picks
+            {
+                if (simulator::coupling::syncs(coupling_spec_))
+                    sync_to_mhd_(l, t);
+                return;
+            }
             solver::hybrid::synchronize(model, level_services_(l), t);
         },
         [&](auto& model, auto level) { solver::mhd::synchronize(model, level, t); });
