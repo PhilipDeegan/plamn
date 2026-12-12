@@ -4,8 +4,11 @@
 // what crosses the model boundary from an MHD level to the hybrid level over it:
 // doc/simulator/coupling.md. One ion population for now: MHD's rho is that species' mass density
 
+#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
+
+#include "plamn/models/hybrid/sets.hpp"
 
 #include "plamn/simulator/coupling_spec.hpp"
 
@@ -13,6 +16,7 @@
 #include "damn/core/math/random.hpp"
 
 #include "mkn/kul/random.hpp"
+#include "mkn/kul/std/array.hpp"
 
 #include <algorithm>
 #include <array>
@@ -161,31 +165,55 @@ void spawn(models::HybridPatch<opts>& patch,
     }
 }
 
-// a field's mean over a cell: its points on the cell's faces / edges / corners along its primal
-//  directions, the point itself along its dual ones
+// the mean at a point of centring `at` of values of centring `from` (value(p)): along a direction
+//  where they differ its two neighbours, else the point. A primal point is its dual cell's
+//  left face: a dual point i between primal i and i + 1
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET double stencil_mean(std::array<core::QtyCentering, dim> const& from,
+                                       std::array<core::QtyCentering, dim> const& at,
+                                       auto const& local, auto&& value)
+{
+    std::array<int, dim> first{}, count{};
+    for (std::size_t d = 0; d < dim; ++d)
+    {
+        count[d] = from[d] == at[d] ? 1 : 2;
+        first[d]
+            = from[d] == core::QtyCentering::dual and at[d] == core::QtyCentering::primal ? -1 : 0;
+    }
+    double sum = 0;
+    int n      = 0;
+    std::array<int, dim> k{};
+    while (true)
+    {
+        auto p = local;
+        for (std::size_t d = 0; d < dim; ++d)
+            p[d] += first[d] + k[d];
+        sum += value(p);
+        ++n;
+        std::size_t d = 0;
+        for (; d < dim and ++k[d] == count[d]; ++d)
+            k[d] = 0;
+        if (d == dim)
+            break;
+    }
+    return sum / n;
+}
+
+template<typename Field>
+MKN_KUL_FN_SIG_RET double mean_at(Field const& field, auto const& local,
+                                  std::array<core::QtyCentering, Field::dimension> const& at)
+{
+    return stencil_mean(core::centering<Field::dimension>(field), at, local,
+                        [&](auto const& p) { return field(p); });
+}
+
+// a field's mean over a cell (its centre's)
 template<typename Field>
 MKN_KUL_FN_SIG_RET double cell_mean(Field const& field, auto const& local)
 {
-    auto constexpr dim   = Field::dimension;
-    auto const centering = core::centering<dim>(field);
-    double sum = 0, n = 0;
-    for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
-    {
-        auto p  = local;
-        bool on = true;
-        for (std::size_t d = 0; d < dim; ++d)
-            if (corner >> d & 1)
-            {
-                if (centering[d] == core::QtyCentering::dual)
-                    on = false; // one point along a dual direction
-                ++p[d];
-            }
-        if (!on)
-            continue;
-        sum += field(p);
-        ++n;
-    }
-    return sum / n;
+    return mean_at(
+        field, local,
+        mkn::kul::ConstArray<core::QtyCentering, Field::dimension>(core::QtyCentering::dual));
 }
 
 // hybrid level patch's to_mhd (its domain cells) from its moments, momentum tensor (computed),
@@ -203,24 +231,16 @@ void sync_state(models::HybridPatch<opts>& patch, Spec const& spec, double const
     auto const& n_e    = ions.chargeDensity();
     auto& out          = *patch.to_mhd; // rho, rhoV x y z, Etot
     auto const& layout = patch.layout;
+    auto const cell
+        = mkn::kul::ConstArray<core::QtyCentering, opts.dimension>(core::QtyCentering::dual);
     core::for_each_amr_local(layout, layout.cells, [&](auto const&, auto const& local) {
         double const r = cell_mean(rho, local);
         std::array<double, 3> rv{}, b{};
         for (std::size_t c = 0; c < 3; ++c)
         {
             // rho V at the nodes then meaned: the deposits' momentum, not the means' product
-            auto p   = local;
-            double m = 0, k = 0;
-            auto constexpr dim = opts.dimension;
-            for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
-            {
-                p = local;
-                for (std::size_t d = 0; d < dim; ++d)
-                    p[d] += static_cast<int>(corner >> d & 1);
-                m += rho(p) * V[c](p);
-                ++k;
-            }
-            rv[c] = m / k;
+            rv[c] = stencil_mean(core::centering<opts.dimension>(rho), cell, local,
+                                 [&](auto const& p) { return rho(p) * V[c](p); });
             b[c]  = cell_mean(B[c], local);
         }
         double const trM = cell_mean(M[0], local) + cell_mean(M[3], local) + cell_mean(M[5], local);
@@ -250,6 +270,103 @@ inline std::vector<damn::amr::LevelPair> const& sync_pairs()
         return out;
     }();
     return pairs;
+}
+
+// the hybrid level's fluxes along each direction, on its faces (all of the patch's: Area::level),
+//  += coef times into patch's reflux_sums: from its moments, momentum tensor (computed), B, E and
+//  the isothermal electrons' Pe = Te n_e (Ve = V), as MHD's fluxes of rho, rho V, Etot. The ions'
+//  pressure by spec.pressure (tensor: the full one in the momentum and enthalpy fluxes), Pe in the
+//  momentum flux by spec.momentum, no ion heat flux
+template<auto opts>
+void accumulate_reflux(models::HybridPatch<opts>& patch, Spec const& spec, double const Te,
+                       double const gamma, double const coef)
+{
+    auto constexpr dim = opts.dimension;
+    auto& ions         = patch.ions;
+    auto const& rho    = ions.massDensity();
+    auto const& V      = ions.velocity();
+    auto const& M      = ions.momentumTensor(); // xx xy xz yy yz zz
+    auto const& B      = patch.em.B;
+    auto const& E      = patch.em.E;
+    auto const& n_e    = ions.chargeDensity();
+    auto const& layout = patch.layout;
+    auto const nodes   = core::centering<dim>(rho);
+    std::array<std::array<std::size_t, 3>, 3> constexpr ij{{{0, 1, 2}, {1, 3, 4}, {2, 4, 5}}};
+    bool const tensor           = spec.pressure == Pressure::tensor;
+    double const pe_in_momentum = spec.momentum == Momentum::with_pe ? 1. : 0.;
+
+    for (std::size_t d = 0; d < dim; ++d)
+    {
+        auto& sums       = (*patch.reflux_sums)[d]; // rho, rho V x y z, Etot
+        auto const faces = core::centering<dim>(*sums[0]);
+        core::for_each_amr_local(
+            layout, core::qty_box(layout.cells, faces), [&](auto const&, auto const& local) {
+                auto const at  = [&](auto const& f) { return mean_at(f, local, faces); };
+                double const r = at(rho);
+                std::array<double, 3> rv{}, b{}, e{};
+                std::array<double, 6> m{};
+                for (std::size_t c = 0; c < 3; ++c)
+                {
+                    rv[c] = stencil_mean(nodes, faces, local,
+                                         [&](auto const& p) { return rho(p) * V[c](p); });
+                    b[c]  = at(B[c]);
+                    e[c]  = at(E[c]);
+                }
+                for (std::size_t k = 0; k < 6; ++k)
+                    m[k] = at(M[k]);
+                std::array<double, 3> v{};
+                for (std::size_t c = 0; c < 3; ++c)
+                    v[c] = r > 0 ? rv[c] / r : 0.;
+                // the thermal tensor, M - rho V V, and Pi its trace's third
+                auto const thermal
+                    = [&](std::size_t i, std::size_t j) { return m[ij[i][j]] - r * v[i] * v[j]; };
+                double const trT = thermal(0, 0) + thermal(1, 1) + thermal(2, 2);
+                double const Pi  = trT / 3;
+                double const Pe  = Te * at(n_e);
+                double const B2  = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
+                double const v2  = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+
+                auto const add = [&](std::size_t const k, double const flux) {
+                    (*sums[k])(local) += coef * flux;
+                };
+                add(0, rv[d]);
+                for (std::size_t c = 0; c < 3; ++c)
+                {
+                    double const ions_p = tensor ? thermal(d, c) : (c == d ? Pi : 0.);
+                    double const iso    = c == d ? pe_in_momentum * Pe + B2 / 2 : 0.;
+                    add(1 + c, r * v[d] * v[c] + ions_p + iso - b[d] * b[c]);
+                }
+                // energy: the ions' bulk and thermal energy carried, their pressure's work, the
+                //  electrons' enthalpy, Poynting's E x B
+                double const ions_e
+                    = spec.pressure == Pressure::three_halves ? trT / 2 : Pi / (gamma - 1);
+                double work = 0;
+                for (std::size_t j = 0; j < 3; ++j)
+                    work += (tensor ? thermal(d, j) : (j == d ? Pi : 0.)) * v[j];
+                std::size_t const d1 = (d + 1) % 3, d2 = (d + 2) % 3;
+                double const poynting = e[d1] * b[d2] - e[d2] * b[d1];
+                add(4, (r * v2 / 2 + ions_e) * v[d] + work + gamma / (gamma - 1) * Pe * v[d]
+                           + poynting);
+            });
+    }
+}
+
+// {MHD level's step fluxes, hybrid level's sums} along each direction: by spec.energy, Etot's
+MKN_KUL_FN_SIG_RET inline std::vector<damn::amr::LevelPair> reflux_pairs(std::size_t const dim,
+                                                                         Spec const& spec)
+{
+    std::vector<damn::amr::LevelPair> out;
+    for (std::size_t d = 0; d < dim; ++d)
+    {
+        std::string const x{"xyz"[d]};
+        auto const names = models::hybrid::mhd_reflux_names(d);
+        out.push_back({"F_rho_butcher_" + x, names[0], ""});
+        for (std::size_t c = 0; c < 3; ++c)
+            out.push_back({"F_rhoV_butcher_" + x + "_" + "xyz"[c], names[1 + c], ""});
+        if (spec.energy != Energy::none)
+            out.push_back({"F_Etot_butcher_" + x, names[4], ""});
+    }
+    return out;
 }
 
 } // namespace plamn::simulator::coupling

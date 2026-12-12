@@ -181,7 +181,8 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
             {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
     else
         return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln),
-                                  over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_));
+                                  over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_),
+                                  over_mhd_(ln) and simulator::coupling::refluxes(coupling_spec_));
 }
 
 template<auto opts>
@@ -465,7 +466,7 @@ void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
 {
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
     {
-        compute(ln, "/ions/momentum_tensor");
+        coupling_tensor_(ln, t);
         double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
         double const gamma = models_.mhd.gamma;
         level_services_(ln).per_patch_threaded([&](auto& patch) {
@@ -473,6 +474,58 @@ void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
         });
         coarsen_(ln, amr::ElectricFieldCoarsener{}, simulator::coupling::sync_pairs());
         MHDLevel{*this, ln - 1}.fill_state_ghosts(0, t);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        double const alpha = std::clamp(alpha_(ln, t), 0., 1.);
+        auto const deposit = [alpha](auto& patch, auto const& grids) {
+            // after the level's last substep its new ghosts are swapped into old (last_step)
+            bool const swapped = std::ranges::all_of(patch.ions, [](auto const& pop) {
+                return pop.levelGhostParticlesNew().size() == 0;
+            });
+            auto& tensor       = patch.ions.momentumTensor();
+            for (std::size_t c = 0; c < grids.size(); ++c)
+            {
+                tensor[c].setBuffer(grids[c]);
+                grids[c]->fill(0.);
+            }
+            core::deposit_momentum_tensor<opts.interp_order>(tensor, patch.ions, patch.layout,
+                                                             swapped ? 0. : alpha);
+        };
+        solver::hybrid::compute_with(models_.hybrid, level_services_(ln), "/ions/momentum_tensor",
+                                     deposit);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::accumulate_reflux_(std::size_t const ln, double const t, double const coef)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        coupling_tensor_(ln, t);
+        double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+        double const gamma = models_.mhd.gamma;
+        level_services_(ln).per_patch_threaded([&](auto& patch) {
+            simulator::coupling::accumulate_reflux(patch, coupling_spec_, Te, gamma, coef);
+        });
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::reflux_to_mhd_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        static auto const electric = amr::vector_pairs("butcherE", "EM_fluxSum_E");
+        coarsen_(ln, amr::MHDFluxCoarsener{},
+                 simulator::coupling::reflux_pairs(dimension, coupling_spec_));
+        coarsen_(ln, amr::ElectricFieldCoarsener{}, electric);
+        solver::mhd::redo_step(models_.mhd, MHDLevel{*this, ln - 1}, t);
     }
 }
 

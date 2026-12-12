@@ -102,6 +102,10 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     if (patch.to_mhd)
         for (std::size_t i = 0; i < patch.to_mhd->size(); ++i)
             fn(hybrid::mhd_sync_names[i], (*patch.to_mhd)[i]);
+    if (patch.reflux_sums)
+        for (std::size_t d = 0; d < patch.reflux_sums->size(); ++d)
+            for (std::size_t i = 0; auto const& name : hybrid::mhd_reflux_names(d))
+                fn(name, (*patch.reflux_sums)[d][i++]);
 }
 
 // fn(name, grid) for each field grid damn's schedules may move, by the name they know it as

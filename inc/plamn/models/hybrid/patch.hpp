@@ -95,7 +95,8 @@ struct HybridPatch
 
     // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
     static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict,
-                                               bool const over_mhd = false, bool const sync = false)
+                                               bool const over_mhd = false, bool const sync = false,
+                                               bool const reflux = false)
     {
         std::vector<std::string> populations;
         auto const& ions = dict["ions"];
@@ -107,16 +108,17 @@ struct HybridPatch
             populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
             {core::has_external_field(dict),
              core::has_external_field(dict) and core::external_field_depends_on_time(dict)},
-            over_mhd, sync);
+            over_mhd, sync, reflux ? dimension : 0);
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
-    //  the level over an MHD level, sync: its feedback syncs
+    //  the level over an MHD level, sync / reflux: its feedback syncs / refluxes
     static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
                                              std::vector<Layout_t> const& layouts,
-                                             bool const over_mhd = false, bool const sync = false)
+                                             bool const over_mhd = false, bool const sync = false,
+                                             bool const reflux = false)
     {
-        return Storage::make_sets(set_specs(dict, over_mhd, sync), layouts,
+        return Storage::make_sets(set_specs(dict, over_mhd, sync, reflux), layouts,
                                   dict["ions"]["nbrPopulations"].template to<std::size_t>());
     }
 
@@ -317,6 +319,14 @@ struct HybridPatch
                         auto const* name = hybrid::mhd_prim_names[i];
                         return store_(name, name, core::HybridQuantity::Scalar::AllDual);
                     }));
+        if (binding_.sets->has(hybrid::mhd_reflux_names(0)[0]))
+            reflux_sums.emplace(
+                mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>([&](auto d) {
+                    auto const names = hybrid::mhd_reflux_names(d);
+                    return mkn::kul::for_N<5, mkn::kul::for_N_R_mode::make_array>([&](auto i) {
+                        return store_(names[i], names[i], hybrid::mhd_reflux_qty(d));
+                    });
+                }));
         if (binding_.sets->has(hybrid::mhd_sync_names[0]))
             to_mhd.emplace(
                 mkn::kul::for_N<hybrid::mhd_sync_names.size(), mkn::kul::for_N_R_mode::make_array>(
@@ -361,6 +371,10 @@ struct HybridPatch
         if (to_mhd)
             for (auto& g : *to_mhd)
                 fn(g);
+        if (reflux_sums)
+            for (auto& faces : *reflux_sums)
+                for (auto& g : faces)
+                    fn(g);
     }
 
     // its storage over the slot's slices where its sets lay them out now, its views over its
@@ -450,6 +464,8 @@ struct HybridPatch
     std::optional<std::array<Storage_t, hybrid::mhd_prim_names.size()>> over_mhd;
     // and its feedback syncs: the state it gives MHD (hybrid::mhd_sync_names)
     std::optional<std::array<Storage_t, hybrid::mhd_sync_names.size()>> to_mhd;
+    // and its feedback refluxes: its flux sums per direction (hybrid::mhd_reflux_names(d))
+    std::optional<std::array<std::array<Storage_t, 5>, dimension>> reflux_sums;
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
     void for_each_electron_grid(auto&& fn)

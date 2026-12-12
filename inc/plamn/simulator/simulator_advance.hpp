@@ -290,6 +290,8 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
             [&](auto& model) {
                 solver::hybrid::accumulate_flux_sum(model, level_services_(ln),
                                                     substep_weight_(ln));
+                if (models_.is_mhd(ln - 1) and simulator::coupling::refluxes(coupling_spec_))
+                    accumulate_reflux_(ln, t + dt, substep_weight_(ln));
             },
             [&](auto& model, auto level) {
                 solver::mhd::accumulate_flux_sum(model, level, substep_weight_(ln));
@@ -352,6 +354,10 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
                     pop.levelGhostParticlesNew().clear();
                 for (auto& e : patch.fluxSumE)
                     e.zero();
+                if (patch.reflux_sums)
+                    for (auto& faces : *patch.reflux_sums)
+                        for (auto& g : faces)
+                            g.fill(0.);
             });
             mhd_prims_over_(ln, /*interior=*/false);
             spawn_level_ghosts_(ln, /*new_ghosts=*/true,
@@ -370,6 +376,20 @@ void Simulator<opts>::last_step_(int const ln)
 }
 
 template<auto opts>
+void Simulator<opts>::synchronize_over_mhd_(std::size_t const l, double const t)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        if (simulator::coupling::refluxes(coupling_spec_))
+            reflux_to_mhd_(l, t); // the MHD level's own sum too, if it has a coarser
+        else if (MHDLevel coarse{*this, l - 1}; coarse.number() > 0)
+            solver::mhd::accumulate_flux_sum(models_.mhd, coarse, coarse.substep_weight());
+        if (simulator::coupling::syncs(coupling_spec_))
+            sync_to_mhd_(l, t);
+    }
+}
+
+template<auto opts>
 void Simulator<opts>::synchronize_(int const ln, double const t)
 {
     auto const l = static_cast<std::size_t>(ln);
@@ -377,12 +397,11 @@ void Simulator<opts>::synchronize_(int const ln, double const t)
         l,
         [&](auto& model) {
             if (models_.is_mhd(l - 1)) // the coupling's feedback, as its spec picks
-            {
-                if (simulator::coupling::syncs(coupling_spec_))
-                    sync_to_mhd_(l, t);
-                return;
-            }
+                return synchronize_over_mhd_(l, t);
             solver::hybrid::synchronize(model, level_services_(l), t);
+            // a hybrid level over MHD under this one: its share of the reflux, per its substep
+            if (l >= 2 and models_.is_mhd(l - 2) and simulator::coupling::refluxes(coupling_spec_))
+                accumulate_reflux_(l - 1, t, substep_weight_(l - 1));
         },
         [&](auto& model, auto level) { solver::mhd::synchronize(model, level, t); });
     DAMN_SUPER_DEBUG_DO(sums_(l - 1, "synchronized", t); sums_(l, "synchronized", t);)

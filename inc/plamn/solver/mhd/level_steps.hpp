@@ -96,6 +96,12 @@ void accumulate_flux_sum(MHDModel<opts> const&, auto&& level, double const coef)
     });
 }
 
+// level's step redone from its old state with its step fluxes and E (butcher, butcherE) as they
+//  are now (a finer level's replaced them under it), then its own share of its coarser level's
+//  reflux
+template<auto opts>
+void redo_step(MHDModel<opts> const& model, auto&& level, double t);
+
 template<auto opts>
 void synchronize(MHDModel<opts> const& model, auto&& level, double const t)
 {
@@ -116,16 +122,21 @@ void synchronize(MHDModel<opts> const& model, auto&& level, double const t)
     static auto const electric = amr::vector_pairs("butcherE", "E_sum");
     level.coarsen(amr::MHDFluxCoarsener{}, fluxes);
     level.coarsen(amr::ElectricFieldCoarsener{}, electric);
-    coarse.copy(damn::amr::fill_ghosts, "MHDReflux");
+    redo_step(model, coarse, t);
+}
 
+template<auto opts>
+void redo_step(MHDModel<opts> const& model, auto&& level, double const t)
+{
+    level.copy(damn::amr::fill_ghosts, "MHDReflux");
     using R = MHDModel<opts>::Reconstruction;
-    detail::RefluxLevel<decltype(coarse)> reflux{coarse};
+    detail::RefluxLevel<std::remove_cvref_t<decltype(level)>> reflux{level};
     core::MHDSteps<R>{model.gamma}.euler_using(
         reflux, 0, 1, [](auto& r) -> auto& { return r.patch.butcherE; },
-        [](auto& r) -> auto& { return r.patch.butcher; }, t, t - coarse.old_time());
+        [](auto& r) -> auto& { return r.patch.butcher; }, t, t - level.old_time());
 
-    if (coarse.number() > 0)
-        accumulate_flux_sum(model, coarse, coarse.substep_weight());
+    if (level.number() > 0)
+        accumulate_flux_sum(model, level, level.substep_weight());
 }
 
 } // namespace plamn::solver::mhd

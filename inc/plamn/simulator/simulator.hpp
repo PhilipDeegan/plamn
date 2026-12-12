@@ -342,6 +342,17 @@ private:
     void mhd_prims_over_(std::size_t ln, bool interior);
     // the coupling's sync: hybrid level ln's state onto the MHD level ln - 1's cells under it
     void sync_to_mhd_(std::size_t ln, double t);
+    // the reflux: hybrid level ln's flux sums and E sum as the MHD level ln - 1's step's, its
+    //  step redone with them
+    void reflux_to_mhd_(std::size_t ln, double t);
+    // hybrid level ln over MHD's synchronization: the feedback its spec picks, the MHD level's
+    //  share of its own coarser level's reflux
+    void synchronize_over_mhd_(std::size_t ln, double t);
+    // hybrid level ln (over MHD)'s fluxes now (t) into its reflux sums, coef times
+    void accumulate_reflux_(std::size_t ln, double t, double coef);
+    // hybrid level ln's momentum tensor at t, its level ghosts' between their coarser step's
+    //  start and end
+    void coupling_tensor_(std::size_t ln, double t);
     // hybrid level ln's level ghost particles (old or new) spawned from the scratch primitives,
     //  each kept by its cell's owner
     void spawn_level_ghosts_(std::size_t ln, bool new_ghosts, std::uint64_t salt);

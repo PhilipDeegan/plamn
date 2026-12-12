@@ -76,7 +76,8 @@ class CoupledBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(totals[1][4] / fine, 2.125, delta=0.1)
 
     def test_spec_refusals(self):
-        for coupling in ({"feedback": "reflux"}, {"area": "everywhere"}, {"band_cells": 0}):
+        for coupling in ({"feedback": "reflux"}, {"area": "everywhere"}, {"band_cells": 0},
+                         {"feedback": "reflux", "area": "level", "timing": "substep_average"}):
             with self.subTest(coupling=coupling):
                 sim = simulator(coupling)
                 with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
@@ -134,6 +135,35 @@ class CoupledBudgetTest(unittest.TestCase):
         trace, three_halves = self.synced("trace"), self.synced("three_halves")
         np.testing.assert_allclose(trace["sync_Etot"], three_halves["sync_Etot"], rtol=1e-13)
 
+
+    def test_reflux(self):
+        """the MHD step redone from its old state with the hybrid's flux sums under it"""
+        sim = simulator({"feedback": "reflux", "area": "level"}).setup().initialize()
+        try:
+            sim.advance()
+            cpp = sim.cpp_sim
+
+            def field(name, level):
+                points, values, _ = cpp.level_field(name, level)
+                return np.asarray(points).ravel(), np.asarray(values)
+
+            cells, rho = field("rho", 0)
+            _, rho_old = field("rho_old", 0)
+            faces, flux = field("F_rho_butcher_x", 0)
+            fine_faces, sums = field("reflux_F_rho_x", 1)
+        finally:
+            sim.reset()
+        # periodic: level 0's faces 0 .. CELLS - 1, face i the left of cell i
+        by_face = dict(zip(faces, flux))
+        right = np.array([by_face[(c + 1) % CELLS] for c in cells])
+        left = np.array([by_face[c] for c in cells])
+        np.testing.assert_allclose(rho, rho_old - 0.001 / DX * (right - left), rtol=1e-13,
+                                   atol=1e-15)
+        # the faces under the hybrid level (its border's too) hold its sums, fine face 2 i
+        by_fine = dict(zip(fine_faces, sums))
+        for face in range(LOWER, UPPER + 2):
+            self.assertAlmostEqual(by_face[face], by_fine[2 * face], delta=1e-14)
+        self.assertGreater(np.abs(sums).max(), 0.1)  # V = 0.5: rho V ~ 0.5
 
 if __name__ == "__main__":
     unittest.main()

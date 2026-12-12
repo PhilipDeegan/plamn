@@ -110,22 +110,31 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
                 electrons += w * q;
             });
         }
-    // B^2 / 2 of the cell centred B, as MHD's Etot and the sync have it (faces meaned)
-    Leases leases; // tiled fields: read on untiled temporaries
-    leases.add(ld, {"EM_B_x", "EM_B_y", "EM_B_z"}, amr::Lease::read);
-    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+    // B^2 / 2 of the cell centred B, as MHD's Etot and the sync have it (faces meaned): by
+    //  resource, tiled fields' too
+    auto const cell = mkn::kul::ConstArray<core::QtyCentering, dimension>(core::QtyCentering::dual);
+    for (std::size_t c = 0; c < 3; ++c)
     {
-        auto& patch = *ld.data[i];
-        core::for_each_amr_local(patch.layout, patch.layout.cells,
-                                 [&](auto const& amr, auto const& local) {
-                                     if (!uncovered(amr))
-                                         return;
-                                     for (auto const& B : patch.em.B)
-                                     {
-                                         double const b = simulator::coupling::cell_mean(B, local);
-                                         totals[4] += dV * b * b / 2;
-                                     }
-                                 });
+        std::string const name = std::string{"EM_B_"} + "xyz"[c];
+        Leases leases; // tiled fields: read on untiled temporaries
+        leases.add(ld, {name}, amr::Lease::read);
+        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+        {
+            auto const& cells = ld.patches[i].box;
+            damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
+                if constexpr (damn::amr::BoxData<std::decay_t<decltype(r)>, dimension>)
+                {
+                    auto const from = core::centering<dimension>(*r.field);
+                    damn::core::for_each_point(cells, [&](auto const& p) {
+                        if (!uncovered(p))
+                            return;
+                        double const b = simulator::coupling::stencil_mean(
+                            from, cell, p, [&](auto const& q) { return value(r, cells, q); });
+                        totals[4] += dV * b * b / 2;
+                    });
+                }
+            });
+        }
     }
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
         if (models_.has_mhd_levels())

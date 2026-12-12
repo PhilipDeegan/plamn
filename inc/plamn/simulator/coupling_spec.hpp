@@ -29,6 +29,8 @@ enum class Pressure : std::uint8_t { trace, tensor, three_halves };
 enum class MassFlux : std::uint8_t { moments, particle_crossings };
 enum class Momentum : std::uint8_t { with_pe, without_pe };
 enum class Energy : std::uint8_t { none, poynting_enthalpy };
+// the hybrid's fluxes summed per substep (E is always its substep's average): its moments at the
+//  substep's end, or the mean of its start's and end's
 enum class Timing : std::uint8_t { end_of_substep, substep_average };
 
 // one context's pieces; the input's simulation/AMR/coupling/<field> (strings, band_cells an int)
@@ -43,7 +45,7 @@ struct Spec
     MassFlux mass          = MassFlux::moments;
     Momentum momentum      = Momentum::with_pe;
     Energy energy          = Energy::poynting_enthalpy;
-    Timing timing          = Timing::substep_average;
+    Timing timing          = Timing::end_of_substep;
 };
 
 // sim: the input's "simulation" dict
@@ -135,7 +137,19 @@ inline Spec spec_from(initializer::Dict const& sim)
                                     std::pair{"substep_average", Timing::substep_average}},
                          spec.timing);
     if (refluxes(spec))
-        throw std::runtime_error("plamn: AMR/coupling/feedback: no reflux yet (#238)");
+    {
+        auto const no = [](std::string const& what) {
+            throw std::runtime_error("plamn: AMR/coupling reflux: no " + what + " yet (#238)");
+        };
+        if (spec.area != Area::level)
+            no("area but level");
+        if (spec.reflux != Reflux::redo_step)
+            no("band_correction");
+        if (spec.mass != MassFlux::moments)
+            no("particle_crossings");
+        if (spec.timing != Timing::end_of_substep)
+            no("substep_average");
+    }
 
     return spec;
 }
