@@ -45,7 +45,18 @@ MKN_KUL_FN_SIG_RET auto computed_grids(HybridModel<opts> const& model, auto& pat
 // collective if key sums borders. First asked for: its grids on every patch of every level, the
 //  same resources on every patch (solver/hybrid/patches.hpp)
 template<auto opts>
+void compute_with(HybridModel<opts>& model, auto&& level, std::string const& key, auto&& local);
+
+template<auto opts>
 void compute(HybridModel<opts>& model, auto&& level, std::string const& key)
+{
+    auto const& c = computed_of(model, key);
+    compute_with(model, level, key, c.local);
+}
+
+// compute's, each patch's local step local(patch, grids) instead of key's own (key's grids)
+template<auto opts>
+void compute_with(HybridModel<opts>& model, auto&& level, std::string const& key, auto&& local)
 {
     DAMN_LOG_SCOPE(1, "solver::hybrid::compute");
     auto const& c = computed_of(model, key);
@@ -53,8 +64,7 @@ void compute(HybridModel<opts>& model, auto&& level, std::string const& key)
         for (auto& [l, data] : model.levels)
             for (auto& patch : data.data)
                 std::ignore = computed_grids(model, *patch, key);
-    level.per_patch_threaded(
-        [&](auto& patch) { c.local(patch, computed_grids(model, patch, key)); });
+    level.per_patch_threaded([&](auto& patch) { local(patch, computed_grids(model, patch, key)); });
     if (!c.border_sum.empty())
         level.copy(damn::amr::sum_borders, c.border_sum);
 }

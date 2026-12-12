@@ -258,6 +258,12 @@ def _patch_tag_boxes():
 
     def populate_amr_with_tag_boxes(dp, sim):
         populate_amr(dp, sim)
+        # the model boundary's feedback pieces (inc/plamn/simulator/coupling_spec.hpp)
+        for k, v in (getattr(sim, "coupling", None) or {}).items():
+            if k == "band_cells":
+                dp.add_int(f"simulation/AMR/coupling/{k}", int(v))
+            else:
+                dp.add_string(f"simulation/AMR/coupling/{k}", str(v))
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -363,7 +369,7 @@ def _patch_live_simulators():
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout and allocator (cpp_lib reads them; default AoSMapped, CPU)
-PLAMN_KEYWORDS = ("model_layout", "allocator")
+PLAMN_KEYWORDS = ("model_layout", "allocator", "coupling")
 
 
 def _patch_keywords():
