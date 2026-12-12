@@ -39,6 +39,7 @@
 #include "plamn/solver/stacks.hpp"
 
 #include "plamn/simulator/coupling.hpp"
+#include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
@@ -267,6 +268,11 @@ public:
     };
     MKN_KUL_FN_SIG_RET LevelField level_field(std::string const& name, std::size_t ln = 0);
 
+    // per level: mass, momentum x y z, energy over its cells the next level does not cover, every
+    //  rank's (collective): simulator_budget.hpp
+    MKN_KUL_FN_SIG_RET std::vector<std::array<double, 5>> composite_totals();
+    MKN_KUL_FN_SIG_RET auto const& coupling_spec() const { return coupling_spec_; }
+
     // on rank 0 ("" elsewhere, collective): per level
     //  lvl:<n> (<patches>,<cells>,<patch ghost cells>,<level ghost cells>) parts(<particles>),
     //  then tot:<particles>; ghost cells within field_ghost_width of a patch, patch ghosts where
@@ -291,6 +297,8 @@ private:
         //  cells (B's touch up region)
         std::vector<std::vector<Box_t>> level_ghost_cells;
         double coarse_t = 0, coarse_dt = 0; // the coarser level's step this level subcycles in
+        // its last substep done (last_step): its new level ghosts swapped into the old ones
+        bool ghosts_swapped = false;
         double old_t
             = 0; // the start of its step (prepare_step): an MHD reflux redoes it from there
         // bumped whenever the level's geometry is (re)built: what is kept per decomposition
@@ -334,6 +342,23 @@ private:
     // the MHD level ln - 1's primitives now into hybrid level ln's scratch: its level ghosts, and
     //  its interior too if asked
     void mhd_prims_over_(std::size_t ln, bool interior);
+    // the coupling's sync: hybrid level ln's state onto the MHD level ln - 1's cells under it
+    void sync_to_mhd_(std::size_t ln, double t);
+    // the reflux: hybrid level ln's flux sums and E sum as the MHD level ln - 1's step's, its
+    //  step redone with them
+    void reflux_to_mhd_(std::size_t ln, double t);
+    // hybrid level ln over MHD's synchronization: the feedback its spec picks, the MHD level's
+    //  share of its own coarser level's reflux
+    void synchronize_over_mhd_(std::size_t ln, double t);
+    // hybrid level ln (over MHD)'s fluxes now (t) into its reflux sums, coef times
+    void accumulate_reflux_(std::size_t ln, double t, double coef);
+    // hybrid level ln's momentum tensor at t, its level ghosts' between their coarser step's
+    //  start and end
+    void coupling_tensor_(std::size_t ln, double t);
+    // fn(fields, outs, cells) per patch of hybrid level ln: the coupling's inputs
+    //  (coupling::HybridFields) and outputs (by name, written back) by AMR index, tiled fields'
+    //  on leased untiled temporaries
+    void with_hybrid_fields_(std::size_t ln, std::vector<std::string> const& outputs, auto&& fn);
     // hybrid level ln's level ghost particles (old or new) spawned from the scratch primitives,
     //  each kept by its cell's owner
     void spawn_level_ghosts_(std::size_t ln, bool new_ghosts, std::uint64_t salt);
@@ -390,6 +415,9 @@ private:
 
     // the models and the levels each owns (their levels' patch data)
     solver::Models<opts> models_;
+    simulator::coupling::Spec coupling_spec_; // the MHD -> hybrid boundary's feedback
+    // the hybrid level over MHD's border, its feedback's Area::boundary (each coarser step's)
+    std::optional<simulator::coupling::LevelEdge<dimension>> coupling_edge_;
     // level ln's patch data (made if new)
     MKN_KUL_FN_SIG_RET auto& data_(std::size_t const ln)
     {
@@ -403,6 +431,15 @@ private:
     }
     // hybrid(the hybrid model) or mhd(the MHD model, its level), whichever owns level ln
     void step_model_(std::size_t ln, auto&& hybrid, auto&& mhd);
+
+    // composite_totals' parts: a model's level, its uncovered cells' sums into totals
+    double field_total_(auto& ld, std::string const& name, auto const& uncovered, auto&& of);
+    void composite_totals_(auto& ld, auto const& uncovered, double dV,
+                           std::array<double, 5>& totals)
+        requires(!requires { ld.data[0]->ions; });
+    void composite_totals_(auto& ld, auto const& uncovered, double dV,
+                           std::array<double, 5>& totals)
+        requires(requires { ld.data[0]->ions; });
 
     // one patch's work, for every local patch of level ln
     void per_patch_(std::size_t const ln, auto&& fn)
@@ -1227,6 +1264,7 @@ private:
 // the definitions, by concern
 #include "plamn/simulator/simulator_access.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_advance.hpp"       // IWYU pragma: export
+#include "plamn/simulator/simulator_budget.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
 #include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
 #include "plamn/simulator/simulator_diagnostics.hpp"   // IWYU pragma: export

@@ -36,3 +36,62 @@ There is one ion population for now: MHD's `rho` is that species' mass density.
 The random streams of a spawn start from the population's seed, salted
 so they differ from the root loader's and from other spawns of the same cells (a coarse step's
 new level ghosts are salted by its end time's bits).
+
+## Feedback (hybrid to MHD)
+
+Without it (`feedback=none`, the default) the MHD cells under the hybrid level evolve their own
+copy, and what the hybrid does never reaches them (#238). What it will feed back is picked per model boundary from pieces,
+`simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
+`coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
+sync_and_reflux), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
+`pressure`, `mass`, `momentum`, `energy`, `timing`. Any feedback needs a periodic domain for
+now (its boundary meets no physical one). `area` is the reflux's (the sync covers every cell
+under the hybrid level); `band` is refused until built. A reflux needs `reflux=redo_step`,
+`mass=moments`, `timing=end_of_substep` for now (the others refused).
+
+`area=boundary` (the default): the hybrid's flux sums only on the faces of its level's border
+(`coupling::LevelEdge`: the cells touching a point along its primal directions partly in the
+level, partly not; built each coarser step), and at the reflux MHD's own step fluxes and E are
+first refined into the sums everywhere else (`ExceptOnEdge`), so the coarsening gives them back
+there: only the border's are the hybrid's. `area=level`: every face and edge under the level.
+
+The reflux (`feedback=reflux`): each substep of the hybrid level over MHD adds its fluxes on its
+faces, weighted by the substep's share of the coarser step, into its `hybrid_reflux` set (only
+when refluxing): rho V; rho V V + the ions' pressure (`trace`: Pi on the diagonal, `tensor`: the
+thermal tensor) + Pe (`momentum=with_pe`) + B^2 / 2 - B B; (rho V^2 / 2 + the ions' thermal
+energy) V + the ions' pressure's work + gamma / (gamma - 1) Pe V + E x B, without the ions' heat
+flux (`energy=none`: MHD keeps its own), E the substep's average (`EMAvg_E`, Faraday's). The
+momentum tensor's level ghosts are interpolated between their coarser step's start and end
+(after the level's last substep, `ghosts_swapped`: its end's). At the
+MHD step's end these sums and the hybrid's E sum replace the MHD level's step fluxes and E under
+the hybrid level, and the MHD step is redone from its old state (`solver::mhd::redo_step`, the
+MHD-MHD reflux's); with `sync_and_reflux` the sync follows. Either way the MHD level then adds
+its own step to its coarser MHD level's sums, if any.
+
+The sync (`feedback=sync`), at the end of each MHD step under the hybrid level: the hybrid
+level's `hybrid_sync` set (only when synced) gets, per cell, the means of its node moments, rho
+and rho V (the nodes' rho V, not the means' product), and Etot = rho V^2 / 2 + the ions' thermal
+energy + Pe / (gamma - 1) + B^2 / 2, from the momentum tensor M (computed) and the isothermal
+electrons' Pe = Te n_e. The ions' thermal energy by `pressure`: `trace` (and `tensor`, a flux's
+only) 3 Pi / 2 with Pi = tr(M - rho V V) / 3 over gamma - 1, `three_halves` tr(M - rho V V) / 2;
+equal at gamma 5 / 3. These and B (`EM_B`, faces as MHD's) are averaged onto the MHD cells and
+faces under the level, then MHD's ghosts filled. The tensor has only the domain particles'
+deposits: the nodes on the level's border miss the level ghosts'. A sync without reflux leaves
+the boundary's fluxes unmatched. B's coarse faces on the level's border take the fine ones too,
+which the uncovered MHD cells beside them share: div B there is the reflux's (E) to keep (2D,
+3D; 1D's Bx is constant).
+
+`Simulator::composite_totals()` (`simulator_budget.hpp`) measures it: per level, mass,
+momentum and energy over the cells the next level does not cover. MHD's from `rho`, `rhoV`,
+`Etot`; the hybrid's from its particles, B^2 / 2 and (over MHD) the isothermal electrons'
+Pe / (gamma - 1), so its energy compares with `Etot`. `etc/experiments/coupling/budget.py`
+prints their drift for a plasma drifting through the hybrid level, with a density bump in
+pressure balance if asked. Without feedback a structure crossing it leaves no lasting drift:
+MHD's own copy comes out the other side, the hybrid's is dropped; the totals differ only while
+the models do (about 1e-2 at the exit, at 100 ppc's noise of about 5e-3).
+
+The sync and the reflux read the hybrid level by AMR index (`coupling::At`, `HybridFields`): its
+population's density and flux, B, E, the ions' charge density, leased for reading, their outputs
+leased for filling (`Simulator::with_hybrid_fields_`), the momentum tensor's scratch grids leased
+from the patch's pool: a tiled layout's untiled temporaries. A coupled tiled build needs the MHD
+solver on tiles too (#241).

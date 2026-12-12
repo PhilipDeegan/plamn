@@ -30,12 +30,32 @@ using Set     = SetSpec<Scalar>;
 inline constexpr std::array<char const*, 5> mhd_prim_names{"mhd_rho", "mhd_V_x", "mhd_V_y",
                                                            "mhd_V_z", "mhd_P"};
 
+// the hybrid level's conserved state for the MHD level under it, cell centred (the coupling's
+//  sync, only if its spec has one): filled and coarsened at the coarser step's end
+inline constexpr std::array<char const*, 5> mhd_sync_names{"sync_rho", "sync_rhoV_x", "sync_rhoV_y",
+                                                           "sync_rhoV_z", "sync_Etot"};
+
+// the hybrid level's flux sums over a coarser step along direction d, on d's faces (B_d's
+//  centring, MHD's fluxes'): rho, rho V x y z, Etot (the coupling's reflux, only if its spec has
+//  one)
+MKN_KUL_FN_SIG_RET inline std::array<std::string, 5> mhd_reflux_names(std::size_t const d)
+{
+    std::string const x{"xyz"[d]};
+    return {"reflux_F_rho_" + x, "reflux_F_rhoV_" + x + "_x", "reflux_F_rhoV_" + x + "_y",
+            "reflux_F_rhoV_" + x + "_z", "reflux_F_Etot_" + x};
+}
+MKN_KUL_FN_SIG_RET inline Scalar mhd_reflux_qty(std::size_t const d)
+{
+    return std::array{Scalar::Bx, Scalar::By, Scalar::Bz}[d];
+}
+
 // the sets of a hybrid model's patches: the populations' names, the electrons' closure, the
-//  input's external field; over_mhd: the level over an MHD level
-MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& populations,
-                                                core::hybrid::ElectronClosure const& closure,
-                                                ExternalFieldSet const external = {},
-                                                bool const over_mhd             = false)
+//  input's external field; over_mhd: the level over an MHD level, sync: and its feedback syncs,
+//  reflux_directions: and refluxes, its flux sums' directions (the dimension; 0: no reflux)
+MKN_KUL_FN_SIG_RET inline std::vector<Set>
+sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure const& closure,
+     ExternalFieldSet const external = {}, bool const over_mhd = false, bool const sync = false,
+     std::size_t const reflux_directions = 0)
 {
     std::vector<Set> out;
 
@@ -109,6 +129,21 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
         Set set{"hybrid_coupling", OnRegrid::remap};
         for (auto const* name : mhd_prim_names)
             set.scalar(name, Scalar::AllDual);
+        out.push_back(set);
+    }
+    if (over_mhd and sync) // refilled before each read: nothing to carry over a regrid
+    {
+        Set set{"hybrid_sync", OnRegrid::remap};
+        for (auto const* name : mhd_sync_names)
+            set.scalar(name, Scalar::AllDual);
+        out.push_back(set);
+    }
+    if (over_mhd and reflux_directions > 0) // zeroed at each coarser step's start
+    {
+        Set set{"hybrid_reflux", OnRegrid::remap};
+        for (std::size_t d = 0; d < reflux_directions; ++d)
+            for (auto const& name : mhd_reflux_names(d))
+                set.scalar(name, mhd_reflux_qty(d));
         out.push_back(set);
     }
     return out;

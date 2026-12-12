@@ -180,7 +180,9 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
             model.n_states(), layouts, under_hybrid_(ln),
             {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
     else
-        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln));
+        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln),
+                                  over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_),
+                                  over_mhd_(ln) and simulator::coupling::refluxes(coupling_spec_));
 }
 
 template<auto opts>
@@ -456,6 +458,195 @@ void Simulator<opts>::initialize_refined_(std::size_t const ln, double const t)
         solver::hybrid::initialize_refined(models_.hybrid, level, t);
         // the initial hierarchy: the closure's state from the input, as the root's
         solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+    }
+}
+
+namespace detail
+{
+    // a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
+    //  leased untiled temporary, else its storage
+    template<std::uint32_t gw>
+    auto coupling_field(TiledFieldsPatch auto& patch, std::string const& name, auto const& cells)
+    {
+        auto* const f = patch.untiled.find(name);
+        if (!f)
+            throw std::logic_error("plamn coupling: " + name + " not leased");
+        using F = std::remove_pointer_t<decltype(f)>;
+        return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
+    }
+    template<std::uint32_t gw>
+    auto coupling_field(auto& patch, std::string const& name, auto const& cells)
+        requires(!TiledFieldsPatch<decltype(patch)>)
+    {
+        using S = std::decay_t<decltype(patch)>::Storage_t;
+        S* f    = nullptr;
+        models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
+                if (n == name)
+                    f = std::addressof(grid);
+        });
+        if (!f)
+            throw std::logic_error("plamn coupling: no field " + name);
+        return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
+    }
+    // a computed scratch grid (not a named resource): leased here if tiled
+    template<std::uint32_t gw>
+    auto coupling_scratch(TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
+                          auto const& cells)
+    {
+        auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
+        using F = std::decay_t<decltype(f)>;
+        return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
+    }
+    template<std::uint32_t gw>
+    auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
+        requires(!TiledFieldsPatch<decltype(patch)>)
+    {
+        return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
+    }
+} // namespace detail
+
+template<auto opts>
+void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
+                                          std::vector<std::string> const& outputs, auto&& fn)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        using Patch_t         = solver::HybridModel<opts>::Patch_t;
+        auto constexpr gw     = Patch_t::field_ghost_width;
+        auto& model           = models_.hybrid;
+        auto& ld              = model.levels[static_cast<int>(ln)];
+        std::string const key = "/ions/momentum_tensor";
+        if (damn::amr::size(ld) == 0)
+            return;
+        if (ld.data[0]->ions.size() != 1)
+            throw std::runtime_error("plamn coupling: one ion population for now");
+        auto const pop = ld.data[0]->ions.begin()->name();
+        std::vector<std::string> inputs{pop + "_density", "ions_charge_density"};
+        for (auto const c : {"x", "y", "z"})
+        {
+            inputs.push_back(pop + "_flux_" + c);
+            inputs.push_back(std::string{"EM_B_"} + c);
+            inputs.push_back(std::string{"EMAvg_E_"} + c);
+        }
+        Leases leases;
+        leases.add(ld, inputs, amr::Lease::read);
+        leases.add(ld, outputs, amr::Lease::fill);
+        auto const& tensor_names = solver::hybrid::computed_of(model, key).grids;
+        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+        {
+            auto& patch       = *ld.data[i];
+            auto const& cells = ld.patches[i].box;
+            auto const field  = [&](std::string const& name) {
+                return detail::coupling_field<gw>(patch, name, cells);
+            };
+            auto const grids   = solver::hybrid::computed_grids(model, patch, key);
+            auto const scratch = [&](std::size_t k) {
+                return detail::coupling_scratch<gw>(patch, tensor_names[k].first, *grids[k], cells);
+            };
+            auto const xyz = [&](std::string const& prefix) {
+                return std::array{field(prefix + "x"), field(prefix + "y"), field(prefix + "z")};
+            };
+            simulator::coupling::HybridFields fields{
+                .mass = patch.ions.begin()->mass(),
+                .n    = field(pop + "_density"),
+                .flux = xyz(pop + "_flux_"),
+                .B    = xyz("EM_B_"),
+                .E    = xyz("EMAvg_E_"), // the substep's mean: Faraday's
+                .n_e  = field("ions_charge_density"),
+                .M    = std::array{scratch(0), scratch(1), scratch(2), scratch(3), scratch(4),
+                                   scratch(5)}};
+            std::vector<decltype(field(""))> outs;
+            for (auto const& name : outputs)
+                outs.push_back(field(name));
+            fn(fields, outs, cells);
+        }
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        coupling_tensor_(ln, t);
+        double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+        double const gamma = models_.mhd.gamma;
+        static std::vector<std::string> const names(models::hybrid::mhd_sync_names.begin(),
+                                                    models::hybrid::mhd_sync_names.end());
+        with_hybrid_fields_(ln, names, [&](auto const& fields, auto const& out, auto const& cells) {
+            simulator::coupling::sync_state(fields, out, cells, coupling_spec_, Te, gamma);
+        });
+        coarsen_(ln, amr::ElectricFieldCoarsener{}, simulator::coupling::sync_pairs());
+        MHDLevel{*this, ln - 1}.fill_state_ghosts(0, t);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        // after the level's last substep its new ghosts are its old ones (last_step)
+        double const alpha = levels_[ln].ghosts_swapped ? 0. : std::clamp(alpha_(ln, t), 0., 1.);
+        auto const deposit = [alpha](auto& patch, auto const& grids) {
+            auto& tensor = patch.ions.momentumTensor();
+            for (std::size_t c = 0; c < grids.size(); ++c)
+            {
+                tensor[c].setBuffer(grids[c]);
+                grids[c]->fill(0.);
+            }
+            core::deposit_momentum_tensor<opts.interp_order>(tensor, patch.ions, patch.layout,
+                                                             alpha);
+        };
+        solver::hybrid::compute_with(models_.hybrid, level_services_(ln), "/ions/momentum_tensor",
+                                     deposit);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::accumulate_reflux_(std::size_t const ln, double const t, double const coef)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        coupling_tensor_(ln, t);
+        double const Te        = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+        double const gamma     = models_.mhd.gamma;
+        auto const* const edge = coupling_spec_.area == simulator::coupling::Area::boundary
+                                     ? &*coupling_edge_
+                                     : nullptr;
+        for (std::size_t d = 0; d < dimension; ++d)
+        {
+            auto const names = models::hybrid::mhd_reflux_names(d);
+            with_hybrid_fields_(ln, {names.begin(), names.end()},
+                                [&](auto const& fields, auto const& sums, auto const& cells) {
+                                    simulator::coupling::accumulate_reflux(fields, sums, d, cells,
+                                                                           coupling_spec_, Te,
+                                                                           gamma, coef, edge);
+                                });
+        }
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::reflux_to_mhd_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        static auto const electric = amr::vector_pairs("butcherE", "EM_fluxSum_E");
+        auto const fluxes          = simulator::coupling::reflux_pairs(dimension, coupling_spec_);
+        if (coupling_spec_.area == simulator::coupling::Area::boundary)
+        {
+            // off the border the MHD step's own fluxes and E, the coarsening's round trip
+            //  giving them back: only the border's are the hybrid's
+            simulator::coupling::ExceptOnEdge<amr::FieldRefiner, dimension> const keep_edge{
+                {}, &*coupling_edge_};
+            refine_(ln, keep_edge, damn::amr::LevelRegion::Interior, fluxes);
+            refine_(ln, keep_edge, damn::amr::LevelRegion::Interior, electric);
+        }
+        coarsen_(ln, amr::MHDFluxCoarsener{}, fluxes);
+        coarsen_(ln, amr::ElectricFieldCoarsener{}, electric);
+        solver::mhd::redo_step(models_.mhd, MHDLevel{*this, ln - 1}, t);
     }
 }
 
