@@ -7,6 +7,7 @@
 #include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
+#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -17,11 +18,14 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/math/random.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/scratch.hpp"
 #include "damn/core/memory/span.hpp"
 #include "mkn/kul/random.hpp"
 #include "mkn/kul/span.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include <array>
 #include <cassert>
@@ -34,6 +38,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -83,6 +88,9 @@ MKN_KUL_FN_SIG_ALL_RET inline double uniform_draw(std::uint64_t const key, std::
            * 0x1.0p-53;
 }
 
+// a delta's uniform in [0, 1) scaled to [0, 1 - epsilon)
+double constexpr maxwellian_delta_scale = 1. - std::numeric_limits<double>::epsilon();
+
 template<std::size_t dim>
 struct MaxwellianDraw
 {
@@ -93,8 +101,8 @@ struct MaxwellianDraw
 // particle p of cell: its velocity from the Maxwellian (Box-Muller normals), its delta uniform
 //  in [0, 1 - epsilon)
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET MaxwellianDraw<dim> maxwellian_particle(MaxwellianCell<dim> const& cell,
-                                                           std::uint32_t const p)
+MKN_KUL_FN_SIG_ALL_RET MaxwellianDraw<dim> maxwellian_particle(MaxwellianCell<dim> const& cell,
+                                                               std::uint32_t const p)
 {
     auto const first = std::uint64_t{p} * maxwellian_draws<dim>;
     auto const u     = [&](std::uint32_t const i) { return uniform_draw(cell.key, first + i); };
@@ -110,7 +118,7 @@ MKN_KUL_FN_SIG_RET MaxwellianDraw<dim> maxwellian_particle(MaxwellianCell<dim> c
     if (m.in_basis)
         d.v = basisTransform(m.basis, d.v);
     for (std::uint32_t i = 0; i < dim; ++i)
-        d.delta[i] = u(4 + i) * (1. - std::numeric_limits<double>::epsilon());
+        d.delta[i] = u(4 + i) * maxwellian_delta_scale;
     return d;
 }
 
@@ -123,6 +131,58 @@ void load_maxwellian_cell(auto& out, MaxwellianCell<dim> const& cell)
         auto const [delta, v] = maxwellian_particle(cell, p);
         out.emplace_back(weight, cell.iCell, delta, v);
     }
+}
+
+// GPU_UNIFIED SoAChunked arrays' particles are drawn on the device (load_maxwellian_cells)
+template<typename Particles_t>
+bool constexpr maxwellian_on_device
+    = Particles_t::layout_mode == LayoutMode::SoAChunked
+      and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+
+// cells' particles (every cell its own) into particles: on the device for GPU_UNIFIED SoAChunked
+//  (the cells copied over, each cell's particles drawn straight into its chunk's room), else a
+//  cell at a time (room reserved first: load_maxwellian_cell appends)
+template<typename Particles_t, std::size_t dim>
+void load_maxwellian_cells(Particles_t& particles, std::span<MaxwellianCell<dim> const> const cells)
+{
+    if constexpr (maxwellian_on_device<Particles_t>)
+    {
+        auto constexpr static alloc_mode = Particles_t::alloc_mode;
+        auto const m                     = cells.size();
+        damn::core::Scratch<MaxwellianCell<dim>, alloc_mode> on_device{m};
+        damn::core::mem::copy<alloc_mode>(on_device.data(), cells.data(), m);
+        damn::core::Scratch<chunk_offset_t> keys{m};
+        damn::core::Scratch<chunk_offset_t, alloc_mode> keys_on_device{m};
+        std::size_t total = 0;
+        auto const shell  = particles.shell();
+        for (std::size_t j = 0; j < m; ++j)
+        {
+            keys.data()[j] = static_cast<chunk_offset_t>(
+                Chunks<dim>::flat(shell, damn::core::Point<int, dim>{cells[j].iCell}));
+            total += cells[j].nppc;
+        }
+        damn::core::mem::copy<alloc_mode>(keys_on_device.data(), keys.data(), m);
+        auto const* const cs = on_device.data();
+        auto const* const ks = keys_on_device.data();
+        chunked::append_cells_on_device(
+            particles,
+            chunked::AppendCells{m, total, [=] DAMN_ALL(std::size_t const j) { return ks[j]; },
+                                 [=] DAMN_ALL(std::size_t const j) { return cs[j].nppc; },
+                                 [=] DAMN_ALL(auto const& to, std::size_t const slot,
+                                              std::size_t const j, std::size_t const p) {
+                                     auto const& cell = cs[j];
+                                     auto const d
+                                         = maxwellian_particle(cell, static_cast<std::uint32_t>(p));
+                                     to.weight[slot] = cell.maxwellian.n / cell.nppc;
+                                     for (std::size_t i = 0; i < dim; ++i)
+                                         to.delta[i][slot] = d.delta[i];
+                                     for (std::size_t i = 0; i < 3; ++i)
+                                         to.v[i][slot] = d.v[i];
+                                 }});
+    }
+    else
+        for (auto const& cell : cells)
+            load_maxwellian_cell(particles, cell);
 }
 
 class MaxwellianInitFunctions
@@ -279,16 +339,21 @@ private:
         return cell;
     }
 
-    // room for the populated cells' particles, and for arrivals
+    // room_, and on the host each SoAChunked cell's particles reserved in its chunk
     void reserve_(auto& out, PatchLoad const& load) const;
 
-    // the populated cells' particles into out
-    void fill_(auto& out, PatchLoad const& load) const
+    // the populated cells' particles to draw
+    std::vector<MaxwellianCell<dimension>> cells_(PatchLoad const& load) const
     {
+        std::vector<MaxwellianCell<dimension>> cells;
         for (std::size_t c = 0; c < load.cells.size(); ++c)
             if (populated_(load, c))
-                load_maxwellian_cell(out, cell_(load, c));
+                cells.emplace_back(cell_(load, c));
+        return cells;
     }
+
+    // capacity for the populated cells' particles, and for arrivals
+    void room_(auto& out, PatchLoad const& load) const;
 
     // chunked tiles: each tile's own cells' particles reserved in its array once, then written in
     //  place (an append per particle would reserve a cell per particle, each a pass over the tile)
@@ -331,8 +396,8 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
 
 
 template<typename Particles_t, typename Layout>
-void MaxwellianParticleInitializer<Particles_t, Layout>::reserve_(auto& out,
-                                                                  PatchLoad const& load) const
+void MaxwellianParticleInitializer<Particles_t, Layout>::room_(auto& out,
+                                                               PatchLoad const& load) const
 {
     auto const& layout = load.layout;
     if constexpr (is_tiled(Particles_t::layout_mode)
@@ -349,7 +414,14 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::reserve_(auto& out,
             out.reserve(expected_size
                         + arrival_room(layout.cells, nbrParticlePerCell_, over_alloc_factor_));
     }
+}
 
+
+template<typename Particles_t, typename Layout>
+void MaxwellianParticleInitializer<Particles_t, Layout>::reserve_(auto& out,
+                                                                  PatchLoad const& load) const
+{
+    room_(out, load);
     if constexpr (std::decay_t<decltype(out)>::layout_mode == LayoutMode::SoAChunked)
     { // each cell's particles reserved first, then written in place
         for (std::size_t c = 0; c < load.cells.size(); ++c)
@@ -402,20 +474,14 @@ void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles
         reserve_(particles, load);
         fill_tiles_(particles, load);
     }
-    else if constexpr (Particles_t::layout_mode == LayoutMode::SoAChunked
-                       and Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-    { // filled on the host in a CPU array, then one bulk copy per column (append_columns),
-      //  instead of a host write into managed memory per particle
-        Particles<Particles_t::options.with_alloc(damn::AllocatorMode::CPU)> staging{
-            particles.box()};
-        reserve_(staging, load);
-        fill_(staging, load);
-        particles.append_columns(staging);
-    }
     else
     {
-        reserve_(particles, load);
-        fill_(particles, load);
+        auto const cells = cells_(load);
+        if constexpr (maxwellian_on_device<Particles_t>)
+            room_(particles, load); // the chunks' room laid out on the device
+        else
+            reserve_(particles, load);
+        load_maxwellian_cells(particles, std::span<MaxwellianCell<dimension> const>{cells});
     }
     particles.template on_appended<ParticleType::Domain>();
 }
