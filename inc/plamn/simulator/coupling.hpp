@@ -228,8 +228,93 @@ MKN_KUL_FN_SIG_RET double cell_mean(At<R, B> const& f, auto const& p)
         f, p, mkn::kul::ConstArray<core::QtyCentering, B::dimension>(core::QtyCentering::dual));
 }
 
+// a level's border (its cells' boxes, in its index space; its domain and which directions
+//  are periodic): a point of a field is on it if the cells touching it (along its primal
+//  directions, the two either side) are some in the level, some not
+template<std::size_t dim>
+struct LevelEdge
+{
+    using Box_t = damn::core::Box<int, dim>;
+    std::vector<Box_t> cells;
+    Box_t domain;
+    std::array<bool, dim> periodic{};
+
+    MKN_KUL_FN_SIG_RET bool inside(auto cell) const
+    {
+        for (std::size_t d = 0; d < dim; ++d)
+            if (periodic[d])
+            {
+                int const n = domain.upper[d] - domain.lower[d] + 1;
+                cell[d]     = domain.lower[d] + ((cell[d] - domain.lower[d]) % n + n) % n;
+            }
+        return std::ranges::any_of(cells, [&](auto const& b) { return damn::core::isIn(cell, b); });
+    }
+
+    MKN_KUL_FN_SIG_RET bool on(auto const& p,
+                               std::array<core::QtyCentering, dim> const& centering) const
+    {
+        bool in = false, out = false;
+        for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
+        {
+            auto cell = p;
+            bool skip = false;
+            for (std::size_t d = 0; d < dim; ++d)
+                if (corner >> d & 1)
+                {
+                    if (centering[d] == core::QtyCentering::dual)
+                        skip = true; // one cell along a dual direction
+                    --cell[d];
+                }
+            if (skip)
+                continue;
+            (inside(cell) ? in : out) = true;
+        }
+        return in and out;
+    }
+
+    // box's points on the border, as unit boxes
+    MKN_KUL_FN_SIG_RET std::vector<Box_t>
+    points_on(Box_t const& box, std::array<core::QtyCentering, dim> const& centering) const
+    {
+        std::vector<Box_t> out;
+        damn::core::for_each_point(box, [&](auto const& p) {
+            if (on(p, centering))
+                out.push_back(Box_t{p, p});
+        });
+        return out;
+    }
+};
+
+// a refine operator op over its box but the level's border points (edge's): they are kept
+template<typename Op, std::size_t dim>
+struct ExceptOnEdge
+{
+    using Box_t = damn::core::Box<int, dim>;
+    Op op;
+    LevelEdge<dim> const* edge;
+    int stencil = Op{}.stencil;
+
+    template<typename R, typename Coarse>
+        requires std::invocable<Op const&, R&, Box_t const&, Box_t const&, Coarse const&>
+    void operator()(R& dst, Box_t const& cells, Box_t const& box, Coarse const& coarse) const
+    {
+        std::vector<Box_t> parts{box};
+        for (auto const& p : edge->points_on(box, core::centering<dim>(*dst.field)))
+        {
+            std::vector<Box_t> rest;
+            for (auto const& part : parts)
+                for (auto const& r : part.remove(p))
+                    rest.push_back(r);
+            parts = std::move(rest);
+        }
+        for (auto const& part : parts)
+            op(dst, cells, part, coarse);
+    }
+};
+
 // what a feedback reads of a hybrid patch: its one population's density and flux (and mass), B,
-//  E, the ions' charge density, the momentum tensor (computed: xx xy xz yy yz zz)
+//  E (the substep's average), the ions' charge density, the momentum tensor (computed: xx xy xz yy
+//  yz zz)
 template<typename F, typename T>
 struct HybridFields
 {
@@ -284,7 +369,8 @@ inline std::vector<damn::amr::LevelPair> const& sync_pairs()
     return pairs;
 }
 
-// a hybrid patch's fluxes along direction d on its faces there (all of the patch's: Area::level)
+// a hybrid patch's fluxes along direction d on its faces there (edge: only those on the level's
+//  border, Area::boundary; none: all, Area::level)
 //  += coef times into sums (rho, rho V x y z, Etot), from its fields and the isothermal electrons'
 //  Pe = Te n_e (Ve = V), as MHD's fluxes. The ions' pressure by spec.pressure (tensor: the full
 //  one in the momentum and enthalpy fluxes), Pe in the momentum flux by spec.momentum, no ion heat
@@ -292,13 +378,15 @@ inline std::vector<damn::amr::LevelPair> const& sync_pairs()
 template<typename F, typename T>
 void accumulate_reflux(HybridFields<F, T> const& f, auto const& sums, std::size_t const d,
                        auto const& cells, Spec const& spec, double const Te, double const gamma,
-                       double const coef)
+                       double const coef, LevelEdge<F::dimension> const* const edge)
 {
     std::array<std::array<std::size_t, 3>, 3> constexpr ij{{{0, 1, 2}, {1, 3, 4}, {2, 4, 5}}};
     bool const tensor           = spec.pressure == Pressure::tensor;
     double const pe_in_momentum = spec.momentum == Momentum::with_pe ? 1. : 0.;
     auto const faces            = sums[0].centering();
     damn::core::for_each_point(core::qty_box(cells, faces), [&](auto const& p) {
+        if (edge and !edge->on(p, faces))
+            return; // Area::boundary: the level's border only
         auto const at  = [&](auto const& g) { return mean_at(g, p, faces); };
         double const r = f.mass * at(f.n);
         std::array<double, 3> v{}, b{}, e{};

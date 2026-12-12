@@ -20,7 +20,9 @@
 namespace plamn::simulator::coupling
 {
 enum class Feedback : std::uint8_t { none, sync, reflux, sync_and_reflux };
-enum class Area : std::uint8_t { boundary, band, level }; // where the feedback acts
+// where the reflux acts (the sync always covers every cell under the hybrid level): the level's
+//  border faces / edges, a band of band_cells coarse cells along it, the whole level
+enum class Area : std::uint8_t { boundary, band, level };
 enum class Reflux : std::uint8_t { redo_step, band_correction };
 // the ions' pressure as MHD gets it, P = Pi + Pe: trace, Pi = tr(M - rho V V) / 3; tensor, the
 //  full tensor where it enters a flux (a sync's scalar: the trace's); three_halves, the thermal
@@ -136,13 +138,13 @@ inline Spec spec_from(initializer::Dict const& sim)
                          std::array{std::pair{"end_of_substep", Timing::end_of_substep},
                                     std::pair{"substep_average", Timing::substep_average}},
                          spec.timing);
+    if (spec.area == Area::band) // nothing reads band_cells yet
+        throw std::runtime_error("plamn: AMR/coupling/area band: not yet (#238)");
     if (refluxes(spec))
     {
         auto const no = [](std::string const& what) {
             throw std::runtime_error("plamn: AMR/coupling reflux: no " + what + " yet (#238)");
         };
-        if (spec.area != Area::level)
-            no("area but level");
         if (spec.reflux != Reflux::redo_step)
             no("band_correction");
         if (spec.mass != MassFlux::moments)

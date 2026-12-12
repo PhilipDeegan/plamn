@@ -45,16 +45,24 @@ copy, and what the hybrid does never reaches them (#238). What it will feed back
 `coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
 sync_and_reflux), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
 `pressure`, `mass`, `momentum`, `energy`, `timing`. Any feedback needs a periodic domain for
-now (its boundary meets no physical one). A reflux needs `area=level`,
-`reflux=redo_step`, `mass=moments`, `timing=end_of_substep` for now (the others refused).
+now (its boundary meets no physical one). `area` is the reflux's (the sync covers every cell
+under the hybrid level); `band` is refused until built. A reflux needs `reflux=redo_step`,
+`mass=moments`, `timing=end_of_substep` for now (the others refused).
+
+`area=boundary` (the default): the hybrid's flux sums only on the faces of its level's border
+(`coupling::LevelEdge`: the cells touching a point along its primal directions partly in the
+level, partly not; built each coarser step), and at the reflux MHD's own step fluxes and E are
+first refined into the sums everywhere else (`ExceptOnEdge`), so the coarsening gives them back
+there: only the border's are the hybrid's. `area=level`: every face and edge under the level.
 
 The reflux (`feedback=reflux`): each substep of the hybrid level over MHD adds its fluxes on its
 faces, weighted by the substep's share of the coarser step, into its `hybrid_reflux` set (only
 when refluxing): rho V; rho V V + the ions' pressure (`trace`: Pi on the diagonal, `tensor`: the
 thermal tensor) + Pe (`momentum=with_pe`) + B^2 / 2 - B B; (rho V^2 / 2 + the ions' thermal
 energy) V + the ions' pressure's work + gamma / (gamma - 1) Pe V + E x B, without the ions' heat
-flux (`energy=none`: MHD keeps its own). The momentum tensor's level ghosts are interpolated
-between their coarser step's start and end (after the level's last substep: its end's). At the
+flux (`energy=none`: MHD keeps its own), E the substep's average (`EMAvg_E`, Faraday's). The
+momentum tensor's level ghosts are interpolated between their coarser step's start and end
+(after the level's last substep, `ghosts_swapped`: its end's). At the
 MHD step's end these sums and the hybrid's E sum replace the MHD level's step fluxes and E under
 the hybrid level, and the MHD step is redone from its old state (`solver::mhd::redo_step`, the
 MHD-MHD reflux's); with `sync_and_reflux` the sync follows. Either way the MHD level then adds

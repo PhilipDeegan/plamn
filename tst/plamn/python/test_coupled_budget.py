@@ -77,7 +77,8 @@ class CoupledBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(totals[1][4] / fine, 2.125, delta=0.1)
 
     def test_spec_refusals(self):
-        for coupling in ({"feedback": "reflux"}, {"area": "everywhere"}, {"band_cells": 0},
+        for coupling in ({"area": "band"}, {"area": "everywhere"}, {"band_cells": 0},
+                         {"feedback": "reflux", "reflux": "band_correction"},
                          {"feedback": "reflux", "area": "level", "timing": "substep_average"}):
             with self.subTest(coupling=coupling):
                 sim = simulator(coupling)
@@ -93,7 +94,7 @@ class CoupledBudgetTest(unittest.TestCase):
         sim.reset()
 
     def test_spec_accepted(self):
-        sim = simulator({"feedback": "none", "area": "band", "band_cells": 2,
+        sim = simulator({"feedback": "none", "area": "level", "band_cells": 2,
                          "momentum": "without_pe", "timing": "end_of_substep"})
         sim.setup().initialize()
         sim.reset()
@@ -145,8 +146,14 @@ class CoupledBudgetTest(unittest.TestCase):
 
 
     def test_reflux(self):
-        """the MHD step redone from its old state with the hybrid's flux sums under it"""
-        sim = simulator({"feedback": "reflux", "area": "level"}).setup().initialize()
+        for area in ("level", "boundary"):
+            with self.subTest(area=area):
+                self.reflux(area)
+
+    def reflux(self, area):
+        """the MHD step redone from its old state with the hybrid's flux sums under it (area
+        boundary: on the level's border faces only, its own elsewhere)"""
+        sim = simulator({"feedback": "reflux", "area": area}).setup().initialize()
         try:
             sim.advance()
             cpp = sim.cpp_sim
@@ -167,11 +174,15 @@ class CoupledBudgetTest(unittest.TestCase):
         left = np.array([by_face[c] for c in cells])
         np.testing.assert_allclose(rho, rho_old - 0.001 / DX * (right - left), rtol=1e-13,
                                    atol=1e-15)
-        # the faces under the hybrid level (its border's too) hold its sums, fine face 2 i
+        # the faces under the hybrid level (its border's too) hold its sums, fine face 2 i (area
+        #  boundary: the interior's are MHD's own, refined into the sums first)
         by_fine = dict(zip(fine_faces, sums))
         for face in range(LOWER, UPPER + 2):
             self.assertAlmostEqual(by_face[face], by_fine[2 * face], delta=1e-14)
-        self.assertGreater(np.abs(sums).max(), 0.1)  # V = 0.5: rho V ~ 0.5
+        # the border's: the hybrid's, rho V = 0.5 to one node's noise at 50 ppc (0.49, 0.5 at
+        #  2000 ppc)
+        for face in (LOWER, UPPER + 1):
+            self.assertAlmostEqual(by_fine[2 * face], 0.5, delta=0.3)
 
 if __name__ == "__main__":
     unittest.main()

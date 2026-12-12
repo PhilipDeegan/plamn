@@ -297,6 +297,8 @@ private:
         //  cells (B's touch up region)
         std::vector<std::vector<Box_t>> level_ghost_cells;
         double coarse_t = 0, coarse_dt = 0; // the coarser level's step this level subcycles in
+        // its last substep done (last_step): its new level ghosts swapped into the old ones
+        bool ghosts_swapped = false;
         double old_t
             = 0; // the start of its step (prepare_step): an MHD reflux redoes it from there
         // bumped whenever the level's geometry is (re)built: what is kept per decomposition
@@ -414,6 +416,8 @@ private:
     // the models and the levels each owns (their levels' patch data)
     solver::Models<opts> models_;
     simulator::coupling::Spec coupling_spec_; // the MHD -> hybrid boundary's feedback
+    // the hybrid level over MHD's border, its feedback's Area::boundary (each coarser step's)
+    std::optional<simulator::coupling::LevelEdge<dimension>> coupling_edge_;
     // level ln's patch data (made if new)
     MKN_KUL_FN_SIG_RET auto& data_(std::size_t const ln)
     {

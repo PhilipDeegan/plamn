@@ -527,7 +527,7 @@ void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
         {
             inputs.push_back(pop + "_flux_" + c);
             inputs.push_back(std::string{"EM_B_"} + c);
-            inputs.push_back(std::string{"EM_E_"} + c);
+            inputs.push_back(std::string{"EMAvg_E_"} + c);
         }
         Leases leases;
         leases.add(ld, inputs, amr::Lease::read);
@@ -547,15 +547,15 @@ void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
             auto const xyz = [&](std::string const& prefix) {
                 return std::array{field(prefix + "x"), field(prefix + "y"), field(prefix + "z")};
             };
-            simulator::coupling::HybridFields fields{.mass = patch.ions.begin()->mass(),
-                                                     .n    = field(pop + "_density"),
-                                                     .flux = xyz(pop + "_flux_"),
-                                                     .B    = xyz("EM_B_"),
-                                                     .E    = xyz("EM_E_"),
-                                                     .n_e  = field("ions_charge_density"),
-                                                     .M    = std::array{scratch(0), scratch(1),
-                                                                        scratch(2), scratch(3),
-                                                                        scratch(4), scratch(5)}};
+            simulator::coupling::HybridFields fields{
+                .mass = patch.ions.begin()->mass(),
+                .n    = field(pop + "_density"),
+                .flux = xyz(pop + "_flux_"),
+                .B    = xyz("EM_B_"),
+                .E    = xyz("EMAvg_E_"), // the substep's mean: Faraday's
+                .n_e  = field("ions_charge_density"),
+                .M    = std::array{scratch(0), scratch(1), scratch(2), scratch(3), scratch(4),
+                                   scratch(5)}};
             std::vector<decltype(field(""))> outs;
             for (auto const& name : outputs)
                 outs.push_back(field(name));
@@ -587,20 +587,17 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
 {
     if constexpr (Models_t::hybrid_on)
     {
-        double const alpha = std::clamp(alpha_(ln, t), 0., 1.);
+        // after the level's last substep its new ghosts are its old ones (last_step)
+        double const alpha = levels_[ln].ghosts_swapped ? 0. : std::clamp(alpha_(ln, t), 0., 1.);
         auto const deposit = [alpha](auto& patch, auto const& grids) {
-            // after the level's last substep its new ghosts are swapped into old (last_step)
-            bool const swapped = std::ranges::all_of(patch.ions, [](auto const& pop) {
-                return pop.levelGhostParticlesNew().size() == 0;
-            });
-            auto& tensor       = patch.ions.momentumTensor();
+            auto& tensor = patch.ions.momentumTensor();
             for (std::size_t c = 0; c < grids.size(); ++c)
             {
                 tensor[c].setBuffer(grids[c]);
                 grids[c]->fill(0.);
             }
             core::deposit_momentum_tensor<opts.interp_order>(tensor, patch.ions, patch.layout,
-                                                             swapped ? 0. : alpha);
+                                                             alpha);
         };
         solver::hybrid::compute_with(models_.hybrid, level_services_(ln), "/ions/momentum_tensor",
                                      deposit);
@@ -613,15 +610,19 @@ void Simulator<opts>::accumulate_reflux_(std::size_t const ln, double const t, d
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
     {
         coupling_tensor_(ln, t);
-        double const Te    = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
-        double const gamma = models_.mhd.gamma;
+        double const Te        = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+        double const gamma     = models_.mhd.gamma;
+        auto const* const edge = coupling_spec_.area == simulator::coupling::Area::boundary
+                                     ? &*coupling_edge_
+                                     : nullptr;
         for (std::size_t d = 0; d < dimension; ++d)
         {
             auto const names = models::hybrid::mhd_reflux_names(d);
             with_hybrid_fields_(ln, {names.begin(), names.end()},
                                 [&](auto const& fields, auto const& sums, auto const& cells) {
-                                    simulator::coupling::accumulate_reflux(
-                                        fields, sums, d, cells, coupling_spec_, Te, gamma, coef);
+                                    simulator::coupling::accumulate_reflux(fields, sums, d, cells,
+                                                                           coupling_spec_, Te,
+                                                                           gamma, coef, edge);
                                 });
         }
     }
@@ -633,8 +634,17 @@ void Simulator<opts>::reflux_to_mhd_(std::size_t const ln, double const t)
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
     {
         static auto const electric = amr::vector_pairs("butcherE", "EM_fluxSum_E");
-        coarsen_(ln, amr::MHDFluxCoarsener{},
-                 simulator::coupling::reflux_pairs(dimension, coupling_spec_));
+        auto const fluxes          = simulator::coupling::reflux_pairs(dimension, coupling_spec_);
+        if (coupling_spec_.area == simulator::coupling::Area::boundary)
+        {
+            // off the border the MHD step's own fluxes and E, the coarsening's round trip
+            //  giving them back: only the border's are the hybrid's
+            simulator::coupling::ExceptOnEdge<amr::FieldRefiner, dimension> const keep_edge{
+                {}, &*coupling_edge_};
+            refine_(ln, keep_edge, damn::amr::LevelRegion::Interior, fluxes);
+            refine_(ln, keep_edge, damn::amr::LevelRegion::Interior, electric);
+        }
+        coarsen_(ln, amr::MHDFluxCoarsener{}, fluxes);
         coarsen_(ln, amr::ElectricFieldCoarsener{}, electric);
         solver::mhd::redo_step(models_.mhd, MHDLevel{*this, ln - 1}, t);
     }

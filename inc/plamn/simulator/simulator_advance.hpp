@@ -343,6 +343,7 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
     auto& l          = levels_[ln];
     l.coarse_t       = coarse_t;
     l.coarse_dt      = coarse_dt;
+    l.ghosts_swapped = false;
     step_model_(
         ln,
         [&](auto& model) {
@@ -359,6 +360,16 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
                         for (auto& g : faces)
                             g.fill(0.);
             });
+            if (simulator::coupling::refluxes(coupling_spec_)
+                and coupling_spec_.area == simulator::coupling::Area::boundary)
+            {
+                coupling_edge_.emplace();
+                coupling_edge_->cells.clear();
+                for (auto const& patch : hierarchy_.levels[ln].patches)
+                    coupling_edge_->cells.push_back(patch.box);
+                coupling_edge_->domain   = damn::amr::level_domain(hierarchy_, ln);
+                coupling_edge_->periodic = hierarchy_.periodic;
+            }
             mhd_prims_over_(ln, /*interior=*/false);
             spawn_level_ghosts_(ln, /*new_ghosts=*/true,
                                 simulator::coupling::Salt::ghosts_new(coarse_t + coarse_dt));
@@ -373,6 +384,7 @@ void Simulator<opts>::last_step_(int const ln)
     step_model_(
         l, [&](auto& model) { solver::hybrid::last_step(model, level_services_(l)); },
         [](auto&, auto) {}); // MHD: nothing
+    levels_[l].ghosts_swapped = true;
 }
 
 template<auto opts>
