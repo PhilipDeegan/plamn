@@ -102,9 +102,9 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
 {
     auto constexpr dim    = Particles::dimension;
     auto constexpr layout = detail::columns_layout<dim>();
-    auto& p               = const_cast<std::remove_const_t<Particles>&>(*r.particles);
-    auto& di              = p.device_items_;
-    auto& tiles           = p();
+    auto const& p         = *r.particles;
+    auto& di              = p.device_items_; // mutable: a cache
+    auto const& tiles     = p();
     std::size_t const nt  = tiles.size();
     auto const cells      = p.ghost_box();
     if (di.runs.size() != cells.size() + 1)
@@ -114,14 +114,16 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
     di.bases.resize(layout.n * nt, /*copy=*/false);
     for (std::size_t t = 0; t < nt; ++t) // addresses only
     {
-        auto& arr       = tiles[t]();
+        auto const& arr = tiles[t]();
         bool const some = arr.size() > 0;
         if (some and !arr.sorted()) // its chunks give a cell's particles only once sorted
             throw std::runtime_error("plamn::amr::device_items: tile particles not sorted");
         di.starts[t] = some ? arr.starts_data() : nullptr;
         di.counts[t] = some ? arr.sizes_data() : nullptr;
         std::array<std::byte const*, damn::amr::max_item_columns> columns{};
-        detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(arr), columns);
+        detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(
+                                    const_cast<std::remove_cvref_t<decltype(arr)>&>(arr)),
+                                columns); // addresses only
         for (std::size_t k = 0; k < layout.n; ++k)
             di.bases[k * nt + t] = columns[k];
     }

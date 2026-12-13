@@ -447,10 +447,10 @@ public:
     }
 
     // chunked tiles in unified memory: damn's device items over the set (TileSetDeviceItems).
-    //  Not copied: a copy builds its own
-    typename tile_set_device_items<std::remove_cvref_t<decltype(std::declval<Tile_t&>()())>,
-                                   chunked and alloc_mode == damn::AllocatorMode::GPU_UNIFIED>::type
-        device_items_;
+    //  Not copied: a copy builds its own. Mutable: a cache, filled when a const set is a source
+    mutable typename tile_set_device_items<
+        std::remove_cvref_t<decltype(std::declval<Tile_t&>()())>,
+        chunked and alloc_mode == damn::AllocatorMode::GPU_UNIFIED>::type device_items_;
 
 protected:
     using Base::add_into_;

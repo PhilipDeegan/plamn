@@ -87,9 +87,9 @@ namespace detail
     }
 } // namespace detail
 
-// the runs of a tile set's ghost box cells: on the host, once
+// the runs of a tile set's ghost box cells (its cache, device_items_): on the host, once
 template<typename TileSet_t>
-void build_tile_runs(TileSet_t& set);
+void build_tile_runs(TileSet_t const& set);
 
 // a set's staged arrivals (device_items_appended) into the staging of the tiles owning their
 //  cells, each tile's then placed in its chunks: a thread per arrival
@@ -99,7 +99,7 @@ void place_incoming_in_tiles(TileSet_t& set);
 
 
 template<typename TileSet_t>
-void build_tile_runs(TileSet_t& set)
+void build_tile_runs(TileSet_t const& set)
 {
     static constexpr auto dim = TileSet_t::dim;
     auto& di                  = set.device_items_;
