@@ -84,6 +84,15 @@ def cpp_lib(sim):
 DRAWS = ("stream", "counter")
 
 
+def _population_options(name, density_background=0.0, draws="stream"):
+    """plamn's population options, checked before the population is registered"""
+    if not density_background >= 0.0:
+        raise ValueError(f"population {name}: density_background must be >= 0")
+    if draws not in DRAWS:
+        raise ValueError(f"population {name}: draws must be one of {DRAWS}, not {draws!r}")
+    return {"density_background": float(density_background), "draws": draws}
+
+
 def _patch_population_options():
     """a population's density_background (default 0): the constant part of its density, added
     to its density function (which then holds what varies, and must not take the density below
@@ -100,13 +109,9 @@ def _patch_population_options():
     add_population = MaxwellianFluidModel.add_population
 
     def add_population_with_options(self, name, density_background=0.0, draws="stream", **kwargs):
+        options = _population_options(name, density_background, draws)
         add_population(self, name, **kwargs)
-        if not density_background >= 0.0:
-            raise ValueError(f"population {name}: density_background must be >= 0")
-        if draws not in DRAWS:
-            raise ValueError(f"population {name}: draws must be one of {DRAWS}, not {draws!r}")
-        self.model_dict[name]["density_background"] = float(density_background)
-        self.model_dict[name]["draws"] = draws
+        self.model_dict[name].update(options)
 
     MaxwellianFluidModel.add_population = add_population_with_options
 
@@ -402,7 +407,7 @@ def _patch_coupled_input():
     """MHD levels under hybrid ones (AMR/max_mhd_level, model_options MHD and hybrid): plamn's
     own input, no pyphare has coupling. One MHDModel holds the profiles and the ion species the
     hybrid levels carry, MHDModel(..., protons={charge, mass, nbr_part_per_cell, init,
-    density_cut_off}), with an ElectronModel. Each species' Maxwellian comes from the MHD
+    density_cut_off, draws}), with an ElectronModel. Each species' Maxwellian comes from the MHD
     state (one species for now): n = rho / m, V, vth = sqrt(max(P - Pe, 0) / (n m)) with the
     isothermal electrons' Pe = Te q n"""
     import numpy as np
@@ -420,6 +425,7 @@ def _patch_coupled_input():
         md = self.model_dict
         for name, d in species.items():
             mass, charge = float(d.get("mass", 1.0)), float(d.get("charge", 1.0))
+            draws = _population_options(name, draws=d.get("draws", "stream"))["draws"]
             if name in md:
                 raise ValueError(f"population {name}: already registered")
 
@@ -445,6 +451,7 @@ def _patch_coupled_input():
                 "nbrParticlesPerCell": int(d.get("nbr_part_per_cell", 100)),
                 "init": dict(seed=d.get("init", {}).get("seed")),
                 "density_cut_off": float(d.get("density_cut_off", 1e-16)),
+                "draws": draws,
             }
 
     MHDModel.__init__ = init_with_species
