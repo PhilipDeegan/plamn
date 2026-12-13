@@ -16,7 +16,8 @@ after initialization and after every step, within atol; the level's domain parti
 sorted (layouts keep particles in their own order).
 
 plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSTS AoSCMTS
-AoSPCTS SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+AoSPCTS SoAChunked AoS4SoAChunked SoAChunkedWinTS; GPU: --layout SoAChunked SoAChunkedWinTS
+--allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -46,6 +47,7 @@ LAYOUTS = [
     ("AoS4SoAChunked", "CPU"),
     ("SoAChunkedWinTS", "CPU"),
     ("SoAChunked", "GPU_UNIFIED"),
+    ("SoAChunkedWinTS", "GPU_UNIFIED"),
 ]
 
 # a tile's components() are copies, not views: per cell tiles have no contiguous columns

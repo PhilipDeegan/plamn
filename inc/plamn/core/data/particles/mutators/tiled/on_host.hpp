@@ -331,6 +331,7 @@ TileSetVector<Inner_t>::TileSetVector(TileSetVector&& that) noexcept
     , add_into_v_{std::move(that.add_into_v_)}
     , left_v_{std::move(that.left_v_)}
 {
+    device_items_ = std::move(that.device_items_);
     on_appended();
 }
 
