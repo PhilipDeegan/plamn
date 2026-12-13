@@ -173,6 +173,24 @@ public:
     }
 
     void initialize() override;
+
+    // the initialization in phases, level by level (doc/simulator/initialization.md): a level
+    //  made, then its fields, its particles and its moments, each from the user's functions or
+    //  from the coarser level (refined from a hybrid one, from an MHD one's state); a level once
+    //  the one under it has its moments, finish_init after the last. initialize() runs them all
+    enum class InitFrom : std::uint8_t { functions, coarser };
+    void make_level(std::size_t ln, std::vector<Box_t> const& boxes);
+    void init_fields(std::size_t ln, InitFrom from);
+    void init_particles(std::size_t ln, InitFrom from);
+    void init_moments(std::size_t ln);
+    void finish_init();
+    // level ln's phases done (0 to 4: made, fields, particles, moments) while initializing
+    MKN_KUL_FN_SIG_RET std::uint8_t init_phase(std::size_t const ln) const
+    {
+        return ln < init_phases_.size() ? init_phases_[ln] : 0;
+    }
+    MKN_KUL_FN_SIG_RET bool initialized() const { return isInitialized_; }
+
     double advance() override;
     bool dump_restarts(double timestamp, double timestep) override;
     bool dump_diagnostics(double timestamp, double timestep) override;
@@ -336,9 +354,17 @@ private:
     void initialize_refined_mhd_(std::size_t ln, double t);
     // a refined level of whichever model owns it, from the level under it
     void initialize_refined_(std::size_t ln, double t);
-    // the hybrid level over an MHD one from it: B and E refined, the particles spawned from its
-    //  primitives (domain, level ghosts), the moments, J and E (simulator/coupling.hpp)
-    void initialize_hybrid_over_mhd_(std::size_t ln, double t);
+    // the phases' work at t (over an MHD level: B from its state, the particles spawned from its
+    //  primitives, E from Ohm's law: simulator/coupling.hpp)
+    void init_fields_(std::size_t ln, InitFrom from, double t);
+    void init_particles_(std::size_t ln, InitFrom from);
+    void init_moments_(std::size_t ln, double t);
+    void init_phase_(std::size_t ln, std::uint8_t phase); // the order checked (recorded after)
+    void finish_init_();
+    // per level of the initial hierarchy: the phases done (made, fields, particles, moments), and
+    //  where its fields came from (from the functions: E from Ohm's law)
+    std::vector<std::uint8_t> init_phases_;
+    std::vector<InitFrom> fields_from_;
     // the MHD level ln - 1's primitives now into hybrid level ln's scratch: its level ghosts, and
     //  its interior too if asked
     void mhd_prims_over_(std::size_t ln, bool interior);

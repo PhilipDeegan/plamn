@@ -1,0 +1,29 @@
+# Initialization in phases
+
+A hybrid level is initialized in four phases, in order (`inc/plamn/simulator/simulator_levels.hpp`,
+the hybrid model's pieces in `inc/plamn/solver/hybrid/initialize.hpp`):
+
+| Phase | `InitFrom::functions` | `InitFrom::coarser` |
+|---|---|---|
+| `make_level(ln, boxes)` | the level's patches over `boxes`, decomposed | the same |
+| `init_fields(ln, from)` | B (and E, to be replaced) from the input's functions, their ghosts; level 0 only | a hybrid coarser level: B and E refined, B made divergence free, their ghosts. An MHD one: B from its state (`doc/simulator/coupling.md`) |
+| `init_particles(ln, from)` | each population's domain particles from its initializer (the Maxwellian load) | a hybrid coarser level: split from its particles. An MHD one: spawned from its primitives |
+| `init_moments(ln)` | the moments from the particles, then the closure's state from the input, then E from Ohm's law | the same, E refined kept (J from B). Over an MHD level: no closure state, E from Ohm's law |
+
+On a refined level `init_particles` also makes the level ghost particles, from the coarser level
+whatever `from` is: split from a hybrid level's particles, or spawned from an MHD level's state.
+Its moments include them.
+
+A level is made once the level under it has its moments: refining, tagging and the level ghosts
+read that level. The phases throw out of order. `finish_init()` follows the last level: the totals
+under each finer level coarsened from it (`rebuild_moments_`), every level's old fields at the
+start, the steps and the first dt, the external field.
+
+`initialize()` runs the phases: level 0 from the functions, each finer level (`refinement_boxes`,
+or tagged from the level under it) from the coarser one, then `finish_init()`. A level a regrid
+makes later is refined from the coarser one the same way (its closure's state refined from the
+coarser level's, not the input's).
+
+With the `finest` and `aligned` partitions every level of the initial hierarchy is decomposed
+together before the first is made: their boxes must all be known then (refinement boxes, pretag,
+tag boxes).
