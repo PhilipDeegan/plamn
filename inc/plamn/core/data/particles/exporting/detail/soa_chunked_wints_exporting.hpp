@@ -6,7 +6,7 @@
 //  destination at once (into the tiles owning their cells, or one array's chunks): on the host,
 //  CPU only
 
-#include "plamn/core/data/particles/exporting/detail/soa_exporting.hpp"
+#include "plamn/core/data/particles/exporting/detail/soa_exporting.hpp" // IWYU pragma: keep (Tile_t)
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
