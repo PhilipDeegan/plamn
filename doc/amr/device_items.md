@@ -27,6 +27,15 @@ can be in several tile arrays (up to 2^dim): each is one run of the cell. The ti
   one's tile (`tile_of`, the clamp owner) and rank there on the device, grows those tiles'
   staging, scatters the arrivals into it on the device, then places each tile's in its chunks.
 
+## Refine
+
+The same hooks take a refine's local pieces to the device (damn's `DeviceItemBlock`):
+`ParticleSplitter` has an overload for unified memory SoAChunked arrays and tile sets
+(`inc/plamn/amr/device_split.hpp`). Per piece a thread per parent splits it twice: first
+counting its children in the fine cells to fill, then, after a scan and one
+`device_items_appended` for them all, writing them at its place. `items_appended` places them as
+it places a copy's. Pieces across ranks keep the host split.
+
 ## Requirements
 
 - Sources must be sorted (every non empty tile, for SoAChunkedWinTS): their chunks give a

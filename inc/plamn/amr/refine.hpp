@@ -7,10 +7,13 @@
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "plamn/amr/device_items.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/split/splitter.hpp"
 
+#include "damn/amr/inter_level.hpp" // damn::amr::DeviceItemBlock (GPU builds)
 #include "damn/core/def.hpp"
+#include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -233,7 +236,7 @@ void divergence_free_touch_up(std::array<Resource*, 3> const& B,
 
 // a coarse particle's position on the fine grid
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET core::ParticlePosition<dim> to_fine_grid(core::Particle<dim> const& p)
+MKN_KUL_FN_SIG_RET core::ParticlePosition<dim> to_fine_grid(core::Particle<dim> const& p) DAMN_ALL
 {
     core::ParticlePosition<dim> fine{p.iCell(), p.delta()};
     for (std::size_t d = 0; d < dim; ++d)
@@ -282,6 +285,17 @@ struct ParticleSplitter
         for_each_child_(box, coarse, shift, [&](auto const& child) { children.push_back(child); });
     }
 
+#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+    // unified memory chunked arrays and tile sets: a piece's parents packed on the device, split
+    //  there (device_split.hpp)
+    template<typename Particles, std::uint32_t gw>
+        requires(detail::splits_on_device<Particles>)
+    void operator()(ParticleResource<Particles, gw>& dst,
+                    damn::core::Box<int, Particles::dimension> const&,
+                    damn::core::Box<int, Particles::dimension> const& box,
+                    damn::amr::DeviceItemBlock<Particles::dimension> const& block) const;
+#endif
+
 private:
     // fn(child) for each child of the coarse particles (shifted) in box
     template<std::size_t dim, typename Particle>
@@ -309,5 +323,7 @@ private:
 };
 
 } // namespace plamn::amr
+
+#include "plamn/amr/device_split.hpp" // IWYU pragma: export
 
 #endif // PLAMN_AMR_REFINE_HPP
