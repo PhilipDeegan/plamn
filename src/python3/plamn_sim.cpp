@@ -57,6 +57,31 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
                     return damn::amr::size(self.level(level));
                 },
                 nb::arg("level") = 0);
+
+        // the initialization in phases (doc/simulator/initialization.md): setup() without
+        //  initialize(), then per level make_level, init_fields, init_particles, init_moments,
+        //  then finish_init
+        using InitFrom = Sim::InitFrom;
+        using Ints     = std::array<int, Sim::dimension>;
+        nb::enum_<InitFrom>(m, "InitFrom")
+            .value("functions", InitFrom::functions)
+            .value("coarser", InitFrom::coarser);
+        simulator
+            .def(
+                "make_level",
+                [](Sim& self, std::size_t const level,
+                   std::vector<std::pair<Ints, Ints>> const& in) {
+                    std::vector<typename Sim::Box_t> boxes;
+                    for (auto const& [lower, upper] : in)
+                        boxes.emplace_back(lower, upper);
+                    self.make_level(level, boxes);
+                },
+                nb::arg("level"), nb::arg("boxes"))
+            .def("init_fields", &Sim::init_fields, nb::arg("level"), nb::arg("source"))
+            .def("init_particles", &Sim::init_particles, nb::arg("level"), nb::arg("source"))
+            .def("init_moments", &Sim::init_moments, nb::arg("level"))
+            .def("finish_init", &Sim::finish_init)
+            .def("init_phase", &Sim::init_phase, nb::arg("level"));
         plamn::python3::declare_data_wrangler<Sim>(m);
         plamn::python3::declare_particles<
             typename plamn::solver::HybridModel<Sim::options>::Patch_t>(m);

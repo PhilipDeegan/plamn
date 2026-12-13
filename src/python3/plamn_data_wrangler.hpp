@@ -16,6 +16,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -224,6 +225,38 @@ public:
             }
         });
         return out;
+    }
+
+    // every local patch's layout, by patch id
+    auto getLayouts()
+    {
+        std::map<std::string, typename Patch_t::Layout_t> out;
+        for_each_patch_(
+            [&](auto const& patch, auto& data) { out.emplace(id_(patch), data.layout); });
+        return out;
+    }
+
+    // a population's domain particles on these patches (patch id: array, each made on that
+    //  patch's layout: getLayouts) copied in, between the level's init_particles and
+    //  init_moments: the moments are the copies'
+    void setParticles(std::string const& pop, nb::dict const& arrays)
+    {
+        if (sim_.initialized() or sim_.init_phase(lvl_) != 3)
+            throw std::runtime_error("plamn DataWrangler: particles set between level "
+                                     + std::to_string(lvl_)
+                                     + "'s init_particles and init_moments only");
+        std::size_t found = 0;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            auto const id = id_(patch);
+            if (!arrays.contains(id.c_str()))
+                return;
+            population_(data, pop).domainParticles()
+                = nb::cast<Particles_t const&>(arrays[id.c_str()]);
+            ++found;
+        });
+        if (found != arrays.size())
+            throw std::runtime_error("plamn DataWrangler: a patch id not of this rank's level "
+                                     + std::to_string(lvl_));
     }
 
 private:
@@ -576,7 +609,9 @@ void declare_data_wrangler(nb::module_& m)
         .def("getDensity", &Level::getDensity)
         .def("getMomentumTensor", &Level::getMomentumTensor, nb::arg("c"), nb::arg("pop") = "")
         .def("getParticles", // per patch, or per tile (tiled layouts): one of two overloads
-             [](Level& level, std::string const& pop) { return level.getParticles(pop); });
+             [](Level& level, std::string const& pop) { return level.getParticles(pop); })
+        .def("getLayouts", &Level::getLayouts)
+        .def("setParticles", &Level::setParticles, nb::arg("pop"), nb::arg("arrays"));
 
     nb::class_<DW>(m, "DataWrangler")
         .def(nb::init<Simulator&, nb::handle>(), nb::keep_alive<1, 2>())

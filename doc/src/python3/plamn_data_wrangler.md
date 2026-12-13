@@ -33,6 +33,13 @@ one.
 | `getMomentumTensor(c, pop = "")` | computed on the call, so collective: every rank calls it. `c` is one of `xx xy xz yy yz zz`; `pop` `""` means all ions |
 | `getParticles(pop)` | a population's domain particles |
 
+Two more, for the initialization in phases (`doc/src/python3/hier.md`):
+
+| Method | What |
+|---|---|
+| `getLayouts()` | `{patchID: PatchLayout}` of the local patches (a whole patch's: tiles included) |
+| `setParticles(pop, {patchID: array})` | those patches' domain particles of `pop` copied from the arrays (each made on that patch's layout: `doc/src/python3/particles.md`); only between the level's `init_particles` and `init_moments`, else it throws, as it does for a patch ID not of this rank's level |
+
 ### `PatchData`
 
 `patchID`, `origin`, `lower`, `upper` (AMR cells), `nGhosts` (field or particle ghost width),
