@@ -7,11 +7,11 @@
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/device_items.hpp"
+#include "plamn/amr/device_items.hpp" // IWYU pragma: keep (GPU builds: splits_on_device)
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/split/splitter.hpp"
 
-#include "damn/amr/inter_level.hpp" // damn::amr::DeviceItemBlock (GPU builds)
+#include "damn/amr/inter_level.hpp" // IWYU pragma: keep (GPU builds: DeviceItemBlock)
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -27,12 +27,6 @@
 #include <span>
 #include <stdexcept>
 #include <utility>
-
-namespace damn::amr
-{
-template<typename T, std::size_t dim>
-struct BoxValues;
-} // namespace damn::amr
 
 namespace plamn::amr
 {
