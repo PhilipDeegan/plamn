@@ -1,8 +1,40 @@
 # A simulation's levels made from python: `plamn.hier`
 
 `plamn/hier.py` runs the simulator's initialization phases (`doc/simulator/initialization.md`)
-from python, a level at a time, on a `Simulator` that is set up but not initialized. Hybrid
-levels only.
+from python, a level at a time. Hybrid levels only, at two levels of abstraction: level objects
+declared on the simulation, each initializing itself, or the phases by hand.
+
+## Levels declared on the simulation
+
+```python
+sim = ph.Simulation(...)  # no refinement_boxes
+ph.MaxwellianFluidModel(protons={...})
+sim.add_level(hier.HybridLevel())  # level 0: the domain, the input's Maxwellian
+sim.add_level(hier.HybridLevel([((10,), (29,))]))  # refined from level 0
+sim.add_level(hier.HybridLevel([((30,), (49,))], initialize="maxwell", protons={...}))
+ph.Simulator(sim).run()
+```
+
+`HybridLevel(boxes=None, initialize=None, **populations)`:
+
+| | What |
+|---|---|
+| `boxes` | `(lower, upper)` each, in the coarser level's cells, as `refinement_boxes`; none on level 0 (the domain) |
+| `initialize="maxwell"` | each population's Maxwellian load at this level's resolution (its draws keyed by the level), from its declaration here (`protons={...}`, as `MaxwellianFluidModel`'s) or else the input's. Level 0's default |
+| `initialize="refine"` | the particles split from the coarser level's. A finer level's default |
+| `initialize=fn(layout, population) -> array` | any particles (`plamn.particles`), patch by patch |
+
+The fields are level 0's from the input's functions, a finer level's refined from the coarser
+one. `Simulation.add_level(level)` takes them in order from level 0: it writes the level's boxes
+into `refinement_boxes` (so levels are added or `refinement_boxes` given, not both;
+`refinement="boxes"`) and raises `max_nbr_levels` to the count. The `Simulator`'s `initialize`
+then calls each level's `init(simulator, level)`, then `finish_init`; regrids and restarts are as
+for any run. The population names are the input model's.
+
+## The phases by hand
+
+On a `Simulator` set up but not initialized, with `refinement_boxes` or not (its levels are those
+made here):
 
 ```python
 simulator = ph.Simulator(sim).setup()

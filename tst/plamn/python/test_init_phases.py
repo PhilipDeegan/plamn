@@ -45,7 +45,7 @@ def declaration(density=wave):
     }
 
 
-def config(density=wave):
+def config(density=wave, refined=True):
     ph.global_vars.sim = None
     ph.clearDict()
     lo, up = REFINED
@@ -57,7 +57,7 @@ def config(density=wave):
         time_step_nbr=1,
         cells=[CELLS] * NDIM,
         dl=[DL] * NDIM,
-        refinement_boxes={"L0": {"B0": [tuple(lo), tuple(up)]}},
+        **({"refinement_boxes": {"L0": {"B0": [tuple(lo), tuple(up)]}}} if refined else {}),
         diag_options={},
         model_layout=LAYOUT,
         allocator=ALLOCATOR,
@@ -148,6 +148,65 @@ class InitPhasesTest(unittest.TestCase):
             config(density=lambda *xyz: 2 * wave(*xyz)), self.phases({"protons": load})
         )
         self.assertSameRuns(expected, other)
+
+    def test_added_levels_are_refinement_boxes(self):
+        expected = self.run_(config(), lambda s: s.initialize())
+
+        def levels():
+            sim = config(refined=False)
+            sim.add_level(hier.HybridLevel())
+            sim.add_level(hier.HybridLevel([REFINED]))
+            return sim
+
+        self.assertSameRuns(expected, self.run_(levels(), lambda s: s.initialize()))
+
+    def test_a_maxwell_level_is_its_own_load(self):
+        """level 1 loaded from the input's declaration (its draws keyed by level 1): each patch
+        its standalone load, level 0 as without it"""
+        sim = config(refined=False)
+        sim.add_level(hier.HybridLevel())
+        sim.add_level(hier.HybridLevel([REFINED], initialize="maxwell"))
+        self.simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
+        entry = pp.population(NDIM, "protons", **declaration())
+        lvl = self.simulator.data_wrangler().getHybridPatchLevel(1)
+        layouts = lvl.getLayouts()
+        self.assertGreater(len(layouts), 0)
+        got = state(self.simulator)
+        loaded = got["L1_particles"]
+        alone = [
+            pp.maxwellian(self.simulator.cpp_lib, layout, "protons", entry)
+            for layout in layouts.values()
+        ]
+        cols = []
+        for a in alone:
+            comps = a.components()
+            cols.append(np.array([np.asarray(comps[k], dtype=float) for k in sorted(comps)]))
+        c = np.concatenate(cols, axis=1)
+        c = c[:, c[sorted(comps).index("weight")] > 0]
+        np.testing.assert_array_equal(loaded, c[:, np.lexsort(c[::-1])])
+        self.simulator.reset()
+        self.simulator = None
+        expected = self.run_(config(), lambda s: s.initialize(), steps=0)[0]
+        np.testing.assert_array_equal(got["L0_particles"], expected["L0_particles"])
+        self.assertFalse(np.array_equal(got["L1_particles"], expected["L1_particles"]))
+
+    def test_a_level_declares_its_own_populations(self):
+        """level 0's protons declared on the level: the run is the one whose input declares them"""
+        expected = self.run_(config(), lambda s: s.initialize())
+        sim = config(density=lambda *xyz: 2 * wave(*xyz), refined=False)
+        sim.add_level(hier.HybridLevel(protons=declaration()))
+        sim.add_level(hier.HybridLevel([REFINED]))
+        self.assertSameRuns(expected, self.run_(sim, lambda s: s.initialize()))
+
+    def test_levels_misdeclared_raise(self):
+        with self.assertRaises(ValueError):  # level 0 is the domain
+            config(refined=False).add_level(hier.HybridLevel([REFINED]))
+        with self.assertRaises(ValueError):  # refinement_boxes given
+            config().add_level(hier.HybridLevel())
+        with self.assertRaises(ValueError):  # not a way to initialize
+            hier.HybridLevel(initialize="magic")
+        with self.assertRaises(ValueError):
+            hier.HybridLevel(initialize="refine", protons=declaration())
 
     def test_out_of_order_throws(self):
         self.simulator = ph.Simulator(config(), log_to_file=False).setup()
