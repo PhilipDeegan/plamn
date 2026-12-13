@@ -28,6 +28,9 @@ coarser level, the level ghost cells) and the coarser step it subcycles in.
 2. each finer level refined from the coarser one: fields, B made divergence free, particles
    split.
 
+Each level goes through the same phases (made, fields, particles, moments), public on the
+simulator to run one by one: `doc/simulator/initialization.md`.
+
 ## Advance
 
 `advance()` is `damn::amr::advance` (time refinement, `doc/amr/time_refinement.md` in damn). Each

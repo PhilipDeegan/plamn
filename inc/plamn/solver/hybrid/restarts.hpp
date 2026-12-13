@@ -6,16 +6,12 @@
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-
-#include "plamn/amr/refine.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
-#include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/hybrid/initialize.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 
-#include "damn/amr/level_map.hpp"
 #include "damn/core/def.hpp"
 
 #include <initializer_list>
@@ -73,8 +69,6 @@ void restart_writing(HybridModel<opts> const&, auto&& level, bool const writing)
 template<auto opts>
 void restart_loaded(HybridModel<opts> const& model, auto&& level)
 {
-    using damn::amr::LevelRegion;
-    using Splitter_t = HybridModel<opts>::Splitter_t;
     level.per_patch([](auto& patch) {
         for (auto& pop : patch.ions)
         {
@@ -87,20 +81,11 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
         }
     });
     if (level.number() > 0)
-    {
-        level.refine(amr::ParticleSplitter<Splitter_t>{}, LevelRegion::LevelGhosts,
-                     model.particle_routes->old_ghost_splits);
-        own_level_ghosts(level, /*new_ghosts=*/false);
-        level.per_patch([](auto& patch) {
-            for (auto& pop : patch.ions)
-                pop.levelGhostParticles() = pop.levelGhostParticlesOld();
-        });
-    }
+        split_level_ghosts(model, level);
     // the mass density and bulk velocity from the populations' (stored); the charge density and
     //  flux as stored (coarsened where a finer level was synchronized)
     compute_bulk_velocity<opts>(level);
-    level.per_patch(
-        [&](auto& patch) { core::HybridAmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
+    ampere_fields(model, level);
     restart_loaded_level(model, level); // the closure's state from what was stored
 }
 

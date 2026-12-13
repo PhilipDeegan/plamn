@@ -452,12 +452,9 @@ void Simulator<opts>::initialize_refined_(std::size_t const ln, double const t)
         return initialize_refined_mhd_(ln, t);
     if constexpr (Models_t::hybrid_on)
     {
-        if (models_.is_mhd(ln - 1))
-            return initialize_hybrid_over_mhd_(ln, t);
-        auto level = level_services_(ln);
-        solver::hybrid::initialize_refined(models_.hybrid, level, t);
-        // the initial hierarchy: the closure's state from the input, as the root's
-        solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+        init_fields_(ln, InitFrom::coarser, t);
+        init_particles_(ln, InitFrom::coarser);
+        init_moments_(ln, t);
     }
 }
 
@@ -712,56 +709,156 @@ void Simulator<opts>::spawn_level_ghosts_(std::size_t const ln, bool const new_g
 }
 
 template<auto opts>
-void Simulator<opts>::initialize_hybrid_over_mhd_(std::size_t const ln, double const t)
+void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, double const t)
 {
-    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    if constexpr (Models_t::hybrid_on)
     {
-        using Patch_t = solver::HybridModel<opts>::Patch_t;
-        // the ions' internal energy is (3/2) Pi: MHD's (gamma - 1)^-1 P agrees with it at 5/3 only
-        if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
-            throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");
-        double const Te = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
-
-        mhd_prims_over_(ln, /*interior=*/true);
-        auto level = level_services_(ln);
-        solver::hybrid::refine_magnetic(models_.hybrid, level); // MHD's B (coarse_pairs_)
-        level.fill_magnetic_ghosts("EM_B", t);
-
-        auto& ld = models_.hybrid.levels[static_cast<int>(ln)];
-        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-            simulator::coupling::spawn(
-                *ld.data[i], {ld.patches[i].box},
-                [](auto& pop) -> auto& { return pop.domainParticles(); }, Te,
-                simulator::coupling::Salt::domain);
-        spawn_level_ghosts_(ln, /*new_ghosts=*/false, simulator::coupling::Salt::ghosts_at_init);
-        level.per_patch([](auto& patch) {
-            for (auto& pop : patch.ions)
-                pop.levelGhostParticles() = pop.levelGhostParticlesOld();
-        });
-        solver::hybrid::sort_refined_particles(models_.hybrid, level);
-        solver::hybrid::refined_moments(models_.hybrid, level);
-
-        // E from Ohm's law over the moments, its level ghosts MHD's
-        solver::hybrid::ampere_ohm<&Patch_t::em>(models_.hybrid, level);
-        level.fill_electric_ghosts("EM_E", t);
+        if (from == InitFrom::coarser and ln == 0)
+            throw std::runtime_error("plamn Simulator: level 0 has no coarser level");
+        if (fields_from_.size() <= ln)
+            fields_from_.resize(ln + 1);
+        fields_from_[ln] = from;
+        auto level       = level_services_(ln);
+        if (from == InitFrom::functions)
+            return solver::hybrid::fields_from_functions(models_.hybrid, level,
+                                                         dict_["simulation"]);
+        if (!models_.is_mhd(ln - 1))
+            return solver::hybrid::refine_fields(models_.hybrid, level, t);
+        if constexpr (Models_t::mhd_on)
+        { // B from MHD's (coarse_pairs_), E from Ohm's law over the moments (init_moments_)
+            // the ions' internal energy is (3/2) Pi: MHD's (gamma - 1)^-1 P agrees with it at 5/3
+            if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
+                throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");
+            mhd_prims_over_(ln, /*interior=*/true);
+            solver::hybrid::refine_magnetic(models_.hybrid, level);
+            level.fill_magnetic_ghosts("EM_B", t);
+        }
     }
+}
+
+template<auto opts>
+void Simulator<opts>::init_particles_(std::size_t const ln, InitFrom const from)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (from == InitFrom::coarser and ln == 0)
+            throw std::runtime_error("plamn Simulator: level 0 has no coarser level");
+        auto level         = level_services_(ln);
+        bool const coarser = ln > 0;
+        bool const mhd     = coarser and models_.is_mhd(ln - 1);
+        if (from == InitFrom::functions)
+            solver::hybrid::load_particles(models_.hybrid, level);
+        else if (!mhd)
+            solver::hybrid::refine_particles(models_.hybrid, level);
+        if (!coarser)
+            return;
+        if (!mhd) // the level ghosts split from the coarser level's particles
+            solver::hybrid::split_level_ghosts(models_.hybrid, level);
+        if constexpr (Models_t::mhd_on)
+            if (mhd)
+            { // the domain (from the coarser level) and the level ghosts drawn from MHD's state
+                double const Te = core::hybrid::coupling_Te(*models_.hybrid.electron_closure);
+                auto& ld        = models_.hybrid.levels[static_cast<int>(ln)];
+                if (from == InitFrom::coarser)
+                    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
+                        simulator::coupling::spawn(
+                            *ld.data[i], {ld.patches[i].box},
+                            [](auto& pop) -> auto& { return pop.domainParticles(); }, Te,
+                            simulator::coupling::Salt::domain);
+                spawn_level_ghosts_(ln, /*new_ghosts=*/false,
+                                    simulator::coupling::Salt::ghosts_at_init);
+                level.per_patch([](auto& patch) {
+                    for (auto& pop : patch.ions)
+                        pop.levelGhostParticles() = pop.levelGhostParticlesOld();
+                });
+            }
+        solver::hybrid::sort_refined_particles(models_.hybrid, level);
+    }
+}
+
+// the moments, then the closure's state (the initial hierarchy's from the input; over an MHD
+//  level none), then E from Ohm's law where the fields did not bring it (from the functions,
+//  over an MHD level), else J
+template<auto opts>
+void Simulator<opts>::init_moments_(std::size_t const ln, double const t)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        auto level         = level_services_(ln);
+        bool const mhd     = ln > 0 and models_.is_mhd(ln - 1);
+        bool const from_fn = fields_from_.at(ln) == InitFrom::functions;
+        solver::hybrid::level_moments<opts>(level);
+        if (!mhd)
+            solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+        if (from_fn or mhd)
+            solver::hybrid::ohm_fields(models_.hybrid, level, t);
+        else
+            solver::hybrid::ampere_fields(models_.hybrid, level);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::init_phase_(std::size_t const ln, std::uint8_t const phase)
+{
+    static constexpr std::array<char const*, 4> names{"made", "fields", "particles", "moments"};
+    if (isInitialized_)
+        throw std::runtime_error("plamn Simulator: initialized already");
+    if (phase == 0)
+    {
+        if (ln != init_phases_.size())
+            throw std::runtime_error("plamn Simulator: level " + std::to_string(ln)
+                                     + " made after level " + std::to_string(init_phases_.size()));
+        if (ln > 0 and init_phases_[ln - 1] < 4)
+            throw std::runtime_error("plamn Simulator: level " + std::to_string(ln)
+                                     + " made before level " + std::to_string(ln - 1)
+                                     + " has its moments");
+        init_phases_.push_back(1);
+        return;
+    }
+    if (ln >= init_phases_.size() or init_phases_[ln] != phase)
+        throw std::runtime_error(std::string{"plamn Simulator: level "} + std::to_string(ln) + " "
+                                 + names[phase] + " out of order (its phases: made, fields, "
+                                 + "particles, moments)");
+    ++init_phases_[ln];
+}
+
+template<auto opts>
+void Simulator<opts>::make_level(std::size_t const ln, std::vector<Box_t> const& boxes)
+{
+    init_phase_(ln, 0);
+    make_level_(static_cast<int>(ln), boxes);
+}
+
+template<auto opts>
+void Simulator<opts>::init_fields(std::size_t const ln, InitFrom const from)
+{
+    init_phase_(ln, 1);
+    init_fields_(ln, from, startTime_);
+}
+
+template<auto opts>
+void Simulator<opts>::init_particles(std::size_t const ln, InitFrom const from)
+{
+    init_phase_(ln, 2);
+    init_particles_(ln, from);
+}
+
+template<auto opts>
+void Simulator<opts>::init_moments(std::size_t const ln)
+{
+    init_phase_(ln, 3);
+    init_moments_(ln, startTime_);
 }
 
 template<auto opts>
 void Simulator<opts>::initialize_hybrid_()
 {
-    // the steps from the start (or the restart's time), the first dt (adaptive: from the
-    //  initialized levels)
-    auto const start_steps = [&]() {
-        restart_stepping_();
-        start_timestepper_();
-        dt_ = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
-    };
-
     if (!restarts_.load_path.empty()) // pyphare's restart_time: every level from the file
     {
         load_restart_();
-        start_steps();
+        restart_stepping_();
+        start_timestepper_();
+        dt_            = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
         isInitialized_ = true;
         return;
     }
@@ -787,15 +884,17 @@ void Simulator<opts>::initialize_hybrid_()
         planned_ = damn::amr::decompose(hierarchy_, 0, boxes, decompose_in_(lb_.partition));
     }
 
-    make_level_(0, {hierarchy_.domain});
-    solver::hybrid::initialize_root(models_.hybrid, level_services_(0), dict_["simulation"]);
+    // level 0 from the functions, every finer level from the one under it
+    auto const init_level = [&](std::size_t const ln, std::vector<Box_t> const& boxes) {
+        auto const from = ln == 0 ? InitFrom::functions : InitFrom::coarser;
+        make_level(ln, boxes);
+        init_fields(ln, from);
+        init_particles(ln, from);
+        init_moments(ln);
+    };
+    init_level(0, {hierarchy_.domain});
     for (std::size_t ln = 1; ln <= refinement_boxes_.size(); ++ln)
-    {
-        make_level_(static_cast<int>(ln), refinement_boxes_[ln - 1]);
-        auto level = level_services_(ln);
-        solver::hybrid::initialize_refined(models_.hybrid, level, startTime_);
-        solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]); // the closure's
-    }
+        init_level(ln, refinement_boxes_[ln - 1]);
     // tagging: each new level from the tags of the one under it, as long as some are (pretag:
     //  those boxes are known already)
     if (tagging_)
@@ -808,11 +907,16 @@ void Simulator<opts>::initialize_hybrid_()
                 break;
             clustered_.resize(static_cast<std::size_t>(ln) + 2);
             clustered_[ln + 1] = boxes;
-            make_level_(ln + 1, boxes);
-            auto level = level_services_(static_cast<std::size_t>(ln) + 1);
-            solver::hybrid::initialize_refined(models_.hybrid, level, startTime_);
-            solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+            init_level(static_cast<std::size_t>(ln) + 1, boxes);
         }
+    finish_init_();
+}
+
+// the hierarchy made: the totals, every level's old fields, the steps from the start and the
+//  first dt (adaptive: from the initialized levels)
+template<auto opts>
+void Simulator<opts>::finish_init_()
+{
     planned_.clear(); // made: later levels (regrids) level by level
     // the totals under a finer level the finer one's from the start, as after a synchronization
     //  (PLAMN_INIT_SYNC=0: each level's own deposit until the first synchronization, for
@@ -825,8 +929,21 @@ void Simulator<opts>::initialize_hybrid_()
         prepare_step_(static_cast<int>(ln), startTime_);
 
     currentTime_ = startTime_;
-    start_steps();
+    restart_stepping_();
+    start_timestepper_();
+    dt_            = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
     isInitialized_ = true;
+}
+
+template<auto opts>
+void Simulator<opts>::finish_init()
+{
+    if (init_phases_.empty() or init_phases_.back() < 4)
+        throw std::runtime_error("plamn Simulator: finish_init before every level has its moments");
+    finish_init_();
+    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+        set_external_field_(ln, currentTime_);
+    record_decomposition_("init", currentTime_, /*always=*/true);
 }
 
 // refinement="tagging" with pretag: every level's boxes before any particle, from B alone as the
