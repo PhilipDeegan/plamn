@@ -26,6 +26,7 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/sys/monitoring.hpp"
+#include "damn/session.hpp"
 
 #include "gtest/gtest.h"
 
@@ -76,6 +77,8 @@ bool static const premain = []() {
 }();
 
 auto& pool = *damn::core::ThreadPool::INSTANCE().thread_pools[0];
+// after the pools' configuration: the threads joined before the statics they use go
+damn::Session const session;
 
 
 // serial       = AoSMapped's mover, the patches one after another (always used for the ref patches)
