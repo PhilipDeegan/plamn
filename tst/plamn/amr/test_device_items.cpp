@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#if DAMN_HAVE_GPU
 namespace plamn::amr
 {
 namespace
@@ -177,7 +177,7 @@ TEST(DeviceItems, unsortedSourcesThrow)
 }
 
 } // namespace plamn::amr
-#endif // DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#endif // DAMN_HAVE_GPU
 
 
 int main(int argc, char** argv)
