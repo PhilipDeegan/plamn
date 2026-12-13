@@ -7,20 +7,18 @@
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (launchers: GPU builds)
-#include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/point.hpp"
-#include "damn/core/memory/allocators.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/core/vector.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
+#include <stdexcept> // IWYU pragma: keep (non GPU builds throw)
 #include <tuple>
 #include <type_traits>
 #include <utility>

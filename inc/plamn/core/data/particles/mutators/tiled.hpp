@@ -11,6 +11,7 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/math/sort.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/core/vector.hpp"
 
