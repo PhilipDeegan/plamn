@@ -138,6 +138,17 @@ TYPED_TEST(ParticleComponentsTest, constIndexingGivesAParticleToCopy)
         for (std::size_t i = 0; i < from.size(); ++i)
             dst.push_back(from[i]);
         EXPECT_EQ(rows<dim>(components(dst)), rows<dim>(components(src)));
+
+        // into itself: its columns grow while the view points into them
+        auto const n = src.size();
+        for (std::size_t i = 0; i < n; ++i)
+            src.push_back(std::as_const(src)[i]);
+        ASSERT_EQ(src.size(), 2 * n);
+        auto const once = rows<dim>(components(dst));
+        auto twice      = once;
+        twice.insert(twice.end(), once.begin(), once.end());
+        std::sort(twice.begin(), twice.end());
+        EXPECT_EQ(rows<dim>(components(src)), twice);
     }
 }
 

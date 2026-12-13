@@ -432,14 +432,18 @@ public:
              typename = std::enable_if_t<S == StorageMode::VECTOR>>
     void push_back(Particle_t const& particle)
     {
-        this->weight_.push_back(particle.weight());
-        auto const cell = particle.iCell();
+        // copied first: particle may be a view into these columns, which growing invalidates
+        auto const weight = particle.weight();
+        auto const cell   = particle.iCell();
+        auto const delta  = particle.delta();
+        auto const v      = particle.v();
+        this->weight_.push_back(weight);
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
             [&](auto i) { this->iCell_[i].push_back(cell[i]); });
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->delta_[i].push_back(particle.delta()[i]); });
+            [&](auto i) { this->delta_[i].push_back(delta[i]); });
         mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->v_[i].push_back(particle.v()[i]); });
+            [&](auto i) { this->v_[i].push_back(v[i]); });
     }
 
 
