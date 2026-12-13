@@ -2,7 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_SORTING_PARTICLES_SORTING_HPP
 
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/zip.hpp" // IWYU pragma: keep
 
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"

@@ -2,7 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTITIONING_PARTICLES_PARTITIONING_HPP
 
 #include "plamn/core/data/particles/selecting/particles_selecting.hpp"
-#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/zip.hpp" // IWYU pragma: keep
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"

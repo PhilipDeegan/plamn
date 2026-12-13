@@ -9,6 +9,8 @@
 #include "damn/core/geometry/range.hpp"
 #include "damn/core/vector.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <stdexcept>
 
 namespace plamn::core
@@ -27,14 +29,12 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
-                auto pivot
-                = thrust::partition(thrust::host, it + start, it + end,
-                                    [=](auto& z) { return isIn(Iterator_t::iCell(z), box); });
-                return range_t{box, array.begin() + start,
-                               array.begin() + std::distance(it, pivot)}; //
-            )
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(array);
+            auto pivot       = std::partition(it + start, it + end, [=](auto const& z) {
+                return isIn(Iterator_t::iCell(z), box);
+            });
+            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
         }
         else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
@@ -58,14 +58,12 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
-                auto pivot
-                = thrust::partition(thrust::host, it + start, it + end,
-                                    [=](auto& z) { return !isIn(Iterator_t::iCell(z), box); });
-                return range_t{box, array.begin() + start,
-                               array.begin() + std::distance(it, pivot)}; //
-            )
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(array);
+            auto pivot       = std::partition(it + start, it + end, [=](auto const& z) {
+                return !isIn(Iterator_t::iCell(z), box);
+            });
+            return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
         }
         else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");

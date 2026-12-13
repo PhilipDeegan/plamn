@@ -1,85 +1,89 @@
-#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
-#define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP
+#ifndef PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_ZIP_HPP
+#define PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_ZIP_HPP
 
-#include "damn/core/def/damn_config.hpp"
-
-#if DAMN_HAVE_THRUST
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 
-#include "mkn/kul/for.hpp"
+#include "damn/core/def/damn_config.hpp"
 
-#include <thrust/device_vector.h>
-#include <thrust/execution_policy.h>
-#include <thrust/iterator/zip_iterator.h>
-#include <thrust/partition.h>
-#include <thrust/tuple.h>
-#include <thrust/universal_vector.h>
+#include "mkn/kul/for.hpp"
+#include "mkn/kul/zip/iterator.hpp"
+#include "mkn/kul/zip/tuple.hpp"
 
 #include <cstddef>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
-#endif // DAMN_HAVE_THRUST
+#include <utility>
 
 
 namespace plamn::core
 {
 
-#if DAMN_HAVE_THRUST
-
+// SoA particles zipped (mkn::kul::zip, thrust's interface: make_zip_iterator, make_tuple, get<k>)
+//  for std:: algorithms on the host and indexing on either side; not thrust's algorithms, which
+//  need thrust's own zip iterator type
 struct SoAIteratorAdaptor
 {
+    // get<k> by ADL: a zip Ref (mkn::kul::zip::get), or the value tuple std::sort moves (std::get)
+    template<std::size_t k, typename T>
+    static decltype(auto) get(T&& it) DAMN_ALL
+    {
+        using std::get;
+        return get<k>(std::forward<T>(it));
+    }
+
     template<typename Particles>
-    static auto soa_tuple_as_thrust_tuple(Particles& v, std::size_t const idx)
+    static auto soa_tuple(Particles& v, std::size_t const idx)
     {
         auto constexpr static dim = Particles::dimension;
 
         // weight, iCell[dim], delta[dim], v[3]: as soa_as_tuple
         if constexpr (dim == 1)
-            return thrust::make_tuple(&v.weight_[idx],   // 0
-                                      &v.iCell_[0][idx], // 1
-                                      &v.delta_[0][idx], // 2
-                                      &v.v_[0][idx],     // 3
-                                      &v.v_[1][idx],     // 4
-                                      &v.v_[2][idx]      // 5
+            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
+                                             &v.iCell_[0][idx], // 1
+                                             &v.delta_[0][idx], // 2
+                                             &v.v_[0][idx],     // 3
+                                             &v.v_[1][idx],     // 4
+                                             &v.v_[2][idx]      // 5
             );
 
         if constexpr (dim == 2)
-            return thrust::make_tuple(&v.weight_[idx],   // 0
-                                      &v.iCell_[0][idx], // 1
-                                      &v.iCell_[1][idx], // 2
-                                      &v.delta_[0][idx], // 3
-                                      &v.delta_[1][idx], // 4
-                                      &v.v_[0][idx],     // 5
-                                      &v.v_[1][idx],     // 6
-                                      &v.v_[2][idx]      // 7
+            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
+                                             &v.iCell_[0][idx], // 1
+                                             &v.iCell_[1][idx], // 2
+                                             &v.delta_[0][idx], // 3
+                                             &v.delta_[1][idx], // 4
+                                             &v.v_[0][idx],     // 5
+                                             &v.v_[1][idx],     // 6
+                                             &v.v_[2][idx]      // 7
             );
 
         if constexpr (dim == 3)
-            return thrust::make_tuple(&v.weight_[idx],   // 0
-                                      &v.iCell_[0][idx], // 1
-                                      &v.iCell_[1][idx], // 2
-                                      &v.iCell_[2][idx], // 3
-                                      &v.delta_[0][idx], // 4
-                                      &v.delta_[1][idx], // 5
-                                      &v.delta_[2][idx], // 6
-                                      &v.v_[0][idx],     // 7
-                                      &v.v_[1][idx],     // 8
-                                      &v.v_[2][idx]      // 9
+            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
+                                             &v.iCell_[0][idx], // 1
+                                             &v.iCell_[1][idx], // 2
+                                             &v.iCell_[2][idx], // 3
+                                             &v.delta_[0][idx], // 4
+                                             &v.delta_[1][idx], // 5
+                                             &v.delta_[2][idx], // 6
+                                             &v.v_[0][idx],     // 7
+                                             &v.v_[1][idx],     // 8
+                                             &v.v_[2][idx]      // 9
             );
     }
 
     template<typename Particles>
     auto static make(Particles& particles, std::size_t const idx = 0) DAMN_ALL
     {
-        return thrust::make_zip_iterator(soa_tuple_as_thrust_tuple(particles, idx));
+        return mkn::kul::zip::make_zip_iterator(soa_tuple(particles, idx));
     }
 
 
     template<typename T>
     static auto& weight(T&& it) DAMN_ALL
     {
-        return thrust::get<0>(it);
+        return get<0>(it);
     }
     // the cell of a zipped particle, per component columns: a copy, const so writing through it
     //  doesn't compile, writers use the columns
@@ -87,15 +91,15 @@ struct SoAIteratorAdaptor
     static decltype(auto) iCell(T&& it) DAMN_ALL // decltype(auto) keeps the const
     {
         // 1 + 2 * dim + 3 columns
-        auto constexpr dim = (thrust::tuple_size<std::decay_t<T>>::value - 4) / 2;
+        auto constexpr dim = (std::tuple_size_v<std::decay_t<T>> - 4) / 2;
         using Cell_t       = std::array<int, dim> const;
         return Cell_t{mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
-            [&](auto d) -> int { return thrust::get<1 + d>(it); })};
+            [&](auto d) -> int { return get<1 + d>(it); })};
     }
     template<std::uint8_t dim, std::uint8_t idx = 0, typename T>
     static auto& delta(T&& it) DAMN_ALL
     {
-        return thrust::get<1 + dim + idx>(it);
+        return get<1 + dim + idx>(it);
     }
 
     template<std::uint8_t dim, typename T>
@@ -111,7 +115,7 @@ struct SoAIteratorAdaptor
         // 1d start = 3  // 1 + 2 * 1 == 3
         // 3d start = 7  // 1 + 2 * 3 == 7
 
-        return thrust::get<1 + 2 * dim + idx>(it);
+        return get<1 + 2 * dim + idx>(it);
     }
 
     template<std::uint8_t dim, typename T>
@@ -210,9 +214,8 @@ auto particle_zip_iterator(Particles& ps, std::size_t const i)
         throw std::runtime_error("no impl");
 }
 
-#endif //  DAMN_HAVE_THRUST
 
 } // namespace plamn::core
 
 
-#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_THRUST_HPP */
+#endif /* PLAMN_CORE_DATA_PARTICLES_STORAGE_SOA_ZIP_HPP */

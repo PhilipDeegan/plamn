@@ -61,13 +61,11 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAIteratorAdaptor;
-                auto it          = Iterator_t::make(particles);
-                std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
-                    return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
-                });
-            })
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(particles);
+            std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
+                return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
+            });
         }
         else if constexpr (is_tiled_flat(layout_mode))
         {
@@ -113,14 +111,12 @@ public:
 
         if constexpr (is_soa(Particles::layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAIteratorAdaptor;
-                auto it          = Iterator_t::make(particles);
-                std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
-                    return as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
-                           < as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
-                });
-            })
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(particles);
+            std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
+                return as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
+                       < as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
+            });
         }
         else if constexpr (is_tiled_flat(Particles::layout_mode))
         {

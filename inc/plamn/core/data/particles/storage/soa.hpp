@@ -3,7 +3,7 @@
 
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/zip.hpp" // IWYU pragma: keep
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -212,10 +212,8 @@ struct SoAArray : public SoAColumns<dim, ArrayColumn<size_>>
     template<typename Particle_t>
     void assign(Particle_t const& src, std::size_t const dst) DAMN_ALL;
 
-#if DAMN_HAVE_THRUST
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
     auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
-#endif
 };
 
 
@@ -563,16 +561,8 @@ public:
             [&](auto vi) { std::get<vi>(this_tuple)[dst] = std::get<vi>(that_tuple)[idx]; });
     }
 
-#if DAMN_HAVE_THRUST // needs thrust or no compile on non-const access
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
-#endif
-
-    auto operator[](std::size_t const& s) const DAMN_ALL
-    {
-        return DAMN_WITH_THRUST(SoAZipConstParticle(*this, s));
-        // else
-        DAMN_WITH_THRUST_ELSE(copy(s));
-    }
+    auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 };
 
 
@@ -587,7 +577,6 @@ template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;
 
 
-#if DAMN_HAVE_THRUST
 template<typename OuterSuper>
 template<typename T>
 struct SoAParticles<OuterSuper>::iterator_impl
@@ -704,7 +693,6 @@ struct SoAParticles<OuterSuper>::iterator_impl
     Particle_t particle;
     // auto particle() const { return particle_zip_iterator(deref(particles), curr_pos); }
 };
-#endif // DAMN_HAVE_THRUST
 
 
 } // namespace plamn::core
