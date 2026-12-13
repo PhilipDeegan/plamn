@@ -120,6 +120,27 @@ TYPED_TEST(ParticleComponentsTest, readsAndWritesTheArraysOwnStorage)
     EXPECT_EQ(n, 1 + 2 * dim + 3);
 }
 
+// a particle copied out of a const SoA array's [] (the zip view: weight, iCell, delta, v)
+TYPED_TEST(ParticleComponentsTest, constIndexingGivesAParticleToCopy)
+{
+    using Particles_t  = TestFixture::Particles_t;
+    auto constexpr dim = TypeParam::dim;
+    if constexpr (Particles_t::layout_mode != LayoutMode::SoA)
+        GTEST_SKIP() << "SoA's const indexing";
+    else
+    {
+        damn::core::Box<int, dim> const box{mkn::kul::ConstArray<int, dim>(0),
+                                            mkn::kul::ConstArray<int, dim>(3)};
+        Particles_t src, dst;
+        fill(src, box, 3);
+        ASSERT_GT(src.size(), 0u);
+        auto const& from = src;
+        for (std::size_t i = 0; i < from.size(); ++i)
+            dst.push_back(from[i]);
+        EXPECT_EQ(rows<dim>(components(dst)), rows<dim>(components(src)));
+    }
+}
+
 } // namespace plamn::core
 
 

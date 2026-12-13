@@ -12,6 +12,7 @@
 #include "damn/core/vector.hpp"
 
 #include "mkn/kul/for.hpp"
+#include "mkn/kul/meta.hpp"
 #include "mkn/kul/tuple.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
@@ -22,6 +23,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <tuple>
 #include <type_traits>

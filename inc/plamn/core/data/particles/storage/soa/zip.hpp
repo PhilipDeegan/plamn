@@ -7,14 +7,16 @@
 #include "damn/core/def/damn_config.hpp"
 
 #include "mkn/kul/for.hpp"
-#include "mkn/kul/zip/iterator.hpp"
 #include "mkn/kul/zip/tuple.hpp"
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
-#include <tuple>
+#include <tuple> // IWYU pragma: keep (std::get on the value tuple)
 #include <type_traits>
 #include <utility>
+// IWYU pragma: no_include <variant>
 
 
 namespace plamn::core
@@ -144,10 +146,9 @@ struct SoAZipParticle
     auto& weight() DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
     auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
     decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
-    // auto& delta() DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
-    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
-    // auto& v() DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
-    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    // copies, as iCell(): a particle to copy (push_back); writers use the columns
+    auto delta() const DAMN_ALL { return fdelta(); }
+    auto v() const DAMN_ALL { return fv(); }
     auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
     auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
 
@@ -171,8 +172,9 @@ struct SoAZipConstParticle
 
     auto& weight() const DAMN_ALL { return SoAIteratorAdaptor::weight(*it); }
     decltype(auto) iCell() const DAMN_ALL { return SoAIteratorAdaptor::iCell(*it); }
-    // auto& delta() const DAMN_ALL { return SoAIteratorAdaptor::delta(*it); }
-    // auto& v() const DAMN_ALL { return SoAIteratorAdaptor::v(*it); }
+    // copies, as iCell(): a particle to copy (push_back); writers use the columns
+    auto delta() const DAMN_ALL { return fdelta(); }
+    auto v() const DAMN_ALL { return fv(); }
 
     auto fdelta() const DAMN_ALL { return SoAIteratorAdaptor::template fdelta<dim>(*it); }
     auto fv() const DAMN_ALL { return SoAIteratorAdaptor::template fv<dim>(*it); }
