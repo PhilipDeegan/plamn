@@ -342,6 +342,7 @@ void Simulator<opts>::initialize()
     init();
     for (std::size_t ln = 0; ln < levels_.size(); ++ln) // made, or loaded from a restart
         set_external_field_(ln, currentTime_);
+    isInitialized_ = true; // the levels' work done (a failure above is retried), then its record
     record_decomposition_("init", currentTime_, /*always=*/true);
 }
 
@@ -877,6 +878,7 @@ void Simulator<opts>::initialize_hybrid_()
     init_phases_.clear();
     fields_from_.clear();
     clustered_.clear();
+    planned_.clear();
     if (!levels_.empty())
     {
         resize_levels_(0);
@@ -929,11 +931,12 @@ void Simulator<opts>::initialize_hybrid_()
             clustered_[ln + 1] = boxes;
             init_level(static_cast<std::size_t>(ln) + 1, boxes);
         }
-    finish_init_();
+    finish_init_(); // initialized once the external field is set (initialize)
 }
 
 // the hierarchy made: the totals, every level's old fields, the steps from the start and the
-//  first dt (adaptive: from the initialized levels)
+//  first dt (adaptive: from the initialized levels); all recomputed from the levels, so repeated
+//  after a failure the same
 template<auto opts>
 void Simulator<opts>::finish_init_()
 {
@@ -951,8 +954,7 @@ void Simulator<opts>::finish_init_()
     currentTime_ = startTime_;
     restart_stepping_();
     start_timestepper_();
-    dt_            = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
-    isInitialized_ = true;
+    dt_ = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
 }
 
 template<auto opts>
@@ -965,6 +967,7 @@ void Simulator<opts>::finish_init()
     finish_init_();
     for (std::size_t ln = 0; ln < levels_.size(); ++ln)
         set_external_field_(ln, currentTime_);
+    isInitialized_ = true; // the levels' work done (a failure above is retried), then its record
     record_decomposition_("init", currentTime_, /*always=*/true);
 }
 
