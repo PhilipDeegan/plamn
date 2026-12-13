@@ -37,8 +37,10 @@ namespace detail
     template<typename P>
     bool constexpr is_device_wints = P::layout_mode == core::LayoutMode::SoAChunkedWinTS
                                      and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+    // the layouts' matrix (core::splits_on_device), a GPU allocator its precondition
     template<typename P>
-    bool constexpr splits_on_device = is_device_chunked<P> or is_device_wints<P>;
+    bool constexpr splits_on_device = P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+                                      and core::splits_on_device(P::layout_mode);
 
     // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell)
     template<std::size_t dim>

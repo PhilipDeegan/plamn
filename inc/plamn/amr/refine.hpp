@@ -17,7 +17,9 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/scratch.hpp"
+#include "damn/core/suboptimal.hpp"
 
 #include <array>
 #include <cassert>
@@ -243,6 +245,22 @@ MKN_KUL_FN_SIG_RET core::ParticlePosition<dim> to_fine_grid(core::Particle<dim> 
     return fine;
 }
 
+namespace detail
+{
+    // a GPU array whose layout splits on the host (core::splits_on_device): marked once
+    template<typename Particles>
+    void host_split()
+    {
+    }
+    template<typename Particles>
+        requires(Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+                 and !core::splits_on_device(Particles::layout_mode))
+    void host_split()
+    {
+        DAMN_SUBOPTIMAL("ParticleSplitter: a GPU array split on the host (core::splits_on_device)");
+    }
+} // namespace detail
+
 template<typename Splitter>
 struct ParticleSplitter
 {
@@ -258,6 +276,7 @@ struct ParticleSplitter
                     std::span<Particle const> const coarse,
                     damn::core::Point<int, Particles::dimension> const& shift) const
     {
+        detail::host_split<Particles>();
         for_each_child_(box, coarse, shift,
                         [&](auto const& child) { dst.particles->emplace_back(child); });
     }
@@ -275,6 +294,7 @@ struct ParticleSplitter
                     std::span<Particle const> const coarse,
                     damn::core::Point<int, Particles::dimension> const& shift) const
     {
+        detail::host_split<Particles>();
         auto& children = staged_children<Particle>()[dst.particles];
         for_each_child_(box, coarse, shift, [&](auto const& child) { children.push_back(child); });
     }

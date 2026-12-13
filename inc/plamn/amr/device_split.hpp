@@ -51,6 +51,8 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
                      damn::amr::DeviceItemBlock<Particles::dimension> const& block)
 {
     auto constexpr dim = Particles::dimension;
+    static_assert(damn::amr::DeviceItemDestination<ParticleResource<Particles, gw>, dim>,
+                  "core::splits_on_device: a layout split on the device has device item hooks");
     if (block.layout != columns_layout<dim>())
         throw std::runtime_error("plamn::amr::split_on_device: not particle columns");
     auto const items = block.items;
