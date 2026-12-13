@@ -745,6 +745,14 @@ void Simulator<opts>::init_particles_(std::size_t const ln, InitFrom const from)
             throw std::runtime_error("plamn Simulator: level 0 has no coarser level");
         auto level         = level_services_(ln);
         bool const coarser = ln > 0;
+        // from empty: a failed attempt's particles dropped (none are the caller's before this
+        //  phase: they are set after it)
+        level.per_patch([](auto& patch) {
+            for (auto& pop : patch.ions)
+                for (auto* ps : {&pop.domainParticles(), &pop.levelGhostParticles(),
+                                 &pop.levelGhostParticlesOld(), &pop.levelGhostParticlesNew()})
+                    ps->clear();
+        });
         bool const mhd     = coarser and models_.is_mhd(ln - 1);
         if (from == InitFrom::functions)
             solver::hybrid::load_particles(models_.hybrid, level);
@@ -865,6 +873,16 @@ void Simulator<opts>::initialize_hybrid_()
         return;
     }
 
+    // from nothing: a failed attempt's levels and phases dropped
+    init_phases_.clear();
+    fields_from_.clear();
+    clustered_.clear();
+    if (!levels_.empty())
+    {
+        resize_levels_(0);
+        hierarchy_.levels.clear();
+    }
+
     std::optional<std::vector<std::vector<Box_t>>> pretag_boxes;
     if (tagging_ and !supplied_tag_boxes_.empty())
         pretag_boxes = supplied_tag_boxes_;
@@ -940,6 +958,8 @@ void Simulator<opts>::finish_init_()
 template<auto opts>
 void Simulator<opts>::finish_init()
 {
+    if (isInitialized_)
+        throw std::runtime_error("plamn Simulator: initialized already");
     if (init_phases_.empty() or init_phases_.back() < 4)
         throw std::runtime_error("plamn Simulator: finish_init before every level has its moments");
     finish_init_();
