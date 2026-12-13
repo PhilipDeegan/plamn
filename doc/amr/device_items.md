@@ -2,7 +2,7 @@
 
 `inc/plamn/amr/device_items.hpp` gives damn's device item hooks (damn's
 `doc/amr/device_items.md`) for `SoAChunked` particles and `SoAChunkedWinTS` tile sets in
-unified memory (GPU builds with thrust). damn moves a copy's leaving particles on the device as columns, locally and between
+unified memory (GPU builds). damn moves a copy's leaving particles on the device as columns, locally and between
 ranks, the host never touching them.
 
 | Hook | Gives |
@@ -26,6 +26,15 @@ can be in several tile arrays (up to 2^dim): each is one run of the cell. The ti
 - the arrivals, staged for the whole set. `items_appended` (`place_incoming_in_tiles`) finds each
   one's tile (`tile_of`, the clamp owner) and rank there on the device, grows those tiles'
   staging, scatters the arrivals into it on the device, then places each tile's in its chunks.
+
+## Refine
+
+The same hooks take a refine's local pieces to the device (damn's `DeviceItemBlock`):
+`ParticleSplitter` has an overload for unified memory SoAChunked arrays and tile sets
+(`inc/plamn/amr/device_split.hpp`). Per piece a thread per parent splits it twice: first
+counting its children in the fine cells to fill, then, after a scan and one
+`device_items_appended` for them all, writing them at its place. `items_appended` places them as
+it places a copy's. Pieces across ranks keep the host split.
 
 ## Requirements
 

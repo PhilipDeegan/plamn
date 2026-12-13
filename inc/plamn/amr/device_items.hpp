@@ -7,7 +7,7 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#if DAMN_HAVE_GPU
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
@@ -37,6 +37,10 @@ namespace detail
     template<typename P>
     bool constexpr is_device_wints = P::layout_mode == core::LayoutMode::SoAChunkedWinTS
                                      and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+    // the layouts' matrix (core::splits_on_device), a GPU allocator its precondition
+    template<typename P>
+    bool constexpr splits_on_device = P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+                                      and core::splits_on_device(P::layout_mode);
 
     // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell)
     template<std::size_t dim>
@@ -184,6 +188,6 @@ device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
 
 } // namespace plamn::amr
 
-#endif // DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#endif // DAMN_HAVE_GPU
 
 #endif /* PLAMN_AMR_DEVICE_ITEMS_HPP */

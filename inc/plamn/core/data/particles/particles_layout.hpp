@@ -83,6 +83,10 @@ bool constexpr is_soa(LayoutMode lm);
 // tiles of plain arrays (no index inside a tile)
 bool constexpr is_tiled_flat(LayoutMode lm);
 
+// a refine's particle split runs on the device, its allocator a GPU one (plamn::amr's
+//  ParticleSplitter; any other layout splits on the host there: DAMN_SUBOPTIMAL)
+bool constexpr splits_on_device(LayoutMode lm);
+
 
 
 
@@ -109,6 +113,7 @@ namespace detail
         LayoutMode mode;
         LayoutParts parts;
         bool tiled_fields = false;
+        bool device_split = false; // splits_on_device
     };
 
     auto constexpr static layout_presets = std::array{
@@ -120,10 +125,13 @@ namespace detail
         LayoutPreset{LayoutMode::SoA, {Storage::SoA, {}}},
         LayoutPreset{LayoutMode::SoATS, {Storage::SoA, Mutators{} | Mutator::tiled}, true},
         LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}, true},
-        LayoutPreset{LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}},
+        LayoutPreset{
+            LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}, false, true},
         LayoutPreset{LayoutMode::AoS4SoAChunked, {Storage::AoS, Mutators{} | Mutator::chunked}},
         LayoutPreset{LayoutMode::SoAChunkedWinTS,
-                     {Storage::SoA, Mutator::tiled | Mutator::chunked}},
+                     {Storage::SoA, Mutator::tiled | Mutator::chunked},
+                     false,
+                     true},
     };
 
     bool consteval presets_round_trip()
@@ -214,6 +222,14 @@ bool constexpr is_soa(LayoutMode lm)
 bool constexpr is_tiled_flat(LayoutMode lm)
 {
     return mutators_of(lm) == (Mutators{} | Mutator::tiled);
+}
+
+bool constexpr splits_on_device(LayoutMode lm)
+{
+    for (auto const& preset : detail::layout_presets)
+        if (preset.mode == lm)
+            return preset.device_split;
+    throw "LayoutMode without a preset";
 }
 
 } // namespace plamn::core
