@@ -812,14 +812,12 @@ void Simulator<opts>::init_phase_(std::size_t const ln, std::uint8_t const phase
             throw std::runtime_error("plamn Simulator: level " + std::to_string(ln)
                                      + " made before level " + std::to_string(ln - 1)
                                      + " has its moments");
-        init_phases_.push_back(1);
         return;
     }
     if (ln >= init_phases_.size() or init_phases_[ln] != phase)
         throw std::runtime_error(std::string{"plamn Simulator: level "} + std::to_string(ln) + " "
                                  + names[phase] + " out of order (its phases: made, fields, "
                                  + "particles, moments)");
-    ++init_phases_[ln];
 }
 
 template<auto opts>
@@ -827,6 +825,7 @@ void Simulator<opts>::make_level(std::size_t const ln, std::vector<Box_t> const&
 {
     init_phase_(ln, 0);
     make_level_(static_cast<int>(ln), boxes);
+    init_phases_.push_back(1);
 }
 
 template<auto opts>
@@ -834,6 +833,7 @@ void Simulator<opts>::init_fields(std::size_t const ln, InitFrom const from)
 {
     init_phase_(ln, 1);
     init_fields_(ln, from, startTime_);
+    ++init_phases_[ln];
 }
 
 template<auto opts>
@@ -841,6 +841,7 @@ void Simulator<opts>::init_particles(std::size_t const ln, InitFrom const from)
 {
     init_phase_(ln, 2);
     init_particles_(ln, from);
+    ++init_phases_[ln];
 }
 
 template<auto opts>
@@ -848,6 +849,7 @@ void Simulator<opts>::init_moments(std::size_t const ln)
 {
     init_phase_(ln, 3);
     init_moments_(ln, startTime_);
+    ++init_phases_[ln];
 }
 
 template<auto opts>

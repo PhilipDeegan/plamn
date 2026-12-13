@@ -184,6 +184,12 @@ public:
     void init_particles(std::size_t ln, InitFrom from);
     void init_moments(std::size_t ln);
     void finish_init();
+    // level ln's phases done (0 to 4: made, fields, particles, moments) while initializing
+    MKN_KUL_FN_SIG_RET std::uint8_t init_phase(std::size_t const ln) const
+    {
+        return ln < init_phases_.size() ? init_phases_[ln] : 0;
+    }
+    MKN_KUL_FN_SIG_RET bool initialized() const { return isInitialized_; }
 
     double advance() override;
     bool dump_restarts(double timestamp, double timestep) override;
@@ -353,7 +359,7 @@ private:
     void init_fields_(std::size_t ln, InitFrom from, double t);
     void init_particles_(std::size_t ln, InitFrom from);
     void init_moments_(std::size_t ln, double t);
-    void init_phase_(std::size_t ln, std::uint8_t phase); // the order checked, then recorded
+    void init_phase_(std::size_t ln, std::uint8_t phase); // the order checked (recorded after)
     void finish_init_();
     // per level of the initial hierarchy: the phases done (made, fields, particles, moments), and
     //  where its fields came from (from the functions: E from Ohm's law)
