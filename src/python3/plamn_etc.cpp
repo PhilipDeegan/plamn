@@ -3,6 +3,7 @@
 //   Dict:  the simulation input, owned by a python object. pyphare's DictPopulator calls
 //          its add_* methods (plamn makes dict_populator.dictator() return it)
 //   enums: the integer values pyphare writes with add_enum_int
+//   MaxwellianProfiles, MaxwellianSpec: what a simulator module's MaxwellianInitializer takes
 
 #include "plamn/initializer/data_provider.hpp"
 
@@ -13,6 +14,7 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn_amr.hpp"
 #include "plamn_dict.hpp"
+#include "plamn_maxwellian.hpp"
 
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator_def.hpp"
@@ -294,4 +296,5 @@ NB_MODULE(plamn_etc, m)
         .value("adaptive", plamn::TimeStepType::adaptive);
 
     plamn::python3::declare_amr(m);
+    plamn::python3::declare_maxwellian(m);
 }

@@ -3,7 +3,8 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "maxwellian_particle_initializer.hpp"
+#include "maxwellian_particle_initializer.hpp" // IWYU pragma: keep (create makes one)
+#include "maxwellian_spec.hpp"
 #include "particle_initializer.hpp"
 #include "plamn/core/def.hpp"
 
@@ -15,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace plamn
@@ -86,16 +88,17 @@ namespace core
                 else if (basisName == "magnetic")
                 {
                     profiles.magneticField[0] = dict["magnetic_x"].template to<FunctionType>();
-                    profiles.magneticField[1] = dict["magnetic_x"].template to<FunctionType>();
-                    profiles.magneticField[2] = dict["magnetic_x"].template to<FunctionType>();
+                    profiles.magneticField[1] = dict["magnetic_y"].template to<FunctionType>();
+                    profiles.magneticField[2] = dict["magnetic_z"].template to<FunctionType>();
                     spec.basis                = Basis::Magnetic;
 
                     return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(
                         profiles, spec);
                 }
             }
-            // TODO throw?
-            return nullptr;
+            throw std::runtime_error("plamn: unknown particle initializer " + initializerName
+                                     + " (basis " + cppdict::get_value(dict, "basis", std::string{})
+                                     + ")");
         }
     };
 
