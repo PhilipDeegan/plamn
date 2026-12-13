@@ -2,7 +2,7 @@
 
 `inc/plamn/amr/device_items.hpp` gives damn's device item hooks (damn's
 `doc/amr/device_items.md`) for `SoAChunked` particles and `SoAChunkedWinTS` tile sets in
-unified memory (GPU builds with thrust). damn moves a copy's leaving particles on the device as columns, locally and between
+unified memory (GPU builds). damn moves a copy's leaving particles on the device as columns, locally and between
 ranks, the host never touching them.
 
 | Hook | Gives |

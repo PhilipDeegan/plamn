@@ -7,7 +7,7 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#if DAMN_HAVE_GPU
 
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/def.hpp"
@@ -140,6 +140,6 @@ void ParticleSplitter<Splitter>::operator()(
 }
 } // namespace plamn::amr
 
-#endif // DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#endif // DAMN_HAVE_GPU
 
 #endif /* PLAMN_AMR_DEVICE_SPLIT_HPP */

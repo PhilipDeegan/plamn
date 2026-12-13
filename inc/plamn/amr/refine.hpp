@@ -279,7 +279,7 @@ struct ParticleSplitter
         for_each_child_(box, coarse, shift, [&](auto const& child) { children.push_back(child); });
     }
 
-#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#if DAMN_HAVE_GPU
     // unified memory chunked arrays and tile sets: a piece's parents packed on the device, split
     //  there (device_split.hpp)
     template<typename Particles, std::uint32_t gw>

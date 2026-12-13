@@ -7,7 +7,7 @@
 
 #include "damn/core/def/damn_config.hpp"
 
-#if DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#if DAMN_HAVE_GPU
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
@@ -186,6 +186,6 @@ device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
 
 } // namespace plamn::amr
 
-#endif // DAMN_HAVE_GPU && DAMN_HAVE_THRUST
+#endif // DAMN_HAVE_GPU
 
 #endif /* PLAMN_AMR_DEVICE_ITEMS_HPP */
