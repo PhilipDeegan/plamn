@@ -10,6 +10,7 @@
 #include "mkn/kul/tuple.hpp"
 #include "mkn/kul/zip.hpp"
 
+#include <cstddef>
 #include <stdexcept>
 
 namespace plamn::core::detail
@@ -164,16 +165,18 @@ public:
 
             auto const check = [&]() { return lst != end and lst.iCell() == beg.iCell(); };
 
+            // the runs' offsets counted as scanned: from begin() per run is quadratic over a
+            //  forward iterator (SoA's)
+            std::size_t s = 0;
             while (lst != end)
             {
-                lst = beg + 1;
-                while (check())
+                lst    = beg + 1;
+                auto e = s + 1;
+                for (; check(); ++e)
                     ++lst;
-                auto const s = it_dist(particles.begin(), beg);
-                auto const e = it_dist(particles.begin(), lst);
-                // if (e - s > 1)
                 by_deltas(s, e);
                 beg = lst;
+                s   = e;
             }
         }
 

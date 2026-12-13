@@ -18,6 +18,8 @@
 #include <thrust/sequence.h>
 #include <thrust/sort.h>
 
+#include <cstddef>
+
 
 namespace plamn::core::detail
 {
@@ -116,13 +118,16 @@ public:
             auto const end = particles.end();
             auto beg       = particles.begin();
             auto lst       = particles.begin();
+            std::size_t s  = 0; // the runs' offsets counted as scanned (forward iterators)
             while (lst != end)
             {
-                lst = beg + 1;
-                while (lst != end and lst.iCell() == beg.iCell())
+                lst    = beg + 1;
+                auto e = s + 1;
+                for (; lst != end and lst.iCell() == beg.iCell(); ++e)
                     ++lst;
-                by_deltas(it_dist(particles.begin(), beg), it_dist(particles.begin(), lst));
+                by_deltas(s, e);
                 beg = lst;
+                s   = e;
             }
         }
 
