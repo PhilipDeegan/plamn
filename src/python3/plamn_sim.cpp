@@ -3,6 +3,7 @@
 
 #include "plamn_data_wrangler.hpp"
 #include "plamn_dict.hpp"
+#include "plamn_particles.hpp"
 
 #include "plamn/simulator/simulator.hpp"
 
@@ -79,6 +80,8 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
                 },
                 nb::arg("level") = 0);
         plamn::python3::declare_data_wrangler<Sim>(m);
+        plamn::python3::declare_particles<
+            typename plamn::solver::HybridModel<Sim::options>::Patch_t>(m);
     }
 }
 } // namespace

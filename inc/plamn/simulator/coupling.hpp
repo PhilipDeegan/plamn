@@ -7,6 +7,7 @@
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
+#include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/hybrid/sets.hpp"

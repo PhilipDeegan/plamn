@@ -210,7 +210,7 @@ struct HybridPatch
     //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction,
     //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside). The level
     //  ghosts' gaps in the ghost layer: some cross cells there
-    static Particles_t make_particles_(Layout_t const& layout, core::ParticleArray const array)
+    static Particles_t make_particles(Layout_t const& layout, core::ParticleArray const array)
     {
         auto particles = core::make_particles<Particles_t>(layout);
         if constexpr (core::is_chunked(Particles_t::layout_mode))
@@ -278,7 +278,7 @@ struct HybridPatch
         }
 
         binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
-            return make_particles_(layout, array);
+            return make_particles(layout, array);
         });
         for (std::size_t i = 0; auto& pop : ions)
             populations.emplace_back(std::make_unique<PopulationData>(*this, pop, i++));
