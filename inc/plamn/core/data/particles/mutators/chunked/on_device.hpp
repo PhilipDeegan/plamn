@@ -186,9 +186,11 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
     adopt_arrivals(dst, n);
 }
 
-// cells' particles to append (append_cells_on_device): cells of them, particles in all, cell j's
-//  count_at(j) into the chunk of key_at(j) (keys of dst's shell, every cell its own), its p-th
-//  written by write(dst columns, slot, j, p); all device callable
+// cells' particles to append: cells of them, particles in all, cell j's count_at(j) into the chunk
+//  of key_at(j) (keys of dst's shell, every cell its own), written by write: its p-th by
+//  write(dst columns, slot, j, p) (append_cells_on_device), or all of them in order by
+//  write(dst columns, slot_at, j), the p-th into slot_at(p) (append_cells_in_order_on_device); all
+//  device callable
 template<typename KeyAt, typename CountAt, typename Write>
 struct AppendCells
 {
@@ -198,18 +200,14 @@ struct AppendCells
     Write write;
 };
 
-// a's cells' particles appended to dst (GPU_UNIFIED) on the device. Each cell's count known: its
-//  chunk's arrivals set (no atomic per particle), the room reserved, then a team of lanes a cell
-//  (teams striding the cells, none competing for one), its lanes over its particles: consecutive
-//  slots, the writes coalesced
+// the room for a's cells' particles reserved in dst (GPU_UNIFIED) on the device: each cell's
+//  count its chunk's arrivals (no atomic per particle), then the room per chunk (its head and
+//  tail room)
 template<typename Particles_t, typename... Fns>
-void append_cells_on_device([[maybe_unused]] Particles_t& dst,
-                            [[maybe_unused]] AppendCells<Fns...> const& a)
+void reserve_cells_on_device([[maybe_unused]] Particles_t& dst,
+                             [[maybe_unused]] AppendCells<Fns...> const& a)
 {
-    if (a.cells == 0)
-        return;
     DAMN_WITH_MKN_GPU({
-        static constexpr auto dim = Particles_t::dimension;
         using Launcher          = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         std::size_t const cells = dst.shell().size();
         if (dst.layout_.spans() != cells) // never laid out: no chunks yet
@@ -219,13 +217,32 @@ void append_cells_on_device([[maybe_unused]] Particles_t& dst,
         auto const m         = a.cells;
         auto const key_at    = a.key_at;
         auto const count_at  = a.count_at;
-        auto const write     = a.write;
         Launcher{m}([=] DAMN_ALL() {
             if (auto const j = damn::kernel::idx(); j < m)
                 arrivals[key_at(j)] = static_cast<chunk_offset_t>(count_at(j));
         });
         *state.expected = true;
-        dst.reserve_arrivals(); // the room per chunk: its head and tail room
+        dst.reserve_arrivals();
+    });
+}
+
+// a's cells' particles appended to dst (GPU_UNIFIED) on the device, each cell's count known (its
+//  room reserved: reserve_cells_on_device), then a team of lanes a cell (teams striding the cells,
+//  none competing for one), its lanes over its particles: consecutive slots, the writes coalesced
+template<typename Particles_t, typename... Fns>
+void append_cells_on_device([[maybe_unused]] Particles_t& dst,
+                            [[maybe_unused]] AppendCells<Fns...> const& a)
+{
+    if (a.cells == 0)
+        return;
+    DAMN_WITH_MKN_GPU({
+        static constexpr auto dim = Particles_t::dimension;
+        using Launcher      = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        auto const m        = a.cells;
+        auto const key_at   = a.key_at;
+        auto const count_at = a.count_at;
+        auto const write    = a.write;
+        reserve_cells_on_device(dst, a);
         auto const v                       = dst.layout_.view();
         auto const d                       = DeviceColumns<dim>::of(dst);
         auto const* starts                 = v.starts;
@@ -244,6 +261,39 @@ void append_cells_on_device([[maybe_unused]] Particles_t& dst,
                 for (std::size_t p = g % lanes, e = count_at(j); p < e; p += lanes)
                     write(d, arrival_slot(s, z, h, p), j, p);
             }
+        });
+    });
+    adopt_arrivals(dst, a.particles);
+}
+
+// a's cells' particles appended to dst (GPU_UNIFIED) on the device, a thread a cell writing its
+//  particles in order (particles a cell draws one after the other from a stream): its room
+//  reserved (reserve_cells_on_device), then write(dst columns, slot_at, j)
+template<typename Particles_t, typename... Fns>
+void append_cells_in_order_on_device([[maybe_unused]] Particles_t& dst,
+                                     [[maybe_unused]] AppendCells<Fns...> const& a)
+{
+    if (a.cells == 0)
+        return;
+    DAMN_WITH_MKN_GPU({
+        static constexpr auto dim = Particles_t::dimension;
+        using Launcher    = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        auto const m      = a.cells;
+        auto const key_at = a.key_at;
+        auto const write  = a.write;
+        reserve_cells_on_device(dst, a);
+        auto const v          = dst.layout_.view();
+        auto const d          = DeviceColumns<dim>::of(dst);
+        auto const* starts    = v.starts;
+        auto const* sizes     = v.sizes;
+        auto const* head_room = v.head;
+        Launcher{m}([=] DAMN_ALL() {
+            auto const j = damn::kernel::idx();
+            if (j >= m)
+                return;
+            auto const c = key_at(j);
+            auto const s = starts[c], z = sizes[c], h = head_room[c];
+            write(d, [=](std::size_t const p) { return arrival_slot(s, z, h, p); }, j);
         });
     });
     adopt_arrivals(dst, a.particles);

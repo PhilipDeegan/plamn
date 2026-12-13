@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -68,23 +69,29 @@ namespace core
                 if (dict.contains("init") && dict["init"].contains("seed"))
                     seed = dict["init"]["seed"].template to<std::optional<std::size_t>>();
 
-                std::array<FunctionType, 3> magneticField = {nullptr, nullptr, nullptr};
+                MaxwellianProfiles profiles{density, v, vth};
+                MaxwellianSpec spec{.nppc              = static_cast<std::uint32_t>(nbrPartPerCell),
+                                    .seed              = seed,
+                                    .densityCutOff     = densityCutOff,
+                                    .densityBackground = densityBackground,
+                                    .populationName    = populationName,
+                                    .overAlloc         = .05,
+                                    .draws             = maxwellian_draws_of(dict)};
 
                 if (basisName == "cartesian")
                 {
                     return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(
-                        density, v, vth, nbrPartPerCell, seed, Basis::Cartesian, magneticField,
-                        densityCutOff, populationName, .05, densityBackground);
+                        profiles, spec);
                 }
                 else if (basisName == "magnetic")
                 {
-                    magneticField[0] = dict["magnetic_x"].template to<FunctionType>();
-                    magneticField[1] = dict["magnetic_x"].template to<FunctionType>();
-                    magneticField[2] = dict["magnetic_x"].template to<FunctionType>();
+                    profiles.magneticField[0] = dict["magnetic_x"].template to<FunctionType>();
+                    profiles.magneticField[1] = dict["magnetic_x"].template to<FunctionType>();
+                    profiles.magneticField[2] = dict["magnetic_x"].template to<FunctionType>();
+                    spec.basis                = Basis::Magnetic;
 
                     return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(
-                        density, v, vth, nbrPartPerCell, seed, Basis::Magnetic, magneticField,
-                        densityCutOff, populationName, .05, densityBackground);
+                        profiles, spec);
                 }
             }
             // TODO throw?
