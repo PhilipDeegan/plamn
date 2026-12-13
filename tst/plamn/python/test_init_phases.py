@@ -208,6 +208,62 @@ class InitPhasesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             hier.HybridLevel(initialize="refine", protons=declaration())
 
+    def test_a_failed_initialize_is_retried(self):
+        """the density throwing once, part way through the particles (a patch loaded): the
+        retry from nothing is the run (no level, phase or particle of the failed attempt left)"""
+        expected = self.run_(config(), lambda s: s.initialize())
+        calls, armed = [0], [False]
+
+        def density(*xyz):
+            if armed[0]:
+                calls[0] += 1
+                if calls[0] == 2:
+                    armed[0] = False
+                    raise RuntimeError("once")
+            return wave(*xyz)
+
+        def init(simulator):
+            armed[0] = True
+            with self.assertRaises(ValueError):
+                simulator.initialize()
+            self.assertFalse(armed[0])
+            simulator.initialize()
+
+        self.assertSameRuns(expected, self.run_(config(density=density), init))
+
+    def test_a_failed_particles_phase_is_retried(self):
+        """by hand: init_particles throwing part way, then again: one load, the run's"""
+        expected = self.run_(config(), lambda s: s.initialize())
+        calls, armed = [0], [False]
+
+        def density(*xyz):
+            if armed[0]:
+                calls[0] += 1
+                if calls[0] == 2:
+                    armed[0] = False
+                    raise RuntimeError("once")
+            return wave(*xyz)
+
+        def init(simulator):
+            cpp, InitFrom = simulator.cpp_sim, simulator.cpp_lib.InitFrom
+            cpp.make_level(0, [hier.domain_box(simulator.simulation)])
+            cpp.init_fields(0, InitFrom.functions)
+            armed[0] = True
+            with self.assertRaises(RuntimeError):
+                cpp.init_particles(0, InitFrom.functions)
+            self.assertFalse(armed[0])
+            cpp.init_particles(0, InitFrom.functions)
+            cpp.init_moments(0)
+            hier.init_level(simulator, 1, level1_boxes())
+            hier.finish_init(simulator)
+
+        self.assertSameRuns(expected, self.run_(config(density=density), init))
+
+    def test_finish_init_once(self):
+        self.simulator = ph.Simulator(config(), log_to_file=False).setup().initialize()
+        with self.assertRaises(RuntimeError):
+            self.simulator.cpp_sim.finish_init()
+
     def test_out_of_order_throws(self):
         self.simulator = ph.Simulator(config(), log_to_file=False).setup()
         cpp, InitFrom = self.simulator.cpp_sim, self.simulator.cpp_lib.InitFrom
