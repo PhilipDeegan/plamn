@@ -745,6 +745,7 @@ void Simulator<opts>::init_particles_(std::size_t const ln, InitFrom const from)
             throw std::runtime_error("plamn Simulator: level 0 has no coarser level");
         auto level         = level_services_(ln);
         bool const coarser = ln > 0;
+        bool const mhd     = coarser and models_.is_mhd(ln - 1);
         // from empty: a failed attempt's particles dropped (none are the caller's before this
         //  phase: they are set after it)
         level.per_patch([](auto& patch) {
@@ -753,7 +754,6 @@ void Simulator<opts>::init_particles_(std::size_t const ln, InitFrom const from)
                                  &pop.levelGhostParticlesOld(), &pop.levelGhostParticlesNew()})
                     ps->clear();
         });
-        bool const mhd     = coarser and models_.is_mhd(ln - 1);
         if (from == InitFrom::functions)
             solver::hybrid::load_particles(models_.hybrid, level);
         else if (!mhd)
