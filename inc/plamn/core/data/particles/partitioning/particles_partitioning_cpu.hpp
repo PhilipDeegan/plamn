@@ -9,6 +9,8 @@
 #include "damn/core/geometry/range.hpp"
 #include "damn/core/vector.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <stdexcept>
 
 namespace plamn::core
@@ -17,8 +19,17 @@ template<typename Particles>
 class ParticlesPartitioner<damn::AllocatorMode::CPU, Particles, /*impl = */ 0>
 {
 public:
-    using box_t    = damn::core::Box<int, Particles::dimension>;
-    using iterator = decltype(std::declval<Particles>().begin());
+    using box_t = damn::core::Box<int, Particles::dimension>;
+
+    // where a range starts: SoA's zip iterator (it has no iterator of its own), else the array's
+    static auto first(Particles& a)
+        requires(is_soa(Particles::layout_mode))
+    {
+        return SoAIteratorAdaptor::make(a);
+    }
+    static auto first(Particles& a) { return a.begin(); }
+
+    using iterator = decltype(first(std::declval<Particles&>()));
     using range_t  = damn::core::BoxRange<box_t, iterator>;
 
     auto operator()(box_t const& box)
@@ -27,14 +38,12 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW(
-                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
-                auto pivot
-                = thrust::partition(thrust::host, it + start, it + end,
-                                    [=](auto& z) { return isIn(Iterator_t::iCell(z), box); });
-                return range_t{box, array.begin() + start,
-                               array.begin() + std::distance(it, pivot)}; //
-            )
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(array);
+            auto pivot       = Iterator_t::partition(it + start, it + end, [=](auto const& z) {
+                return isIn(Iterator_t::iCell(z), box);
+            });
+            return range_t{box, it + start, pivot};
         }
         else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
@@ -58,14 +67,12 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW( //
-                using Iterator_t = SoAIteratorAdaptor; auto it = Iterator_t::make(array);
-                auto pivot
-                = thrust::partition(thrust::host, it + start, it + end,
-                                    [=](auto& z) { return !isIn(Iterator_t::iCell(z), box); });
-                return range_t{box, array.begin() + start,
-                               array.begin() + std::distance(it, pivot)}; //
-            )
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(array);
+            auto pivot       = Iterator_t::partition(it + start, it + end, [=](auto const& z) {
+                return !isIn(Iterator_t::iCell(z), box);
+            });
+            return range_t{box, it + start, pivot};
         }
         else if constexpr (mkn::kul::any_in(layout_mode, SoATS))
             throw std::runtime_error("no impl");
@@ -89,7 +96,7 @@ public:
         using enum LayoutMode;
         static_assert(S > 0);
         auto iterators = mkn::kul::generate_from(
-            [&](auto const& box) { return range_t{box, array.begin(), array.begin()}; }, boxes);
+            [&](auto const& box) { return range_t{box, first(array), first(array)}; }, boxes);
         for (std::size_t i = 0; i < boxes.size(); ++i)
             start += (iterators[i] = (*this)(boxes[i])).size();
         return iterators;

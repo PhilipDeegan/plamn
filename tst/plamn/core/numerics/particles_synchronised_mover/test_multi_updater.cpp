@@ -537,8 +537,8 @@ using Permutations_t = testing::Types< // ! notice commas !
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
    ,TestParam<3, LayoutMode::AoS, damn::AllocatorMode::CPU, UpdaterMode::all>
 
-DAMN_WITH_THRUST( // SoA* iteration needs thrust; SoA (unsorted) off: not a priority, its
-                  //  GPU_UNIFIED mkn_parallel cases fail intermittently (moments/particles race)
+// SoA (unsorted) off: not a priority, its GPU_UNIFIED mkn_parallel cases fail intermittently
+//  (moments/particles race)
 //   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
 //   ,TestParam<1, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::all>
 //   ,TestParam<2, LayoutMode::SoA, AllocatorMode::CPU, UpdaterMode::domain_only>
@@ -560,7 +560,6 @@ DAMN_WITH_THRUST( // SoA* iteration needs thrust; SoA (unsorted) off: not a prio
    ,TestParam<2, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::all,         UpdaterVersion::parallel, 3>
    ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only, UpdaterVersion::parallel, 3>
    ,TestParam<3, LayoutMode::SoAChunkedWinTS, damn::AllocatorMode::CPU, UpdaterMode::all,         UpdaterVersion::parallel, 3>
-)
 
    ,TestParam<1, LayoutMode::AoSTS, damn::AllocatorMode::CPU, UpdaterMode::domain_only>
    ,TestParam<1, LayoutMode::AoSTS, damn::AllocatorMode::CPU, UpdaterMode::all>

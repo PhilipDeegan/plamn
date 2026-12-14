@@ -152,6 +152,12 @@ void per_particle(Particles_t& particles, auto const& fn)
             per_particle(cell, fn);
     else if constexpr (Particles_t::layout_mode == SoAChunked)
         particles.for_each_particle([&](auto p) { fn(p); }); // copies: changes not written back
+    else if constexpr (Particles_t::layout_mode == SoA)
+        for (std::size_t i = 0; i < particles.size(); ++i) // zip views: writes reach the columns
+        {
+            auto p = particles[i];
+            fn(p);
+        }
     else
         for (auto& p : particles)
             fn(p);

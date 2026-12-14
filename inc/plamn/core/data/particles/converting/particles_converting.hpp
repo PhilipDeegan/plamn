@@ -14,8 +14,7 @@
 #include "mkn/kul/string.hpp"
 #include "phlop/timing/scope.hpp"
 
-#include <algorithm>
-#include <iterator>
+#include <cstddef>
 #include <string_view>
 #include <type_traits>
 
@@ -35,9 +34,10 @@ Dst ParticlesConverter<src_layout_mde, src_alloc_mde, dst_layout_mde, dst_alloc_
     auto dst = make_particles<Dst>(layout);
 
 
-    // not optimized but *should work*
+    // not optimized but *should work*: by index (src[i] a particle or a SoA zip view)
     dst.reserve(dst.size() + src.size());
-    std::copy(src.begin(), src.end(), std::back_inserter(dst));
+    for (std::size_t i = 0; i < src.size(); ++i)
+        dst.push_back(src[i]);
 
     return dst;
 }
