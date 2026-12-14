@@ -5,7 +5,8 @@ hier
     fields       N x per field             allocated
     particles
       domain     particles, used / allocated (the rest gaps and spare capacity)
-scratch          every live damn allocation less the hierarchy's
+scratch          every live damn allocation less the hierarchy's; none if they are less than
+                 the hierarchy: its default spec memory (std::allocator) is not counted
 """
 
 
@@ -47,8 +48,13 @@ def tree(cpp_sim):
             pct = f"{100 * used / allocated:.0f}% used" if allocated else ""
             lines += [f"      {name:<16}{n:>12,} particles".ljust(48)
                       + f"{_size(allocated):>12}  {_size(used)} {pct}"]  # fmt: skip
-    if total:
+    if total >= in_hier:
         lines += ["scratch" + f"{_size(total - in_hier):>41}"]
+    else:
+        lines += [
+            "scratch  unknown: the hierarchy's default spec memory is not counted"
+        ]
+    if total:
         lines += [f"  (live damn allocations {_size(total)}: "
                   + ", ".join(f"{p.split('/')[1]} {_size(v[2])}" for p, v in r.items()
                               if p.startswith("allocated/")) + ")"]  # fmt: skip

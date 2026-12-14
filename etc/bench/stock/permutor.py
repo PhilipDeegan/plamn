@@ -142,9 +142,10 @@ def _memory(simulator, when):
     cpp_sim = getattr(simulator, "cpp_sim", None)
     if not hasattr(cpp_sim, "memory"):
         return
-    from plamn import memory
+    from plamn import etc, memory
 
-    print(f"memory, {when}:\n{memory.tree(cpp_sim)}", flush=True)
+    if etc.mpi_rank() == 0:
+        print(f"memory, {when}:\n{memory.tree(cpp_sim)}", flush=True)
 
 
 def _child(config_fn, monitoring, simulator_of):

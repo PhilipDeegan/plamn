@@ -254,6 +254,12 @@ public:
         auto const span = spans_(w.set, w.field).at(laid_[w.centering].node[slot]);
         return {span.data(), Resolver::slice_size(span.size())};
     }
+    // field name's values on the patch at slot: its slice without alignment padding
+    MKN_KUL_FN_SIG_RET std::size_t values(std::string const& name, std::size_t const slot)
+    {
+        auto const w = where(name);
+        return spans_(w.set, w.field).at(laid_[w.centering].node[slot]).size();
+    }
     // field name's region as far as the patches reach (size()): their slices and the space
     //  between them
     MKN_KUL_FN_SIG_RET Slice region(std::string const& name)

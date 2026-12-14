@@ -57,7 +57,10 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
                 for (std::size_t s = 0; s < specs.size(); ++s)
                 {
                     fields += specs[s].fields.size();
-                    used += specs[s].fields.size() * sets->size() * sizeof(double);
+                    for (auto const& field : specs[s].fields) // at its centering, patches only
+                        for (std::size_t slot = 0; slot < sets->slots(); ++slot)
+                            if (sets->used(slot))
+                                used += sets->values(field.name, slot) * sizeof(double);
                     allocated += std::as_const(*sets).arena(s).bytes();
                 }
                 if constexpr (std::remove_cvref_t<decltype(*sets)>::has_particles)
