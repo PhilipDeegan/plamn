@@ -7,6 +7,9 @@ hier
       domain     particles, used / allocated (the rest gaps and spare capacity)
 scratch          every live damn allocation less the hierarchy's; none if they are less than
                  the hierarchy: its default spec memory (std::allocator) is not counted
+measured         to check the counts by: the process's resident memory (managed memory
+                 resident on the host included), a GPU's memory in use (every process's, the
+                 context's too)
 """
 
 
@@ -58,4 +61,12 @@ def tree(cpp_sim):
         lines += [f"  (live damn allocations {_size(total)}: "
                   + ", ".join(f"{p.split('/')[1]} {_size(v[2])}" for p, v in r.items()
                               if p.startswith("allocated/")) + ")"]  # fmt: skip
+    measured = {p.split("/")[1]: v for p, v in r.items() if p.startswith("measured/")}
+    if measured:
+        lines += ["measured"]
+    if rss := measured.get("rss"):
+        lines += ["  process rss" + f"{_size(rss[2]):>36}"]
+    if device := measured.get("device"):
+        _, used, total = device
+        lines += ["  device in use" + f"{_size(used):>34}" + f"  of {_size(total)}"]
     return "\n".join(lines)

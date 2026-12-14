@@ -242,7 +242,9 @@ public:
     // per level its fields (count, bytes of their values, bytes allocated) and its particle arrays
     //  per kind (particles, their bytes, bytes allocated: gaps and spare capacity), as paths
     //  "hier/level<n>/fields", "hier/level<n>/particles/<kind>"; then "allocated/<type>": every
-    //  damn allocation live (damn::AllocatedBytes), the hierarchy's and scratch
+    //  damn allocation live (damn::AllocatedBytes), the hierarchy's and scratch; then
+    //  "measured/rss" (the process's resident bytes) and "measured/device" (a GPU's bytes in use,
+    //  of its total), to check the counts by
     using MemoryRow = std::tuple<std::string, std::size_t, std::size_t, std::size_t>;
     MKN_KUL_FN_SIG_RET std::vector<MemoryRow> memory();
 

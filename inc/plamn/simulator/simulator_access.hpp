@@ -17,6 +17,12 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
+#include "mkn/kul/mem.hpp"
+
+#if DAMN_HAVE_MKN_GPU_HW
+#include "mkn/gpu/smi.hpp"
+#endif
+
 #include "mpi.h"
 
 #include <algorithm>
@@ -80,6 +86,14 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
           std::pair{damn::AllocatedBytes<damn::Allocators::device>::get(), "device"}})
         if (bytes)
             rows.emplace_back(std::string{"allocated/"} + name, 0, bytes, bytes);
+    // measured, to check the counts by: the process's resident memory, the device's in use (every
+    //  process's, the context's too) of its total
+    auto const rss = mkn::kul::mem::rss_bytes();
+    rows.emplace_back("measured/rss", 0, rss, rss);
+#if DAMN_HAVE_MKN_GPU_HW
+    if (auto const device = mkn::gpu::memory())
+        rows.emplace_back("measured/device", 0, device->used(), device->total);
+#endif
     return rows;
 }
 
