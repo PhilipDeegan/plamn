@@ -51,7 +51,7 @@ namespace nb = nanobind;
 namespace
 {
 // this module's damn (RTLD_LOCAL: its own threads): joined before the statics they use go
-damn::Session const session;
+auto const session = damn::make_session();
 
 bool mpi_on()
 {

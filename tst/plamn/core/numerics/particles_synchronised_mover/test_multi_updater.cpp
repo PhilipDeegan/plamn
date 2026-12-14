@@ -79,7 +79,7 @@ bool static const premain = []() {
 
 auto& pool = *damn::core::ThreadPool::INSTANCE().thread_pools[0];
 // after the pools' configuration: the threads joined before the statics they use go
-damn::Session const session;
+auto const session = damn::make_session();
 
 
 // serial       = AoSMapped's mover, the patches one after another (always used for the ref patches)
