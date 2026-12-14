@@ -31,7 +31,7 @@ public:
         {
             using Iterator_t = SoAIteratorAdaptor;
             auto it          = Iterator_t::make(array);
-            auto pivot       = std::partition(it + start, it + end, [=](auto const& z) {
+            auto pivot       = Iterator_t::partition(it + start, it + end, [=](auto const& z) {
                 return isIn(Iterator_t::iCell(z), box);
             });
             return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};
@@ -60,7 +60,7 @@ public:
         {
             using Iterator_t = SoAIteratorAdaptor;
             auto it          = Iterator_t::make(array);
-            auto pivot       = std::partition(it + start, it + end, [=](auto const& z) {
+            auto pivot       = Iterator_t::partition(it + start, it + end, [=](auto const& z) {
                 return !isIn(Iterator_t::iCell(z), box);
             });
             return range_t{box, array.begin() + start, array.begin() + std::distance(it, pivot)};

@@ -9,6 +9,14 @@
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/zip/tuple.hpp"
 
+#if DAMN_HAVE_THRUST
+#include <thrust/execution_policy.h>
+#include <thrust/iterator/zip_iterator.h>
+#include <thrust/partition.h>
+#include <thrust/tuple.h>
+#endif
+
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,17 +30,29 @@
 namespace plamn::core
 {
 
-// SoA particles zipped (mkn::kul::zip, thrust's interface: make_zip_iterator, make_tuple, get<k>)
-//  for std:: algorithms on the host and indexing on either side; not thrust's algorithms, which
-//  need thrust's own zip iterator type
+// SoA particles zipped: thrust's zip iterator when thrust is there (its algorithms take only its
+// own
+//  type), else mkn::kul::zip's, the same interface (make_zip_iterator, make_tuple, get<k>), for
+//  std:: algorithms on the host and indexing on either side
+namespace soa_zip = DAMN_WITH_THRUST(thrust) DAMN_WITH_THRUST_ELSE(mkn::kul::zip);
+
 struct SoAIteratorAdaptor
 {
-    // get<k> by ADL: a zip Ref (mkn::kul::zip::get), or the value tuple std::sort moves (std::get)
+    // get<k> of a zip reference or of the value tuple an algorithm moves: thrust's, else by ADL (a
+    //  kul zip Ref: mkn::kul::zip::get, a std::tuple: std::get)
     template<std::size_t k, typename T>
     static decltype(auto) get(T&& it) DAMN_ALL
     {
-        using std::get;
-        return get<k>(std::forward<T>(it));
+        DAMN_WITH_THRUST(return thrust::get<k>(std::forward<T>(it));)
+        DAMN_WITH_THRUST_ELSE(using std::get; return get<k>(std::forward<T>(it));)
+    }
+
+    // zipped particles partitioned on the host: thrust's with its zip, else std::partition
+    template<typename It, typename Pred>
+    static It partition(It const first, It const last, Pred const& pred)
+    {
+        DAMN_WITH_THRUST(return thrust::partition(thrust::host, first, last, pred);)
+        DAMN_WITH_THRUST_ELSE(return std::partition(first, last, pred);)
     }
 
     template<typename Particles>
@@ -42,43 +62,43 @@ struct SoAIteratorAdaptor
 
         // weight, iCell[dim], delta[dim], v[3]: as soa_as_tuple
         if constexpr (dim == 1)
-            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
-                                             &v.iCell_[0][idx], // 1
-                                             &v.delta_[0][idx], // 2
-                                             &v.v_[0][idx],     // 3
-                                             &v.v_[1][idx],     // 4
-                                             &v.v_[2][idx]      // 5
+            return soa_zip::make_tuple(&v.weight_[idx],   // 0
+                                       &v.iCell_[0][idx], // 1
+                                       &v.delta_[0][idx], // 2
+                                       &v.v_[0][idx],     // 3
+                                       &v.v_[1][idx],     // 4
+                                       &v.v_[2][idx]      // 5
             );
 
         if constexpr (dim == 2)
-            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
-                                             &v.iCell_[0][idx], // 1
-                                             &v.iCell_[1][idx], // 2
-                                             &v.delta_[0][idx], // 3
-                                             &v.delta_[1][idx], // 4
-                                             &v.v_[0][idx],     // 5
-                                             &v.v_[1][idx],     // 6
-                                             &v.v_[2][idx]      // 7
+            return soa_zip::make_tuple(&v.weight_[idx],   // 0
+                                       &v.iCell_[0][idx], // 1
+                                       &v.iCell_[1][idx], // 2
+                                       &v.delta_[0][idx], // 3
+                                       &v.delta_[1][idx], // 4
+                                       &v.v_[0][idx],     // 5
+                                       &v.v_[1][idx],     // 6
+                                       &v.v_[2][idx]      // 7
             );
 
         if constexpr (dim == 3)
-            return mkn::kul::zip::make_tuple(&v.weight_[idx],   // 0
-                                             &v.iCell_[0][idx], // 1
-                                             &v.iCell_[1][idx], // 2
-                                             &v.iCell_[2][idx], // 3
-                                             &v.delta_[0][idx], // 4
-                                             &v.delta_[1][idx], // 5
-                                             &v.delta_[2][idx], // 6
-                                             &v.v_[0][idx],     // 7
-                                             &v.v_[1][idx],     // 8
-                                             &v.v_[2][idx]      // 9
+            return soa_zip::make_tuple(&v.weight_[idx],   // 0
+                                       &v.iCell_[0][idx], // 1
+                                       &v.iCell_[1][idx], // 2
+                                       &v.iCell_[2][idx], // 3
+                                       &v.delta_[0][idx], // 4
+                                       &v.delta_[1][idx], // 5
+                                       &v.delta_[2][idx], // 6
+                                       &v.v_[0][idx],     // 7
+                                       &v.v_[1][idx],     // 8
+                                       &v.v_[2][idx]      // 9
             );
     }
 
     template<typename Particles>
     auto static make(Particles& particles, std::size_t const idx = 0) DAMN_ALL
     {
-        return mkn::kul::zip::make_zip_iterator(soa_tuple(particles, idx));
+        return soa_zip::make_zip_iterator(soa_tuple(particles, idx));
     }
 
 
@@ -93,7 +113,10 @@ struct SoAIteratorAdaptor
     static decltype(auto) iCell(T&& it) DAMN_ALL // decltype(auto) keeps the const
     {
         // 1 + 2 * dim + 3 columns
-        auto constexpr dim = (std::tuple_size_v<std::decay_t<T>> - 4) / 2;
+        auto constexpr dim = (DAMN_WITH_THRUST(thrust::tuple_size<std::decay_t<T>>::value)
+                                  DAMN_WITH_THRUST_ELSE(std::tuple_size_v<std::decay_t<T>>)
+                              - 4)
+                             / 2;
         using Cell_t       = std::array<int, dim> const;
         return Cell_t{mkn::kul::for_N<dim, mkn::kul::for_N_R_mode::make_array>(
             [&](auto d) -> int { return get<1 + d>(it); })};
