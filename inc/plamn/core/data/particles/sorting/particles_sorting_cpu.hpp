@@ -89,8 +89,8 @@ public:
             using Iterator_t = SoAIteratorAdaptor;
             auto it          = Iterator_t::make(particles);
             std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
-                return as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
-                       < as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
+                return mkn::kul::as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
+                       < mkn::kul::as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
             });
         }
         else if constexpr (is_tiled_flat(Particles::layout_mode))
@@ -128,6 +128,19 @@ public:
                                   return ca < cb;
                               return mkn::kul::as_tuple(a.delta()) < as_tuple(b.delta());
                           });
+        }
+        else if constexpr (is_soa(Particles::layout_mode))
+        { // no iterator: its cells' runs by index (zip views), each sorted by deltas
+            std::size_t s = 0;
+            while (s < particles.size())
+            {
+                auto const cell = particles[s].iCell();
+                auto e          = s + 1;
+                while (e < particles.size() and particles[e].iCell() == cell)
+                    ++e;
+                by_deltas(s, e);
+                s = e;
+            }
         }
         else
         {
