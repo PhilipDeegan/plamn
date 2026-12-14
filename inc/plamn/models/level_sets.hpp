@@ -276,6 +276,7 @@ public:
 
     MKN_KUL_FN_SIG_RET std::vector<Spec> const& specs() const { return specs_; }
     MKN_KUL_FN_SIG_RET Arena& arena(std::size_t const s) { return arenas_[s]; }
+    MKN_KUL_FN_SIG_RET Arena const& arena(std::size_t const s) const { return arenas_[s]; }
 
 private:
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();

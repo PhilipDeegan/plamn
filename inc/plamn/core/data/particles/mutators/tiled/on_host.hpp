@@ -655,6 +655,8 @@ template<typename Inner_t>
 void TileSetVector<Inner_t>::grow_gaps_(std::size_t const i)
     requires(!per_cell)
 {
+    if constexpr (chunked) // their chunks take the leavers: no leaver lists
+        return;
     auto& real = tiles_[i]();
     auto& gaps = gaps_v_[i];
     if (gaps.size() < real.size())

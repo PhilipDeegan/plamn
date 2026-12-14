@@ -136,6 +136,17 @@ def _run(script, record, run_dir, mpirun, extra_env):
     return []
 
 
+def _memory(simulator, when):
+    """plamn's memory tree (plamn.memory), rank 0's: the hierarchy's fields and particle arrays
+    per level, the rest scratch. Other simulators have none"""
+    cpp_sim = getattr(simulator, "cpp_sim", None)
+    if not hasattr(cpp_sim, "memory"):
+        return
+    from plamn import memory
+
+    print(f"memory, {when}:\n{memory.tree(cpp_sim)}", flush=True)
+
+
 def _child(config_fn, monitoring, simulator_of):
     """the run, stepped here (not pyphare's run(): its loop's calls differ between pyphare
     branches): setup and initialization timed, then each step; phlop's monitoring around them"""
@@ -154,6 +165,7 @@ def _child(config_fn, monitoring, simulator_of):
     t0 = time.time()
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
     print(f"init: {time.time() - t0:.3f} s", flush=True)
+    _memory(simulator, "after init")
     steps = []
     for _ in range(kwargs["steps"]):  # the config's steps: every record has them
         t = time.time()
@@ -161,5 +173,6 @@ def _child(config_fn, monitoring, simulator_of):
         steps.append(time.time() - t)
         print(f"step: {steps[-1]:.3f} s", flush=True)
     print(f"steps: {sum(steps):.3f} s, mean {sum(steps) / len(steps):.3f} s", flush=True)
+    _memory(simulator, "after the steps")
     mon.monitoring_shutdown()
     simulator.reset()

@@ -2,11 +2,10 @@
 #define PLAMN_CORE_PUSHER_BORIS_HPP
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
-
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
-
 #include "mkn/kul/throw.hpp"
+#include "damn/core/def.hpp"
 
 #include <array>
 #include <cmath>
