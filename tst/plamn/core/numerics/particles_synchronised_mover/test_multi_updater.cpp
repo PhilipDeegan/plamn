@@ -26,6 +26,7 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/sys/monitoring.hpp"
+#include "damn/reset.hpp"
 #include "damn/session.hpp"
 
 #include "gtest/gtest.h"
@@ -648,6 +649,7 @@ int main(int argc, char** argv)
     try
     {
         auto r = RUN_ALL_TESTS();
+        damn::reset(); // the threads joined: their timings reach the report shutdown writes
         DAMN_WITH_PHLOP(phlop::scope_timer().shutdown());
         damn::core::MemoryMonitoring::PRINT();
         return r;
