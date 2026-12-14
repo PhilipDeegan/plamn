@@ -30,10 +30,9 @@
 namespace plamn::core
 {
 
-// SoA particles zipped: thrust's zip iterator when thrust is there (its algorithms take only its
-// own
-//  type), else mkn::kul::zip's, the same interface (make_zip_iterator, make_tuple, get<k>), for
-//  std:: algorithms on the host and indexing on either side
+// SoA particles zipped: thrust's zip iterator with thrust (its algorithms take only its type),
+//  else mkn::kul::zip's, the same interface (make_zip_iterator, make_tuple, get<k>): std::
+//  algorithms on the host and indexing on either side take both
 namespace soa_zip = DAMN_WITH_THRUST(thrust) DAMN_WITH_THRUST_ELSE(mkn::kul::zip);
 
 struct SoAIteratorAdaptor

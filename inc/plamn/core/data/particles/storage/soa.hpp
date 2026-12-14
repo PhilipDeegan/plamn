@@ -12,7 +12,6 @@
 #include "damn/core/vector.hpp"
 
 #include "mkn/kul/for.hpp"
-#include "mkn/kul/meta.hpp"
 #include "mkn/kul/tuple.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // the arrays' alignment
@@ -23,8 +22,6 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
-#include <iterator>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -336,9 +333,6 @@ void SoAArray<dim, size_>::assign(Particle_t const& src, std::size_t const dst) 
 template<typename Super_>
 class SoAParticles : public Super_
 {
-    template<typename T>
-    struct iterator_impl;
-
 public:
     using Super                        = Super_;
     using This                         = SoAParticles<Super>;
@@ -353,9 +347,6 @@ public:
     using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
     friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
 
-
-    using iterator       = iterator_impl<This>;
-    using const_iterator = iterator_impl<This const>;
 
     // public for pybind but avoid otherwise
     using Super::delta_;
@@ -376,8 +367,6 @@ public:
     {
     }
 
-    SoAParticles(iterator start, iterator end);
-
     SoAParticles(This const& that)    = default;
     SoAParticles(This&& that)         = default;
     This& operator=(This&& that)      = default;
@@ -397,35 +386,6 @@ public:
 
     auto as_tuple() DAMN_ALL { return soa_as_tuple<dimension>(*this); }
     auto as_tuple() const DAMN_ALL { return soa_as_tuple<dimension>(*this); }
-
-
-    template<typename T, typename... Args>
-    auto static it(T* t, Args&&... args) DAMN_ALL
-    {
-        if constexpr (storage_mode == StorageMode::SPAN)
-            return iterator_impl<T>{*t, args...};
-        else
-            return iterator_impl<T*>{t, args...};
-    }
-
-    auto begin() const DAMN_ALL { return it(this); }
-    auto begin() DAMN_ALL { return it(this); }
-    auto end() const DAMN_ALL { return it(this, size()); }
-    auto end() DAMN_ALL { return it(this, size()); }
-
-    template<typename Impl, auto S = storage_mode,
-             typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    void push_back(iterator_impl<Impl> const& iter)
-    {
-        this->weight_.push_back(iter.weight());
-        auto const cell = iter.iCell();
-        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->iCell_[i].push_back(cell[i]); });
-        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->delta_[i].push_back(iter.template delta<dimension, i>()); });
-        mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->v_[i].push_back(iter.template v<dimension, i>()); });
-    }
 
 
     template<typename Particle_t, auto S = storage_mode,
@@ -481,18 +441,6 @@ public:
         std::apply([&](auto&... v) { (std::swap(v[a], v[b]), ...); }, as_tuple());
     }
 
-
-    template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    void erase(iterator_impl<This*> first, iterator_impl<This*> last)
-    {
-        std::apply(
-            [&](auto&... container) {
-                ((container.erase(container.begin() + first.curr_pos,
-                                  container.begin() + last.curr_pos)),
-                 ...);
-            },
-            as_tuple());
-    }
 
     template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
     std::size_t capacity() const
@@ -583,138 +531,7 @@ template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;
 
 
-template<typename OuterSuper>
-template<typename T>
-struct SoAParticles<OuterSuper>::iterator_impl
-{
-    auto static constexpr dimension = OuterSuper::dimension;
-    // T is the array, or a pointer to it: const if what it points to is
-    auto static constexpr is_const
-        = std::is_const_v<std::remove_pointer_t<std::remove_reference_t<T>>>;
-    auto static constexpr is_soa = true;
 
-    using outer_type        = std::decay_t<T>;
-    using difference_type   = std::size_t;
-    using iterator_category = std::forward_iterator_tag;
-    using Particle_t = typename SoAZipParticle_t<SoAParticles<OuterSuper>, is_const>::value_type;
-    using value_type = Particle_t;
-    using pointer    = Particle_t*;
-    using reference  = Particle_t&;
-
-
-    iterator_impl(T& particles_, std::size_t const& s = 0) DAMN_ALL
-        : particles{particles_},
-          curr_pos{s},
-          particle{mkn::kul::deref(particles), curr_pos}
-    {
-    }
-    iterator_impl(iterator_impl&& that)      = default;
-    iterator_impl(iterator_impl const& that) = default;
-
-    auto& set()
-    {
-        if (curr_pos != mkn::kul::deref(particles).size())
-            particle.set(particle_zip_iterator(mkn::kul::deref(particles), curr_pos));
-        return *this;
-    }
-
-    auto& operator++()
-    {
-        ++curr_pos;
-        return set();
-    }
-    auto operator++(int)
-    {
-        auto copy = *this;
-        ++(*this);
-        return copy;
-    }
-
-    auto& operator+=(std::int64_t i) DAMN_ALL
-    {
-        curr_pos += i;
-        return set();
-    }
-
-
-    auto& operator--()
-    {
-        --curr_pos;
-        return set();
-    }
-
-
-    auto operator+(std::int64_t i) const DAMN_ALL
-    {
-        auto copy = *this;
-        copy += i;
-        return copy;
-    }
-    auto operator-(std::int64_t i) const
-    {
-        auto copy = *this;
-        copy -= i;
-        return copy;
-    }
-
-    auto& operator=(iterator_impl const& that)
-    {
-        curr_pos = that.curr_pos;
-        return this->set();
-    }
-    auto& operator=(iterator_impl&& that)
-    {
-        curr_pos = that.curr_pos;
-        return this->set();
-    }
-
-    auto operator==(iterator_impl const& that) const { return curr_pos == that.curr_pos; }
-    auto operator!=(iterator_impl const& that) const { return curr_pos != that.curr_pos; }
-
-    // auto operator==(iterator_impl const& that) const { return curr_pos == that.curr_pos; }
-    // auto operator!=(iterator_impl const& that) const { return curr_pos != that.curr_pos; }
-    // auto operator<(iterator_impl const& that) const { return curr_pos < that.curr_pos; }
-    // auto operator-(iterator_impl const& that) { return curr_pos - that.curr_pos; }
-    // auto& operator()() { return deref(particles); }
-    auto& operator*() DAMN_ALL { return *this; }
-    auto& operator*() const DAMN_ALL { return *this; }
-
-
-    auto copy() const DAMN_ALL { return mkn::kul::deref(particles).copy(curr_pos); }
-
-    T particles;
-    std::size_t curr_pos = 0;
-
-    auto& weight() DAMN_ALL { return particle.weight(); }
-    auto& weight() const DAMN_ALL { return particle.weight(); }
-    // auto& iCell() DAMN_ALL { return deref(particles).iCell_[curr_pos]; }
-
-    decltype(auto) iCell() const DAMN_ALL { return particle.iCell(); } // const copy
-
-    // auto& delta() DAMN_ALL { return deref(particles).delta_[curr_pos]; }
-    auto delta() const DAMN_ALL { return particle.fdelta(); }
-    // auto& v() DAMN_ALL { return deref(particles).v_[curr_pos]; }
-    auto v() const DAMN_ALL { return particle.fv(); }
-
-    Particle_t particle;
-    // auto particle() const { return particle_zip_iterator(deref(particles), curr_pos); }
-};
-
-
-} // namespace plamn::core
-
-
-namespace plamn::core
-{
-
-
-template<typename Super>
-SoAParticles<Super>::SoAParticles(SoAParticles<Super>::iterator start,
-                                  SoAParticles<Super>::iterator end)
-    : Super{std::distance(start, end)}
-{
-    std::copy(start, end, this->begin());
-}
 
 } // namespace plamn::core
 
