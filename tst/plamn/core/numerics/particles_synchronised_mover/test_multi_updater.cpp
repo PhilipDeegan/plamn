@@ -26,6 +26,8 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/sys/monitoring.hpp"
+#include "damn/reset.hpp"
+#include "damn/session.hpp"
 
 #include "gtest/gtest.h"
 
@@ -76,6 +78,8 @@ bool static const premain = []() {
 }();
 
 auto& pool = *damn::core::ThreadPool::INSTANCE().thread_pools[0];
+// after the pools' configuration: the threads joined before the statics they use go
+auto const session = damn::make_session();
 
 
 // serial       = AoSMapped's mover, the patches one after another (always used for the ref patches)
@@ -644,6 +648,7 @@ int main(int argc, char** argv)
     try
     {
         auto r = RUN_ALL_TESTS();
+        damn::reset(); // the threads joined: their timings reach the report shutdown writes
         DAMN_WITH_PHLOP(phlop::scope_timer().shutdown());
         damn::core::MemoryMonitoring::PRINT();
         return r;

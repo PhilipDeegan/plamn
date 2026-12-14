@@ -7,6 +7,8 @@
 
 #include "plamn/simulator/simulator.hpp"
 
+#include "damn/session.hpp"
+
 #include "plamn/reset.hpp"
 
 #include <nanobind/stl/array.h>
@@ -84,6 +86,9 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
             typename plamn::solver::HybridModel<Sim::options>::Patch_t>(m);
     }
 }
+
+// this module's damn (RTLD_LOCAL: its own threads): joined before the statics they use go
+auto const session = damn::make_session();
 } // namespace
 
 

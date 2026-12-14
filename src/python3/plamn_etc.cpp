@@ -23,6 +23,7 @@
 #include "damn/core/memory/span.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 #include "damn/mpi/damn_mpi.hpp"
+#include "damn/session.hpp"
 
 #include "plamn/reset.hpp"
 #if DAMN_HAS_HIGHFIVE
@@ -49,6 +50,9 @@ namespace nb = nanobind;
 
 namespace
 {
+// this module's damn (RTLD_LOCAL: its own threads): joined before the statics they use go
+auto const session = damn::make_session();
+
 bool mpi_on()
 {
     int initialized = 0, finalized = 0;
