@@ -26,7 +26,7 @@ namespace plamn::core::detail
 
 
 template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, /*impl = */ 0, Particles>
+class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, Particles>
 {
 public:
     using box_t = damn::core::Box<int, Particles::dimension>;

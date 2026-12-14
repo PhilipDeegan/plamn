@@ -154,7 +154,8 @@ struct SoAIteratorAdaptor
 template<typename SoAParticles_t>
 struct SoAZipParticle
 {
-    auto constexpr static dim = SoAParticles_t::dimension;
+    auto constexpr static dim       = SoAParticles_t::dimension;
+    auto constexpr static dimension = dim; // a particle's, as Particle<dim>
     using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
         std::declval<SoAParticles_t&>()))>;
 
@@ -182,7 +183,8 @@ struct SoAZipParticle
 template<typename SoAParticles_t>
 struct SoAZipConstParticle
 {
-    auto constexpr static dim = SoAParticles_t::dimension;
+    auto constexpr static dim       = SoAParticles_t::dimension;
+    auto constexpr static dimension = dim; // a particle's, as Particle<dim>
     using Iterator = std::decay_t<decltype(SoAIteratorAdaptor::template make<SoAParticles_t>(
         std::declval<SoAParticles_t&>()))>;
 

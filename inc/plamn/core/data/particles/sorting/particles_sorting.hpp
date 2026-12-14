@@ -12,13 +12,12 @@
 #include "mkn/kul/string.hpp"
 #include "phlop/timing/scope.hpp"
 
-#include <cstddef>
 #include <string_view>
 #include <type_traits>
 
 namespace plamn::core::detail
 {
-template<auto alloc_mode, std::size_t impl, typename Particles>
+template<auto alloc_mode, typename Particles>
 class ParticleSorter;
 } // namespace plamn::core::detail
 
@@ -31,7 +30,7 @@ class ParticleSorter;
 namespace plamn::core::detail
 {
 template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, /*impl = */ 0, Particles>;
+class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, Particles>;
 } // namespace plamn::core::detail
 #endif
 
@@ -40,12 +39,12 @@ namespace plamn::core
 {
 
 
-template<typename Particles, std::size_t impl = 0>
+template<typename Particles>
 struct ParticlesSorter
 {
     using LM        = LayoutMode;
     using box_t     = damn::core::Box<int, Particles::dimension>;
-    using sort_impl = detail::ParticleSorter<Particles::alloc_mode, impl, Particles>;
+    using sort_impl = detail::ParticleSorter<Particles::alloc_mode, Particles>;
 
     bool constexpr static is_sortable()
     {

@@ -16,34 +16,8 @@
 namespace plamn::core::detail
 {
 
-template<typename V>
-bool constexpr el_wise_less(V const& v0, V const& v1)
-{
-    for (std::int16_t i = v0.size() - 1; i >= 0; --i)
-    {
-        if (v0[i] < v1[i])
-            return true;
-        if (v0[i] > v1[i])
-            return false;
-    }
-    return false;
-}
-
-template<typename V>
-bool constexpr el_wise_gr8r(V const& v0, V const& v1)
-{
-    for (std::int16_t i = v0.size() - 1; i >= 0; --i)
-    {
-        if (v0[i] > v1[i])
-            return true;
-        if (v0[i] < v1[i])
-            return false;
-    }
-    return false;
-}
-
 template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::CPU, /*impl = */ 0, Particles>
+class ParticleSorter<damn::AllocatorMode::CPU, Particles>
 {
 public:
     using box_t = damn::core::Box<int, Particles::dimension>;
@@ -188,60 +162,7 @@ private:
     Particles& particles;
     box_t domain_box;
     CellFlattener<box_t> cell_flattener{domain_box};
-
-
-    template<typename V>
-    bool constexpr flat_less(V const& v0, V const& v1) const
-    {
-        return cell_flattener(v0) < cell_flattener(v1);
-    }
-
-    template<typename V>
-    bool constexpr flat_gr8r(V const& v0, V const& v1) const
-    {
-        return cell_flattener(v0) > cell_flattener(v1);
-    }
 };
-
-
-template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::CPU, /*impl = */ 1, Particles>
-{
-public:
-    using box_t = damn::core::Box<int, Particles::dimension>;
-
-    void operator()(std::int64_t const& l, std::int64_t const& r) // basically quicksort
-    {
-        auto i          = l;
-        auto j          = r;
-        auto const half = particles.copy((l + r) / 2).iCell();
-        do
-        {
-            while (el_wise_less(particles.copy(i).iCell(), half))
-                i++;
-            while (el_wise_gr8r(particles.copy(j).iCell(), half))
-                j--;
-            if (i <= j)
-            {
-                particles.swap(i, j);
-                i++;
-                j--;
-            }
-        } while (i <= j);
-        if (l < j)
-            (*this)(l, j);
-        if (i < r)
-            (*this)(i, r);
-    }
-
-    void operator()() { (*this)(0, particles.size() - 1); }
-
-
-    Particles& particles;
-    box_t domain_box;
-};
-
-
 
 } // namespace plamn::core::detail
 
