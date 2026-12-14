@@ -4,32 +4,32 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/core/data/field/field_algorithm.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/faraday/faraday_transformer.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
 #include "plamn/core/numerics/stable_dt/whistler.hpp"
 
-#include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/refine.hpp"
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/models/mhd/patch.hpp"
+
 #include "plamn/solver/advance.hpp"
+#include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/models.hpp"
 
-#include "plamn/simulator/level_accessor.hpp"
+#include "plamn/simulator/coupling.hpp"
+#include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/timestepper.hpp"
 
-#include "damn/amr/copy.hpp"
-#include "damn/amr/level_map.hpp"
+#include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
+#include "damn/mpi/mpi_utils.hpp"
 
 #include "phlop/timing/scope.hpp"
 
@@ -37,13 +37,11 @@
 #include <cstddef>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
-#include <string>
 #include <type_traits>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 

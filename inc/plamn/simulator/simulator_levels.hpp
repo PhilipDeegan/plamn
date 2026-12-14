@@ -4,10 +4,12 @@
 // plamn::Simulator: making and initializing levels
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/models/electromag_initializer.hpp"
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
-#include "plamn/core/numerics/moments/moments.hpp"
+#include "plamn/core/numerics/moments/momentum_tensor.hpp"
+#include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
+#include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/resources.hpp"
@@ -15,6 +17,22 @@
 #include "plamn/amr/tagging.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "plamn/models/hybrid/resources.hpp"
+#include "plamn/models/hybrid/sets.hpp"
+
+#include "plamn/solver/hybrid/compute.hpp"
+#include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/initialize.hpp"
+#include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/mhd/initialize.hpp"
+#include "plamn/solver/mhd/level_steps.hpp"
+#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/models.hpp"
+
+#include "plamn/simulator/coupling.hpp"
+#include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/copy.hpp"
@@ -23,7 +41,6 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/neighbours.hpp"
-#include "damn/amr/topology.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -34,12 +51,15 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <format>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"

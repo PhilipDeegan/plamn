@@ -12,3 +12,4 @@ plamn_test_scope_timing
 .plamn_bench
 phare_outputs
 compile_commands.json
+iwyu.log

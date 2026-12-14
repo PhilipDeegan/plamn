@@ -195,6 +195,7 @@ profile:
 # mpicxx adds MPI's include directories itself, iwyu needs them given (Debian/Ubuntu openmpi)
 - name: iwyu_fix
   parent: base
+  self: damn_hdf5 # HighFive and HDF5: the HDF5 headers parse too
   mode: none
   mod:
   - name: cpp.iwyu

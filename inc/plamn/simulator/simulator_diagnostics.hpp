@@ -8,8 +8,14 @@
 
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
+#include "plamn/models/hybrid/patch_view.hpp"
+
 #include "plamn/diagnostic/phareh5.hpp"
 #include "plamn/diagnostic/vtkhdf.hpp"
+
+#include "plamn/solver/hybrid/diagnostics.hpp"
+#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/models.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
@@ -17,6 +23,11 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
+#include "damn/mpi/mpi_utils.hpp"
+
+#include "dict.hpp"
+#include "mpi.h"
+#include "phlop/timing/scope.hpp"
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/vtkhdf.hpp"
@@ -24,16 +35,16 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
-#include <utility>
 #include <variant>
 #include <vector>
 

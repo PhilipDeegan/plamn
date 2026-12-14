@@ -4,22 +4,24 @@
 // plamn::Simulator: the input: hierarchy, refinement, tagging, load balancing, resources
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/data/tensorfield/tensorfield.hpp"
+#include "plamn/core/models/external_field.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/core/utilities/variants.hpp"
 
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/solver/hybrid/electron/closures.hpp"
-#include "plamn/solver/models.hpp"
+#include "plamn/solver/hybrid/computed.hpp"
+#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/mhd/model.hpp"
 
+#include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/simulator/simulator_def.hpp"
+#include "plamn/simulator/timestepper.hpp"
 
-#include "damn/amr/hierarchy.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/core/exec/thread_pool.hpp"
@@ -34,14 +36,15 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdlib>
 #include <format>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"

@@ -5,6 +5,7 @@
 //  C++, with -march=native) a product may or may not be fused with its sum, differently per inlined
 //  copy of a loop, so the same deposit or gather ends an ulp apart in different call sites
 
+#include "damn/core/def.hpp" // DAMN_ALWAYS_INLINE
 #include "damn/core/def/damn_config.hpp"
 
 #include <cmath>

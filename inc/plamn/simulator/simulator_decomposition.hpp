@@ -5,19 +5,37 @@
 // collective: the weights are summed over the ranks, so every rank calls it at the same points
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/models.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/metrics.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/amr/topology.hpp"
+#include "damn/core/geometry/box.hpp"
+#include "damn/core/logger.hpp"
 
-#include <cstddef>
+#include "dict.hpp"
+#include "mpi.h"
+#include "phlop/timing/scope.hpp"
+
+#include <array>
 #include <cstdlib>
 #include <fstream>
-#include <optional>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
+
+namespace damn::amr
+{
+template<std::size_t dim>
+struct Patch;
+} // namespace damn::amr
 
 namespace plamn
 {

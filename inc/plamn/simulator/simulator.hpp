@@ -1,6 +1,35 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_HPP
 
+#include "plamn/core/data/field/field_tiles.hpp"
+
+#include "plamn/amr/untiled.hpp"
+
+#include "damn/core/logger.hpp"
+
+#include <algorithm>
+#include <utility>
+#include <variant>
+
+namespace damn::amr
+{
+template<std::size_t dim>
+struct Decompose;
+} // namespace damn::amr
+namespace damn::core
+{
+template<typename Type, std::size_t dim>
+class Point;
+} // namespace damn::core
+namespace plamn::core
+{
+template<std::size_t dim>
+class ExternalField;
+} // namespace plamn::core
+namespace plamn::diagnostic
+{
+struct Diagnostic;
+} // namespace plamn::diagnostic
 // Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
 // models, levels, initialization and the advance's steps: doc/simulator/simulator.md
 
@@ -8,35 +37,19 @@
 
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
-#include "plamn/core/models/external_field.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "plamn/amr/field_access.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
-#include "plamn/amr/split/splitter.hpp"
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/models/hybrid/resources.hpp"
 
-#include "plamn/diagnostic/vtkhdf.hpp"
-
-#include "plamn/solver/hybrid/advance.hpp"
-#include "plamn/solver/hybrid/computed.hpp"
-#include "plamn/solver/hybrid/diagnostics.hpp"
-#include "plamn/solver/hybrid/initialize.hpp"
-#include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
-#include "plamn/solver/mhd/initialize.hpp"
-#include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
-#include "plamn/solver/stacks.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
@@ -45,7 +58,6 @@
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/copy.hpp"
-#include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
@@ -54,7 +66,6 @@
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/amr/topology.hpp"
-#include "damn/core/def/constants.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/vector.hpp"
@@ -71,7 +82,6 @@
 #include <any>
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -88,11 +98,6 @@
 #include <tuple>
 #include <type_traits>
 #include <vector>
-
-namespace plamn::core
-{
-enum class UpdaterMode : std::uint16_t;
-} // namespace plamn::core
 
 #ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision (PHARE_DIAG_DOUBLES)
 #define PLAMN_DIAG_DOUBLES 0

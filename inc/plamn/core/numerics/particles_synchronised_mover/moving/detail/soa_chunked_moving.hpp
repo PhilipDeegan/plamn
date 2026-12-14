@@ -4,31 +4,30 @@
 // MultiBorisBackend<SoAChunked>: batched in phases on the host:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-#include "plamn/core/data/grid/ghost_width_calculator.hpp"
+#include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
+#include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
+#include "plamn/core/utilities/lanes.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/thread_pool.hpp"
+#include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/throw.hpp"
+#include "mkn/gpu.hpp"
+#include "mkn/kul/dao/fn.hpp"
 
-namespace plamn::core::boris
-{
-struct MoveTwoCellException;
-} // namespace plamn::core::boris
-
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
-#include "plamn/core/utilities/lanes.hpp"
-
+#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdlib>
 
 namespace plamn::core

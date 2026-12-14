@@ -54,8 +54,10 @@ if [ -n "$changed" ] && ! clang-format-22 --dry-run -Werror $changed; then
   exit 1
 fi
 
-step "iwyu (applying its fixes changes nothing)"
-mkn build -dKOqp iwyu_fix -t "$J" -Wx res/mkn/mpi >/dev/null
+step "iwyu (every header compiles; applying its fixes changes nothing)"
+mkn build -dKOqp iwyu_fix -t "$J" -Wx res/mkn/mpi > iwyu.log 2>&1 || { cat iwyu.log; exit 1; }
+# a header iwyu cannot compile gets no suggestions: checked only if it compiles
+if grep -q " error:" iwyu.log; then grep " error:" iwyu.log | sort -u; exit 1; fi
 git diff --exit-code -- inc src tst
 
 step "clang-tidy (changed lines)"

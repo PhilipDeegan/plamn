@@ -6,8 +6,8 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
@@ -25,12 +25,12 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <functional>
-#include <map>
-#include <memory>
+#include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>

@@ -4,6 +4,12 @@
 // plamn::Simulator: what tests and diagnostics read: domain values, particle counts, summary
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/solver/hybrid/model.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
