@@ -20,11 +20,11 @@
 
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/operators.hpp"
-#include "damn/mpi/mpi_utils.hpp"
 
 #include "mkn/gpu.hpp"
 
@@ -274,7 +274,7 @@ void pressure(core::hybrid::PolytropicClosure const& closure, auto& level,
               ? failed
               : std::max<std::size_t>(
                     1, static_cast<std::size_t>(std::ceil(c * (1 - C::courant_tolerance))));
-    auto const n = damn::mpi::max(local);
+    auto const n = damn::comm::max(local);
     if (n == failed)
     {
         std::stringstream ss;

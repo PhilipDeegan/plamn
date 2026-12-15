@@ -19,14 +19,14 @@
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/amr/hierarchy.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/vector.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
-#include "damn/mpi/mpi_utils.hpp"
 
 #include "dict.hpp"
-#include "mpi.h"
 #include "phlop/timing/scope.hpp"
 
 #if DAMN_HAS_HIGHFIVE
@@ -291,7 +291,7 @@ void detail::dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::D
                 if (!ld.data.empty() and detail::provides(model, diag.quantity))
                     with_fields(model, *ld.data[0], [&](auto const& f) { local = f.size(); });
             });
-        components = damn::mpi::max(local);
+        components = damn::comm::max(local);
     }
 
     auto& file = diags.files[path];
@@ -300,7 +300,7 @@ void detail::dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::D
         bool const truncate = diags.overwrite and !diags.created.count(path);
         if (sim.rank() == 0)
             std::filesystem::create_directories(diags.dir);
-        MPI_Barrier(MPI_COMM_WORLD);
+        damn::comm::barrier();
         file = std::make_unique<h5::HighFiveFile>(
             path, truncate ? h5::HiFile::Create | h5::HiFile::Truncate : h5::HiFile::OpenOrCreate);
         diags.created.insert(path);
@@ -430,7 +430,7 @@ void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::
         bool const truncate = diags.overwrite and !diags.created.count(path);
         if (sim.rank() == 0)
             std::filesystem::create_directories(diags.dir);
-        MPI_Barrier(MPI_COMM_WORLD);
+        damn::comm::barrier();
         file = std::make_unique<h5::HighFiveFile>(
             path, truncate ? h5::HiFile::Create | h5::HiFile::Truncate : h5::HiFile::OpenOrCreate);
         diags.created.insert(path);
@@ -460,7 +460,7 @@ void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::
                     sim.compute(static_cast<std::size_t>(ln), diag.quantity);
             auto& ld            = model.levels[ln];
             auto const n_local  = ld.data.size();
-            auto const n_slots  = damn::mpi::max(n_local);
+            auto const n_slots  = damn::comm::max(n_local);
             auto const patch_at = [&](std::size_t const i) {
                 auto const& p = ld.patches[i];
                 return ph5::patch_path(time_key, ln, p.rank, p.id);
@@ -515,7 +515,7 @@ void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::
                 std::size_t components = 0;
                 for (std::size_t i = 0; i < n_local and components == 0; ++i)
                     with_fields(model, *ld.data[i], [&](auto const& f) { components = f.size(); });
-                components = damn::mpi::max(components);
+                components = damn::comm::max(components);
                 std::vector<std::vector<std::vector<std::size_t>>> shapes(n_local);
                 std::vector<std::vector<std::vector<Float>>> values(n_local);
                 for (std::size_t i = 0; i < n_local; ++i)

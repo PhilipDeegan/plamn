@@ -3,6 +3,7 @@
 
 #include "plamn/simulator/level_field.hpp"
 
+#include "damn/comm/comm.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
@@ -11,7 +12,6 @@
 #include <array>
 #include <cstddef>
 #include <map>
-#include <mpi.h>
 #include <utility>
 #include <vector>
 
@@ -86,16 +86,12 @@ void expect_built(std::vector<Box_t<dim>> const& boxes)
 
 int rank()
 {
-    int r = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &r);
-    return r;
+    return damn::comm::rank();
 }
 
 int size()
 {
-    int s = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &s);
-    return s;
+    return damn::comm::size();
 }
 } // namespace
 
@@ -172,9 +168,9 @@ TEST(LevelField, gatheredOverRanks)
 
 int main(int argc, char** argv)
 {
-    MPI_Init(&argc, &argv);
+    damn::comm::init(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
     int const result = RUN_ALL_TESTS();
-    MPI_Finalize();
+    damn::comm::finalize();
     return result;
 }

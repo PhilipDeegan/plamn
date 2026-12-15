@@ -11,6 +11,7 @@
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "damn/comm/comm.hpp"
 #include "damn/core/memory/span.hpp"
 
 #include "mkn/kul/span.hpp"
@@ -27,7 +28,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
-#include <mpi.h>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
@@ -360,9 +360,9 @@ TEST(SimulatorModels, modelsTheBuildLacksRefused)
 // MPI: the diagnostics' files are parallel HDF5's
 int main(int argc, char** argv)
 {
-    MPI_Init(&argc, &argv);
+    damn::comm::init(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
     int const result = RUN_ALL_TESTS();
-    MPI_Finalize();
+    damn::comm::finalize();
     return result;
 }

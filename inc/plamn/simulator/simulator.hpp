@@ -46,12 +46,13 @@
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/gather.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/mpi/copy.hpp"
-#include "damn/mpi/damn_mpi.hpp"
 #include "damn/mpi/inter_level.hpp"
 #include "damn/mpi/regrid.hpp"
 #include "damn/mpi/scope_timing.hpp"
@@ -92,10 +93,7 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file()
         return nullptr;
     if (mode == "NULL")
         return std::make_unique<std::ofstream>("/dev/null");
-    int initialized = 0, rank = 0;
-    MPI_Initialized(&initialized);
-    if (initialized)
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    int const rank = damn::comm::initialized() ? damn::comm::rank() : 0;
     if (mode == "RANK_FILES")
         return std::make_unique<std::ofstream>(".log/" + std::to_string(rank) + ".out");
     throw std::runtime_error("PHARE_LOG: RANK_FILES, NULL or CLI, not " + mode);
@@ -248,14 +246,9 @@ public:
     // particle_count of every rank, on every rank (collective)
     MKN_KUL_FN_SIG_RET std::vector<std::size_t> particle_counts_per_rank(std::size_t const ln = 0)
     {
-        std::vector<unsigned long long> all(n_ranks_);
-        unsigned long long const mine = particle_count(ln);
         if (n_ranks_ == 1)
-            all[0] = mine;
-        else
-            MPI_Allgather(&mine, 1, MPI_UNSIGNED_LONG_LONG, all.data(), 1, MPI_UNSIGNED_LONG_LONG,
-                          MPI_COMM_WORLD);
-        return {all.begin(), all.end()};
+            return {particle_count(ln)};
+        return damn::comm::all_gather(particle_count(ln));
     }
 
     // domain_values of every patch of level ln, in level order, on every rank (collective)

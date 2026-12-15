@@ -21,6 +21,8 @@
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/comm/broadcast.hpp"
+#include "damn/comm/comm.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 
@@ -31,8 +33,6 @@
 #include "damn/hdf5/checkpoint.hpp"
 #include "damn/hdf5/level_table.hpp"
 #endif
-
-#include "mpi.h"
 
 #include <algorithm>
 #include <chrono>
@@ -82,7 +82,7 @@ bool Simulator<opts>::dump_restarts(double const timestamp, double const timeste
         double seconds
             = std::chrono::duration<double>(std::chrono::steady_clock::now() - restarts_.start)
                   .count();
-        MPI_Bcast(&seconds, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        damn::comm::broadcast(seconds, 0);
         if (seconds >= restarts_.elapsed[restarts_.next_elapsed])
         {
             due = true;
@@ -105,7 +105,7 @@ void Simulator<opts>::write_restart_(std::string const& dir)
     using namespace damn::hdf5;
     if (rank_ == 0)
         std::filesystem::create_directories(dir);
-    MPI_Barrier(MPI_COMM_WORLD);
+    damn::comm::barrier();
 
     h5::HighFiveFile file{simulator::restart_file_in(dir),
                           h5::HiFile::Create | h5::HiFile::Truncate};

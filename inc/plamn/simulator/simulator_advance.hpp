@@ -27,9 +27,9 @@
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/mpi/mpi_utils.hpp"
 
 #include "phlop/timing/scope.hpp"
 
@@ -102,7 +102,7 @@ template<auto opts>
 double Simulator<opts>::level_stable_dt_(std::size_t const ln, double const t)
 {
     auto const local = level_bound_(ln, timestepper_.cfl());
-    auto const dt    = n_ranks_ > 1 ? damn::mpi::min(local) : local;
+    auto const dt    = n_ranks_ > 1 ? damn::comm::min(local) : local;
     auto const at    = [&] {
         std::ostringstream ss;
         ss << std::setprecision(17) << " on level " << ln << " at t = " << t;

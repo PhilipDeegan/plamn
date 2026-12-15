@@ -11,7 +11,7 @@
 
 #include "plamn/solver/hybrid/model.hpp"
 
-#include "damn/mpi/damn_mpi.hpp"
+#include "damn/comm/gather.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -366,18 +366,7 @@ DataWrangler<Simulator>::sync(std::vector<typename Level_t::FieldData> const& in
         put(mine, pd.data.data(), n * sizeof(double));
     }
 
-    int const bytes = static_cast<int>(mine.size());
-    std::vector<int> counts(sim_.ranks()), displs(sim_.ranks());
-    MPI_Gather(&bytes, 1, MPI_INT, counts.data(), 1, MPI_INT, 0, MPI_COMM_WORLD);
-    std::vector<std::byte> all;
-    if (sim_.rank() == 0)
-    {
-        for (std::size_t r = 1; r < counts.size(); ++r)
-            displs[r] = displs[r - 1] + counts[r - 1];
-        all.resize(static_cast<std::size_t>(displs.back() + counts.back()));
-    }
-    MPI_Gatherv(mine.data(), bytes, MPI_BYTE, all.data(), counts.data(), displs.data(), MPI_BYTE, 0,
-                MPI_COMM_WORLD);
+    auto const all = damn::comm::gather_flat_to(0, std::span<std::byte const>{mine});
     if (sim_.rank() != 0)
         return {};
 

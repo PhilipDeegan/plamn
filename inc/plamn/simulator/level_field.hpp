@@ -4,14 +4,16 @@
 // a field's values over a level, every rank's: boxes are what moves (a patch's domain box and its
 //  values in C order), points are derived from them where needed: doc/simulator/level_field.md
 
+#include "damn/comm/comm.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/gather.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include <array>
 #include <cstddef>
-#include <format>
-#include <mpi.h>
-#include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -39,7 +41,7 @@ public:
     void add(Box_t const& box, auto&& value_at);
     void dual(std::size_t const d, bool const is) { dual_[d] |= is; }
     // every rank's boxes and values on every rank (collective)
-    void gather(MPI_Comm comm = MPI_COMM_WORLD);
+    void gather(damn::comm::Comm const& comm = damn::comm::world());
     LevelField<dim> build() const;
 
 private:
@@ -58,26 +60,13 @@ void LevelFieldBuilder<dim>::add(Box_t const& box, auto&& value_at)
 }
 
 template<std::size_t dim>
-void LevelFieldBuilder<dim>::gather(MPI_Comm const comm)
+void LevelFieldBuilder<dim>::gather(damn::comm::Comm const& comm)
 {
-    int n_ranks = 1;
-    MPI_Comm_size(comm, &n_ranks);
-    if (n_ranks == 1)
+    if (comm.size() == 1)
         return;
-    MPI_Allreduce(MPI_IN_PLACE, dual_.data(), static_cast<int>(dim), MPI_INT, MPI_MAX, comm);
-    auto const all = [&]<typename T>(std::vector<T> const& v, MPI_Datatype const type,
-                                     int const per) {
-        int const n = static_cast<int>(v.size()) * per;
-        std::vector<int> counts(static_cast<std::size_t>(n_ranks)), displs(counts.size());
-        MPI_Allgather(&n, 1, MPI_INT, counts.data(), 1, MPI_INT, comm);
-        std::partial_sum(counts.begin(), counts.end() - 1, displs.begin() + 1);
-        std::vector<T> out(static_cast<std::size_t>((displs.back() + counts.back()) / per));
-        MPI_Allgatherv(v.data(), n, type, out.data(), counts.data(), displs.data(), type, comm);
-        return out;
-    };
-    static_assert(sizeof(Box_t) == 2 * dim * sizeof(int), "a box: its lower and upper ints");
-    boxes_  = all(boxes_, MPI_INT, static_cast<int>(2 * dim));
-    values_ = all(values_, MPI_DOUBLE, 1);
+    damn::comm::all_reduce(std::span{dual_}, damn::comm::Op::max, comm);
+    boxes_  = damn::comm::all_gather_flat(std::span<Box_t const>{boxes_}, comm);
+    values_ = damn::comm::all_gather_flat(std::span<double const>{values_}, comm);
 }
 
 template<std::size_t dim>
