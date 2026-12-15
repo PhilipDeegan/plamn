@@ -11,6 +11,7 @@
 #include "plamn/core/data/particles/mutators/tiled.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_syncing_mkn.hpp"
+
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -20,6 +21,7 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
+
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
 
@@ -27,6 +29,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -34,7 +37,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include <format>
 
 namespace plamn::core::detail
 {
