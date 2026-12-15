@@ -1,9 +1,10 @@
 // plamn_cpp_<id>: one simulator build permutation, as pyphare's cpp_<id> modules, from the
-//  PLAMN_SIM_* definitions ./mkn.py sets: doc/src/python3/plamn_sim.md
+//  plamn_sim_opts.hpp ./mkn.py writes for it: doc/src/python3/plamn_sim.md
 
 #include "plamn_data_wrangler.hpp"
 #include "plamn_dict.hpp"
 #include "plamn_particles.hpp"
+#include "plamn_sim_opts.hpp"
 
 #include "plamn/simulator/simulator.hpp"
 
@@ -21,45 +22,10 @@
 #include <cstdint>
 #include <memory>
 
-#if !defined(PLAMN_SIM_DIM)
-#define PLAMN_SIM_DIM 1
-#endif
-#if !defined(PLAMN_SIM_INTERP)
-#define PLAMN_SIM_INTERP 1
-#endif
-#if !defined(PLAMN_SIM_REFINED)
-#define PLAMN_SIM_REFINED plamn::defaultNbrRefinedParts(PLAMN_SIM_DIM, PLAMN_SIM_INTERP)
-#endif
-#if !defined(PLAMN_SIM_LAYOUT)
-#define PLAMN_SIM_LAYOUT AoSMapped
-#endif
-#if !defined(PLAMN_SIM_ALLOCATOR)
-#define PLAMN_SIM_ALLOCATOR CPU
-#endif
-#if !defined(PLAMN_SIM_RECONSTRUCTION)
-#define PLAMN_SIM_RECONSTRUCTION MHDOff
-#endif
-#if !defined(PLAMN_SIM_LIMITER)
-#define PLAMN_SIM_LIMITER MHDOff
-#endif
-#if !defined(PLAMN_SIM_RIEMANN)
-#define PLAMN_SIM_RIEMANN MHDOff
-#endif
-#if !defined(PLAMN_SIM_MODULE)
-#define PLAMN_SIM_MODULE plamn_cpp_1_1_2_AoSMapped_CPU
-#endif
 
 namespace
 {
-auto constexpr opts = plamn::SimOpts{
-    .dimension           = PLAMN_SIM_DIM,
-    .interp_order        = PLAMN_SIM_INTERP,
-    .nbRefinedPart       = PLAMN_SIM_REFINED,
-    .layout_mode         = plamn::core::LayoutMode::PLAMN_SIM_LAYOUT,
-    .alloc_mode          = damn::AllocatorMode::PLAMN_SIM_ALLOCATOR,
-    .reconstruction_type = plamn::MHDOpts::ReconstructionType::PLAMN_SIM_RECONSTRUCTION,
-    .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::PLAMN_SIM_LIMITER,
-    .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::PLAMN_SIM_RIEMANN};
+auto constexpr opts = plamn::python3::sim_opts;
 static_assert(opts.mhd_axes_consistent(),
               "plamn: MHD reconstruction, limiter, riemann: all or none");
 using Simulator = plamn::Simulator<opts>;
