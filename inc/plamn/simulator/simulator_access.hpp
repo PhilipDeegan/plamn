@@ -4,6 +4,9 @@
 // plamn::Simulator: what tests and diagnostics read: domain values, particle counts, summary
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/particles/level_particles.hpp"
+#include "plamn/core/data/particles/particles_memory.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
@@ -11,7 +14,14 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
+
+#include "mkn/kul/mem.hpp"
+
+#if DAMN_HAVE_MKN_GPU_HW
+#include "mkn/gpu/smi.hpp"
+#endif
 
 #include "mpi.h"
 
@@ -22,6 +32,7 @@
 #include <format>
 #include <map>
 #include <numeric>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -33,6 +44,59 @@
 
 namespace plamn
 {
+template<auto opts>
+auto Simulator<opts>::memory() -> std::vector<MemoryRow>
+{
+    std::vector<MemoryRow> rows;
+    for (std::size_t ln = 0; ln < n_levels(); ++ln)
+        models_.visit(ln, [&](auto& model) {
+            auto const level   = "hier/level" + std::to_string(ln);
+            std::size_t fields = 0, used = 0, allocated = 0;
+            std::array<core::ArrayMemory, core::particle_array_kinds> arrays{};
+            std::set<void const*> seen; // a level's sets, and those of patches made apart
+            for (auto const& patch : model.levels[static_cast<int>(ln)].data)
+            {
+                auto const& sets = patch->binding_.sets;
+                if (!sets or !seen.insert(sets.get()).second)
+                    continue;
+                auto const& specs = sets->specs();
+                for (std::size_t s = 0; s < specs.size(); ++s)
+                {
+                    fields += specs[s].fields.size();
+                    for (auto const& field : specs[s].fields) // at its centering, patches only
+                        for (std::size_t slot = 0; slot < sets->slots(); ++slot)
+                            if (sets->used(slot))
+                                used += sets->values(field.name, slot) * sizeof(double);
+                    allocated += std::as_const(*sets).arena(s).bytes();
+                }
+                if constexpr (std::remove_cvref_t<decltype(*sets)>::has_particles)
+                    sets->particles().for_each([&](auto const array, auto const& particles) {
+                        arrays[static_cast<std::size_t>(array)] += core::particle_memory(particles);
+                    });
+            }
+            rows.emplace_back(level + "/fields", fields, used, allocated);
+            for (std::size_t a = 0; a < arrays.size(); ++a)
+                if (arrays[a].allocated)
+                    rows.emplace_back(level + "/particles/" + core::particle_array_names[a],
+                                      arrays[a].particles, arrays[a].used, arrays[a].allocated);
+        });
+    for (auto const [bytes, name] :
+         {std::pair{damn::AllocatedBytes<damn::Allocators::cpu>::get(), "cpu"},
+          std::pair{damn::AllocatedBytes<damn::Allocators::aligned>::get(), "aligned"},
+          std::pair{damn::AllocatedBytes<damn::Allocators::device>::get(), "device"}})
+        if (bytes)
+            rows.emplace_back(std::string{"allocated/"} + name, 0, bytes, bytes);
+    // measured, to check the counts by: the process's resident memory, the device's in use (every
+    //  process's, the context's too) of its total
+    auto const rss = mkn::kul::mem::rss_bytes();
+    rows.emplace_back("measured/rss", 0, rss, rss);
+#if DAMN_HAVE_MKN_GPU_HW
+    if (auto const device = mkn::gpu::memory())
+        rows.emplace_back("measured/device", 0, device->used(), device->total);
+#endif
+    return rows;
+}
+
 template<auto opts>
 std::vector<double> Simulator<opts>::domain_values(std::string const& name, std::size_t const ln)
 {
