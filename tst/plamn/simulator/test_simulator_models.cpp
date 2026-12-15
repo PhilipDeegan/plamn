@@ -6,6 +6,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
+#include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
@@ -169,8 +170,10 @@ TEST(SimulatorModels, mhdDiagnosticsAsPhare)
     add("mhd", 1, "/mhd/V");
     add("electromag", 0, "/EM_B");
     Simulator<mhd_only> sim{input};
+    plamn::simulator::Diagnostics diagnostics;
+    plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
-    ASSERT_TRUE(sim.dump_diagnostics(0., .01));
+    ASSERT_TRUE(plamn::simulator::dump_diagnostics(sim, diagnostics, 0., .01));
 
     // dataset name -> its domain values, patch by patch (in level order: 1D, one rank)
     auto const read = [&](std::string const& file_name, std::string const& name) {
