@@ -11,7 +11,6 @@
 #include "plamn/core/data/particles/mutators/tiled.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_syncing_mkn.hpp"
-
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -21,10 +20,10 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/operators.hpp"
 #include "damn/core/operators.hpp"
-
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +34,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <format>
 
 namespace plamn::core::detail
 {
@@ -153,7 +153,12 @@ private:
     Array entry_(Array_t& arr, bool const source, std::uint32_t const set,
                  std::uint32_t const kind);
     void refresh_(std::size_t const ai); // its pointers again: after a lay out
-    void split_();                       // each chunk's arrivals' room, the arrays short flagged
+    // the flagged arrays without particles (before their arrivals) laid out on the device, no
+    //  particle moved: each chunk's region its arrivals and a quarter more (and one), the rest of
+    //  its slots the last's. Columns grown on the host when short (every slot a gap); a kernel
+    //  for all
+    void relay_(std::vector<std::size_t> const& empty);
+    void split_(); // each chunk's arrivals' room, the arrays short flagged
 
     vec_t<Array> arrays_;
     vec_t<Set> sets_;
@@ -166,6 +171,7 @@ private:
     offsets_t movers_; // per mover: its array, key, rank in the key's chunk
     staged_t staged_;  // the movers, out of their slots until placed
     std::vector<chunk_offset_t> taken_;
+    vec_t<std::size_t> relays_, caps_; // relay_'s arrays and their slots
 };
 
 
@@ -251,6 +257,75 @@ void LevelSyncOnDevice<TileSet_t>::add(TileSet_t& domain, TileSet_t& level_ghost
             {tile_set_span_(domain), tile_set_span_(level_ghost), tile_set_span_(patch_ghost)},
             first});
     host_sets_.push_back(tile_sets);
+}
+
+template<typename TileSet_t>
+void LevelSyncOnDevice<TileSet_t>::relay_(std::vector<std::size_t> const& empty)
+{
+#if DAMN_HAVE_MKN_GPU
+    if (empty.empty())
+        return;
+    using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+    // the arrays' arrivals (counted on the device, after the sync before this) bound their
+    //  regions: per cell at most its arrivals, a quarter more and one
+    std::vector<std::size_t> grown;
+    for (auto const ai : empty)
+    {
+        auto& arr               = *host_[ai];
+        std::size_t const cells = arrays_[ai].cells;
+        std::size_t const in    = arr.total_size_; // its arrivals, already added
+        std::size_t const need  = in + in / 4 + cells;
+        if (arr.slots() < need)
+        {
+            std::apply([&](auto&... c) { (c.resize(need + need / 2, /*copy=*/false), ...); },
+                       arr.as_tuple());
+            grown.push_back(ai);
+        }
+        auto const state    = arr.layout_.state();
+        *state.capacity     = arr.slots();
+        *state.regions_laid = true;
+        arr.sorted_         = true;
+        arr.sorted_size_    = arr.slots();
+        refresh_(ai);
+    }
+    for (auto const ai : grown) // every slot a gap
+    {
+        auto* const w           = arrays_[ai].cols.weight;
+        std::size_t const slots = host_[ai]->slots();
+        Launcher{slots}([=] DAMN_ALL() {
+            if (auto const i = damn::kernel::idx(); i < slots)
+                w[i] = 0;
+        });
+    }
+    relays_.resize(empty.size(), /*copy=*/false);
+    std::copy(empty.begin(), empty.end(), relays_.begin());
+    auto* const A        = arrays_.data();
+    auto const* const R  = relays_.data();
+    std::size_t const nr = empty.size();
+    caps_.resize(nr, /*copy=*/false);
+    for (std::size_t r = 0; r < nr; ++r)
+        caps_[r] = host_[empty[r]]->slots();
+    auto const* const caps = caps_.data();
+    Launcher{nr}([=] DAMN_ALL() { // an array a thread: its cells in order
+        auto const r = damn::kernel::idx();
+        if (r >= nr)
+            return;
+        auto const& a   = A[R[r]];
+        auto* const reg = const_cast<chunk_offset_t*>(a.regions);
+        std::size_t pos = 0;
+        for (std::size_t c = 0; c < a.cells; ++c)
+        {
+            std::size_t const in = a.arrivals[c];
+            reg[c]               = static_cast<chunk_offset_t>(pos);
+            a.starts[c]          = static_cast<chunk_offset_t>(pos);
+            a.sizes[c] = a.head_room[c] = a.tail_room[c] = 0;
+            pos += in + in / 4 + (in > 0);
+        }
+        reg[a.cells] = static_cast<chunk_offset_t>(caps[r]);
+    });
+#else
+    (void)empty;
+#endif
 }
 
 template<typename TileSet_t>
@@ -381,10 +456,10 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
         std::size_t left    = 0;
         for (std::size_t ai = 0; ai < n; ++ai)
             left += taken_[2 + ai];
-        std::vector<std::size_t> lay_out;
+        std::vector<std::size_t> lay_out, relay; // sorted on the host, laid out on the device
         for (std::size_t ai = 0; ai < n; ++ai)
             if (taken_[2 + 2 * n + ai])
-                lay_out.push_back(ai);
+                (!arrays_[ai].keys and host_[ai]->total_size_ == 0 ? relay : lay_out).push_back(ai);
         for (std::size_t ai = 0; ai < n; ++ai)
         { // the kernels below run in order after this: the counts are the arrays' already
             auto& arr = *host_[ai];
@@ -470,10 +545,11 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
                     a.head_room[c] = a.tail_room[c] = 0;
                 }
             });
-            if (!lay_out.empty())
+            if (!lay_out.empty() or !relay.empty())
             {
                 mkn::gpu::sync();
                 damn::core::mem::fill<alloc>(counts + 2 + 2 * n, n, chunk_offset_t{0});
+                relay_(relay);
                 for (auto const ai : lay_out)
                 {
                     host_[ai]->sort();
@@ -481,7 +557,7 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
                 }
             }
             split_();
-            if (!lay_out.empty())
+            if (!lay_out.empty() or !relay.empty())
             {
                 mkn::gpu::take(counts + 2 + 2 * n, taken_.data(), n);
                 for (std::size_t ai = 0; ai < n; ++ai)

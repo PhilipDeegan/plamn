@@ -52,8 +52,12 @@ struct TileSetDeviceItems
     vec_t<std::size_t> groups;                   // per run its tile
     vec_t<chunk_offset_t> local;                 // per run its cell in its tile's shell
     vec_t<chunk_offset_t> offsets, sizes;        // per run, per copy
-    vec_t<chunk_offset_t const*> starts, counts; // per tile, per copy (null: no particles)
-    vec_t<std::byte const*> bases;               // per column, per tile, per copy
+    vec_t<chunk_offset_t const*> starts, counts; // per tile (null: no particles)
+    vec_t<std::byte const*> bases;               // per column, per tile
+    // starts, counts and bases as last written: rewritten only when a tile's arrays moved, the
+    //  device's copies otherwise never touched by the host
+    std::vector<chunk_offset_t const*> starts_were, counts_were;
+    std::vector<std::byte const*> bases_were;
 
     std::remove_cvref_t<decltype(std::declval<Array_t&>().staged_)> staged; // the arrivals
     std::array<vec_t<int>, dim> cells;                                      // their cells

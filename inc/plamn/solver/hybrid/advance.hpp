@@ -13,15 +13,11 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-
 #include "plamn/models/level_transform.hpp"
-
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
-
 #include "plamn/simulator/level_accessor.hpp"
-
 #include "damn/amr/copy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -29,7 +25,6 @@
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
-
 #include "mkn/kul/env.hpp"
 #include "phlop/timing/scope.hpp"
 
@@ -223,7 +218,11 @@ namespace detail
         {
             for (auto& patch : level.data().data)
                 for (auto& pop : patch->ions)
-                    pop.patchGhostParticles().clear();
+                    if constexpr (core::is_tiled(opts.layout_mode)
+                                  and requires { pop.patchGhostParticles().empty_in_place(); })
+                        pop.patchGhostParticles().empty_in_place(); // the next sync's room
+                    else
+                        pop.patchGhostParticles().clear();
             deposit_level<opts, core::ParticleType::Domain>(level);
         }
     }

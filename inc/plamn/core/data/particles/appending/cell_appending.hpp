@@ -62,7 +62,7 @@ void append_cells(Particles_t& particles, CellParticles<Box> const& in, auto&& e
                     if (auto const n = in.counts[flat(p)])
                         array.expect_arrivals(p.toArray(), n);
                 });
-                array.reserve_arrivals();
+                array.lay_out_arrivals(); // a first fill: no sort on the device
                 damn::core::for_each_point(*own, [&](auto const& p) {
                     if (auto const i = flat(p); in.counts[i])
                         emit(i, array);
@@ -77,7 +77,7 @@ void append_cells(Particles_t& particles, CellParticles<Box> const& in, auto&& e
                 if (auto const n = in.counts[flat(p)])
                     particles.expect_arrivals(p.toArray(), n);
             });
-            particles.reserve_arrivals();
+            particles.lay_out_arrivals();
         }
         damn::core::for_each_point(in.cells, [&](auto const& p) {
             if (auto const i = flat(p); in.counts[i])

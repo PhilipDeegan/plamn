@@ -745,6 +745,19 @@ void TileSetVector<Inner_t>::clear()
     reset_views();
 }
 
+template<typename Inner_t>
+void TileSetVector<Inner_t>::empty_in_place()
+{
+    for (auto& tile : tiles_)
+        if constexpr (requires { tile().empty_in_place(); })
+            tile().empty_in_place();
+        else
+            tile().clear();
+    zero_counters();
+    size_ = 0;
+    reset_views();
+}
+
 
 
 template<typename Inner_t>

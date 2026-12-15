@@ -425,6 +425,8 @@ public:
         requires(per_cell);
 
     void clear();
+    // clear, each tile's array emptied keeping its layout where it can (empty_in_place)
+    void empty_in_place();
 
     // GPU_UNIFIED, one block per listed tile: removes the particles pred(particle) selects.
     //  pred runs on the device
