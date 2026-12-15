@@ -20,12 +20,14 @@
 #include "damn/amr/copy.hpp" // damn::amr::DeviceItems (device_items.hpp, after copy.hpp)
 #include "damn/core/exec/kernels.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
+#include <vector>
 
 namespace plamn::amr
 {
@@ -113,40 +115,57 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
     auto const cells      = p.ghost_box();
     if (di.runs.size() != cells.size() + 1)
         core::build_tile_runs(p);
-    di.starts.resize(nt, /*copy=*/false);
-    di.counts.resize(nt, /*copy=*/false);
-    di.bases.resize(layout.n * nt, /*copy=*/false);
-    for (std::size_t t = 0; t < nt; ++t) // addresses only
+    static thread_local std::vector<core::chunk_offset_t const*> starts, counts; // now
+    static thread_local std::vector<std::byte const*> bases;
+    starts.resize(nt);
+    counts.resize(nt);
+    bases.resize(layout.n * nt);
+    for (std::size_t t = 0; t < nt; ++t) // addresses only, on the host
     {
         auto const& arr = tiles[t]();
         bool const some = arr.size() > 0;
         if (some and !arr.sorted()) // its chunks give a cell's particles only once sorted
             throw std::runtime_error("plamn::amr::device_items: tile particles not sorted");
-        di.starts[t] = some ? arr.starts_data() : nullptr;
-        di.counts[t] = some ? arr.sizes_data() : nullptr;
+        starts[t] = some ? arr.starts_data() : nullptr;
+        counts[t] = some ? arr.sizes_data() : nullptr;
         std::array<std::byte const*, damn::amr::max_item_columns> columns{};
         detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(
                                     const_cast<std::remove_cvref_t<decltype(arr)>&>(arr)),
-                                columns); // addresses only
+                                columns);
         for (std::size_t k = 0; k < layout.n; ++k)
-            di.bases[k * nt + t] = columns[k];
+            bases[k * nt + t] = columns[k];
     }
+    // the device's copies written only if they differ from what was (a host copy: the device's
+    //  never read here)
+    auto const written = [](auto& device, auto& were, auto const& now) {
+        if (were == now)
+            return;
+        were = now;
+        device.resize(now.size(), /*copy=*/false);
+        std::copy(now.begin(), now.end(), device.begin());
+    };
+    written(di.starts, di.starts_were, starts);
+    written(di.counts, di.counts_were, counts);
+    written(di.bases, di.bases_were, bases);
     std::size_t const nr = di.groups.size();
     di.offsets.resize(nr, /*copy=*/false);
     di.sizes.resize(nr, /*copy=*/false);
-    if (nr > 0)
+    if (nr > 0) // on the stream before the copy's kernels: not waited for
     {
+        using Launcher           = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         auto const* const groups = di.groups.data();
         auto const* const local  = di.local.data();
-        auto const* const starts = di.starts.data();
-        auto const* const counts = di.counts.data();
+        auto const* const st     = di.starts.data();
+        auto const* const ct     = di.counts.data();
         auto* const offsets      = di.offsets.data();
         auto* const sizes        = di.sizes.data();
-        damn::kernel::launch(nr, [=] DAMN_ALL() {
+        Launcher{nr}([=] DAMN_ALL() {
             auto const i = damn::kernel::idx();
+            if (i >= nr)
+                return;
             auto const t = groups[i];
-            offsets[i]   = starts[t] ? starts[t][local[i]] : 0;
-            sizes[i]     = starts[t] ? counts[t][local[i]] : 0;
+            offsets[i]   = st[t] ? st[t][local[i]] : 0;
+            sizes[i]     = st[t] ? ct[t][local[i]] : 0;
         });
     }
     damn::amr::DeviceItems<dim> items{cells, {}, layout, di.runs.data()};

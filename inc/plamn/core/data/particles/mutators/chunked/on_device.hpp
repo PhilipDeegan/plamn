@@ -275,7 +275,7 @@ void reserve_cells_on_device([[maybe_unused]] Particles_t& dst,
                 arrivals[key_at(j)] = static_cast<chunk_offset_t>(count_at(j));
         });
         *state.expected = true;
-        dst.reserve_arrivals();
+        dst.lay_out_arrivals(); // a first fill: no sort
     });
 }
 

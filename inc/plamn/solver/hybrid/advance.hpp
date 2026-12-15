@@ -223,7 +223,11 @@ namespace detail
         {
             for (auto& patch : level.data().data)
                 for (auto& pop : patch->ions)
-                    pop.patchGhostParticles().clear();
+                    if constexpr (core::is_tiled(opts.layout_mode)
+                                  and requires { pop.patchGhostParticles().empty_in_place(); })
+                        pop.patchGhostParticles().empty_in_place(); // the next sync's room
+                    else
+                        pop.patchGhostParticles().clear();
             deposit_level<opts, core::ParticleType::Domain>(level);
         }
     }
