@@ -1,14 +1,13 @@
 name: setup
 description: >-
   plamn's CI environment in the phare_dep container: apt tools, pyphare's python venv on PATH,
-  phlop; optionally damn (private: deploy key) at tpp/damn on the branch of the same name, else
-  the PR's base, and mkn on PATH
+  phlop; optionally mkn on PATH, and damn at tpp/damn (by mkn: .github/actions/damn)
 
 inputs:
-  damn-key:
-    description: "damn's read-only deploy key (secrets.DAMN_DEPLOY_KEY), empty for no damn checkout"
+  damn:
+    description: damn at tpp/damn (mkn too)
     required: false
-    default: ""
+    default: "false"
   mkn:
     description: download mkn
     required: false
@@ -34,10 +33,8 @@ runs:
       python3 -c "import dill, numpy, matplotlib; print('pyphare requirements from', __import__('sys').prefix)"
       python3 -m pip install "phlop[psutil]>=0.1.1"  # psutil: a stalled job's ranks killed
 
-  - if: inputs.damn-key != ''
-    uses: ./.github/actions/damn
-    with:
-      key: ${{ inputs.damn-key }}
-
-  - if: inputs.mkn == 'true'
+  - if: inputs.mkn == 'true' || inputs.damn == 'true'
     uses: ./.github/actions/mkn
+
+  - if: inputs.damn == 'true'
+    uses: ./.github/actions/damn

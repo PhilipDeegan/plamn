@@ -1,31 +1,23 @@
 name: damn
 description: >-
-  damn (private: deploy key) at tpp/damn, where mkn looks for it, on the branch of the same name
-  (a plamn PR that needs a damn PR), else the PR's base
-
-inputs:
-  key:
-    description: "damn's read-only deploy key (secrets.DAMN_DEPLOY_KEY)"
-    required: true
+  damn at tpp/damn, cloned by mkn (mkn on PATH first): its branch of the same name (a plamn PR
+  that needs a damn PR), else the PR's base, else master (-P damn.version, as any mkn property).
+  Later mkn calls use that checkout as it is
 
 runs:
   using: composite
   steps:
-  - uses: actions/checkout@v4
-    with:
-      repository: PhilipDeegan/damn
-      ref: master # not the default branch (latest: releases)
-      ssh-key: ${{ inputs.key }}
-      path: tpp/damn
   - shell: bash
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       BASE: ${{ github.base_ref }}
     run: |
-      cd tpp/damn && git config --global --add safe.directory "$PWD"
+      version=master
       for b in "$BRANCH" "$BASE"; do
-        if [ -n "$b" ] && [ "$b" != master ] && git ls-remote --exit-code --heads origin "$b" >/dev/null; then
-          git fetch -q --depth 1 origin "$b" && git checkout -q FETCH_HEAD && break
+        if [ -n "$b" ] && git ls-remote --exit-code --heads https://github.com/PhilipDeegan/damn "$b" >/dev/null; then
+          version=$b && break
         fi
       done
-      echo "damn: $(git log --oneline -1)"
+      mkn -dp damn -P damn.version="$version"
+      git config --global --add safe.directory "$PWD/tpp/damn"
+      echo "damn: $version $(git -C tpp/damn log --oneline -1)"
