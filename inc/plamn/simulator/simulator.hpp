@@ -53,6 +53,7 @@ struct Diagnostic;
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/clustering.hpp"
@@ -279,15 +280,9 @@ public:
     //  point order: the same for any decomposition (collective)
     MKN_KUL_FN_SIG_RET std::vector<double> level_values(std::string const& name,
                                                         std::size_t ln = 0);
-    // level_values with where each value is: the points' indices in the level's AMR index space
-    //  (dimension per point, the same order), and per direction whether the field is dual there
-    //  (a point at (index + 1/2) cells) or primal (at index cells): what a plot needs (collective)
-    struct LevelField
-    {
-        std::vector<int> points;
-        std::vector<double> values;
-        std::array<bool, dimension> dual{};
-    };
+    // level ln's values as disjoint boxes and their values, every rank's: simulator/level_field.hpp
+    //  (collective)
+    using LevelField = simulator::LevelField<dimension>;
     MKN_KUL_FN_SIG_RET LevelField level_field(std::string const& name, std::size_t ln = 0);
 
     // per level: mass, momentum x y z, energy over its cells the next level does not cover, every
