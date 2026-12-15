@@ -24,14 +24,15 @@ import unittest
 import numpy as np
 
 import plamn.backend.phare as ph
+from plamn.amr import level_points_values
 
 GAMMA = 5.0 / 3.0
 
 
 def domain_nodes(cpp, quantity, ln):
     """x and values of a primal quantity on level ln's domain nodes, shared nodes once"""
-    pts, vals, _ = cpp.level_field(quantity, ln)
-    x = np.asarray(pts).ravel().astype(float)
+    pts, vals = level_points_values(cpp.level_field(quantity, ln))
+    x = pts.ravel().astype(float)
     x, idx = np.unique(x, return_index=True)
     return x, np.asarray(vals)[idx]
 
@@ -241,7 +242,7 @@ class PolytropicClosureTest(unittest.TestCase):
 
         def fields(cpp):
             return {
-                f"{q}@{ln}": np.asarray(cpp.level_field(q, ln)[1])
+                f"{q}@{ln}": level_points_values(cpp.level_field(q, ln))[1]
                 for ln in range(cpp.n_levels())
                 for q in quantities
             }

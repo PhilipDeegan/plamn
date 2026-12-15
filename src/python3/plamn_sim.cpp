@@ -90,10 +90,15 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("level_values", &Simulator::level_values, nb::arg("name"), nb::arg("level") = 0)
         .def("composite_totals", &Simulator::composite_totals)
         .def(
-            "level_field", // (points: dimension ints per point, values, dual per direction)
+            "level_field", // (boxes: (lower, upper) per box, their values in C order, dual per
+                           //  direction): plamn.amr.level_points derives the points
             [](Simulator& self, std::string const& name, std::size_t const level) {
                 auto f = self.level_field(name, level);
-                return std::make_tuple(std::move(f.points), std::move(f.values),
+                std::vector<std::pair<std::vector<int>, std::vector<int>>> boxes;
+                for (auto const& box : f.boxes)
+                    boxes.emplace_back(std::vector<int>(box.lower.begin(), box.lower.end()),
+                                       std::vector<int>(box.upper.begin(), box.upper.end()));
+                return std::make_tuple(std::move(boxes), std::move(f.values),
                                        std::vector<bool>(f.dual.begin(), f.dual.end()));
             },
             nb::arg("name"), nb::arg("level") = 0)

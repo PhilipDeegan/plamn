@@ -14,6 +14,7 @@ import unittest
 import numpy as np
 
 import plamn.backend.phare as ph
+from plamn.amr import level_points_values
 
 CELLS = 64
 DX = 0.2
@@ -107,8 +108,8 @@ class CoupledBudgetTest(unittest.TestCase):
             cpp = sim.cpp_sim
 
             def field(name, level):
-                points, values, _ = cpp.level_field(name, level)
-                return np.asarray(points), np.asarray(values)
+                points, values = level_points_values(cpp.level_field(name, level))
+                return points.ravel(), values
 
             out = {n: field(n, 0)[1] for n in ("rho", "rhoV_x", "rhoV_y", "Etot")}
             out["cells0"] = field("rho", 0)[0]
@@ -159,8 +160,8 @@ class CoupledBudgetTest(unittest.TestCase):
             cpp = sim.cpp_sim
 
             def field(name, level):
-                points, values, _ = cpp.level_field(name, level)
-                return np.asarray(points).ravel(), np.asarray(values)
+                points, values = level_points_values(cpp.level_field(name, level))
+                return points.ravel(), values
 
             cells, rho = field("rho", 0)
             _, rho_old = field("rho_old", 0)
