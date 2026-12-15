@@ -82,6 +82,23 @@ struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/fals
 };
 
 
+// a member holding state between two calls (staging), not part of its owner's value: a copy of
+//  the owner starts without it, a move takes it
+template<typename T>
+struct Transient : T
+{
+    using T::T;
+    Transient() = default;
+    Transient(Transient const&)
+        : T{}
+    {
+    }
+    Transient(Transient&&) = default;
+    Transient& operator=(Transient const&) { return *this; }
+    Transient& operator=(Transient&&) = default;
+    ~Transient()                      = default;
+};
+
 template<std::size_t dim, auto alloc_mode_>
 struct SoAChunkedVector
     : public SoAVector<dim, alloc_mode_, /*cells=*/false>,
@@ -103,10 +120,10 @@ struct SoAChunkedVector
 
     bool sorted() const { return this->sorted_ and this->sorted_size_ == Super::size(); }
 
-    Super staged_; // the device sync's movers, out of their slots until placed (a lay out in
-                   //  between moves the chunks); damn's device items arriving
-    std::array<container_t<int>, dim> incoming_cells_; // those items' cells (no iCell column)
-    std::size_t incoming_ = 0;                         // those items, placed by items_appended
+    Transient<Super> staged_; // the device sync's movers, out of their slots until placed (a
+                              //  lay out in between moves the chunks); damn's device items arriving
+    Transient<std::array<container_t<int>, dim>> incoming_cells_; // their cells (no iCell column)
+    std::size_t incoming_ = 0; // those items, placed by items_appended
 };
 
 

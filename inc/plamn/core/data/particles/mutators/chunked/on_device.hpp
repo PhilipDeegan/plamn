@@ -186,6 +186,59 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
     adopt_arrivals(dst, n);
 }
 
+// items generated on the device appended to dst (GPU_UNIFIED), none stored between: source j of
+//  m generates its items by gen(j, fn), calling fn(key, put) for each in the same order every
+//  call (key: its chunk's, of dst's shell; put(dst columns, slot) writes it); first[j] its first
+//  item of n in all (an exclusive scan of the sources' counts); ranks: n of scratch. Each ranked
+//  in its chunk (an atomic per item), the room reserved (dst.reserve_arrivals), then generated
+//  again and written: before the chunk while its head room lasts, after it beyond
+template<typename Particles_t, typename Gen, typename First>
+void append_generated_on_device([[maybe_unused]] Particles_t& dst,
+                                [[maybe_unused]] std::size_t const m, std::size_t const n,
+                                [[maybe_unused]] Gen const& gen,
+                                [[maybe_unused]] First const* const first,
+                                [[maybe_unused]] chunk_offset_t* const ranks)
+{
+    if (n == 0)
+        return;
+    DAMN_WITH_MKN_GPU({
+        static constexpr auto dim = Particles_t::dimension;
+        using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
+        using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+        std::size_t const cells = dst.shell().size();
+        if (dst.layout_.spans() != cells) // never laid out: no chunks yet
+            dst.layout_.resize(cells);
+        auto const state     = dst.layout_.state(); // its arrivals none (none expected)
+        auto* const arrivals = state.arrivals;
+        Launcher{m}([=] DAMN_ALL() {
+            auto const j = damn::kernel::idx();
+            if (j >= m)
+                return;
+            auto i = static_cast<std::size_t>(first[j]);
+            gen(j, [&](std::size_t const key, auto const&) {
+                ranks[i++] = Op{arrivals[key]}.increment_return_old();
+            });
+        });
+        *state.expected = true;
+        dst.reserve_arrivals(); // the room per chunk: its head and tail room
+        auto const v          = dst.layout_.view();
+        auto const d          = DeviceColumns<dim>::of(dst);
+        auto const* starts    = v.starts;
+        auto const* sizes     = v.sizes;
+        auto const* head_room = v.head;
+        Launcher{m}([=] DAMN_ALL() {
+            auto const j = damn::kernel::idx();
+            if (j >= m)
+                return;
+            auto i = static_cast<std::size_t>(first[j]);
+            gen(j, [&](std::size_t const key, auto const& put) {
+                put(d, arrival_slot(starts[key], sizes[key], head_room[key], ranks[i++]));
+            });
+        });
+    });
+    adopt_arrivals(dst, n);
+}
+
 // cells' particles to append: cells of them, particles in all, cell j's count_at(j) into the chunk
 //  of key_at(j) (keys of dst's shell, every cell its own), written by write: its p-th by
 //  write(dst columns, slot, j, p) (append_cells_on_device), or all of them in order by
