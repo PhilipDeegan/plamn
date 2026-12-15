@@ -3,6 +3,7 @@
 name: plamn
 property:
   # dependency versions: master on master, latest on latest (a bare dep is the default branch)
+  damn.version: master
   clang.tidy.version: master
   cpp.iwyu.version: master
 
@@ -165,11 +166,11 @@ profile:
 
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn
-  dep: damn&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
+  dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
 
 # damn's HDF5 (HighFive, parallel HDF5): restarts, for the python modules (MPI: -x res/mkn/mpi)
 - name: damn_hdf5
-  dep: damn&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_hdf5]
+  dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_hdf5]
 
 # clang-tidy report (.clang-tidy) over the core tests and the plamn headers they include, needs
 # clang-tidy on PATH
