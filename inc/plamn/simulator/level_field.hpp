@@ -93,6 +93,8 @@ LevelField<dim> LevelFieldBuilder<dim>::build() const
         std::vector<Box_t> pieces{box}; // what the boxes before it leave of it
         for (std::size_t j = 0; j < i; ++j)
         {
+            if (!(box * boxes_[j])) // disjoint, most pairs: no pieces made
+                continue;
             std::vector<Box_t> left;
             for (auto const& piece : pieces)
                 for (auto const& rest : piece.remove(boxes_[j]))
