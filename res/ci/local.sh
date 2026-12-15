@@ -61,7 +61,8 @@ if grep -q " error:" iwyu.log; then grep " error:" iwyu.log | sort -u; exit 1; f
 git diff --exit-code -- inc src tst
 
 step "clang-tidy (changed lines)"
-python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi
+python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi \
+  -a -Isrc/python3/default # py_sim: the default plamn_sim_opts.hpp
 git diff -U0 "$mb" -- inc src tst \
   | clang-tidy-diff-22.py -clang-tidy-binary clang-tidy-22 -p1 -path . -j "$J" -quiet \
                           -iregex '.*\.(c|cc|cpp|h|hpp|ipp)' || true

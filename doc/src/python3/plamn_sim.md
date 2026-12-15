@@ -15,18 +15,12 @@ loaded module (damn's `doc/core/reset.md`).
 
 ## The permutation
 
-It comes from compile definitions, set by `./mkn.py`, which also names the module:
-
-| Definition | What | Default |
-|---|---|---|
-| `PLAMN_SIM_DIM` | dimension | 1 |
-| `PLAMN_SIM_INTERP` | interpolation order; 0: no hybrid model | 1 |
-| `PLAMN_SIM_REFINED` | refined particle number | pyphare's default |
-| `PLAMN_SIM_LAYOUT` | particle layout | `AoSMapped` |
-| `PLAMN_SIM_ALLOCATOR` | allocator | `CPU` |
-| `PLAMN_SIM_RECONSTRUCTION` | MHD reconstruction | |
-| `PLAMN_SIM_LIMITER` | MHD slope limiter | |
-| `PLAMN_SIM_RIEMANN` | MHD Riemann solver | `MHDOff`: no MHD model |
+`./mkn.py` writes it per module, `bin/gen/<module>/plamn_sim_opts.hpp`, first on the include
+path: `plamn::python3::sim_opts`, the `SimOpts` (dimension, interpolation order (0: no hybrid
+model), refined particle number, particle layout, allocator, MHD reconstruction, slope limiter,
+Riemann solver (`MHDOff`: no MHD model)), and `PLAMN_SIM_MODULE`, the module's name (a macro:
+`NB_MODULE` takes a token). `src/python3/default/plamn_sim_opts.hpp`, 1D AoSMapped CPU, is the
+same for builds without it (`res/ci/compile_db.py`'s, given `-Isrc/python3/default`).
 
 A model's bindings exist only where the build enables it: the hybrid levels' particles, for
 example, are a template, so a build without the hybrid model never instantiates them.
