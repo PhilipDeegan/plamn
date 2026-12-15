@@ -197,11 +197,13 @@ def level_fields(cpp, name):
     """per level: (coordinates (n, ndim), values), every rank (collective)"""
     import numpy as np
 
+    from .amr import level_points
+
     dx0 = np.asarray(cpp.cell_width(), dtype=float)
     out = []
     for ln in range(cpp.n_levels()):
-        points, values, dual = cpp.level_field(name, ln)
-        points = np.asarray(points, dtype=float).reshape(-1, len(dx0))
+        boxes, values, dual = cpp.level_field(name, ln)
+        points = level_points(boxes).astype(float).reshape(-1, len(dx0))
         dx = dx0 / 2**ln  # refinement ratio 2
         out.append(((points + 0.5 * np.asarray(dual)) * dx, np.asarray(values)))
     return out

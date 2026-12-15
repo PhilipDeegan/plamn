@@ -13,6 +13,7 @@
 
 #include "plamn/core/data/grid/layout_defs.hpp"
 
+#include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/core/geometry/box.hpp"
@@ -292,8 +293,11 @@ void check_file(Simulator& sim, std::string const& quantity)
 TEST(SimulatorDiagnosticsTest, allFromPython)
 {
     Simulator sim{*dict};
+    plamn::simulator::Diagnostics diagnostics;
+    plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
-    EXPECT_TRUE(sim.dump_diagnostics(/*timestamp=*/0, sim.timeStep()));
+    EXPECT_TRUE(
+        plamn::simulator::dump_diagnostics(sim, diagnostics, /*timestamp=*/0, sim.timeStep()));
     MPI_Barrier(MPI_COMM_WORLD); // every rank's rows written (the files closed: flush_every 1)
 
     ASSERT_EQ(sim.n_levels(), 2u);
@@ -331,7 +335,9 @@ TEST(SimulatorDiagnosticsTest, unsupportedQuantityThrows)
     auto copy = *dict;
     cppdict::add("simulation/diagnostics/fluid/fluid0/quantity",
                  std::string{"/ions/pressure_tensor"}, copy);
-    EXPECT_THROW(Simulator{copy}, std::runtime_error);
+    Simulator sim{copy};
+    plamn::simulator::Diagnostics diagnostics;
+    EXPECT_THROW(plamn::simulator::setup_diagnostics(sim, diagnostics), std::runtime_error);
 }
 
 
