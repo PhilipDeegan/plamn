@@ -132,7 +132,9 @@ def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDO
     if not os.path.exists(path) or open(path).read() != text:
         with open(path, "w") as f:
             f.write(text)
-    return f"-I{os.path.abspath(gen)}"
+    # relative: mkn compiles from the project root, and a checkout path with spaces would split
+    #  in -a
+    return f"-I{gen}"
 
 
 def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):

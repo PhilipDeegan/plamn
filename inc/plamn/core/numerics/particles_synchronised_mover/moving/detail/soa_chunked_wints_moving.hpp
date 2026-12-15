@@ -8,6 +8,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp" // IWYU pragma: keep (the base backend)
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_syncing_mkn.hpp"
