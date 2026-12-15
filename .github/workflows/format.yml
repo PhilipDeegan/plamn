@@ -132,8 +132,7 @@ jobs:
     - name: compile commands
       run: |
         git config --global --add safe.directory "$PWD"
-        python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi \
-          -a -Isrc/python3/default # py_sim: the default plamn_sim_opts.hpp
+        python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi
 
     - continue-on-error: true # warning only (step level: the job stays green)
       run: |
