@@ -16,6 +16,7 @@
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -35,6 +36,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <map>
 #include <numeric>
 #include <set>
