@@ -15,45 +15,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace plamn
 {
 
 // simulation/time_step/mode: a fixed dt, or recomputed each step
 enum class TimeStepType : std::uint8_t { constant = 0, adaptive };
-
-class ISimulator
-{
-public:
-    virtual double startTime()   = 0;
-    virtual double endTime()     = 0;
-    virtual double currentTime() = 0;
-    virtual double timeStep()    = 0;
-    virtual bool finished()      = 0;
-
-    virtual void initialize() = 0;
-    virtual double advance()  = 0;
-
-    virtual std::vector<int> const& domainBox() const    = 0;
-    virtual std::vector<double> const& cellWidth() const = 0;
-    virtual std::size_t interporder() const              = 0;
-
-    virtual std::string to_str() const = 0;
-
-    virtual ~ISimulator() {}
-
-    virtual bool dump_diagnostics(double /*timestamp*/, double /*timestep*/)
-    {
-        return false; // overriding optional
-    }
-    // closes the diagnostic files flush_every left open (pyphare's Simulator.run, at its end)
-    virtual void flush_diagnostics() {} // overriding optional
-    virtual bool dump_restarts(double /*timestamp*/, double /*timestep*/)
-    {
-        return false; // overriding optional
-    }
-};
 
 constexpr std::size_t defaultNbrRefinedParts(std::size_t dim, std::size_t interp);
 
