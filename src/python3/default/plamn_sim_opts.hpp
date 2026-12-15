@@ -11,15 +11,15 @@
 
 namespace plamn::python3
 {
-auto constexpr sim_opts = plamn::SimOpts{
-    .dimension           = 1,
-    .interp_order        = 1,
-    .nbRefinedPart       = 2,
-    .layout_mode         = plamn::core::LayoutMode::AoSMapped,
-    .alloc_mode          = damn::AllocatorMode::CPU,
-    .reconstruction_type = plamn::MHDOpts::ReconstructionType::MHDOff,
-    .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::MHDOff,
-    .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::MHDOff};
+auto constexpr sim_opts
+    = plamn::SimOpts{.dimension           = 1,
+                     .interp_order        = 1,
+                     .nbRefinedPart       = 2,
+                     .layout_mode         = plamn::core::LayoutMode::AoSMapped,
+                     .alloc_mode          = damn::AllocatorMode::CPU,
+                     .reconstruction_type = plamn::MHDOpts::ReconstructionType::MHDOff,
+                     .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::MHDOff,
+                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::MHDOff};
 } // namespace plamn::python3
 
 #endif // PLAMN_SIM_OPTS_HPP

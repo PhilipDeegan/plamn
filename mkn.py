@@ -105,15 +105,15 @@ SIM_OPTS = """#ifndef PLAMN_SIM_OPTS_HPP
 
 namespace plamn::python3
 {{
-auto constexpr sim_opts = plamn::SimOpts{{
-    .dimension           = {dim},
-    .interp_order        = {interp},
-    .nbRefinedPart       = {refined},
-    .layout_mode         = plamn::core::LayoutMode::{layout},
-    .alloc_mode          = damn::AllocatorMode::{allocator},
-    .reconstruction_type = plamn::MHDOpts::ReconstructionType::{reconstruction},
-    .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::{limiter},
-    .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}}};
+auto constexpr sim_opts
+    = plamn::SimOpts{{.dimension           = {dim},
+                     .interp_order        = {interp},
+                     .nbRefinedPart       = {refined},
+                     .layout_mode         = plamn::core::LayoutMode::{layout},
+                     .alloc_mode          = damn::AllocatorMode::{allocator},
+                     .reconstruction_type = plamn::MHDOpts::ReconstructionType::{reconstruction},
+                     .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::{limiter},
+                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}}};
 }} // namespace plamn::python3
 
 #endif // PLAMN_SIM_OPTS_HPP
