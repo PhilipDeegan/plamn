@@ -85,7 +85,7 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
                     rows.emplace_back(level + "/particles/" + core::particle_array_names[a],
                                       arrays[a].particles, arrays[a].used, arrays[a].allocated);
         });
-    for (auto const [bytes, name] :
+    for (auto const& [bytes, name] :
          {std::pair{damn::AllocatedBytes<damn::Allocators::cpu>::get(), "cpu"},
           std::pair{damn::AllocatedBytes<damn::Allocators::aligned>::get(), "aligned"},
           std::pair{damn::AllocatedBytes<damn::Allocators::device>::get(), "device"}})
