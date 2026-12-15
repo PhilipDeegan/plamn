@@ -8,6 +8,9 @@
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/solver/mhd/model.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
@@ -26,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <format>
 #include <initializer_list>
 #include <optional>
 #include <sstream>

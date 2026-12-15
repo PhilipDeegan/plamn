@@ -3,7 +3,7 @@
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 
-#include "damn/core/def.hpp"
+#include "damn/core/def.hpp" // DAMN_ALWAYS_INLINE
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
 

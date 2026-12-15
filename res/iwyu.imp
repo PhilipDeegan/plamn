@@ -7,4 +7,9 @@
   { symbol: ["exit", "private", "<cstdlib>", "public"] },
   { symbol: ["getenv", "private", "<cstdlib>", "public"] },
   { symbol: ["std::abs", "private", "<cstdlib>", "public"] },
+  # HighFive (and HDF5's C headers under it) through damn's HDF5 header, plamn's way to it
+  { include: ["@\"highfive/.*\"", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
+  { include: ["@\"H5[A-Za-z_]*\\.hpp\"", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
+  { include: ["@\"H5[A-Za-z]*(public|pubconf)\\.h\"", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
+  { include: ["@<H5[A-Za-z]*(public|pubconf)\\.h>", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
 ]

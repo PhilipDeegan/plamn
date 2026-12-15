@@ -43,6 +43,8 @@ profile:
   dep: lang.nanobind
   mod: lang.python3#master python3.module#master
   src: src/python3/plamn_sim.cpp
+  # the default plamn_sim_opts.hpp, searched after every -I: mkn.py's generated one wins
+  arg: -idirafter src/python3/default
   mode: shared
   out: plamn_cpp_1_1_2_AoSMapped_CPU
   install: plamn
@@ -195,6 +197,7 @@ profile:
 # mpicxx adds MPI's include directories itself, iwyu needs them given (Debian/Ubuntu openmpi)
 - name: iwyu_fix
   parent: base
+  self: damn_hdf5 # HighFive and HDF5: the HDF5 headers parse too
   mode: none
   mod:
   - name: cpp.iwyu

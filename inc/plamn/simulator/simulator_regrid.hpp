@@ -12,6 +12,17 @@
 #include "plamn/amr/tagging.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "plamn/models/hybrid/resources.hpp"
+
+#include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/initialize.hpp"
+#include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/moments.hpp"
+#include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/models.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/clustering.hpp"
@@ -21,22 +32,20 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/regrid.hpp"
-#include "damn/amr/topology.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/mpi/clustering.hpp"
-#include "damn/mpi/regrid.hpp"
 
-#include "mkn/kul/std/array.hpp"
 #include "mpi.h"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
@@ -44,6 +53,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 

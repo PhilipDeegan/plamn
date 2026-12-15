@@ -18,12 +18,13 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+// IWYU pragma: no_include <emmintrin.h>
 
 // order 1's last direction pair in one packed fma per field (x86 host with FMA): line_of
 #if defined(__FMA__) and (defined(__x86_64__) or defined(__i386__)) and not defined(__CUDA_ARCH__) \
     and not defined(__HIP_DEVICE_COMPILE__)
 #define PLAMN_MESH_PAIR_FMA 1
-#include <immintrin.h>
+#include <immintrin.h> // IWYU pragma: keep (__m128d, _mm_*: x86 with FMA only)
 #else
 #define PLAMN_MESH_PAIR_FMA 0
 #endif

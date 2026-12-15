@@ -5,14 +5,22 @@
 // doc/simulator/simulator_restarts.md. Loading needs the ranks that wrote it
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/core/numerics/ampere/ampere_transformer.hpp"
+#include "plamn/amr/load_balancing.hpp"
+#include "plamn/amr/untiled.hpp"
 
-#include "plamn/amr/refine.hpp"
+#include "plamn/models/hybrid/resources.hpp"
+
+#include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/restarts.hpp"
+#include "plamn/solver/mhd/restarts.hpp"
+#include "plamn/solver/models.hpp"
 
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/timestepper.hpp"
 
-#include "damn/amr/level_map.hpp"
+#include "damn/amr/hierarchy.hpp"
+#include "damn/amr/time_refinement.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 
@@ -28,11 +36,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <initializer_list>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 

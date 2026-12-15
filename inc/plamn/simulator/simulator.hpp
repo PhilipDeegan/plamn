@@ -4,43 +4,37 @@
 // Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
 // models, levels, initialization and the advance's steps: doc/simulator/simulator.md
 
+// a high level header: the types it names by their headers, not iwyu's forward declarations
+// IWYU pragma: no_forward_declare damn::amr::Decompose
+// IWYU pragma: no_forward_declare damn::core::Point
+// IWYU pragma: no_forward_declare plamn::core::ExternalField
+// IWYU pragma: no_forward_declare plamn::diagnostic::Diagnostic
+
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
-#include "plamn/core/numerics/interpolator/interpolating.hpp"
-#include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "plamn/amr/field_access.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
-#include "plamn/amr/split/splitter.hpp"
 #include "plamn/amr/tagging.hpp"
+#include "plamn/amr/untiled.hpp"
 
-#include "plamn/models/hybrid/patch_view.hpp"
 #include "plamn/models/hybrid/resources.hpp"
 
 #include "plamn/diagnostic/vtkhdf.hpp"
 
-#include "plamn/solver/hybrid/advance.hpp"
-#include "plamn/solver/hybrid/computed.hpp"
-#include "plamn/solver/hybrid/diagnostics.hpp"
-#include "plamn/solver/hybrid/initialize.hpp"
-#include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
-#include "plamn/solver/mhd/initialize.hpp"
-#include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
-#include "plamn/solver/stacks.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
-#include "plamn/simulator/simulator_def.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/clustering.hpp"
@@ -54,9 +48,10 @@
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/amr/topology.hpp"
-#include "damn/core/def/constants.hpp"
+#include "damn/core/data/tiles/tile_set_overlaps.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/logger.hpp"
 #include "damn/core/vector.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 #include "damn/mpi/copy.hpp"
@@ -68,10 +63,10 @@
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/range.hpp"
 
+#include <algorithm>
 #include <any>
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -87,12 +82,9 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
-
-namespace plamn::core
-{
-enum class UpdaterMode : std::uint16_t;
-} // namespace plamn::core
 
 #ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision (PHARE_DIAG_DOUBLES)
 #define PLAMN_DIAG_DOUBLES 0
@@ -126,7 +118,7 @@ concept TiledFieldsPatch = requires {
 } and core::TiledField<typename std::decay_t<Patch>::Grid_t>;
 
 template<auto opts>
-class Simulator : public ISimulator
+class Simulator
 {
 public:
     auto static constexpr options = opts;
@@ -154,25 +146,25 @@ public:
     Simulator& operator=(Simulator const&) = delete;
 
     // writes the scope timer files if timing (collective: every rank's simulator goes together)
-    ~Simulator() override;
+    ~Simulator();
 
     // PHARE_SCOPE_TIMING=1 at setup: a file per rank, written when the simulator goes
     inline static std::string const timings_prefix = ".phare/timings/rank.";
 
-    MKN_KUL_FN_SIG_RET double startTime() override { return startTime_; }
-    MKN_KUL_FN_SIG_RET double endTime() override { return finalTime_; }
-    MKN_KUL_FN_SIG_RET double timeStep() override { return dt_; }
-    MKN_KUL_FN_SIG_RET double currentTime() override { return currentTime_; }
+    MKN_KUL_FN_SIG_RET double startTime() { return startTime_; }
+    MKN_KUL_FN_SIG_RET double endTime() { return finalTime_; }
+    MKN_KUL_FN_SIG_RET double timeStep() { return dt_; }
+    MKN_KUL_FN_SIG_RET double currentTime() { return currentTime_; }
     // a constant dt: steps counted (after time_step_nbr of them t is the final time give or take
     //  the rounding of their sum); an adaptive dt's last step lands on the final time exactly
-    MKN_KUL_FN_SIG_RET bool finished() override
+    MKN_KUL_FN_SIG_RET bool finished()
     {
         if (timestepper_.adaptive())
             return !(currentTime_ < finalTime_);
         return stepsTaken_ >= timeStepNbr_;
     }
 
-    void initialize() override;
+    void initialize();
 
     // the initialization in phases, level by level (doc/simulator/initialization.md): a level
     //  made, then its fields, its particles and its moments, each from the user's functions or
@@ -191,11 +183,11 @@ public:
     }
     MKN_KUL_FN_SIG_RET bool initialized() const { return isInitialized_; }
 
-    double advance() override;
-    bool dump_restarts(double timestamp, double timestep) override;
-    bool dump_diagnostics(double timestamp, double timestep) override;
+    double advance();
+    bool dump_restarts(double timestamp, double timestep);
+    bool dump_diagnostics(double timestamp, double timestep);
     // the files flush_every left open, closed; the next dump reopens them
-    void flush_diagnostics() override
+    void flush_diagnostics()
     {
 #if DAMN_HAS_HIGHFIVE
         diagnostics_.files.clear();
@@ -208,11 +200,11 @@ public:
     MKN_KUL_FN_SIG_RET auto computed(auto& patch,
                                      std::string const& key); // the hybrid model's grids
 
-    std::vector<int> const& domainBox() const override { return domainBox_; }
-    std::vector<double> const& cellWidth() const override { return cellWidth_; }
-    std::size_t interporder() const override { return interp_order; }
+    std::vector<int> const& domainBox() const { return domainBox_; }
+    std::vector<double> const& cellWidth() const { return cellWidth_; }
+    std::size_t interporder() const { return interp_order; }
 
-    MKN_KUL_FN_SIG_RET std::string to_str() const override;
+    MKN_KUL_FN_SIG_RET std::string to_str() const;
 
     MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_; }
     MKN_KUL_FN_SIG_RET auto& level(std::size_t const ln = 0) { return data_(ln); }

@@ -6,11 +6,17 @@
 
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_memory.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
+
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/solver/hybrid/model.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -30,6 +36,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <map>
 #include <numeric>
 #include <set>
@@ -80,7 +87,7 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
                     rows.emplace_back(level + "/particles/" + core::particle_array_names[a],
                                       arrays[a].particles, arrays[a].used, arrays[a].allocated);
         });
-    for (auto const [bytes, name] :
+    for (auto const& [bytes, name] :
          {std::pair{damn::AllocatedBytes<damn::Allocators::cpu>::get(), "cpu"},
           std::pair{damn::AllocatedBytes<damn::Allocators::aligned>::get(), "aligned"},
           std::pair{damn::AllocatedBytes<damn::Allocators::device>::get(), "device"}})

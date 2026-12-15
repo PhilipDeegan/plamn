@@ -5,14 +5,23 @@
 //  level does not cover), the measure of a model boundary's feedback: #238
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/resources.hpp"
+#include "plamn/amr/untiled.hpp"
 
+#include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/box_data.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
+
+#include "mkn/kul/std/array.hpp"
 
 #include <algorithm>
 #include <array>

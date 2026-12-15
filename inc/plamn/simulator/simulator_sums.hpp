@@ -6,18 +6,23 @@
 // doc/simulator/simulator_sums.md
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/particles/particle_iteration.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
+
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
-#include "damn/core/def.hpp"
+#include "damn/amr/box_data.hpp"
+#include "damn/amr/level_data.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include "mkn/kul/range.hpp"
+#include "mpi.h"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -25,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace plamn

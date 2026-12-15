@@ -5,34 +5,40 @@
 //  tile pushed as SoAChunked's: doc/core/numerics/particles_synchronised_mover/moving/
 //  particles_moving.md
 
-#include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+#include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
-#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp" // IWYU pragma: keep (the base backend)
+#include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
+#include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_syncing_mkn.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_wints_syncing_mkn.hpp"
 #include "plamn/core/utilities/grouped_weights.hpp"
 
+#include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
+#include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/suboptimal.hpp"
 
-#include "mkn/kul/span.hpp"
+#include "mkn/gpu.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <format>
 #include <iterator>
-#include <map>
-#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace plamn::core
 {
+template<LayoutMode layout, typename ModelAccessor, typename Interpolator>
+struct MultiBorisBackend;
 
 template<typename ModelAccessor, typename Interpolator>
 struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolator>
@@ -362,6 +368,7 @@ private:
 #endif
 
     struct Graph;
+
     static void settle_level_(auto& accessor, Graph& g)
     {
         DAMN_LOG_SCOPE(3, "MultiBoris::chunked_wints::settle_level");
