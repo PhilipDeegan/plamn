@@ -26,10 +26,6 @@ namespace plamn::core
 template<std::size_t dim>
 class ExternalField;
 } // namespace plamn::core
-namespace plamn::diagnostic
-{
-struct Diagnostic;
-} // namespace plamn::diagnostic
 // Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
 // models, levels, initialization and the advance's steps: doc/simulator/simulator.md
 
@@ -68,8 +64,6 @@ struct Diagnostic;
 #include "damn/amr/topology.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/vector.hpp"
-#include "damn/hdf5/damn_hdf5.hpp"
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/damn_mpi.hpp"
 #include "damn/mpi/inter_level.hpp"
@@ -91,17 +85,12 @@ struct Diagnostic;
 #include <memory>
 #include <numeric>
 #include <optional>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <vector>
-
-#ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision (PHARE_DIAG_DOUBLES)
-#define PLAMN_DIAG_DOUBLES 0
-#endif
 
 namespace plamn
 {
@@ -198,14 +187,10 @@ public:
 
     double advance();
     bool dump_restarts(double timestamp, double timestep);
-    bool dump_diagnostics(double timestamp, double timestep);
-    // the files flush_every left open, closed; the next dump reopens them
-    void flush_diagnostics()
-    {
-#if DAMN_HAS_HIGHFIVE
-        diagnostics_.files.clear();
-#endif
-    }
+    // at the end of level ln's substeps (at their end time t) that are not a level 0 step's end:
+    //  the finest after advancing, coarser ones after their synchronization (fine dumps:
+    //  simulator/diagnostics.hpp)
+    std::function<void(std::size_t ln, double t)> on_substep_end;
 
     // compute is collective when the quantity sums borders
     MKN_KUL_FN_SIG_RET bool is_computed(std::string const& key) const;
@@ -220,6 +205,8 @@ public:
     MKN_KUL_FN_SIG_RET std::string to_str() const;
 
     MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_; }
+    MKN_KUL_FN_SIG_RET auto& models() { return models_; }
+    MKN_KUL_FN_SIG_RET auto const& dict() const { return dict_; }
     MKN_KUL_FN_SIG_RET auto& level(std::size_t const ln = 0) { return data_(ln); }
     MKN_KUL_FN_SIG_RET std::size_t n_levels() const { return levels_.size(); }
     // level ln's substeps' dts in the last advance (tests: their count follows its stable dt)
@@ -402,29 +389,6 @@ private:
     void refine_mhd_level_ghosts_(std::size_t ln, std::size_t s, double t);
 
 
-    void setup_diagnostics_();
-    // only >= 0: that level only, the others written empty
-    void dump_vtkhdf_(diagnostic::Diagnostic& diag, double time, int only = -1);
-    // only >= 0: that level only (the time holds that level)
-    void dump_phareh5_(diagnostic::Diagnostic& diag, double time, int only = -1);
-    void dump_(diagnostic::Diagnostic& diag, double time, int only = -1); // the format's
-    // fine_dump_lvl_max: at the end of level ln's substeps that are not a level 0
-    //  step's end (the finest after advancing, coarser ones after their synchronization)
-    void fine_dump_(std::size_t ln, double time);
-    struct Diagnostics
-    {
-        using Float = std::conditional_t<PLAMN_DIAG_DOUBLES, double, float>;
-        std::string dir;
-        bool phareh5   = false;    // else pharevtkhdf
-        bool overwrite = false;    // pyphare's mode "overwrite": truncated at the first dump only
-        int fine_dump_lvl_max = 0; // levels 1 to it dumped at their substeps, 0: none
-        std::vector<diagnostic::Diagnostic> list;
-#if DAMN_HAS_HIGHFIVE
-        std::map<std::string, std::unique_ptr<damn::hdf5::h5::HighFiveFile>> files; // open ones
-#endif
-        std::set<std::string> created;        // the files made (or truncated) so far
-        damn::MinimizingVector<Float> buffer; // a level's rows on this rank
-    } diagnostics_;
 
     void setup_restarts_();
     void write_restart_(std::string const& dir);
@@ -1182,6 +1146,16 @@ private:
     void first_step_(int ln, double t, double coarse_t, double coarse_dt);
     void last_step_(int ln);
     void synchronize_(int ln, double t);
+    // on_substep_end's calls: level 0's substeps are its steps, a level 0 step's end is the
+    //  caller's (advance returns)
+    void substep_end_(std::size_t const ln, double const t)
+    {
+        auto const level0_end = currentTime_ + dt_; // advance() adds dt_ after the levels
+        if (!on_substep_end or ln == 0
+            or std::abs(t - level0_end) <= 1e-12 * std::max(1., std::abs(level0_end)))
+            return;
+        on_substep_end(ln, t);
+    }
 
     damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
     initializer::Dict dict_;
@@ -1301,7 +1275,6 @@ private:
 #include "plamn/simulator/simulator_budget.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
 #include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
-#include "plamn/simulator/simulator_diagnostics.hpp"   // IWYU pragma: export
 #include "plamn/simulator/simulator_ghosts.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_levels.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_regrid.hpp"        // IWYU pragma: export

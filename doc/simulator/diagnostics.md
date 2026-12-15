@@ -1,8 +1,22 @@
 # Diagnostics
 
-`inc/plamn/simulator/simulator_diagnostics.hpp` writes the diagnostics pyphare declares
+`inc/plamn/simulator/diagnostics.hpp` writes the diagnostics pyphare declares
 (`diag_options` and its `*Diagnostics`, under `simulation/diagnostics`), a file per quantity, in
-one of two formats:
+one of two formats. It is opt in: the `Simulator` knows nothing of it. A `Diagnostics` holds the
+diagnostics and their open files; the free functions take the simulator and it:
+
+| Function | What |
+|---|---|
+| `setup_diagnostics(sim, diags)` | before `initialize`: the dict's diagnostics, unknown quantities refused, the hybrid computed ones requested |
+| `dump_diagnostics(sim, diags, timestamp, timestep)` | the ones due at `timestamp` |
+| `fine_dump(sim, diags, ln, t)` | `fine_dump_lvl_max`: level `ln` alone at its substep's end |
+| `flush_diagnostics(diags)` | the open files closed |
+| `attach_diagnostics(sim, diags)` | `setup_diagnostics`, and `fine_dump` on `sim.on_substep_end` |
+
+The python module's `Simulator` (`src/python3/plamn_sim.cpp`) owns its `Diagnostics`, attached at
+construction; its `dump_diagnostics` and `flush_diagnostics` are these.
+
+The formats:
 
 | Format | What |
 |---|---|

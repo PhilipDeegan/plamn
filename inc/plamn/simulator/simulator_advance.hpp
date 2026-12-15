@@ -278,7 +278,7 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
         set_external_field_(ln, t + dt);
     DAMN_SUPER_DEBUG_DO(sums_(ln, "end", t);)
     if (ln + 1 == levels_.size()) // the finest; coarser ones after their synchronization
-        fine_dump_(ln, t + dt);
+        substep_end_(ln, t + dt);
 
     // the finest level's share of the coarser level's reflux, per substep, weighted by its share
     //  of the coarser level's step (coarser finer levels accumulate theirs when synchronized)
@@ -415,7 +415,7 @@ void Simulator<opts>::synchronize_(int const ln, double const t)
         },
         [&](auto& model, auto level) { solver::mhd::synchronize(model, level, t); });
     DAMN_SUPER_DEBUG_DO(sums_(l - 1, "synchronized", t); sums_(l, "synchronized", t);)
-    fine_dump_(static_cast<std::size_t>(ln) - 1, t);
+    substep_end_(static_cast<std::size_t>(ln) - 1, t);
 }
 
 } // namespace plamn

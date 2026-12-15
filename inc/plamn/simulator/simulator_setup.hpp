@@ -290,7 +290,6 @@ void Simulator<opts>::setup_()
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     setup_restarts_();
-    setup_diagnostics_();
     setup_decomposition_log_();
 }
 
