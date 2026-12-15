@@ -56,7 +56,7 @@ public:
         previous_capacity_ = capacity_;
         capacity_          = capacity;
         memory_            = Memory{};
-        memory_.resize(capacity_ * n_fields_, /*copy=*/false);
+        allocate_(memory_, capacity_);
         return true;
     }
 
@@ -67,7 +67,7 @@ public:
         bool const grows = capacity > capacity_;
         Memory grown;
         if (grows)
-            grown.resize(capacity * n_fields_, /*copy=*/false);
+            allocate_(grown, capacity);
         double* const to         = grows ? grown.data() : memory_.data();
         std::size_t const stride = grows ? capacity : capacity_;
 
@@ -83,6 +83,13 @@ public:
 
     // every field's values (padding too) set to 0: one fill, asynchronous on the device
     void zero() { damn::core::mem::fill_async<spec>(memory_.data(), memory_.size(), 0.); }
+
+    // bytes allocated: the regions (their vector's growth room included) and the previous memory
+    //  until released (memory reports)
+    MKN_KUL_FN_SIG_RET std::size_t bytes() const
+    {
+        return (memory_.capacity() + previous_.capacity()) * sizeof(double);
+    }
 
     // field f's region from offset, size values
     MKN_KUL_FN_SIG_RET Slice slice(std::size_t const f, std::size_t const offset,
@@ -114,6 +121,14 @@ private:
                                                    : damn::Allocators::aligned,
                                                /*construct=*/false};
     using Memory = damn::Vector<double, spec>;
+
+    // capacity values per region, exactly: the regions are laid out by capacity_, a vector's
+    //  growth room past them would never be used
+    void allocate_(Memory& memory, std::size_t const capacity) const
+    {
+        memory.reserve(capacity * n_fields_, /*copy=*/false);
+        memory.resize(capacity * n_fields_, /*copy=*/false);
+    }
 
     Memory memory_, previous_;
     std::size_t capacity_ = 0, previous_capacity_ = 0; // values per field region

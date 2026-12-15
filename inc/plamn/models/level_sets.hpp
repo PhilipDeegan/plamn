@@ -254,6 +254,12 @@ public:
         auto const span = spans_(w.set, w.field).at(laid_[w.centering].node[slot]);
         return {span.data(), Resolver::slice_size(span.size())};
     }
+    // field name's values on the patch at slot: its slice without alignment padding
+    MKN_KUL_FN_SIG_RET std::size_t values(std::string const& name, std::size_t const slot)
+    {
+        auto const w = where(name);
+        return spans_(w.set, w.field).at(laid_[w.centering].node[slot]).size();
+    }
     // field name's region as far as the patches reach (size()): their slices and the space
     //  between them
     MKN_KUL_FN_SIG_RET Slice region(std::string const& name)
@@ -276,6 +282,7 @@ public:
 
     MKN_KUL_FN_SIG_RET std::vector<Spec> const& specs() const { return specs_; }
     MKN_KUL_FN_SIG_RET Arena& arena(std::size_t const s) { return arenas_[s]; }
+    MKN_KUL_FN_SIG_RET Arena const& arena(std::size_t const s) const { return arenas_[s]; }
 
 private:
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
