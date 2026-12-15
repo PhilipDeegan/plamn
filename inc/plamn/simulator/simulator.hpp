@@ -1,44 +1,27 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_HPP
 
-#include "plamn/core/data/field/field_tiles.hpp"
-
-#include "plamn/amr/untiled.hpp"
-
-#include "damn/core/logger.hpp"
-
-#include <algorithm>
-#include <utility>
-#include <variant>
-
-namespace damn::amr
-{
-template<std::size_t dim>
-struct Decompose;
-} // namespace damn::amr
-namespace damn::core
-{
-template<typename Type, std::size_t dim>
-class Point;
-} // namespace damn::core
-namespace plamn::core
-{
-template<std::size_t dim>
-class ExternalField;
-} // namespace plamn::core
 // Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
 // models, levels, initialization and the advance's steps: doc/simulator/simulator.md
 
+// a high level header: the types it names by their headers, not iwyu's forward declarations
+// IWYU pragma: no_forward_declare damn::amr::Decompose
+// IWYU pragma: no_forward_declare damn::core::Point
+// IWYU pragma: no_forward_declare plamn::core::ExternalField
+
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/external_field.hpp"
 
 #include "plamn/amr/field_access.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
+#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 
@@ -54,6 +37,7 @@ class ExternalField;
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/copy.hpp"
+#include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
@@ -62,8 +46,10 @@ class ExternalField;
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/core/data/tiles/tile_set_overlaps.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/logger.hpp"
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/damn_mpi.hpp"
 #include "damn/mpi/inter_level.hpp"
@@ -73,6 +59,7 @@ class ExternalField;
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/range.hpp"
 
+#include <algorithm>
 #include <any>
 #include <array>
 #include <chrono>
@@ -90,6 +77,8 @@ class ExternalField;
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace plamn
