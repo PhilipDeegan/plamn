@@ -125,23 +125,6 @@ threads a pool, the calling thread one of them): the host SoAChunked domain depo
 patches' busy time in the decomposition log (`busy`). Under scope timing it deposits patch by
 patch as above.
 
-## Tiled fields and leases
-
-On tiled fields, damn's schedules (copies, refine, coarsen, regrid) work on untiled temporaries
-(`amr/untiled.hpp`), leased on every patch of a level for the names an operation touches:
-
-| Lease | For |
-|---|---|
-| `read` | names an operation reads |
-| `fill` | names it writes |
-| `sum` | names it sums borders into |
-
-`fill` and `sum` leases are written back into every tile's ghost box when released, inner tile
-ghosts included.
-
-A `Leases` releases its leases when the operation ends, an exception included. The destination
-lease is taken first, so where a name is both read and written, the write wins.
-
 ## Rank logs and timing
 
 `std::cout` goes to a file per rank, chosen by `PHARE_LOG`:

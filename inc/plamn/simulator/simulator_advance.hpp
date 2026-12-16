@@ -102,7 +102,7 @@ template<auto opts>
 double Simulator<opts>::level_stable_dt_(std::size_t const ln, double const t)
 {
     auto const local = level_bound_(ln, timestepper_.cfl());
-    auto const dt    = n_ranks_ > 1 ? damn::comm::min(local) : local;
+    auto const dt    = hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
     auto const at    = [&] {
         std::ostringstream ss;
         ss << std::setprecision(17) << " on level " << ln << " at t = " << t;
@@ -153,7 +153,7 @@ double Simulator<opts>::next_dt_(int const level_number, damn::amr::Step const& 
         if (level_dts_.empty()) // the table, from the input's dt: dt / time_ratio per level
         {
             level_dts_.push_back(timestepper_.dt());
-            for (int l = 1; l < hierarchy_.max_levels; ++l)
+            for (int l = 1; l < hierarchy_.boxes.max_levels; ++l)
                 level_dts_.push_back(level_dts_.back() / time_ratio());
         }
         return level_dts_.at(ln);
@@ -200,7 +200,7 @@ double Simulator<opts>::advance()
     }
     substep_dts_.clear();
     Hooks hooks{*this};
-    stepping_->advance(hierarchy_, hooks, currentTime_, dt_);
+    stepping_->advance(hierarchy_.boxes, hooks, currentTime_, dt_);
     currentTime_ = timestepper_.end_step();
     ++steps_;
     ++stepsTaken_;
@@ -224,7 +224,8 @@ void Simulator<opts>::after_step_(int const ln, double const t, bool const last)
         return l == 0 ? steps_ + 1 : level_steps_.at(static_cast<std::size_t>(l));
     };
     auto const at_regrid_point = [&](int const l) {
-        return l + 1 < hierarchy_.max_levels and steps(l) > 0 and steps(l) % regrid_interval_ == 0;
+        return l + 1 < hierarchy_.boxes.max_levels and steps(l) > 0
+               and steps(l) % regrid_interval_ == 0;
     };
     if (!at_regrid_point(ln) or (ln > 0 and last and at_regrid_point(ln - 1)))
         return;
@@ -237,15 +238,15 @@ void Simulator<opts>::regrid_after_step_(int const ln, double const t)
     if (tagging_)
         regrid_(t, ln, /*always=*/true);
     else if (steps_ == 0) // refinement boxes: level 0's first step only
-        for (int fine = ln + 1; fine < static_cast<int>(levels_.size()); ++fine)
+        for (int fine = ln + 1; fine < static_cast<int>(hierarchy_.levels.size()); ++fine)
         {
             std::vector<Box_t> boxes;
-            for (auto const& p : hierarchy_.levels[fine].patches)
+            for (auto const& p : hierarchy_.boxes.levels[fine].patches)
                 boxes.push_back(p.box);
             regrid_level_(fine, boxes, t, /*keep_finer=*/true);
         }
-    DAMN_SUPER_DEBUG_DO(for (auto l = static_cast<std::size_t>(ln); l < levels_.size(); ++l)
-                            sums_(l, "regridded", t);)
+    DAMN_SUPER_DEBUG_DO(for (auto l = static_cast<std::size_t>(ln); l < hierarchy_.levels.size();
+                             ++l) sums_(l, "regridded", t);)
 }
 
 template<auto opts>
@@ -277,12 +278,12 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     if (external_field_ and external_field_->depends_on_time())
         set_external_field_(ln, t + dt);
     DAMN_SUPER_DEBUG_DO(sums_(ln, "end", t);)
-    if (ln + 1 == levels_.size()) // the finest; coarser ones after their synchronization
+    if (ln + 1 == hierarchy_.levels.size()) // the finest; coarser ones after their synchronization
         substep_end_(ln, t + dt);
 
     // the finest level's share of the coarser level's reflux, per substep, weighted by its share
     //  of the coarser level's step (coarser finer levels accumulate theirs when synchronized)
-    if (ln > 0 and ln + 1 == levels_.size())
+    if (ln > 0 and ln + 1 == hierarchy_.levels.size())
         step_model_(
             ln,
             [&](auto& model) {
@@ -299,12 +300,12 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
 template<auto opts>
 void Simulator<opts>::prepare_step_(int const ln, double const t)
 {
-    auto const l     = static_cast<std::size_t>(ln);
-    levels_[l].old_t = t;
+    auto const l               = static_cast<std::size_t>(ln);
+    hierarchy_.levels[l].old_t = t;
     models_.visit(l, [&](auto& model) {
         if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
             solver::hybrid::prepare_step(model, level_services_(l));
-        else if (ln + 1 < hierarchy_.max_levels)
+        else if (ln + 1 < hierarchy_.boxes.max_levels)
         // the state at the step's start, every point: the
         //  reflux redoes the step from it, so only a level that can have a finer one (one
         //  made by a regrid after this is still refluxed at the step's end)
@@ -338,7 +339,7 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
     auto const ln = static_cast<std::size_t>(level_number);
     level_steps_.resize(std::max(level_steps_.size(), ln + 1));
     level_steps_[ln] = 0; // SAMRAI counts a level's steps within the coarser level's step
-    auto& l          = levels_[ln];
+    auto& l          = hierarchy_.levels[ln];
     l.coarse_t       = coarse_t;
     l.coarse_dt      = coarse_dt;
     l.ghosts_swapped = false;
@@ -363,10 +364,10 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
             {
                 coupling_edge_.emplace();
                 coupling_edge_->cells.clear();
-                for (auto const& patch : hierarchy_.levels[ln].patches)
+                for (auto const& patch : hierarchy_.boxes.levels[ln].patches)
                     coupling_edge_->cells.push_back(patch.box);
-                coupling_edge_->domain   = damn::amr::level_domain(hierarchy_, ln);
-                coupling_edge_->periodic = hierarchy_.periodic;
+                coupling_edge_->domain   = damn::amr::level_domain(hierarchy_.boxes, ln);
+                coupling_edge_->periodic = hierarchy_.boxes.periodic;
             }
             mhd_prims_over_(ln, /*interior=*/false);
             spawn_level_ghosts_(ln, /*new_ghosts=*/true,
@@ -382,7 +383,7 @@ void Simulator<opts>::last_step_(int const ln)
     step_model_(
         l, [&](auto& model) { solver::hybrid::last_step(model, level_services_(l)); },
         [](auto&, auto) {}); // MHD: nothing
-    levels_[l].ghosts_swapped = true;
+    hierarchy_.levels[l].ghosts_swapped = true;
 }
 
 template<auto opts>

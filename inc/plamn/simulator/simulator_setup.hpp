@@ -64,10 +64,10 @@ void Simulator<opts>::setup_()
     bool const mpi_on = damn::comm::initialized() and !damn::comm::finalized();
     if (mpi_on)
     {
-        rank_    = damn::comm::rank();
-        n_ranks_ = damn::comm::size();
+        hierarchy_.rank    = damn::comm::rank();
+        hierarchy_.n_ranks = damn::comm::size();
     }
-    topology_ = n_ranks_ > 1 ? damn::mpi::topology() : damn::amr::single_node();
+    hierarchy_.topology = hierarchy_.n_ranks > 1 ? damn::mpi::topology() : damn::amr::single_node();
 
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
@@ -109,14 +109,14 @@ void Simulator<opts>::setup_()
     std::array<int, dimension> cells{};
     for (std::size_t i = 0; i < dimension; ++i)
     {
-        cells[i]                   = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
-        hierarchy_.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
-        hierarchy_.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
-        patch_size_[i]             = cells[i];
-        hierarchy_.domain.lower[i] = 0;
-        hierarchy_.domain.upper[i] = cells[i] - 1;
+        cells[i]                         = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
+        hierarchy_.boxes.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
+        hierarchy_.boxes.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
+        patch_size_[i]                   = cells[i];
+        hierarchy_.boxes.domain.lower[i] = 0;
+        hierarchy_.boxes.domain.upper[i] = cells[i] - 1;
         domainBox_.push_back(cells[i] - 1);
-        cellWidth_.push_back(hierarchy_.dx[i]);
+        cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
     tiling_         = tiling_from(sim);
     auto const& amr = sim["AMR"];
@@ -160,17 +160,18 @@ void Simulator<opts>::setup_()
     }
 
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
-    hierarchy_.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
+    hierarchy_.boxes.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
     if (!amr.contains("largest_patch_size"))
-        for (auto [ln, box] = std::pair{0, hierarchy_.domain}; ln < hierarchy_.max_levels;
-             ++ln, box = damn::core::refine(box, hierarchy_.ratio))
+        for (auto [ln, box] = std::pair{0, hierarchy_.boxes.domain};
+             ln < hierarchy_.boxes.max_levels;
+             ++ln, box = damn::core::refine(box, hierarchy_.boxes.ratio))
             level_size_.push_back(box.shape().toArray());
-    models_.set_levels(sim, hierarchy_.max_levels);
+    models_.set_levels(sim, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
         for (std::size_t d = 0; d < dimension; ++d)
-            if (!hierarchy_.periodic[d])
+            if (!hierarchy_.boxes.periodic[d])
                 throw std::runtime_error("plamn: AMR/coupling/feedback: periodic domains only "
                                          "for now (#238)");
     if constexpr (Models_t::mhd_on)
@@ -179,7 +180,7 @@ void Simulator<opts>::setup_()
             models_.mhd = solver::MHDModel<opts>::from(sim);
             register_mhd_resources_();
         }
-    if (hierarchy_.max_levels > 1 and amr.contains("refinement")
+    if (hierarchy_.boxes.max_levels > 1 and amr.contains("refinement")
         and amr["refinement"].contains("tagging")
         and amr["refinement"]["tagging"].contains("threshold"))
     {
@@ -195,12 +196,12 @@ void Simulator<opts>::setup_()
         if (amr.contains("clustering") and amr["clustering"].template to<std::string>() != "tile")
             throw std::runtime_error("plamn Simulator: tile clustering only");
     }
-    else if (hierarchy_.max_levels > 1)
+    else if (hierarchy_.boxes.max_levels > 1)
     {
         if (!amr.contains("refinement") or !amr["refinement"].contains("boxes"))
             throw std::runtime_error("plamn Simulator: refinement boxes or tagging");
         auto const& boxes = amr["refinement"]["boxes"];
-        for (int ln = 0; ln + 1 < hierarchy_.max_levels; ++ln)
+        for (int ln = 0; ln + 1 < hierarchy_.boxes.max_levels; ++ln)
         {
             auto const key = "L" + std::to_string(ln);
             if (!boxes.contains(key))
@@ -217,7 +218,7 @@ void Simulator<opts>::setup_()
                     coarse.lower[i] = box["lower"][xyz[i]].template to<int>();
                     coarse.upper[i] = box["upper"][xyz[i]].template to<int>();
                 }
-                fine.push_back(damn::core::refine(coarse, hierarchy_.ratio));
+                fine.push_back(damn::core::refine(coarse, hierarchy_.boxes.ratio));
             }
         }
     }
@@ -228,7 +229,7 @@ void Simulator<opts>::setup_()
     if (tagging_ and amr["refinement"]["tagging"].contains("tag_boxes"))
     {
         auto const& levels = amr["refinement"]["tagging"]["tag_boxes"];
-        for (int ln = 1; ln < hierarchy_.max_levels; ++ln)
+        for (int ln = 1; ln < hierarchy_.boxes.max_levels; ++ln)
         {
             auto const key = "L" + std::to_string(ln);
             if (!levels.contains(key))
@@ -245,11 +246,11 @@ void Simulator<opts>::setup_()
                     fine.upper[i] = box["upper"][xyz[i]].template to<int>();
                 }
             }
-            auto const& coarser
-                = ln == 1 ? std::vector<Box_t>{hierarchy_.domain} : supplied_tag_boxes_[ln - 2];
+            auto const& coarser = ln == 1 ? std::vector<Box_t>{hierarchy_.boxes.domain}
+                                          : supplied_tag_boxes_[ln - 2];
             for (auto const& fine : boxes)
             {
-                std::vector<Box_t> outside{damn::core::coarsen(fine, hierarchy_.ratio)};
+                std::vector<Box_t> outside{damn::core::coarsen(fine, hierarchy_.boxes.ratio)};
                 for (auto const& c : coarser)
                 {
                     std::vector<Box_t> rest;
@@ -303,7 +304,7 @@ void Simulator<opts>::setup_hybrid_()
         core::hybrid::make_electron_closure(dict_["simulation"]["electrons"]["pressure_closure"]));
     register_resources_();
     solver::hybrid::setup_computed(models_.hybrid, [&](std::string const& key, auto const& names) {
-        resources_[key] = damn::amr::same_names(names);
+        models_.hybrid.resources[key] = damn::amr::same_names(names);
     });
 }
 
@@ -318,10 +319,10 @@ void Simulator<opts>::register_mhd_resources_()
         for (auto const* v : {"rhoV", "B"})
             for (auto const* c : {"_x", "_y", "_z"})
                 names.push_back(Patch_t::state_name(v, s) + c);
-        resources_[mhd_state_key(s)] = damn::amr::same_names(names);
+        models_.mhd.resources[mhd_state_key(s)] = damn::amr::same_names(names);
     }
-    resources_["MHD_E"] = damn::amr::same_names({"E_x", "E_y", "E_z"});
-    resources_["MHD_B"] = damn::amr::same_names(
+    models_.mhd.resources["MHD_E"] = damn::amr::same_names({"E_x", "E_y", "E_z"});
+    models_.mhd.resources["MHD_B"] = damn::amr::same_names(
         {Patch_t::state_name("B", 0) + "_x", Patch_t::state_name("B", 0) + "_y",
          Patch_t::state_name("B", 0) + "_z"}); // the advanced state's B (the root's max)
     // a reflux's step fluxes and E, their patch ghosts refilled after
@@ -334,7 +335,7 @@ void Simulator<opts>::register_mhd_resources_()
         for (auto const* c : {"_x", "_y", "_z"})
             reflux.push_back("F_rhoV_butcher_" + x + c);
     }
-    resources_["MHDReflux"] = damn::amr::same_names(reflux);
+    models_.mhd.resources["MHDReflux"] = damn::amr::same_names(reflux);
 }
 
 // what moves between patches, named as for_each_resource(HybridPatch) names it
@@ -345,7 +346,7 @@ void Simulator<opts>::register_resources_()
         return damn::amr::same_names({name + "_x", name + "_y", name + "_z"});
     };
     auto const add = [&](std::string const& key, std::vector<damn::amr::ResourcePair> const& r) {
-        auto& resources = resources_[key];
+        auto& resources = models_.hybrid.resources[key];
         resources.insert(resources.end(), r.begin(), r.end());
     };
 
@@ -398,8 +399,8 @@ std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_
     auto const count
         = solver::hybrid::initial_particle_counter(models_.hybrid, dict_["simulation"]);
     std::vector<double> weights(boxes.size(), 0.);
-    for (std::size_t k = static_cast<std::size_t>(rank_); k < boxes.size();
-         k += static_cast<std::size_t>(n_ranks_))
+    for (std::size_t k = static_cast<std::size_t>(hierarchy_.rank); k < boxes.size();
+         k += static_cast<std::size_t>(hierarchy_.n_ranks))
     {
         double w = static_cast<double>(boxes[k].size()); // field work, a particle's worth a cell
         // a refined level's particles are split from the coarser level's: the box (whole coarser
@@ -408,12 +409,12 @@ std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_
         //  particles (populated cells: density above each population's cutoff) times the
         //  children per particle
         auto const count_ln = ln > 0 ? ln - 1 : ln;
-        auto const box      = ln > 0 ? damn::core::coarsen(boxes[k], hierarchy_.ratio) : boxes[k];
-        double const per    = ln > 0 ? static_cast<double>(opts.nbRefinedPart) : 1.;
-        using Layout_t      = solver::HybridModel<opts>::Patch_t::Layout_t;
-        weights[k]          = w + per * count(layout_of_<Layout_t>(count_ln, box));
+        auto const box = ln > 0 ? damn::core::coarsen(boxes[k], hierarchy_.boxes.ratio) : boxes[k];
+        double const per = ln > 0 ? static_cast<double>(opts.nbRefinedPart) : 1.;
+        using Layout_t   = solver::HybridModel<opts>::Patch_t::Layout_t;
+        weights[k]       = w + per * count(layout_of_<Layout_t>(count_ln, box));
     }
-    if (n_ranks_ > 1)
+    if (hierarchy_.n_ranks > 1)
         damn::comm::all_reduce(std::span{weights}, damn::comm::Op::sum);
     return weights;
 }

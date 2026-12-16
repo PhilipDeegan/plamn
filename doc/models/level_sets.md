@@ -37,7 +37,7 @@ in each centering's layout, the space between them free. On regrid, per rank:
 2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
    of their own (`regrid_make_`)
-3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
+3. after the regrid (`PatchStorage::settle`, from `hierarchy::regrid`): the dropped patches' slots
    freed, their space free for the next regrid; the patches made apart taken in
    (`LevelSets::take`), every value and their particle arrays with them: into the free space if
    they fit, else the level packed (the layouts packed per centering, values moved with damn's

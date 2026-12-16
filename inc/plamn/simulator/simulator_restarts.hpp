@@ -5,6 +5,7 @@
 // doc/simulator/simulator_restarts.md. Loading needs the ranks that wrote it
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/amr/leases.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/untiled.hpp"
 
@@ -39,6 +40,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -103,7 +105,7 @@ void Simulator<opts>::write_restart_(std::string const& dir)
     DAMN_LOG_SCOPE(1, "Simulator::write_restart_");
 #if DAMN_HAS_HIGHFIVE
     using namespace damn::hdf5;
-    if (rank_ == 0)
+    if (hierarchy_.rank == 0)
         std::filesystem::create_directories(dir);
     damn::comm::barrier();
 
@@ -112,8 +114,8 @@ void Simulator<opts>::write_restart_(std::string const& dir)
     file.write_attribute("/restart", "time", currentTime_);
     file.write_attribute("/restart", "step", steps_);
     file.write_attribute("/restart", "dt", dt_);
-    file.write_attribute("/restart", "levels", static_cast<int>(levels_.size()));
-    file.write_attribute("/restart", "ranks", n_ranks_);
+    file.write_attribute("/restart", "levels", static_cast<int>(hierarchy_.levels.size()));
+    file.write_attribute("/restart", "ranks", hierarchy_.n_ranks);
     file.write_attribute("/restart", "serialized_simulation", restarts_.serialized);
     file.write_attribute("/restart", "clustered", static_cast<int>(clustered_.size()));
     if (rebalance_check_)
@@ -145,22 +147,22 @@ void Simulator<opts>::write_restart_(std::string const& dir)
                 solver::hybrid::restart_writing(model, level_services_(ln), writing);
         });
     };
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
         hybrid_writing(ln, /*writing=*/true);
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
         models_.visit(ln, [&](auto& model) {
             auto& ld          = model.levels[static_cast<int>(ln)];
             auto const& names = restart_names_(model);
-            Leases leases;                           // tiled fields:
+            amr::Leases leases;                      // tiled fields:
             leases.add(ld, names, amr::Lease::read); //  untiled to write
             models::with_restart_data(ld, models::RestartIO::write, [&](auto& data) {
-                write_checkpoint(file, "/level" + std::to_string(ln), hierarchy_.levels[ln], data,
-                                 names);
+                write_checkpoint(file, "/level" + std::to_string(ln), hierarchy_.boxes.levels[ln],
+                                 data, names);
             });
         });
     for (std::size_t ln = 0; ln < clustered_.size(); ++ln)
         write_boxes(file, "/clustered" + std::to_string(ln), clustered_[ln]);
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
         hybrid_writing(ln, /*writing=*/false);
 #else
     throw std::runtime_error("plamn Simulator: restarts need HDF5 (damn_hdf5): " + dir);
@@ -175,9 +177,11 @@ void Simulator<opts>::load_restart_()
     using namespace damn::hdf5;
     h5::HighFiveFile file{simulator::restart_file_in(restarts_.load_path), h5::HiFile::ReadOnly};
 
-    if (auto const ranks = file.read_attribute<int>("/restart", "ranks"); ranks != n_ranks_)
+    if (auto const ranks = file.read_attribute<int>("/restart", "ranks");
+        ranks != hierarchy_.n_ranks)
         throw std::runtime_error("plamn Simulator: a restart written on " + std::to_string(ranks)
-                                 + " ranks, loaded on " + std::to_string(n_ranks_) + ": not yet");
+                                 + " ranks, loaded on " + std::to_string(hierarchy_.n_ranks)
+                                 + ": not yet");
     startTime_   = file.read_attribute<double>("/restart", "time");
     currentTime_ = startTime_;
     steps_       = file.read_attribute<int>("/restart", "step");
@@ -208,15 +212,15 @@ void Simulator<opts>::load_restart_()
     {
         auto const group  = "/level" + std::to_string(ln);
         auto const stored = read_level<dimension>(file, group + "/level", ln);
-        damn::amr::set_level(hierarchy_, stored.level);
+        damn::amr::set_level(hierarchy_.boxes, stored.level);
         allocate_level_(ln);
         models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
             auto& ld          = model.levels[ln];
             auto const& names = restart_names_(model);
-            Leases leases;                           // tiled fields: read
+            amr::Leases leases;                      // tiled fields: read
             leases.add(ld, names, amr::Lease::fill); //  untiled, written back
             models::with_restart_data(ld, models::RestartIO::read, [&](auto& data) {
-                read_checkpoint(file, group, hierarchy_.levels[ln], data, names);
+                read_checkpoint(file, group, hierarchy_.boxes.levels[ln], data, names);
             });
         });
     }
@@ -235,7 +239,7 @@ void Simulator<opts>::load_restart_()
 template<auto opts>
 void Simulator<opts>::rebuild_after_load_()
 {
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
     {
         models_.visit(ln, [&](auto& model) {
             if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)

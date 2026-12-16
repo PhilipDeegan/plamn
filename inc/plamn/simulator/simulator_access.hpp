@@ -8,6 +8,7 @@
 #include "plamn/core/data/particles/particles_memory.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
@@ -117,7 +118,7 @@ std::vector<double> Simulator<opts>::domain_values(std::string const& name, std:
     std::vector<double> values;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -140,14 +141,14 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
                                                        std::size_t const ln)
 {
     auto const mine = domain_values(name, ln);
-    if (n_ranks_ == 1)
+    if (hierarchy_.n_ranks == 1)
         return mine;
 
     // every rank's values and per patch sizes (a rank may have no patch)
     std::vector<int> sizes; // of my patches, in my level order
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
             damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
@@ -168,15 +169,15 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
 
     // a rank's patches come in level order: walk the level, taking each patch's values from its
     //  rank's next ones
-    std::vector<std::size_t> next_value(n_ranks_), next_size(n_ranks_);
-    for (int r = 0; r < n_ranks_; ++r)
+    std::vector<std::size_t> next_value(hierarchy_.n_ranks), next_size(hierarchy_.n_ranks);
+    for (int r = 0; r < hierarchy_.n_ranks; ++r)
     {
         next_value[r] = static_cast<std::size_t>(value_at[r]);
         next_size[r]  = static_cast<std::size_t>(size_at[r]);
     }
     std::vector<double> ordered;
     ordered.reserve(values.size());
-    for (auto const& patch : hierarchy_.levels[ln].patches)
+    for (auto const& patch : hierarchy_.boxes.levels[ln].patches)
     {
         auto const size = static_cast<std::size_t>(all_sizes[next_size[patch.rank]++]);
         auto const from = values.begin() + static_cast<std::ptrdiff_t>(next_value[patch.rank]);
@@ -210,7 +211,7 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
     simulator::LevelFieldBuilder<dimension> builder;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -253,9 +254,9 @@ std::string Simulator<opts>::summary()
 
     std::stringstream ss;
     std::uint64_t total = 0;
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
     {
-        auto& l  = levels_[ln];
+        auto& l  = hierarchy_.levels[ln];
         auto& ld = data_(ln);
         // patches, cells, patch ghost cells, level ghost cells, particles
         std::array<std::uint64_t, 5> mine{}, all{};
@@ -277,7 +278,7 @@ std::string Simulator<opts>::summary()
         mine[4] = particle_count(ln);
 
         all = mine;
-        if (n_ranks_ > 1) // the sum on rank 0, none elsewhere
+        if (hierarchy_.n_ranks > 1) // the sum on rank 0, none elsewhere
         {
             auto const sum = damn::comm::reduce_to(0, std::span<std::uint64_t const>{mine},
                                                    damn::comm::Op::sum);
@@ -287,7 +288,7 @@ std::string Simulator<opts>::summary()
            << ") parts(" << all[4] << "), \n";
         total += all[4];
     }
-    if (rank_ != 0)
+    if (hierarchy_.rank != 0)
         return "";
     ss << "tot:" << total;
     return ss.str();
@@ -303,7 +304,7 @@ std::string Simulator<opts>::to_str() const
     ss << "dimension            : " << dimension << "\n";
     ss << "time step            : " << dt_ << "\n";
     ss << "number of time steps : " << timeStepNbr_ << "\n";
-    ss << "levels               : " << levels_.size() << "\n";
+    ss << "levels               : " << hierarchy_.levels.size() << "\n";
     return ss.str();
 }
 

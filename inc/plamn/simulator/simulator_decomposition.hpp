@@ -77,7 +77,7 @@ void Simulator<opts>::setup_decomposition_log_()
     d.every = cppdict::get_value(dict_, "simulation/AMR/decomposition/every", 0);
     if (auto const* env = std::getenv("PLAMN_DECOMPOSITION_EVERY"); env and *env)
         d.every = std::stoi(env);
-    if (!d.path.empty() and rank_ == 0)
+    if (!d.path.empty() and hierarchy_.rank == 0)
         std::ofstream{d.path, std::ios::trunc};
 }
 
@@ -119,10 +119,10 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
     if (d.path.empty() or !isInitialized_) // regrids while initializing: the "init" line
         return;
     auto const same = [&] {
-        if (!d.last or d.last->levels.size() != hierarchy_.levels.size())
+        if (!d.last or d.last->levels.size() != hierarchy_.boxes.levels.size())
             return false;
-        for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
-            if (!damn::amr::same_decomposition(d.last->levels[ln], hierarchy_.levels[ln]))
+        for (std::size_t ln = 0; ln < hierarchy_.boxes.levels.size(); ++ln)
+            if (!damn::amr::same_decomposition(d.last->levels[ln], hierarchy_.boxes.levels[ln]))
                 return false;
         return true;
     };
@@ -132,8 +132,8 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
 
     // collective: every rank, the same levels
     // busy time per patch (its owner's) and per rank, summed / gathered over the ranks
-    std::vector<std::vector<double>> busy(hierarchy_.levels.size()), busy_rank(busy.size());
-    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
+    std::vector<std::vector<double>> busy(hierarchy_.boxes.levels.size()), busy_rank(busy.size());
+    for (std::size_t ln = 0; ln < hierarchy_.boxes.levels.size(); ++ln)
     {
         static std::vector<damn::amr::Patch<dimension>> const none;
         auto const& patches // the decomposition the work ran on
@@ -143,16 +143,16 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         if (ln < d.busy.size())
         {
             for (std::size_t i = 0; i < patches.size(); ++i)
-                if (patches[i].rank == rank_)
+                if (patches[i].rank == hierarchy_.rank)
                     if (auto const it = d.busy[ln].find(d_key_(patches[i].box));
                         it != d.busy[ln].end())
                         busy[ln][i] = it->second;
             for (auto const& [_, s] : d.busy[ln])
                 mine += s;
         }
-        busy_rank[ln].assign(static_cast<std::size_t>(n_ranks_), 0.);
-        busy_rank[ln][static_cast<std::size_t>(rank_)] = mine;
-        if (n_ranks_ > 1)
+        busy_rank[ln].assign(static_cast<std::size_t>(hierarchy_.n_ranks), 0.);
+        busy_rank[ln][static_cast<std::size_t>(hierarchy_.rank)] = mine;
+        if (hierarchy_.n_ranks > 1)
         {
             damn::comm::all_reduce(std::span{busy[ln]}, damn::comm::Op::sum);
             damn::comm::all_reduce(std::span{busy_rank[ln]}, damn::comm::Op::sum);
@@ -162,11 +162,11 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
     d.busy.clear();
     d.steps_then = steps_;
 
-    std::vector<std::vector<double>> weights(hierarchy_.levels.size());
-    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
+    std::vector<std::vector<double>> weights(hierarchy_.boxes.levels.size());
+    for (std::size_t ln = 0; ln < hierarchy_.boxes.levels.size(); ++ln)
     {
         std::vector<Box_t> boxes;
-        for (auto const& p : hierarchy_.levels[ln].patches)
+        for (auto const& p : hierarchy_.boxes.levels[ln].patches)
             boxes.push_back(p.box);
         auto& w = weights[ln];
         for (auto const& b : boxes)
@@ -177,38 +177,39 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         });
     }
 
-    if (rank_ == 0)
+    if (hierarchy_.rank == 0)
     {
-        auto const reach   = decomposition_reach_();
-        auto const metrics = damn::amr::metrics(hierarchy_, topology_, reach, weights);
+        auto const reach = decomposition_reach_();
+        auto const metrics
+            = damn::amr::metrics(hierarchy_.boxes, hierarchy_.topology, reach, weights);
         std::ostringstream os;
         os.precision(17);
         os << std::boolalpha;
         os << R"({"event":")" << event << R"(","t":)" << t << R"(,"step":)" << steps_
            << R"(,"domain":[)";
-        detail::json_array(os, hierarchy_.domain.lower.toArray());
+        detail::json_array(os, hierarchy_.boxes.domain.lower.toArray());
         os << ',';
-        detail::json_array(os, hierarchy_.domain.upper.toArray());
+        detail::json_array(os, hierarchy_.boxes.domain.upper.toArray());
         os << R"(],"periodic":)";
-        detail::json_array(os, hierarchy_.periodic);
-        os << R"(,"ratio":)" << hierarchy_.ratio << R"(,"dl":)";
+        detail::json_array(os, hierarchy_.boxes.periodic);
+        os << R"(,"ratio":)" << hierarchy_.boxes.ratio << R"(,"dl":)";
         detail::json_array(os, cellWidth_);
         os << R"(,"interp":)" << interp_order << R"(,"reach":)" << reach << R"(,"busy_steps":)"
            << busy_steps << R"(,"busy_push":)" << busy_push_();
         os << R"(,"nodes":)";
         std::vector<int> nodes;
-        for (auto const& r : topology_.ranks)
+        for (auto const& r : hierarchy_.topology.ranks)
             nodes.push_back(r.node);
         detail::json_array(os, nodes);
 
         os << R"(,"levels":[)";
-        for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
+        for (std::size_t ln = 0; ln < hierarchy_.boxes.levels.size(); ++ln)
         {
             auto const& m = metrics[ln];
             os << (ln ? "," : "") << R"({"level":)" << ln << R"(,"patches":[)";
             std::size_t ghost_box_cells = 0;
             bool first                  = true;
-            for (auto const& p : hierarchy_.levels[ln].patches)
+            for (auto const& p : hierarchy_.boxes.levels[ln].patches)
             {
                 os << (first ? "" : ",") << '[';
                 detail::json_array(os, p.box.lower.toArray());
@@ -239,7 +240,7 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         if (d.last)
         {
             os << R"(,"migration":[)";
-            auto const moves = damn::amr::migration(*d.last, hierarchy_, topology_);
+            auto const moves = damn::amr::migration(*d.last, hierarchy_.boxes, hierarchy_.topology);
             for (std::size_t i = 0; i < moves.size(); ++i)
             {
                 os << (i ? "," : "") << R"({"level":)" << moves[i].level << R"(,"moved":)";
@@ -253,7 +254,7 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         os << "}\n";
         std::ofstream{d.path, std::ios::app} << os.str();
     }
-    d.last = hierarchy_;
+    d.last = hierarchy_.boxes;
 }
 
 } // namespace plamn
