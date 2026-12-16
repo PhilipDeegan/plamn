@@ -91,11 +91,13 @@ inline Header read(damn::hdf5::h5::HighFiveFile& file)
     auto const has = [&](char const* const name) {
         return file.file().getGroup("/restart").hasAttribute(name);
     };
-    Header h{.time      = attribute<double>(file, "time"),
-             .step      = attribute<int>(file, "step"),
-             .levels    = attribute<int>(file, "levels"),
-             .ranks     = attribute<int>(file, "ranks"),
-             .clustered = attribute<int>(file, "clustered")};
+    Header h{.time       = attribute<double>(file, "time"),
+             .step       = attribute<int>(file, "step"),
+             .dt         = attribute<double>(file, "dt"),
+             .levels     = attribute<int>(file, "levels"),
+             .ranks      = attribute<int>(file, "ranks"),
+             .clustered  = attribute<int>(file, "clustered"),
+             .serialized = attribute<std::string>(file, "serialized_simulation")};
     if (has("rebalance_interval"))
         h.rebalance.emplace(
             static_cast<std::size_t>(attribute<std::uint64_t>(file, "rebalance_interval")),
