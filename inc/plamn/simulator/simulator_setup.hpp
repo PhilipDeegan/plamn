@@ -99,12 +99,12 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    timestepper_ = Timestepper::FROM(dict_);
+    stepper_.set(Timestepper::FROM(dict_));
     if (core::has_external_field(sim))
         external_field_.emplace(sim);
-    dt_          = timestepper_.dt();
+    dt_          = stepper_.timestepper().dt();
     timeStepNbr_ = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
-    finalTime_   = timestepper_.final_time();
+    finalTime_   = stepper_.timestepper().final_time();
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
     std::array<char const*, 3> constexpr xyz{"x", "y", "z"};

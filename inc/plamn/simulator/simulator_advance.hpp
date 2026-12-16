@@ -9,37 +9,28 @@
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
 #include "plamn/core/numerics/stable_dt/whistler.hpp"
-
 #include "plamn/amr/tagging.hpp"
-
 #include "plamn/models/mhd/patch.hpp"
-
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/models.hpp"
-
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/timestepper.hpp"
-
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
-#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
-
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <iomanip>
 #include <limits>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -95,74 +86,6 @@ double Simulator<opts>::level_bound_(std::size_t const ln, Timestepper::CFL cons
     return level;
 }
 
-// a level's stable dt over the ranks, with the adaptive run stops: a non-finite wave speed, level
-//  0's dt more than level0_dt_shrink_max times under the run's first one, a finer level's more
-//  than fine_level_substeps_max times under its coarser level's last
-template<auto opts>
-double Simulator<opts>::level_stable_dt_(std::size_t const ln, double const t)
-{
-    auto const local = level_bound_(ln, timestepper_.cfl());
-    auto const dt    = hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
-    auto const at    = [&] {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << " on level " << ln << " at t = " << t;
-        return ss.str();
-    };
-    if (!(dt > 0)) // every rank: the first such cell logged by the rank that has it
-        throw std::runtime_error("plamn: non-finite wave speed" + at());
-    if (level_dts_.size() <= ln)
-        level_dts_.resize(ln + 1, -1);
-    if (ln == 0)
-    {
-        if (first_level0_dt_ < 0)
-            first_level0_dt_ = dt;
-        else if (!(first_level0_dt_ <= timestepper_.level0_dt_shrink_max() * dt))
-        {
-            std::ostringstream ss;
-            ss << std::setprecision(17) << "plamn: stable dt" << at() << " is " << dt
-               << ", more than level0_dt_shrink_max = " << timestepper_.level0_dt_shrink_max()
-               << " times smaller than the run's first (" << first_level0_dt_ << ")";
-            throw std::runtime_error(ss.str());
-        }
-    }
-    else if (auto const coarser = level_dts_[ln - 1];
-             !(coarser <= timestepper_.fine_level_substeps_max() * dt))
-    {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << "plamn: stable dt" << at() << " is " << dt
-           << ", more than fine_level_substeps_max = " << timestepper_.fine_level_substeps_max()
-           << " times smaller than on level " << ln - 1 << " (" << coarser << ")";
-        throw std::runtime_error(ss.str());
-    }
-    return level_dts_[ln] = dt;
-}
-
-// the adaptive dt of a step: level 0's stable dt (its finer levels step at their own, next_dt_)
-template<auto opts>
-double Simulator<opts>::stable_dt_(Timestepper::CFL const&)
-{
-    return level_stable_dt_(0, currentTime_);
-}
-
-template<auto opts>
-double Simulator<opts>::next_dt_(int const level_number, damn::amr::Step const& step)
-{
-    auto const ln = static_cast<std::size_t>(level_number);
-    if (!timestepper_.adaptive())
-    {
-        if (level_dts_.empty()) // the table, from the input's dt: dt / time_ratio per level
-        {
-            level_dts_.push_back(timestepper_.dt());
-            for (int l = 1; l < hierarchy_.boxes.max_levels; ++l)
-                level_dts_.push_back(level_dts_.back() / time_ratio());
-        }
-        return level_dts_.at(ln);
-    }
-    if (ln == 0)
-        return step.dt;
-    return std::min(step.coarse_dt, level_stable_dt_(ln, step.t + step.dt));
-}
-
 template<auto opts>
 double Simulator<opts>::advance()
 {
@@ -174,27 +97,13 @@ double Simulator<opts>::advance()
         if (should_rebalance_())
             rebalance_(currentTime_);
 
-    dt_ = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
-    if (!(dt_ > 0))
-    {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << "plamn: zero-length step on level 0 at t = " << currentTime_;
-        throw std::runtime_error(ss.str());
-    }
-    if (!stepping_) // the substeps' split (SAMRAI's, grow_dt 1e3)
-    {
-        stepping_.emplace(damn::amr::TimeRefinementOptions{
-            .time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
-        if (restored_stepping_) // a restart: the split continues as it was
-        {
-            stepping_->restore(*restored_stepping_);
-            restored_stepping_.reset();
-        }
-    }
-    substep_dts_.clear();
-    Hooks hooks{*this};
-    stepping_->advance(hierarchy_.boxes, hooks, currentTime_, dt_);
-    currentTime_ = timestepper_.end_step();
+    StepOps ops{*this};
+    // the substeps' split: SAMRAI's, grow_dt 1e3
+    auto const stepped = stepper_.advance(
+        hierarchy_.boxes, ops, currentTime_,
+        {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
+    dt_          = stepped.dt;
+    currentTime_ = stepped.t;
     ++steps_;
     ++stepsTaken_;
     if (regrid_mode_ == RegridMode::normal and tagging_ and steps_ % regrid_interval_ == 0)
@@ -249,8 +158,6 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     auto const t                         = step.t;
     auto const dt                        = step.dt;
     hierarchy_.levels[ln].substep_weight = step.coarse_dt > 0 ? step.dt / step.coarse_dt : 0.;
-    substep_dts_.resize(std::max(substep_dts_.size(), ln + 1));
-    substep_dts_[ln].push_back(dt);
     level_steps_.resize(std::max(level_steps_.size(), ln + 1));
     ++level_steps_[ln];
     DAMN_SUPER_DEBUG_DO(hierarchy::sums(hierarchy_, models_, ln, "start", t);)

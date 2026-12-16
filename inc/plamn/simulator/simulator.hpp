@@ -33,6 +33,7 @@
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/hierarchy_stepper.hpp"
 #include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
@@ -40,9 +41,9 @@
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/regrid.hpp"
-#include "damn/amr/time_refinement.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/gather.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -69,6 +70,11 @@
 #include <type_traits>
 #include <variant>
 #include <vector>
+
+namespace damn::amr
+{
+struct Step;
+} // namespace damn::amr
 
 
 
@@ -127,7 +133,7 @@ public:
     //  the rounding of their sum); an adaptive dt's last step lands on the final time exactly
     MKN_KUL_FN_SIG_RET bool finished()
     {
-        if (timestepper_.adaptive())
+        if (stepper_.timestepper().adaptive())
             return !(currentTime_ < finalTime_);
         return stepsTaken_ >= timeStepNbr_;
     }
@@ -181,7 +187,7 @@ public:
     // level ln's substeps' dts in the last advance (tests: their count follows its stable dt)
     MKN_KUL_FN_SIG_RET std::vector<double> substep_dts(std::size_t const ln) const
     {
-        return ln < substep_dts_.size() ? substep_dts_[ln] : std::vector<double>{};
+        return stepper_.substep_dts(ln);
     }
 
     // a field resource's values on the domain nodes of every local patch of level ln, patch by
@@ -261,13 +267,17 @@ public:
     MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy_); }
 
 private:
-    // damn::amr::advance's hooks
-    struct Hooks
+    // the stepper's ops: the levels' work (doc/simulator/hierarchy_stepper.md)
+    struct StepOps
     {
         Simulator& self;
+        // level ln's stable dt bound over the ranks
+        double bound(std::size_t ln, Timestepper::CFL const& cfl)
+        {
+            auto const local = self.level_bound_(ln, cfl);
+            return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
+        }
         void advance(int ln, damn::amr::Step const& step) { self.advance_level_(ln, step); }
-        // the dt level ln asks for after a step (damn::amr::TimeRefinement splits on it)
-        double next_dt(int ln, damn::amr::Step const& step) { return self.next_dt_(ln, step); }
         void prepare_step(int ln, double t) { self.prepare_step_(ln, t); }
         void first_step(int ln, double t, double ct, double cdt)
         {
@@ -561,49 +571,24 @@ private:
     static constexpr int rebalance_block = 8;
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
-    Timestepper timestepper_; // each step's dt, the time after it
+    // the hierarchy's stepping: level 0's dt, the substeps' split, the levels' dts
+    HierarchyStepper<dimension> stepper_;
     // the input's external field, if any (core/models/external_field.hpp): set on a level's
     //  patches at t whenever the level is made, moved or loaded, and after each of its steps
     //  when it depends on time; nothing reads it yet
     std::optional<core::ExternalField<dimension>> external_field_;
     void set_external_field_(std::size_t ln, double t);
-    // the adaptive dt: level 0's stable dt (each level steps at its own: next_dt_)
-    double stable_dt_(Timestepper::CFL const& cfl);
-    // level ln's stable dt at t (hybrid: whistler, MHD: fast + Hall, diffusive), all ranks; the
-    //  adaptive run stops (non-finite speed, Timestepper's substep / shrink limits) throw
-    double level_stable_dt_(std::size_t ln, double t);
-    // this rank's bound of level ln (-1: a non-finite speed)
+    // this rank's bound of level ln (hybrid: whistler, MHD: fast + Hall, diffusive; -1: a
+    //  non-finite speed)
     double level_bound_(std::size_t ln, Timestepper::CFL const& cfl);
-    // damn::amr::TimeRefinement's next_dt: constant, the level's dt of the table (dt /
-    //  time_ratio^ln); adaptive, level 0 its step's, a finer level min(its coarser step, stable)
-    double next_dt_(int ln, damn::amr::Step const& step);
-    // level ln's last step's share of its coarser level's step
-    // per level: its last step (damn's), its dt (constant: the table; adaptive: its last stable)
-    std::vector<std::vector<double>> substep_dts_; // per level, in the last advance
-    std::vector<double> level_dts_;
-    double first_level0_dt_ = -1; // adaptive: the run's first level 0 dt (shrink limit)
-    // the substeps' split (SAMRAI's), kept across steps; made at the first advance
-    std::optional<damn::amr::TimeRefinement<dimension>> stepping_;
-    // a restart's split state, for stepping_ when it is made
-    std::optional<damn::amr::TimeRefinementState> restored_stepping_;
-    // a restart's timestepper state: resumed (same mode and dt) or not (afresh from the restart)
-    std::optional<Timestepper::State> restored_timestepper_;
-    void start_timestepper_()
-    {
-        if (restored_timestepper_)
-            timestepper_.resume(*restored_timestepper_, startTime_);
-        else
-            timestepper_.start_at(startTime_);
-        restored_timestepper_.reset();
-    }
-    // a start or a restart (its dt or mode may differ): the levels' dts and the split afresh
-    void restart_stepping_()
+    // a start or a restart (its dt or mode may differ): the substep weights, the stepper's
+    //  levels' dts and split afresh; the first step's dt
+    MKN_KUL_FN_SIG_RET double start_stepping_()
     {
         for (auto& level : hierarchy_.levels)
             level.substep_weight = 0;
-        level_dts_.clear();
-        first_level0_dt_ = -1;
-        stepping_.reset();
+        StepOps ops{*this};
+        return stepper_.start(startTime_, ops);
     }
     double dt_          = 0; // this step's
     int timeStepNbr_    = 0;

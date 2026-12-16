@@ -8,27 +8,23 @@
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/hybrid/resources.hpp"
-
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
-
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/timestepper.hpp"
-
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/broadcast.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
-
 #include "dict.hpp"
 #include "phlop/timing/scope.hpp"
+#include "plamn/simulator/hierarchy_stepper.hpp"
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/checkpoint.hpp"
@@ -126,16 +122,17 @@ void Simulator<opts>::write_restart_(std::string const& dir)
                              static_cast<std::uint64_t>(rebalance_check_->steps_to_next_check));
     }
     { // the timestepper as it is: a restart of the same mode resumes it (its times bit for bit)
-        auto const ts = timestepper_.state();
+        auto const ts = *stepper_.state().timestepper;
         file.write_attribute("/restart", "timestepper_mode", ts.mode);
         file.write_attribute("/restart", "timestepper_dt", ts.dt);
         file.write_attribute("/restart", "timestepper_start", ts.start);
         file.write_attribute("/restart", "timestepper_steps", ts.steps);
         file.write_attribute("/restart", "timestepper_compensation", ts.compensation);
     }
-    if (stepping_) // the substeps' split across steps: each level's dt_max, the last regrid's
+    // the substeps' split across steps: each level's dt_max, the last regrid's
+    if (auto const split = stepper_.state().split)
     {
-        auto const s = stepping_->state();
+        auto const& s = *split;
         file.write_attribute("/restart", "stepping_dt_max", s.dt_max);
         file.write_attribute("/restart", "stepping_last_finest", s.last_finest);
     }
@@ -193,8 +190,9 @@ void Simulator<opts>::load_restart_()
             file.read_attribute<std::uint64_t>("/restart", "rebalance_steps_to_next_check"));
     }
     // the timestepper as it was (none: an older restart, started afresh from its time)
+    typename HierarchyStepper<dimension>::State restored;
     if (file.file().getGroup("/restart").hasAttribute("timestepper_steps"))
-        restored_timestepper_ = Timestepper::State{
+        restored.timestepper = Timestepper::State{
             .mode         = file.read_attribute<int>("/restart", "timestepper_mode"),
             .dt           = file.read_attribute<double>("/restart", "timestepper_dt"),
             .start        = file.read_attribute<double>("/restart", "timestepper_start"),
@@ -203,9 +201,10 @@ void Simulator<opts>::load_restart_()
     // the split as it was (restored at the first advance); none: afresh (an older restart, or one
     //  dumped before any step)
     if (file.file().getGroup("/restart").hasAttribute("stepping_dt_max"))
-        restored_stepping_ = damn::amr::TimeRefinementState{
+        restored.split = damn::amr::TimeRefinementState{
             .dt_max      = file.read_attribute<std::vector<double>>("/restart", "stepping_dt_max"),
             .last_finest = file.read_attribute<int>("/restart", "stepping_last_finest")};
+    stepper_.restore(restored);
 
     auto const n_levels = file.read_attribute<int>("/restart", "levels");
     for (int ln = 0; ln < n_levels; ++ln)

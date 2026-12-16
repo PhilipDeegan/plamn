@@ -418,9 +418,7 @@ void Simulator<opts>::initialize_mhd_()
             prepare_step_(static_cast<int>(ln), startTime_);
         currentTime_ = startTime_;
     }
-    restart_stepping_();
-    start_timestepper_();
-    dt_            = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
+    dt_            = start_stepping_();
     isInitialized_ = true;
 }
 
@@ -890,9 +888,7 @@ void Simulator<opts>::initialize_hybrid_()
     if (!restarts_.load_path.empty()) // pyphare's restart_time: every level from the file
     {
         load_restart_();
-        restart_stepping_();
-        start_timestepper_();
-        dt_            = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
+        dt_            = start_stepping_();
         isInitialized_ = true;
         return;
     }
@@ -966,9 +962,7 @@ void Simulator<opts>::finish_init_()
         prepare_step_(static_cast<int>(ln), startTime_);
 
     currentTime_ = startTime_;
-    restart_stepping_();
-    start_timestepper_();
-    dt_ = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
+    dt_          = start_stepping_();
 }
 
 template<auto opts>
