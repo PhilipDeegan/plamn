@@ -10,7 +10,6 @@ the same ranks. Run with any number of ranks (the same for both), e.g.
     mpirun -n 3 python3 -m unittest tst.plamn.python.test_restarts   (phlop: --tags mpi)
 """
 
-import os
 import shutil
 import unittest
 from datetime import timedelta
@@ -203,8 +202,8 @@ class RestartsTest(unittest.TestCase):
             else:
                 self.assertEqual(a[key], b[key], f"{key} {when}")
 
-    def run_both(self, steps, restarted_env=None, **kwargs):
-        """restarted_env: the environment the restarted run is set up in (the tile size)"""
+    def run_both(self, steps, restarted=None, **kwargs):
+        """restarted: the restarted run's simulation keywords over kwargs (its tiling)"""
         first = simulation(self.dir, **kwargs)
         self.simulators.append(first)
         for _ in range(restart_step):
@@ -213,16 +212,9 @@ class RestartsTest(unittest.TestCase):
         written = Path(plamn.etc.restart_path_for_time(self.dir, restart_time))
         self.assertTrue((written / "restart.h5").exists(), written)
 
-        was = {k: os.environ.get(k) for k in restarted_env or {}}
-        os.environ.update(restarted_env or {})
-        try:
-            second = simulation(self.dir, restart_time=restart_time, **kwargs)
-        finally:
-            for k, v in was.items():
-                if v is None:
-                    os.environ.pop(k)
-                else:
-                    os.environ[k] = v
+        second = simulation(
+            self.dir, restart_time=restart_time, **{**kwargs, **(restarted or {})}
+        )
         self.simulators.append(second)
         self.restarted = second
         self.assertEqual(second.cpp_sim.currentTime(), first.cpp_sim.currentTime())
@@ -306,7 +298,7 @@ class RestartsTest(unittest.TestCase):
         first = self.run_both(
             steps=8,
             refinement_boxes={},
-            restarted_env={"DAMN_TILING_MAX_TILE_SIZE": "6"},
+            restarted={"tiling": ph.tiling(max_tile_size=6)},
             **self.chunked("SoAChunkedWinTS"),
         )
 

@@ -10,6 +10,7 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -43,7 +44,16 @@ struct PatchLayout
     std::array<double, dimension> dx{};
     damn::core::Point<double, dimension> origin{}; // the first cell's lower corner
     int level = 0;
+    // the simulation's tiling (doc/simulator/tiling.md), null: damn's default_tiling()
+    damn::core::TilingSpec const* tiling = nullptr;
 };
+
+// the tiling of a layout's tile sets
+template<typename Layout_t>
+damn::core::TilingSpec tiling_of(Layout_t const& layout)
+{
+    return layout.tiling ? *layout.tiling : damn::core::default_tiling();
+}
 
 template<typename T>
 concept IsPatchLayout

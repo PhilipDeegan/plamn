@@ -319,7 +319,9 @@ private:
         std::vector<Box_t> boxes;
         for (auto const& l : layouts)
             boxes.push_back(l.cells);
-        Tiles const tiles{boxes, Layout::ghost_width};
+        Tiles const tiles{boxes, Layout::ghost_width, Tiles::default_padding,
+                          layouts.empty() ? core::tiling_of(Layout{})
+                                          : core::tiling_of(layouts[0])};
         std::vector<Patch> patches(layouts.size());
         for (std::size_t p = 0; p < layouts.size(); ++p)
         {

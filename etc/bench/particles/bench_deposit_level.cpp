@@ -5,7 +5,7 @@
 //    SoAChunked graph         its solver path: the level's patches as one damn::core::WorkGraph
 //                             (core::ParticlesDepositor) on the graph workers
 //    SoAChunkedWinTS serial|pools|graph  the same, its tiles the graph's boxes (a patch's
-//                             tiles a group sharing its fields: DAMN_TILING_MAX_TILE_SIZE, 10)
+//                             tiles a group sharing its fields: damn's default tiling, 10)
 //  The first patch holds PLAMN_HEAVY times the others' particles a cell: the uneven load a
 //  patch a thread waits on. Every way zeroes the moments first (the graph's depositor: each
 //  patch's, serially, as this accessor has no level zero). Each case is deposited once untimed

@@ -280,6 +280,12 @@ def _patch_tag_boxes():
                 dp.add_int(f"simulation/AMR/coupling/{k}", int(v))
             else:
                 dp.add_string(f"simulation/AMR/coupling/{k}", str(v))
+        if getattr(sim, "tiling", None) is not None:  # ph.tiling(...): a spec writes itself
+            from plamn.tiling import Tiling
+
+            if not isinstance(sim.tiling, Tiling):
+                raise ValueError(f"Simulation tiling: ph.tiling(...), not {sim.tiling!r}")
+            sim.tiling(dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -385,7 +391,7 @@ def _patch_live_simulators():
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout and allocator (cpp_lib reads them; default AoSMapped, CPU)
-PLAMN_KEYWORDS = ("model_layout", "allocator", "coupling")
+PLAMN_KEYWORDS = ("model_layout", "allocator", "coupling", "tiling")
 
 
 def _patch_keywords():

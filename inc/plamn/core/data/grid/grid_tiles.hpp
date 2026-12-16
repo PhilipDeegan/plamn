@@ -134,8 +134,8 @@ private:
 
     // a tile's halo is refreshed from its direct neighbours only (traverse_tile_neighbours), so a
     // tile with a neighbour in a direction must be at least field_ghost_width wide in it, or the
-    // halo of the next tile over reaches past it. The default tiling options satisfy this, small
-    // DAMN_TILING_* env values may not
+    // halo of the next tile over reaches past it. The default tiling satisfies this, a small
+    // ph.tiling may not
     void check_tile_widths_() const
     {
         auto constexpr ghost_width = Layout_t::options.field_ghost_width;
@@ -146,10 +146,10 @@ private:
             for (std::size_t d = 0; d < dimension; ++d)
                 if (tile_shape[d] < patch_shape[d]
                     and static_cast<std::size_t>(tile_shape[d]) < ghost_width)
-                    throw std::runtime_error(
-                        "GridTileSet: tile width " + std::to_string(tile_shape[d])
-                        + " < field ghost width " + std::to_string(ghost_width)
-                        + ", increase DAMN_TILING_MIN_TILE_SIZE/DAMN_TILING_MAX_TILE_SIZE");
+                    throw std::runtime_error("GridTileSet: tile width "
+                                             + std::to_string(tile_shape[d])
+                                             + " < field ghost width " + std::to_string(ghost_width)
+                                             + ", larger tiles needed (Simulation tiling)");
         }
     }
 
@@ -175,7 +175,8 @@ std::size_t GridTileSet<Layout_t, Grid_t, Field_t>::values(Layout_t const& layou
                                                            physical_quantity_type const qty)
 {
     // the tiler's tiles, as the tile set's (same options, same order)
-    damn::core::TileSet<damn::core::Box<int, dimension>> const tiles{layout.cells};
+    damn::core::TileSet<damn::core::Box<int, dimension>> const tiles{layout.cells,
+                                                                     tiling_of(layout)};
     std::size_t n = 0;
     for (auto const& tile : tiles())
         n += aligned_(
@@ -202,7 +203,7 @@ template<typename Layout_t, typename Grid_t, typename Field_t>
 GridTileSet<Layout_t, Grid_t, Field_t>::GridTileSet(std::string const& name, Layout_t const& layout,
                                                     physical_quantity_type const qty,
                                                     std::optional<type> val)
-    : Super{layout.cells, layout, qty}
+    : Super{layout.cells, tiling_of(layout), layout, qty}
     , View{name, qty}
     , name_{name}
     , layout_{layout}
@@ -219,7 +220,7 @@ template<typename Layout_t, typename Grid_t, typename Field_t>
 GridTileSet<Layout_t, Grid_t, Field_t>::GridTileSet(std::string const& name, Layout_t const& layout,
                                                     physical_quantity_type const qty,
                                                     Memory const memory)
-    : Super{layout.cells, layout, qty}
+    : Super{layout.cells, tiling_of(layout), layout, qty}
     , View{name, qty}
     , name_{name}
     , layout_{layout}

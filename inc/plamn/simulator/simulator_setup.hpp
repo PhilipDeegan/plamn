@@ -20,6 +20,7 @@
 
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/tiling.hpp"
 #include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/neighbours.hpp"
@@ -117,6 +118,7 @@ void Simulator<opts>::setup_()
         domainBox_.push_back(cells[i] - 1);
         cellWidth_.push_back(hierarchy_.dx[i]);
     }
+    tiling_         = tiling_from(sim);
     auto const& amr = sim["AMR"];
     {
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});

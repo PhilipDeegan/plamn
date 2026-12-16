@@ -13,11 +13,11 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 
-#include "mkn/kul/env.hpp"
 
 #include "gtest/gtest.h"
 
@@ -37,12 +37,13 @@ namespace
         .dim = 2, .layout_mode = core::LayoutMode::SoAChunkedWinTS}>;
 
     // damn's tiler: at most 4 cells a side, several tiles a patch
-    mkn::kul::env::PushEnv const tile_size{"DAMN_TILING_MAX_TILE_SIZE", "4"};
+    damn::core::TilingSpec const tiles_of_4
+        = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>({.max_tile_size = 4});
 
     struct PatchData
     {
         explicit PatchData(Box2 const& cells)
-            : domain{core::make_particles<Tiled_t>(cells, gw)}
+            : domain{core::make_particles<Tiled_t>(cells, gw, &tiles_of_4)}
         {
         }
         Tiled_t domain;
