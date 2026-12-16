@@ -378,7 +378,7 @@ void Simulator<opts>::initialize_mhd_()
     else
     {
         make_level_(0, {hierarchy_.boxes.domain});
-        MHDLevel level{*this, 0};
+        auto level = mhd_level_(0);
         level.per_patch([&](auto& patch) {
             solver::mhd::initialize_state(models_.mhd, patch, dict_["simulation"]);
         });
@@ -440,7 +440,7 @@ void Simulator<opts>::initialize_refined_mhd_(std::size_t const ln, double const
                 amr::divergence_free_touch_up(B, ld.patches[i].box, ld.patches[i].box, dx);
             });
     }
-    MHDLevel{*this, ln}.fill_state_ghosts(0, t);
+    mhd_level_(ln).fill_state_ghosts(0, t);
 }
 
 template<auto opts>
@@ -575,7 +575,7 @@ void Simulator<opts>::sync_to_mhd_(std::size_t const ln, double const t)
         });
         hierarchy::coarsen(hierarchy_, models_, ln, amr::ElectricFieldCoarsener{},
                            simulator::coupling::sync_pairs());
-        MHDLevel{*this, ln - 1}.fill_state_ghosts(0, t);
+        mhd_level_(ln - 1).fill_state_ghosts(0, t);
     }
 }
 
@@ -598,7 +598,7 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
             core::deposit_momentum_tensor<opts.interp_order>(tensor, patch.ions, patch.layout,
                                                              alpha);
         };
-        solver::hybrid::compute_with(models_.hybrid, level_services_(ln), "/ions/momentum_tensor",
+        solver::hybrid::compute_with(models_.hybrid, hybrid_level_(ln), "/ions/momentum_tensor",
                                      deposit);
     }
 }
@@ -647,7 +647,7 @@ void Simulator<opts>::reflux_to_mhd_(std::size_t const ln, double const t)
         }
         hierarchy::coarsen(hierarchy_, models_, ln, amr::MHDFluxCoarsener{}, fluxes);
         hierarchy::coarsen(hierarchy_, models_, ln, amr::ElectricFieldCoarsener{}, electric);
-        solver::mhd::redo_step(models_.mhd, MHDLevel{*this, ln - 1}, t);
+        solver::mhd::redo_step(models_.mhd, mhd_level_(ln - 1), t);
     }
 }
 
@@ -657,7 +657,7 @@ void Simulator<opts>::mhd_prims_over_(std::size_t const ln, bool const interior)
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
     {
         using damn::amr::LevelRegion;
-        MHDLevel{*this, ln - 1}.per_patch([&](auto& patch) {
+        mhd_level_(ln - 1).per_patch([&](auto& patch) {
             auto& u = patch.states[0];
             core::PrimitiveConservativeTransformer{models_.mhd.gamma}.to_primitive(
                 patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
@@ -708,7 +708,7 @@ void Simulator<opts>::spawn_level_ghosts_(std::size_t const ln, bool const new_g
                 },
                 Te, salt);
         }
-        solver::hybrid::own_level_ghosts(level_services_(ln), new_ghosts);
+        solver::hybrid::own_level_ghosts(hybrid_level_(ln), new_ghosts);
     }
 }
 
@@ -722,7 +722,7 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
         if (fields_from_.size() <= ln)
             fields_from_.resize(ln + 1);
         fields_from_[ln] = from;
-        auto level       = level_services_(ln);
+        auto level       = hybrid_level_(ln);
         if (from == InitFrom::functions)
             return solver::hybrid::fields_from_functions(models_.hybrid, level,
                                                          dict_["simulation"]);
@@ -747,7 +747,7 @@ void Simulator<opts>::init_particles_(std::size_t const ln, InitFrom const from)
     {
         if (from == InitFrom::coarser and ln == 0)
             throw std::runtime_error("plamn Simulator: level 0 has no coarser level");
-        auto level         = level_services_(ln);
+        auto level         = hybrid_level_(ln);
         bool const coarser = ln > 0;
         bool const mhd     = coarser and models_.is_mhd(ln - 1);
         // from empty: a failed attempt's particles dropped (none are the caller's before this
@@ -796,7 +796,7 @@ void Simulator<opts>::init_moments_(std::size_t const ln, double const t)
 {
     if constexpr (Models_t::hybrid_on)
     {
-        auto level         = level_services_(ln);
+        auto level         = hybrid_level_(ln);
         bool const mhd     = ln > 0 and models_.is_mhd(ln - 1);
         bool const from_fn = fields_from_.at(ln) == InitFrom::functions;
         solver::hybrid::level_moments<opts>(level);
@@ -984,7 +984,7 @@ std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::preta
     DAMN_LOG_SCOPE(1, "Simulator::pretag_");
     auto const& sim = dict_["simulation"];
     make_level_(0, {hierarchy_.boxes.domain});
-    per_patch_(0, [&](auto& patch) {
+    hybrid_level_(0).per_patch([&](auto& patch) {
         core::ElectromagInitializer<dimension>{sim["electromag"]}(patch.em, patch.layout);
     });
     hierarchy::copy(hierarchy_, models_, 0, damn::amr::fill_ghosts, "EM_B");
@@ -997,8 +997,8 @@ std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::preta
             break;
         make_level_(ln + 1, level_boxes);
         solver::hybrid::refine_magnetic(models_.hybrid,
-                                        level_services_(static_cast<std::size_t>(ln) + 1));
-        fill_magnetic_ghosts_(ln + 1, "EM_B", startTime_);
+                                        hybrid_level_(static_cast<std::size_t>(ln) + 1));
+        hybrid_level_(ln + 1).fill_magnetic_ghosts("EM_B", startTime_);
         boxes.push_back(std::move(level_boxes));
     }
     resize_levels_(0);

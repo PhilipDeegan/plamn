@@ -12,7 +12,7 @@
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/untiled.hpp"
 
-#include "plamn/simulator/coupling.hpp"
+#include "plamn/solver/coupling_names.hpp"
 
 #include "damn/amr/copy.hpp"
 #include "damn/amr/inter_level.hpp"
@@ -22,6 +22,7 @@
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/inter_level.hpp"
 
+#include "mkn/kul/env.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "plamn/hierarchy/hierarchy.hpp"
 
@@ -62,6 +63,10 @@ void coarsen(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
 //  is in progress (initialization, regrid): the coarser level's data now
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET double alpha(Hierarchy<dim> const& h, std::size_t ln, double t);
+// a level's substeps in its coarser level's step: the refinement ratio squared (the time step
+//  scales as dx squared), PLAMN_TIME_RATIO when set
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET int time_ratio(Hierarchy<dim> const& h);
 
 } // namespace plamn::hierarchy
 
@@ -91,11 +96,10 @@ auto const& copy_access(auto&, auto&, std::string const&, auto);
 void with_level_pair(auto& models, std::size_t ln, auto&& fn);
 
 // a fine level's pairs as the coarser level names them: the same model's, its own names; a
-//  hybrid level over an MHD one, MHD's (simulator/coupling.hpp)
+//  hybrid level over an MHD one, MHD's (solver/coupling_names.hpp)
 auto const& coarse_pairs(auto const&, auto const&, std::vector<damn::amr::LevelPair> const& pairs);
 template<typename Fine, typename Coarse>
-    requires(!simulator::coupling::is_mhd_level_v<Fine>
-             and simulator::coupling::is_mhd_level_v<Coarse>)
+    requires(!solver::coupling::is_mhd_level_v<Fine> and solver::coupling::is_mhd_level_v<Coarse>)
 std::vector<damn::amr::LevelPair> coarse_pairs(Fine const&, Coarse const&,
                                                std::vector<damn::amr::LevelPair> const& pairs);
 
@@ -244,6 +248,13 @@ double alpha(Hierarchy<dim> const& h, std::size_t const ln, double const t)
     return l.coarse_dt > 0 ? (t - l.coarse_t) / l.coarse_dt : 1;
 }
 
+template<std::size_t dim>
+int time_ratio(Hierarchy<dim> const& h)
+{
+    static int const forced = mkn::kul::env::get_as("PLAMN_TIME_RATIO", 0);
+    return forced > 0 ? forced : h.boxes.ratio * h.boxes.ratio;
+}
+
 } // namespace plamn::hierarchy
 
 namespace plamn::hierarchy::detail
@@ -291,12 +302,11 @@ auto const& coarse_pairs(auto const&, auto const&, std::vector<damn::amr::LevelP
 }
 
 template<typename Fine, typename Coarse>
-    requires(!simulator::coupling::is_mhd_level_v<Fine>
-             and simulator::coupling::is_mhd_level_v<Coarse>)
+    requires(!solver::coupling::is_mhd_level_v<Fine> and solver::coupling::is_mhd_level_v<Coarse>)
 std::vector<damn::amr::LevelPair> coarse_pairs(Fine const&, Coarse const&,
                                                std::vector<damn::amr::LevelPair> const& pairs)
 {
-    return simulator::coupling::to_mhd_coarse(pairs);
+    return solver::coupling::to_mhd_coarse(pairs);
 }
 
 template<typename FineLD, typename CoarseLD, typename Refines>

@@ -144,7 +144,7 @@ void Simulator<opts>::write_restart_(std::string const& dir)
     auto const hybrid_writing = [&](std::size_t const ln, bool const writing) {
         models_.visit(ln, [&](auto& model) {
             if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
-                solver::hybrid::restart_writing(model, level_services_(ln), writing);
+                solver::hybrid::restart_writing(model, hybrid_level_(ln), writing);
         });
     };
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
@@ -244,11 +244,11 @@ void Simulator<opts>::rebuild_after_load_()
         models_.visit(ln, [&](auto& model) {
             if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
             {
-                MHDLevel level{*this, ln};
+                auto level = mhd_level_(ln);
                 solver::mhd::restart_loaded(model, level, currentTime_);
             }
             else
-                solver::hybrid::restart_loaded(model, level_services_(ln));
+                solver::hybrid::restart_loaded(model, hybrid_level_(ln));
         });
         prepare_step_(static_cast<int>(ln), currentTime_);
     }

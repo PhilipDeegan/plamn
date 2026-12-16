@@ -35,8 +35,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,48 +42,10 @@ namespace plamn::models
 {
 template<auto opts>
 struct HybridPatch;
-template<auto opts>
-struct MHDPatch;
 } // namespace plamn::models
 
 namespace plamn::simulator::coupling
 {
-template<typename>
-inline constexpr bool is_mhd_patch_v = false;
-template<auto opts>
-inline constexpr bool is_mhd_patch_v<models::MHDPatch<opts>> = true;
-
-// a level's patch data type is MHD's (LevelData holds patches by unique_ptr)
-template<typename LevelData>
-inline constexpr bool is_mhd_level_v
-    = is_mhd_patch_v<std::decay_t<decltype(*std::declval<LevelData&>().data[0])>>;
-
-// what the MHD level under a hybrid one holds a hybrid name as
-inline std::string mhd_name(std::string const& hybrid)
-{
-    std::array<std::pair<std::string_view, std::string_view>, 4> constexpr prefixes{{
-        {"EM_B_old_", "B_old_"}, // the old ones first: EM_B_ prefixes them too
-        {"EM_E_old_", "E_old_"},
-        {"EM_B_", "B_"},
-        {"EM_E_", "E_"},
-    }};
-    for (auto const& [h, m] : prefixes)
-        if (hybrid.starts_with(h))
-            return std::string{m} + hybrid.substr(h.size());
-    return hybrid;
-}
-
-inline std::vector<damn::amr::LevelPair> to_mhd_coarse(std::vector<damn::amr::LevelPair> pairs)
-{
-    for (auto& p : pairs)
-    {
-        p.coarse = mhd_name(p.coarse);
-        if (!p.coarse_new.empty())
-            p.coarse_new = mhd_name(p.coarse_new);
-    }
-    return pairs;
-}
-
 inline std::array<std::string, 5> const prim_names{"rho", "V_x", "V_y", "V_z", "P"};
 inline std::string scratch_name(std::string const& prim)
 {

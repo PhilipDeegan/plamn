@@ -44,7 +44,7 @@ width):
 
 ### busy
 
-Seconds of work in the level's advance since the last line, timed in `per_patch_`, so outside
+Seconds of work in the level's advance since the last line, timed in `HybridLevel::per_patch` (`load_balancer::DecompositionLog`), so outside
 the exchanges; the particle push is included only with a per patch mover (`busy_push`). The time
 is attributed to the patches of the previous line's level, the decomposition that did the work;
 there is none if the level is new.

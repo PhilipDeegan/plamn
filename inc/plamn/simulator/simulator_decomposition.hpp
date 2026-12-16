@@ -5,12 +5,16 @@
 // collective: the weights are summed over the ranks, so every rank calls it at the same points
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+// IWYU pragma: no_forward_declare damn::amr::Patch
+// IWYU pragma: no_include "damn/amr/keep_partition.hpp"
+
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/hierarchy.hpp" // IWYU pragma: keep (Patch: keep_partition.hpp forward declares it)
 #include "damn/amr/metrics.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/topology.hpp"
@@ -21,8 +25,8 @@
 
 #include "dict.hpp"
 #include "phlop/timing/scope.hpp"
+#include "plamn/load_balancer/decomposition_log.hpp"
 
-#include <array>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -32,12 +36,6 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
-
-namespace damn::amr
-{
-template<std::size_t dim>
-struct Patch;
-} // namespace damn::amr
 
 namespace plamn
 {
@@ -100,18 +98,6 @@ bool Simulator<opts>::busy_push_()
 }
 
 template<auto opts>
-std::array<int, 2 * Simulator<opts>::dimension> Simulator<opts>::d_key_(Box_t const& box)
-{
-    std::array<int, 2 * dimension> key{};
-    for (std::size_t i = 0; i < dimension; ++i)
-    {
-        key[i]             = box.lower[i];
-        key[dimension + i] = box.upper[i];
-    }
-    return key;
-}
-
-template<auto opts>
 void Simulator<opts>::record_decomposition_(std::string const& event, double const t,
                                             bool const always)
 {
@@ -144,7 +130,7 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         {
             for (std::size_t i = 0; i < patches.size(); ++i)
                 if (patches[i].rank == hierarchy_.rank)
-                    if (auto const it = d.busy[ln].find(d_key_(patches[i].box));
+                    if (auto const it = d.busy[ln].find(load_balancer::key_of(patches[i].box));
                         it != d.busy[ln].end())
                         busy[ln][i] = it->second;
             for (auto const& [_, s] : d.busy[ln])

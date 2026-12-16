@@ -61,6 +61,8 @@ struct Hierarchy<dim>::Level
     bool ghosts_swapped = false;
     // the start of its step (prepare_step): an MHD reflux redoes it from there
     double old_t = 0;
+    // its last step's share of its coarser level's step (flux sums' weight); 0 at level 0
+    double substep_weight = 0;
     // bumped whenever the level's geometry is (re)built: what is kept per decomposition
     //  (boxings, device box lists, launch lists) is rebuilt when it differs
     std::uint64_t generation = 0;
