@@ -3,6 +3,7 @@
 
 // plamn data as damn::amr resources, small handles made on the fly: doc/amr/resources.md
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
@@ -31,6 +32,8 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <map>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -631,28 +634,65 @@ void adopt_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Par
     dst.particles->adopt(*src.particles, box);
 }
 
+namespace detail
+{
+    // what a refine's pieces staged for it (ParticleSplitter): appended together
+    template<typename Particles, std::uint32_t gw>
+    void append_staged_children(ParticleResource<Particles, gw>& r)
+    {
+        if constexpr (requires(std::vector<typename Particles::value_type>& v) {
+                          r.particles->append_all(v);
+                      })
+        {
+            auto& staged = staged_children<typename Particles::value_type>();
+            if (auto const it = staged.find(r.particles);
+                it != staged.end() and !it->second.empty())
+            {
+                r.particles->append_all(it->second);
+                it->second.clear(); // its capacity kept for the next refine
+            }
+        }
+    }
+
+} // namespace detail
+
 // after a copy or a regrid appended to it: a chunked array's offsets rebuilt, once
 template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))
 void items_appended(ParticleResource<Particles, gw>& r)
 {
-    if constexpr (requires(std::vector<typename Particles::value_type>& v) {
-                      r.particles->append_all(v);
-                  })
-    { // what a refine's pieces staged for it (ParticleSplitter): appended together
-        auto& staged = staged_children<typename Particles::value_type>();
-        if (auto const it = staged.find(r.particles); it != staged.end() and !it->second.empty())
-        {
-            r.particles->append_all(it->second);
-            it->second.clear(); // its capacity kept for the next refine
-        }
-    }
+    detail::append_staged_children(r);
     if constexpr (requires { r.particles->incoming_; }) // damn's device items: into their chunks
         core::chunked::place_incoming_on_device(*r.particles);
     if constexpr (requires { r.particles->device_items_.incoming; }) // into their tiles' chunks
         core::place_incoming_in_tiles(*r.particles);
     if (!r.particles->sorted()) // appended to, not only inserted into its gaps
         r.particles->sort();
+}
+
+// a copy's destinations: tile sets' arrivals received by cluster (the sets' clusters, the
+//  level's: doc/simulator/clusters.md), each cluster's tiles together
+//  (core::place_incoming_in_tiles)
+template<typename Particles, std::uint32_t gw>
+    requires(core::is_chunked(Particles::layout_mode)
+             and requires(Particles& p) { p.device_items_.incoming; })
+void items_appended_together(std::span<ParticleResource<Particles, gw>> const dsts)
+{
+    auto constexpr dim = Particles::dimension;
+    for (auto& r : dsts)
+        detail::append_staged_children(r);
+    core::ClustersSpec const* spec = nullptr; // the level's: any set's
+    for (auto const& r : dsts)
+        if (!spec)
+            spec = r.particles->clusters;
+    std::map<core::ClusterKey<dim>, std::vector<Particles*>> clusters;
+    for (std::size_t i = 0; i < dsts.size(); ++i)
+        clusters[core::cluster_key(spec, dsts[i].particles->box(), i)].push_back(dsts[i].particles);
+    for (auto const& [_, sets] : clusters)
+        core::place_incoming_in_tiles(std::span<Particles* const>{sets});
+    for (auto& r : dsts)
+        if (!r.particles->sorted()) // appended to, not only inserted into its gaps
+            r.particles->sort();
 }
 
 template<typename Particles, std::uint32_t gw>

@@ -164,8 +164,12 @@ template<auto opts>
 template<typename Layout_t>
 Layout_t Simulator<opts>::layout_of_(int const ln, Box_t const& box) const
 {
-    return Layout_t{box, damn::amr::mesh_size(hierarchy_.boxes, ln),
-                    damn::amr::position(hierarchy_.boxes, ln, box.lower), ln, &tiling_};
+    return Layout_t{box,
+                    damn::amr::mesh_size(hierarchy_.boxes, ln),
+                    damn::amr::position(hierarchy_.boxes, ln, box.lower),
+                    ln,
+                    &tiling_,
+                    &clusters_};
 }
 
 template<auto opts>

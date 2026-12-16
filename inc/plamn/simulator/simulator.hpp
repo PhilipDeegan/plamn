@@ -15,6 +15,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
@@ -724,6 +725,8 @@ private:
     RegridMode regrid_mode_ = RegridMode::normal;
     // the tile sets' tiling (simulation/tiling), every layout points at it
     damn::core::TilingSpec tiling_{};
+    // the level's clusters (simulation/clusters), every layout points at it
+    core::ClustersSpec clusters_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

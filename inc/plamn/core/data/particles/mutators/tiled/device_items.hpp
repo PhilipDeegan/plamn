@@ -11,15 +11,26 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (launchers: GPU builds)
+#include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/scratch.hpp"
 #include "damn/core/operators.hpp"
 #include "damn/core/vector.hpp"
+
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/span/floating.hpp"
+
+#if DAMN_HAVE_MKN_GPU
+#include "mkn/gpu.hpp"
+#include "mkn/gpu/span/floating.hpp"
+#endif
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <stdexcept> // IWYU pragma: keep (non GPU builds throw)
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -32,21 +43,13 @@ class TileSetSpan;
 // per ghost box cell (C order) its runs: one per tile array holding the cell (a domain leaver
 //  stays in its tile's halo, so a ghost cell may be in several). Built once (a set's tiles never
 //  change), their offsets and sizes refilled per copy. Arrivals are staged for the set, then put
-//  in their tiles' own staging by place_incoming_in_tiles
+//  in their tiles' chunks by place_incoming_in_tiles
 template<typename Array_t>
 struct TileSetDeviceItems
 {
     static constexpr auto dim = Array_t::dimension;
     template<typename T>
     using vec_t = damn::Vector<T, particle_allocation(Array_t::alloc_mode)>;
-
-    // a tile's arrivals as place_incoming_in_tiles writes them: its staging from at
-    struct Into
-    {
-        chunked::DeviceColumns<dim> columns;
-        std::array<int*, dim> cells;
-        std::uint32_t at;
-    };
 
     vec_t<std::uint32_t> runs;                   // per cell its first run, then their end
     vec_t<std::size_t> groups;                   // per run its tile
@@ -62,8 +65,6 @@ struct TileSetDeviceItems
     std::remove_cvref_t<decltype(std::declval<Array_t&>().staged_)> staged; // the arrivals
     std::array<vec_t<int>, dim> cells;                                      // their cells
     std::size_t incoming = 0;
-    vec_t<std::uint32_t> placed; // per tile its arrivals, then per arrival its tile, its rank
-    vec_t<Into> into;            // per tile
 };
 
 struct NoTileSetDeviceItems
@@ -95,8 +96,13 @@ namespace detail
 template<typename TileSet_t>
 void build_tile_runs(TileSet_t const& set);
 
-// a set's staged arrivals (device_items_appended) into the staging of the tiles owning their
-//  cells, each tile's then placed in its chunks: a thread per arrival
+// a cluster's staged arrivals (device_items_appended, per set) into the chunks of the tiles owning
+//  their cells, every set's at once: each ranked in its tile's chunk, the receiving tiles' room
+//  reserved together (mkn::gpu::RegionsReserves; one unsorted or short is laid out), then written
+//  and adopted. A fixed number of launches and two read backs per cluster, whatever its tiles
+template<typename TileSet_t>
+void place_incoming_in_tiles(std::span<TileSet_t* const> sets);
+// one set: a cluster of one
 template<typename TileSet_t>
 void place_incoming_in_tiles(TileSet_t& set);
 
@@ -136,76 +142,213 @@ void build_tile_runs(TileSet_t const& set)
     di.local.copy_values_from(local);
 }
 
+namespace detail
+{
+    // a cluster's receiving set: its view (tile_of), its staged arrivals and their cells, its
+    //  first arrival and first tile of the cluster's
+    template<typename View, std::size_t dim>
+    struct ClusterSet
+    {
+        View view;
+        chunked::DeviceColumns<dim> from;
+        std::array<int const*, dim> cells;
+        std::size_t first, first_tile;
+    };
+    // a cluster's tile: its chunks' layout (arrivals ranked in, room reserved, adopted) and columns
+    template<std::size_t dim>
+    struct ClusterTile
+    {
+        damn::core::Box<int, dim> shell;
+        mkn::kul::FloatingSpanView<chunk_offset_t> layout;
+        chunk_offset_t* arrivals;
+        chunked::DeviceColumns<dim> to;
+        std::size_t first_cell; // among the receiving tiles' cells (adopt)
+    };
+    // the last of n starting at or before g (firsts ascending)
+    MKN_KUL_FN_SIG_ALL_RET std::size_t last_at(auto const* const items, std::size_t const n,
+                                               std::size_t const g, auto const& first)
+    {
+        std::size_t lo = 0, hi = n;
+        while (hi - lo > 1)
+            if (auto const mid = (lo + hi) / 2; first(items[mid]) <= g)
+                lo = mid;
+            else
+                hi = mid;
+        return lo;
+    }
+    template<typename Tile_t>
+    void cluster_tile_into(ClusterTile<Tile_t::dimension>& t, Tile_t& arr)
+    {
+        t.shell    = arr.shell();
+        t.layout   = arr.layout_.view();
+        t.arrivals = arr.layout_.state().arrivals;
+        t.to       = chunked::DeviceColumns<Tile_t::dimension>::of(arr);
+    }
+} // namespace detail
+
+template<typename TileSet_t>
+void place_incoming_in_tiles(std::span<TileSet_t* const> sets)
+{
+#if DAMN_HAVE_MKN_GPU
+    static constexpr auto dim = TileSet_t::dim;
+    using Launcher            = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+    using Op   = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
+    using View = decltype(detail::tile_set_view(*sets[0]));
+    using Set  = detail::ClusterSet<View, dim>;
+    using Tile = detail::ClusterTile<dim>;
+    struct Tables // kept between receives: no allocation once grown
+    {
+        damn::core::gpu::Vec_t<Set> sets;
+        damn::core::gpu::Vec_t<Tile> tiles;
+        std::vector<TileSet_t*> receiving;
+        std::vector<std::size_t> first_tile; // per receiving set (host)
+        std::vector<chunk_offset_t> counts;
+        damn::core::gpu::Vec_t<std::size_t> receivers; // the tiles with arrivals (adopt reads)
+        std::vector<std::size_t> reserved; // per receiver its index in reserves, or none
+        mkn::gpu::RegionsReserves<chunk_offset_t> reserves;
+    };
+    static thread_local Tables c;
+    c.sets.clear();
+    c.tiles.clear();
+    c.receiving.clear();
+    c.first_tile.clear();
+
+    std::size_t n = 0;
+    for (auto* const set : sets)
+    {
+        auto& di = set->device_items_;
+        if (di.incoming == 0)
+            continue;
+        std::array<int const*, dim> cells;
+        for (std::size_t d = 0; d < dim; ++d)
+            cells[d] = di.cells[d].data();
+        c.sets.push_back(Set{detail::tile_set_view(*set),
+                             chunked::DeviceColumns<dim>::of(di.staged), cells, n, c.tiles.size()});
+        n += di.incoming;
+        di.incoming = 0;
+        c.receiving.push_back(set);
+        c.first_tile.push_back(c.tiles.size());
+        for (auto& tile : (*set)())
+        {
+            auto& arr = tile();
+            if (arr.layout_.spans() != arr.shell().size()) // never laid out: no chunks yet
+                arr.layout_.resize(arr.shell().size());
+            detail::cluster_tile_into(c.tiles.emplace_back(), arr);
+        }
+    }
+    if (n == 0)
+        return;
+    std::size_t const ns = c.sets.size(), nt = c.tiles.size();
+
+    // per arrival its tile, its key and its rank in its chunk; per tile its arrivals
+    damn::core::Scratch<chunk_offset_t, damn::AllocationSpec{damn::Allocators::device, false}>
+        scratch{3 * n + nt};
+    auto* const tile_of = scratch.data();
+    auto* const key_of  = tile_of + n;
+    auto* const rank_of = key_of + n;
+    auto* const counts  = rank_of + n;
+    auto const* const S = c.sets.data();
+    auto* const T       = c.tiles.data();
+    Launcher{nt}([=] DAMN_ALL() {
+        if (auto const t = damn::kernel::idx(); t < nt)
+            counts[t] = 0;
+    });
+    Launcher{n}([=] DAMN_ALL() {
+        auto const k = damn::kernel::idx();
+        if (k >= n)
+            return;
+        auto const& s = S[detail::last_at(S, ns, k, [](auto const& e) { return e.first; })];
+        std::array<int, dim> cell;
+        for (std::size_t d = 0; d < dim; ++d)
+            cell[d] = s.cells[d][k - s.first];
+        auto const g   = static_cast<chunk_offset_t>(s.first_tile + s.view.tile_of(cell));
+        auto const key = static_cast<chunk_offset_t>(Chunks<dim>::flat(T[g].shell, cell));
+        tile_of[k]     = g;
+        key_of[k]      = key;
+        rank_of[k]     = Op{T[g].arrivals[key]}.increment_return_old();
+        Op{counts[g]} += 1;
+    });
+    c.counts.resize(nt);
+    mkn::gpu::take(counts, c.counts.data(), nt); // waits for the kernels before
+
+    // the receiving tiles' room: together, an unsorted one laid out with its arrivals
+    auto const tile_at = [&](std::size_t const g) -> auto& {
+        auto const s = detail::last_at(c.first_tile.data(), ns, g, [](auto const f) { return f; });
+        return (*c.receiving[s])()[g - c.first_tile[s]]();
+    };
+    std::size_t constexpr none = static_cast<std::size_t>(-1);
+    c.receivers.clear();
+    c.reserved.clear();
+    c.reserves.clear();
+    for (std::size_t g = 0; g < nt; ++g)
+        if (c.counts[g])
+        {
+            auto& arr                     = tile_at(g);
+            *arr.layout_.state().expected = true;
+            c.receivers.push_back(g);
+            if (arr.sorted())
+                c.reserved.push_back(c.reserves.add(arr.layout_.state()));
+            else
+            { // the chunks no longer bound it: laid out with its arrivals (a sort)
+                c.reserved.push_back(none);
+                arr.reserve_arrivals();
+            }
+        }
+    c.reserves();
+    std::size_t cells = 0;
+    for (std::size_t r = 0; r < c.receivers.size(); ++r)
+    {
+        auto const g = c.receivers[r];
+        auto& arr    = tile_at(g);
+        if (c.reserved[r] != none and !c.reserves.fits(c.reserved[r]))
+            arr.sort(); // short: laid out again, the arrivals in each chunk's room
+        detail::cluster_tile_into(T[g], arr); // the layout and columns as they are now
+        T[g].first_cell = cells;
+        cells += T[g].shell.size();
+    }
+
+    // written into their room, then adopted by their chunks
+    Launcher{n}([=] DAMN_ALL() {
+        auto const k = damn::kernel::idx();
+        if (k >= n)
+            return;
+        auto const& s = S[detail::last_at(S, ns, k, [](auto const& e) { return e.first; })];
+        auto const& t = T[tile_of[k]];
+        auto const c_ = key_of[k];
+        t.to.assign(chunked::arrival_slot(t.layout.starts[c_], t.layout.sizes[c_],
+                                          t.layout.head[c_], rank_of[k]),
+                    s.from, k - s.first);
+    });
+    auto const* const Rd = c.receivers.data();
+    std::size_t const nr = c.receivers.size();
+    Launcher{cells}([=] DAMN_ALL() {
+        auto const i = damn::kernel::idx();
+        if (i >= cells)
+            return;
+        auto const& t
+            = T[Rd[detail::last_at(Rd, nr, i, [&](auto const g) { return T[g].first_cell; })]];
+        auto const cc = i - t.first_cell;
+        auto const v  = t.layout;
+        v.starts[cc] -= v.head[cc];
+        v.sizes[cc] += v.head[cc] + v.tail[cc];
+        v.head[cc] = v.tail[cc] = 0;
+    });
+    for (auto const g : c.receivers)
+        tile_at(g).total_size_ += c.counts[g];
+    mkn::gpu::sync();
+    for (auto* const set : c.receiving)
+        set->on_appended();
+#else
+    (void)sets;
+    throw std::runtime_error("place_incoming_in_tiles needs mkn.gpu");
+#endif
+}
+
 template<typename TileSet_t>
 void place_incoming_in_tiles(TileSet_t& set)
 {
-    auto& di            = set.device_items_;
-    std::size_t const n = di.incoming;
-    di.incoming         = 0;
-    if (n == 0)
-        return;
-#if DAMN_HAVE_MKN_GPU
-    static constexpr auto dim = TileSet_t::dim;
-    using Op                  = damn::core::Operators<std::uint32_t, /*atomic=*/true, /*GPU=*/true>;
-    auto& tiles               = set();
-    std::size_t const nt      = tiles.size();
-    di.placed.resize(nt + 2 * n, /*copy=*/false);
-    auto* const placed = di.placed.data();
-    for (std::size_t t = 0; t < nt; ++t) // the arrivals' entries written on the device
-        placed[t] = 0;
-    std::array<int const*, dim> cells;
-    for (std::size_t d = 0; d < dim; ++d)
-        cells[d] = di.cells[d].data();
-    { // each arrival's tile, and its rank there
-        auto const view = detail::tile_set_view(set);
-        damn::kernel::launch(n, [=] DAMN_ALL() {
-            auto const k = damn::kernel::idx();
-            std::array<int, dim> cell;
-            for (std::size_t d = 0; d < dim; ++d)
-                cell[d] = cells[d][k];
-            auto const t       = view.tile_of(cell);
-            placed[nt + k]     = t;
-            placed[nt + n + k] = Op{placed[t]}.increment_return_old();
-        });
-    }
-    using Into = typename std::remove_cvref_t<decltype(di)>::Into;
-    di.into.resize(nt, /*copy=*/false);
-    for (std::size_t t = 0; t < nt; ++t) // the tiles' staging grown by their arrivals
-        if (auto const m = placed[t])
-        {
-            auto& arr      = tiles[t]();
-            auto const was = arr.incoming_;
-            arr.incoming_ += m;
-            std::apply([&](auto&... col) { (col.resize(arr.incoming_), ...); },
-                       arr.staged_.as_tuple());
-            Into into{
-                chunked::DeviceColumns<dim>::of(arr.staged_), {}, static_cast<std::uint32_t>(was)};
-            for (std::size_t d = 0; d < dim; ++d)
-            {
-                arr.incoming_cells_[d].resize(arr.incoming_);
-                into.cells[d] = arr.incoming_cells_[d].data();
-            }
-            di.into[t] = into;
-        }
-    {
-        auto const from  = chunked::DeviceColumns<dim>::of(di.staged);
-        auto const* into = di.into.data();
-        damn::kernel::launch(n, [=] DAMN_ALL() {
-            auto const k    = damn::kernel::idx();
-            auto const& to  = into[placed[nt + k]];
-            auto const slot = to.at + placed[nt + n + k];
-            to.columns.assign(slot, from, k);
-            for (std::size_t d = 0; d < dim; ++d)
-                to.cells[d][slot] = cells[d][k];
-        });
-    }
-    for (std::size_t t = 0; t < nt; ++t)
-        if (placed[t])
-            chunked::place_incoming_on_device(tiles[t]());
-    set.on_appended();
-#else
-    throw std::runtime_error("place_incoming_in_tiles needs mkn.gpu");
-#endif
+    TileSet_t* const one[] = {&set};
+    place_incoming_in_tiles(std::span<TileSet_t* const>{one});
 }
 
 } // namespace plamn::core

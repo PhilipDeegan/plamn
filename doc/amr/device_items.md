@@ -23,9 +23,14 @@ can be in several tile arrays (up to 2^dim): each is one run of the cell. The ti
   on the host once (a set's tiles never change), copied over to the device;
 - per copy: each tile's chunk starts and sizes and its column addresses (written on the host, a
   few per tile), then one kernel over the runs for their offsets and sizes;
-- the arrivals, staged for the whole set. `items_appended` (`place_incoming_in_tiles`) finds each
-  one's tile (`tile_of`, the clamp owner) and rank there on the device, grows those tiles'
-  staging, scatters the arrivals into it on the device, then places each tile's in its chunks.
+- the arrivals, staged for the whole set. After the copy, damn's `items_appended_together`
+  receives the destinations by cluster (the sets' `clusters`, the level's:
+  `doc/simulator/clusters.md`; none: a set each), each cluster's sets at once
+  (`place_incoming_in_tiles`): per arrival on the device its tile (`tile_of`, the clamp owner)
+  and its rank in its chunk; the receiving tiles' room reserved together
+  (`mkn::gpu::RegionsReserves`; an unsorted tile, or one short of room, laid out again); the
+  arrivals written into their room, then adopted by their chunks. A fixed number of launches and
+  two read backs per cluster, whatever its tiles.
 
 ## Refine
 

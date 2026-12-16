@@ -239,11 +239,15 @@ Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const g
         return Particles_t{};
 }
 
+// tile sets also take the layout's clusters
 template<typename Particles_t, typename Layout_t>
 Particles_t make_particles(Layout_t const& layout)
 {
-    return make_particles<Particles_t>(layout.cells, Layout_t::options.particle_ghost_width,
-                                       layout.tiling);
+    auto particles = make_particles<Particles_t>(
+        layout.cells, Layout_t::options.particle_ghost_width, layout.tiling);
+    if constexpr (requires { particles.clusters; })
+        particles.clusters = layout.clusters;
+    return particles;
 }
 
 

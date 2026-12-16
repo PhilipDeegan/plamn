@@ -48,6 +48,7 @@ _forward = {
     "simulator": ("pyphare.simulator", None),
     "cpp": ("pyphare.cpp", None),
     "tiling": ("plamn.tiling", "tiling"),  # plamn's own: Simulation(tiling=ph.tiling(...))
+    "clusters": ("plamn.clusters", "clusters"),  # Simulation(clusters=ph.clusters(...))
 }
 
 

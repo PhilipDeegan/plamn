@@ -4,6 +4,7 @@
 // one patch's mesh, and free functions over it. Quantity centerings come from the model's
 // quantity tables (hybrid::quantities, mhd::quantities)
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/def.hpp"
@@ -46,6 +47,8 @@ struct PatchLayout
     int level = 0;
     // the simulation's tiling (doc/simulator/tiling.md), null: damn's default_tiling()
     damn::core::TilingSpec const* tiling = nullptr;
+    // the simulation's clusters (doc/simulator/clusters.md), null: a patch each
+    ClustersSpec const* clusters = nullptr;
 };
 
 // the tiling of a layout's tile sets
@@ -274,8 +277,10 @@ template<auto o>
 MKN_KUL_FN_SIG_RET PatchLayout<o>
 sub_layout(PatchLayout<o> const& L, damn::core::Box<int, PatchLayout<o>::dimension> const& box)
 {
-    return {box, L.dx, damn::core::Point<double, PatchLayout<o>::dimension>{L.dx} * box.lower,
-            L.level};
+    PatchLayout<o> sub = L;
+    sub.cells          = box;
+    sub.origin         = damn::core::Point<double, PatchLayout<o>::dimension>{L.dx} * box.lower;
+    return sub;
 }
 
 } // namespace plamn::core

@@ -8,6 +8,7 @@
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
+#include "plamn_layout.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
@@ -227,12 +228,14 @@ public:
         return out;
     }
 
-    // every local patch's layout, by patch id
+    // every local patch's layout, by patch id: Python's own (PyLayout, its tiling and clusters
+    //  copied), valid after the simulator
     auto getLayouts()
     {
-        std::map<std::string, typename Patch_t::Layout_t> out;
-        for_each_patch_(
-            [&](auto const& patch, auto& data) { out.emplace(id_(patch), data.layout); });
+        std::map<std::string, PyLayout<typename Patch_t::Layout_t>> out;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            out.emplace(id_(patch), PyLayout<typename Patch_t::Layout_t>{data.layout});
+        });
         return out;
     }
 

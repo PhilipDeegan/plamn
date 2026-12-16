@@ -319,6 +319,7 @@ TileSetVector<Inner_t>::TileSetVector(TileSetVector const& that)
     , add_into_v_(tiles_.size())
     , left_v_(tiles_.size())
 {
+    clusters = that.clusters;
     damn::core::TileSet<Tile_t, alloc_mode>::build_links(tiles_);
     zero_counters();
     on_appended();
@@ -334,6 +335,7 @@ TileSetVector<Inner_t>::TileSetVector(TileSetVector&& that) noexcept
     , add_into_v_{std::move(that.add_into_v_)}
     , left_v_{std::move(that.left_v_)}
 {
+    clusters      = that.clusters;
     device_items_ = std::move(that.device_items_);
     on_appended();
 }
