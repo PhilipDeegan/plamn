@@ -9,6 +9,7 @@
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 // IWYU pragma: no_include "damn/amr/inter_level.hpp"
 // IWYU pragma: no_include "damn/amr/keep_partition.hpp"
+// IWYU pragma: no_include <format>
 
 #include "plamn/hierarchy/hierarchy.hpp"
 
