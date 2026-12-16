@@ -9,6 +9,8 @@
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/neighbours.hpp"
@@ -17,7 +19,6 @@
 #include "damn/mpi/regrid.hpp"
 
 #include "mkn/kul/std/array.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include <cstddef>
 #include <memory>

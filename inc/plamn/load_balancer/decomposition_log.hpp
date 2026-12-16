@@ -2,7 +2,7 @@
 #define PLAMN_LOAD_BALANCER_DECOMPOSITION_LOG_HPP
 
 // the decomposition log's state: where it is written, how often, the last hierarchy it wrote, and
-//  the patches' busy time since: doc/simulator/simulator_decomposition.md
+//  the patches' busy time since: doc/load_balancer/decomposition_log.md
 
 // IWYU pragma: no_forward_declare damn::core::Box
 

@@ -6,12 +6,12 @@
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
 
+#include "plamn/reset.hpp"
+
 #include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/session.hpp"
-
-#include "plamn/reset.hpp"
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/pair.h>

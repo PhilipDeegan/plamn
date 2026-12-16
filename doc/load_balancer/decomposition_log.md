@@ -1,6 +1,6 @@
 # Decomposition log
 
-`inc/plamn/simulator/simulator_decomposition.hpp` records what the running hierarchy's
+`load_balancer::record` (`inc/plamn/load_balancer/record.hpp`) records what the running hierarchy's
 decomposition costs, for load balancing work.
 
 `simulation/AMR/decomposition/log` (or `PLAMN_DECOMPOSITION`) names a file, truncated at setup,

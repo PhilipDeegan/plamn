@@ -21,15 +21,20 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
 
-#include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
+
+#include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/load_balancer.hpp"
+#include "plamn/load_balancer/record.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
@@ -47,10 +52,6 @@
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/transfers.hpp"
-#include "plamn/load_balancer/decomposition_log.hpp"
 
 #include <algorithm>
 #include <array>
@@ -380,23 +381,19 @@ private:
                            std::array<double, 5>& totals)
         requires(requires { ld.data[0]->ions; });
 
-    // a box's load balancing weight: the particles it will hold, plus its cells for the field
-    // work. Each rank evaluates its share of the boxes, then they are summed over ranks
-    std::vector<double> box_weights_(int ln, std::vector<Box_t> const& boxes);
-    // once running: the particles each box (level ln's cells) holds now, as nppc load balancing
-    //  counts them (cells for mode homogeneous). A level being made or regridded: its
-    //  old particles where it was, the coarser level's under the rest times the split. Each
-    //  rank counts its patches', then they are summed over ranks
-    std::vector<double> particle_weights_(int ln, std::vector<Box_t> const& boxes);
-    // a rebalance of level 0 (and so of the finer levels) due at this step
-    MKN_KUL_FN_SIG_RET bool should_rebalance_();
     void rebalance_(double t); // level 0 onto new owners, then each finer level
-
-    load_balancer::DecompositionLog<dimension> decomposition_;
-    void setup_decomposition_log_();
-    MKN_KUL_FN_SIG_RET static int decomposition_reach_();
-    MKN_KUL_FN_SIG_RET static bool busy_push_();
-    void record_decomposition_(std::string const& event, double t, bool always = false);
+    // a line of the decomposition log (load_balancer::record), once initialized: the
+    //  initialization's regrids are its "init" line
+    void record_decomposition_(std::string const& event, double const t, bool const always = false)
+    {
+        if (isInitialized_)
+            load_balancer::record(lb_, hierarchy_, models_,
+                                  {.event      = event,
+                                   .t          = t,
+                                   .step       = steps_,
+                                   .always     = always,
+                                   .cell_width = cellWidth_});
+    }
 
     void register_resources_();
     // the MHD states' (conservative) and E's resources: MHDState_<s>, MHD_E, MHD_B (state 0's B)
@@ -457,14 +454,6 @@ private:
                        bool moved = false);
     // -DDAMN_SUPER_DEBUG only: doc/simulator/simulator_sums.md
     void debug_regrid_(int ln, double t);
-    // a rebalance moves data: what must survive it (rebalance_state_), checked after it
-    struct RebalanceState
-    {
-        std::vector<std::vector<double>> values; // per level and quantity, its domain values
-        std::vector<double> particles;           // per level and set: count, sums of w, v, x
-    };
-    MKN_KUL_FN_SIG_RET RebalanceState rebalance_state_();
-    void check_rebalance_(RebalanceState const& before, double t);
     // regrid_level_'s data: moved to the level's new boxes, the level relinked, then its model's
     //  (solver::hybrid::regridded, solver::mhd::regridded)
     void regrid_hybrid_data_(int ln, auto const& map, std::vector<Box_t> const& old_cells, double t,
@@ -482,7 +471,7 @@ private:
     // what each model's solvers use of a level
     MKN_KUL_FN_SIG_RET solver::hybrid::HybridLevel<opts> hybrid_level_(std::size_t const ln)
     {
-        return {hierarchy_, models_, decomposition_, ln};
+        return {hierarchy_, models_, lb_.log, ln};
     }
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
@@ -534,21 +523,7 @@ private:
     std::vector<int> level_steps_; // per level > 0: its substeps in the coarser level's step
     int steps_      = 0;
     int stepsTaken_ = 0; // by this job (steps_ is the run's, a restart's included)
-    // simulation/AMR/loadbalancing (pyphare's LoadBalancer), with refinement="tagging"
-    struct LoadBalancing
-    {
-        bool active = false, automatic = false, on_init = false;
-        std::size_t every          = 0;
-        std::string mode           = "nppc";
-        double tolerance           = 0.05;
-        std::size_t next_rebalance = 200, backoff = 2, max_next_rebalance = 1000;
-        // how a level's patches get their ranks, plamn's (etc/compare/phare keeps "levels"):
-        //  doc/simulator/simulator.md
-        std::string partition = "levels";
-        double spill          = -1;
-        int near_band         = -1; // -1: the default
-    } lb_;
-    std::optional<amr::CoarsestRebalanceCheck> rebalance_check_;
+    load_balancer::LoadBalancer<dimension> lb_; // its input, its checks, its decomposition log
 
 
     std::array<int, dimension> patch_size_{};
@@ -557,8 +532,6 @@ private:
     // per level, without largest_patch_size: a patch is at most the level's domain
     //  (level 0's cells on a refined level cut its boxes in 2^dim per level)
     std::vector<std::array<int, dimension>> level_size_;
-    // cells per direction of the blocks level 0 is cut on when rebalanced
-    static constexpr int rebalance_block = 8;
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
     Timestepper timestepper_; // each step's dt, the time after it
@@ -617,15 +590,14 @@ private:
 } // namespace plamn
 
 // the definitions, by concern
-#include "plamn/simulator/simulator_access.hpp"        // IWYU pragma: export
-#include "plamn/simulator/simulator_advance.hpp"       // IWYU pragma: export
-#include "plamn/simulator/simulator_budget.hpp"        // IWYU pragma: export
-#include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
-#include "plamn/simulator/simulator_levels.hpp"        // IWYU pragma: export
-#include "plamn/simulator/simulator_regrid.hpp"        // IWYU pragma: export
-#include "plamn/simulator/simulator_restarts.hpp"      // IWYU pragma: export
-#include "plamn/simulator/simulator_setup.hpp"         // IWYU pragma: export
-#include "plamn/simulator/simulator_sums.hpp"          // IWYU pragma: export
+#include "plamn/simulator/simulator_access.hpp"   // IWYU pragma: export
+#include "plamn/simulator/simulator_advance.hpp"  // IWYU pragma: export
+#include "plamn/simulator/simulator_budget.hpp"   // IWYU pragma: export
+#include "plamn/simulator/simulator_computed.hpp" // IWYU pragma: export
+#include "plamn/simulator/simulator_levels.hpp"   // IWYU pragma: export
+#include "plamn/simulator/simulator_regrid.hpp"   // IWYU pragma: export
+#include "plamn/simulator/simulator_restarts.hpp" // IWYU pragma: export
+#include "plamn/simulator/simulator_setup.hpp"    // IWYU pragma: export
+#include "plamn/simulator/simulator_sums.hpp"     // IWYU pragma: export
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_HPP

@@ -6,7 +6,6 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/amr/leases.hpp"
-#include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
@@ -118,12 +117,12 @@ void Simulator<opts>::write_restart_(std::string const& dir)
     file.write_attribute("/restart", "ranks", hierarchy_.n_ranks);
     file.write_attribute("/restart", "serialized_simulation", restarts_.serialized);
     file.write_attribute("/restart", "clustered", static_cast<int>(clustered_.size()));
-    if (rebalance_check_)
+    if (lb_.check)
     {
         file.write_attribute("/restart", "rebalance_interval",
-                             static_cast<std::uint64_t>(rebalance_check_->interval));
+                             static_cast<std::uint64_t>(lb_.check->interval));
         file.write_attribute("/restart", "rebalance_steps_to_next_check",
-                             static_cast<std::uint64_t>(rebalance_check_->steps_to_next_check));
+                             static_cast<std::uint64_t>(lb_.check->steps_to_next_check));
     }
     { // the timestepper as it is: a restart of the same mode resumes it (its times bit for bit)
         auto const ts = timestepper_.state();
@@ -185,11 +184,11 @@ void Simulator<opts>::load_restart_()
     startTime_   = file.read_attribute<double>("/restart", "time");
     currentTime_ = startTime_;
     steps_       = file.read_attribute<int>("/restart", "step");
-    if (rebalance_check_ and file.file().getGroup("/restart").hasAttribute("rebalance_interval"))
+    if (lb_.check and file.file().getGroup("/restart").hasAttribute("rebalance_interval"))
     {
-        rebalance_check_->interval = static_cast<std::size_t>(
+        lb_.check->interval = static_cast<std::size_t>(
             file.read_attribute<std::uint64_t>("/restart", "rebalance_interval"));
-        rebalance_check_->steps_to_next_check = static_cast<std::size_t>(
+        lb_.check->steps_to_next_check = static_cast<std::size_t>(
             file.read_attribute<std::uint64_t>("/restart", "rebalance_steps_to_next_check"));
     }
     // the timestepper as it was (none: an older restart, started afresh from its time)
