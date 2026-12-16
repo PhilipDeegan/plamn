@@ -42,7 +42,7 @@ A simulator module with the hybrid model (`src/python3/plamn_particles.hpp`):
 
 | Name | C++ |
 |---|---|
-| `PatchLayout(lower, upper, dx, origin, level=0)` | the module's `PatchLayout` |
+| `PatchLayout(lower, upper, dx, origin, level=0)` | the module's `PatchLayout` (no tiling or clusters: damn's default tiling) |
 | `make_particles(layout)` | a patch's domain array, as the simulation makes it (a chunked layout's gaps included); its class is the data wrangler's `ParticleArray` |
 | `particles_from_arrays(layout, weight, iCell, delta, v)` | a domain array holding these particles (C contiguous: float64, int32, float64, float64), through `core::append_columns` (`doc/core/data/particles/appending.md`) |
 | `MaxwellianInitializer(profiles, spec)` | `core::MaxwellianParticleInitializer`: `load(particles, layout)`, `nbr_particles(layout)` |

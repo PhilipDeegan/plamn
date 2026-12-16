@@ -8,6 +8,7 @@ PLAMN_TEST_PERMUTATION=ndim,layout,allocator picks the simulator module (default
 it must be built
 """
 
+import gc
 import os
 import unittest
 
@@ -334,6 +335,22 @@ class InitPhasesTest(unittest.TestCase):
         pid, layout = next(iter(lvl.getLayouts().items()))
         with self.assertRaises(RuntimeError):
             lvl.setParticles("protons", {pid: self.simulator.cpp_lib.make_particles(layout)})
+
+    def test_layouts_outlive_their_simulator(self):
+        """getLayouts' layouts own their tiling: particles made on them after the simulator"""
+        self.simulator = ph.Simulator(config(), log_to_file=False).setup().initialize()
+        module = self.simulator.cpp_lib
+        layouts = self.simulator.data_wrangler().getHybridPatchLevel(0).getLayouts()
+        self.simulator.reset()
+        self.simulator = None
+        gc.collect()
+        for layout in layouts.values():
+            cell = list(layout.lower)
+            particles = pp.from_arrays(
+                module, layout, [1.0], [cell], [[0.5] * NDIM], [[0.1, 0.2, 0.3]]
+            )
+            weights = np.asarray(particles.components()["weight"], dtype=float)
+            self.assertEqual(int((weights > 0).sum()), 1)
 
 
 if __name__ == "__main__":
