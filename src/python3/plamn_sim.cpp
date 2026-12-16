@@ -81,6 +81,7 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
             .def("init_particles", &Sim::init_particles, nb::arg("level"), nb::arg("source"))
             .def("init_moments", &Sim::init_moments, nb::arg("level"))
             .def("finish_init", &Sim::finish_init)
+            .def("reset_init", &Sim::reset_init)
             .def("init_phase", &Sim::init_phase, nb::arg("level"));
         plamn::python3::declare_data_wrangler<Sim>(m);
         plamn::python3::declare_particles<

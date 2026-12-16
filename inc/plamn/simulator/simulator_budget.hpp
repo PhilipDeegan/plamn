@@ -58,7 +58,7 @@ std::vector<std::array<double, 5>> Simulator<opts>::composite_totals()
             composite_totals_(model.levels[static_cast<int>(ln)], uncovered, dV, out[ln]);
         });
     }
-    if (hierarchy_.n_ranks > 1)
+    if (hierarchy_.n_ranks > 1 and !out.empty()) // no levels yet: nothing to reduce
         damn::comm::all_reduce(std::span{out.data()->data(), out.size() * 5}, damn::comm::Op::sum);
     return out;
 }

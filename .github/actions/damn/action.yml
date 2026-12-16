@@ -14,7 +14,7 @@ runs:
     run: |
       version=master
       for b in "$BRANCH" "$BASE"; do
-        if [ -n "$b" ] && git ls-remote --exit-code --heads https://github.com/PhilipDeegan/damn "$b" >/dev/null; then
+        if [ -n "$b" ] && git ls-remote --exit-code --heads https://github.com/PhilipDeegan/damn "refs/heads/$b" >/dev/null; then
           version=$b && break
         fi
       done

@@ -833,6 +833,22 @@ void Simulator<opts>::init_phase_(std::size_t const ln, std::uint8_t const phase
 }
 
 template<auto opts>
+void Simulator<opts>::reset_init()
+{
+    if (isInitialized_)
+        throw std::runtime_error("plamn Simulator: initialized already");
+    init_phases_.clear();
+    fields_from_.clear();
+    clustered_.clear();
+    planned_.clear();
+    if (!hierarchy_.levels.empty())
+    {
+        resize_levels_(0);
+        hierarchy_.boxes.levels.clear();
+    }
+}
+
+template<auto opts>
 void Simulator<opts>::make_level(std::size_t const ln, std::vector<Box_t> const& boxes)
 {
     init_phase_(ln, 0);
@@ -877,16 +893,7 @@ void Simulator<opts>::initialize_hybrid_()
         return;
     }
 
-    // from nothing: a failed attempt's levels and phases dropped
-    init_phases_.clear();
-    fields_from_.clear();
-    clustered_.clear();
-    planned_.clear();
-    if (!hierarchy_.levels.empty())
-    {
-        resize_levels_(0);
-        hierarchy_.boxes.levels.clear();
-    }
+    reset_init(); // from nothing
 
     std::optional<std::vector<std::vector<Box_t>>> pretag_boxes;
     if (tagging_ and !supplied_tag_boxes_.empty())

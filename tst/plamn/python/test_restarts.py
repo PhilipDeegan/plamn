@@ -93,10 +93,12 @@ def simulation(
     restart_options=None,
     setup=True,
     polytropic=False,
+    levels=(),
     **kwargs,
 ):
     """a Simulator, set up and initialized; restart_options: as is, else a restart at
-    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation
+    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation;
+    levels: plamn.hier levels added to it (Simulation.add_level)
     """
     ph.global_vars.sim = None
     ph.clearDict()
@@ -117,6 +119,8 @@ def simulation(
     args.update(kwargs)
     sim = ph.Simulation(**args)
     setup_model(polytropic=polytropic)
+    for level in levels:
+        sim.add_level(level)
     if not setup:
         return sim
     return ph.Simulator(sim, log_to_file=False).setup().initialize()
@@ -229,6 +233,15 @@ class RestartsTest(unittest.TestCase):
 
     def test_one_level(self):
         self.run_both(steps=8, refinement_boxes={})
+
+    def test_declared_levels(self):
+        """levels added to the simulation: the restart loads them from its file (not their
+        declarations, a maxwell level 1 here)"""
+        from plamn import hier
+
+        levels = [hier.HybridLevel(), hier.HybridLevel([([10], [19])], initialize="maxwell")]
+        first = self.run_both(steps=5, levels=levels)
+        self.assertEqual(first.cpp_sim.n_levels(), 2)
 
     def test_refinement_boxes(self):
         first = self.run_both(steps=5, refinement_boxes={"L0": {"B0": [[10], [19]]}})

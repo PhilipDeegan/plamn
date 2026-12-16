@@ -20,7 +20,7 @@ ph.Simulator(sim).run()
 | | What |
 |---|---|
 | `boxes` | `(lower, upper)` each, in the coarser level's cells, as `refinement_boxes`; none on level 0 (the domain) |
-| `initialize="maxwell"` | each population's Maxwellian load at this level's resolution (its draws keyed by the level), from its declaration here (`protons={...}`, as `MaxwellianFluidModel`'s) or else the input's. Level 0's default |
+| `initialize="maxwell"` | every population's Maxwellian load at this level's resolution (its draws keyed by the level), from its declaration here (`protons={...}`, as `MaxwellianFluidModel`'s) or else the input's. Level 0's default |
 | `initialize="refine"` | the particles split from the coarser level's. A finer level's default |
 | `initialize=fn(layout, population) -> array` | any particles (`plamn.particles`), patch by patch |
 
@@ -28,8 +28,10 @@ The fields are level 0's from the input's functions, a finer level's refined fro
 one. `Simulation.add_level(level)` takes them in order from level 0: it writes the level's boxes
 into `refinement_boxes` (so levels are added or `refinement_boxes` given, not both;
 `refinement="boxes"`) and raises `max_nbr_levels` to the count. The `Simulator`'s `initialize`
-then calls each level's `init(simulator, level)`, then `finish_init`; regrids and restarts are as
-for any run. The population names are the input model's.
+then calls each level's `init(simulator, level)`, then `finish_init`, from level 0 again
+(`reset_init`) if called after a failed attempt; regrids are as for any run, and a restart loads
+every level from its file (the declarations are not run). The population names are the input
+model's: a maxwell level loads every population, those not declared on it from the input's.
 
 ## The phases by hand
 
@@ -62,7 +64,7 @@ A simulator module with the hybrid model (`src/python3/plamn_sim.cpp`):
 | Name | What |
 |---|---|
 | `InitFrom` | `functions`, `coarser` |
-| `Simulator.make_level(level, boxes)`, `init_fields(level, source)`, `init_particles(level, source)`, `init_moments(level)`, `finish_init()` | the phases; out of order they throw |
+| `Simulator.make_level(level, boxes)`, `init_fields(level, source)`, `init_particles(level, source)`, `init_moments(level)`, `finish_init()` | the phases; out of order they throw. `reset_init()`: a failed attempt's levels and phases dropped |
 | `Simulator.init_phase(level)` | the level's phases done, 0 to 4 |
 
 The wrangler's `getLayouts` and `setParticles`: `doc/src/python3/plamn_data_wrangler.md`.

@@ -45,7 +45,7 @@ def declaration(density=wave):
     }
 
 
-def config(density=wave, refined=True):
+def config(density=wave, refined=True, alphas=False):
     ph.global_vars.sim = None
     ph.clearDict()
     lo, up = REFINED
@@ -62,7 +62,11 @@ def config(density=wave, refined=True):
         model_layout=LAYOUT,
         allocator=ALLOCATOR,
     )
-    ph.MaxwellianFluidModel(bx=lambda *xyz: 1.0 + 0.1 * wave(*xyz), protons=declaration(density))
+    ph.MaxwellianFluidModel(
+        bx=lambda *xyz: 1.0 + 0.1 * wave(*xyz),
+        protons=declaration(density),
+        **({"alphas": {**declaration(), "charge": 2, "init": {"seed": 11}}} if alphas else {}),
+    )
     ph.ElectronModel(closure="isothermal", Te=0.0)
     return sim
 
@@ -82,13 +86,15 @@ def state(simulator):
             for q, get in (("B", lvl.getB), ("E", lvl.getE)):
                 out[f"L{ln}_{q}{c}"] = np.concatenate([np.ravel(p.data) for p in get(c)])
         out[f"L{ln}_N"] = np.concatenate([np.ravel(p.data) for p in lvl.getNi()])
-        cols = []
-        for p in lvl.getParticles("protons"):
-            comps = p.data.components()
-            cols.append(np.array([np.asarray(comps[k], dtype=float) for k in sorted(comps)]))
-        c = np.concatenate(cols, axis=1)
-        c = c[:, c[sorted(comps).index("weight")] > 0]
-        out[f"L{ln}_particles"] = c[:, np.lexsort(c[::-1])]
+        for pop in simulator.simulation.model.populations:
+            cols = []
+            for p in lvl.getParticles(pop):
+                comps = p.data.components()
+                cols.append(np.array([np.asarray(comps[k], dtype=float) for k in sorted(comps)]))
+            c = np.concatenate(cols, axis=1)
+            c = c[:, c[sorted(comps).index("weight")] > 0]
+            key = "particles" if pop == "protons" else f"{pop}_particles"
+            out[f"L{ln}_{key}"] = c[:, np.lexsort(c[::-1])]
     return out
 
 
@@ -197,6 +203,48 @@ class InitPhasesTest(unittest.TestCase):
         sim.add_level(hier.HybridLevel(protons=declaration()))
         sim.add_level(hier.HybridLevel([REFINED]))
         self.assertSameRuns(expected, self.run_(sim, lambda s: s.initialize()))
+
+    def test_populations_a_level_omits_are_the_inputs(self):
+        """a maxwell level declaring protons only: its alphas the input's load, not refined"""
+
+        def levels(**populations):
+            sim = config(refined=False, alphas=True)
+            sim.add_level(hier.HybridLevel())
+            sim.add_level(hier.HybridLevel([REFINED], initialize="maxwell", **populations))
+            return sim
+
+        expected = self.run_(levels(), lambda s: s.initialize())
+        declared = self.run_(levels(protons=declaration()), lambda s: s.initialize())
+        self.assertSameRuns(expected, declared)
+
+    def test_a_failed_declared_level_is_retried(self):
+        """a declared level's particles throwing once: initialize() again is the run"""
+        failing = [False]
+
+        def levels():
+            sim = config(refined=False)
+            sim.add_level(hier.HybridLevel())
+
+            def make(layout, name):
+                if failing[0]:
+                    failing[0] = False
+                    raise RuntimeError("once")
+                entry = sim.model.model_dict[name]
+                return pp.maxwellian(self.simulator.cpp_lib, layout, name, entry)
+
+            sim.add_level(hier.HybridLevel([REFINED], initialize=make))
+            return sim
+
+        expected = self.run_(levels(), lambda s: s.initialize())
+
+        def init(simulator):
+            failing[0] = True
+            with self.assertRaises(ValueError):  # pyphare's, from the callback's
+                simulator.initialize()
+            self.assertFalse(failing[0])
+            simulator.initialize()
+
+        self.assertSameRuns(expected, self.run_(levels(), init))
 
     def test_levels_misdeclared_raise(self):
         with self.assertRaises(ValueError):  # level 0 is the domain

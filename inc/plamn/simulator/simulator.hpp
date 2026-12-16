@@ -148,6 +148,9 @@ public:
     void init_particles(std::size_t ln, InitFrom from);
     void init_moments(std::size_t ln);
     void finish_init();
+    // a failed attempt's levels and phases dropped, to begin again from level 0 (initialize()
+    //  does it itself); throws once initialized
+    void reset_init();
     // level ln's phases done (0 to 4: made, fields, particles, moments) while initializing
     MKN_KUL_FN_SIG_RET std::uint8_t init_phase(std::size_t const ln) const
     {

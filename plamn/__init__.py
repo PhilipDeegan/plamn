@@ -482,8 +482,11 @@ def _patch_levels():
     original = Simulator.cpp_initialize
 
     def cpp_initialize(self):
-        if self.initialized or not getattr(self.simulation, "plamn_levels", None):
-            return original(self)
+        from pyphare.pharein.restarts import restart_time
+
+        restarting = restart_time(self.simulation.restart_options or {}) is not None
+        if self.initialized or restarting or not getattr(self.simulation, "plamn_levels", None):
+            return original(self)  # a restart: every level from its file
         from plamn import hier
 
         self._check_setup()
