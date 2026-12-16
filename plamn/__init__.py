@@ -292,6 +292,20 @@ def _patch_tag_boxes():
             if not isinstance(sim.clusters, Clusters):
                 raise ValueError(f"Simulation clusters: ph.clusters(...), not {sim.clusters!r}")
             sim.clusters(dp)
+        if getattr(sim, "partition", None) is not None:  # ph.partition(...): writes itself
+            from plamn.load_balancing import Partition
+
+            if not isinstance(sim.partition, Partition):
+                raise ValueError(f"Simulation partition: ph.partition(...), not {sim.partition!r}")
+            sim.partition(dp)
+        if getattr(sim, "decomposition", None) is not None:  # ph.decomposition(...)
+            from plamn.load_balancing import Decomposition
+
+            if not isinstance(sim.decomposition, Decomposition):
+                raise ValueError(
+                    f"Simulation decomposition: ph.decomposition(...), not {sim.decomposition!r}"
+                )
+            sim.decomposition(dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -397,7 +411,15 @@ def _patch_live_simulators():
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout and allocator (cpp_lib reads them; default AoSMapped, CPU)
-PLAMN_KEYWORDS = ("model_layout", "allocator", "coupling", "tiling", "clusters")
+PLAMN_KEYWORDS = (
+    "model_layout",
+    "allocator",
+    "coupling",
+    "tiling",
+    "clusters",
+    "partition",
+    "decomposition",
+)
 
 
 def _patch_keywords():

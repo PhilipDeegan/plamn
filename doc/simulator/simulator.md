@@ -96,11 +96,8 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 | `keep` | where the data is (`damn::amr::keep`): the old level's owners, else the coarser patch's under it, else the curve |
 | `finest` / `aligned` | every level together (`damn::amr::decompose`) where all are known: initialization with pretag or tag_boxes, a rebalance. A level alone goes to the owners of the coarser cells under it |
 
-| Setting | Input | Environment |
-|---|---|---|
-| partition | `simulation/AMR/loadbalancing/partition` | `PLAMN_PARTITION` |
-| spill | `simulation/AMR/loadbalancing/spill` | `PLAMN_SPILL` |
-| near band | `simulation/AMR/loadbalancing/near_band` | `PLAMN_NEAR_BAND` |
+`Simulation(partition=ph.partition(mode, spill=-1, near_band=-1))` (`plamn/load_balancing.py`)
+writes them to `simulation/AMR/loadbalancing/{partition,spill,near_band}`; without it, `levels`.
 
 - `spill >= 0`: after partitioning, no rank holds more than `(1 + spill)` of its share
   (`damn::amr::spill`).

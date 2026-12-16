@@ -57,6 +57,10 @@ struct Record
     std::vector<double> const& cell_width;
 };
 
+// the log's file truncated on rank 0 if it is on: last of the setup, so a run rejected before
+//  keeps the previous run's log
+template<std::size_t dim>
+void open_log(DecompositionLog<dim> const& log, int rank);
 // a line if the log is on (and, unless always, the decomposition changed): every level's patches,
 //  weights, metrics, busy time since the last line, the migration from the last line's
 template<auto opts>
@@ -81,6 +85,13 @@ void json_distances(std::ostream& os, auto const& counts);
 
 namespace plamn::load_balancer
 {
+
+template<std::size_t dim>
+void open_log(DecompositionLog<dim> const& log, int const rank)
+{
+    if (!log.path.empty() and rank == 0)
+        std::ofstream{log.path, std::ios::trunc};
+}
 
 template<auto opts>
 void record(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
