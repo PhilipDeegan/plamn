@@ -18,6 +18,7 @@
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
+#include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
@@ -119,6 +120,7 @@ void Simulator<opts>::setup_()
         cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
     tiling_         = tiling_from(sim);
+    clusters_       = clusters_from(sim);
     auto const& amr = sim["AMR"];
     {
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
