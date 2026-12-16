@@ -23,10 +23,14 @@ namespace plamn::load_balancer
 //  PLAMN_NEAR_BAND)
 void setup_partition(Spec& spec, initializer::Dict const& dict);
 // simulation/AMR/loadbalancing's rebalances (with tagging only: a level 0 rebalance regrids
-//  the finer levels on their clustered boxes), then the decomposition log
-//  (simulation/AMR/decomposition, PLAMN_DECOMPOSITION, PLAMN_DECOMPOSITION_EVERY)
+//  the finer levels on their clustered boxes)
 template<std::size_t dim>
-void setup(LoadBalancer<dim>& lb, initializer::Dict const& dict, bool tagging, int rank);
+void setup(LoadBalancer<dim>& lb, initializer::Dict const& dict, bool tagging);
+// the decomposition log (simulation/AMR/decomposition, PLAMN_DECOMPOSITION,
+//  PLAMN_DECOMPOSITION_EVERY), its file truncated on rank 0: last of the setup, so a run rejected
+//  before keeps the previous run's log
+template<std::size_t dim>
+void setup_log(LoadBalancer<dim>& lb, initializer::Dict const& dict, int rank);
 
 
 
@@ -48,7 +52,7 @@ inline void setup_partition(Spec& spec, initializer::Dict const& dict)
 }
 
 template<std::size_t dim>
-void setup(LoadBalancer<dim>& lb, initializer::Dict const& dict, bool const tagging, int const rank)
+void setup(LoadBalancer<dim>& lb, initializer::Dict const& dict, bool const tagging)
 {
     auto const& amr = dict["simulation"]["AMR"];
     if (tagging and amr.contains("loadbalancing"))
@@ -73,7 +77,11 @@ void setup(LoadBalancer<dim>& lb, initializer::Dict const& dict, bool const tagg
         check.steps_to_next_check = spec.on_init ? 0 : check.interval;
         lb.check.emplace(check);
     }
+}
 
+template<std::size_t dim>
+void setup_log(LoadBalancer<dim>& lb, initializer::Dict const& dict, int const rank)
+{
     auto& log = lb.log;
     log.path  = cppdict::get_value(dict, "simulation/AMR/decomposition/log", std::string{});
     if (auto const* env = std::getenv("PLAMN_DECOMPOSITION"); env and *env)

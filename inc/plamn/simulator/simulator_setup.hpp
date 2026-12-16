@@ -251,12 +251,13 @@ void Simulator<opts>::setup_()
         }
     }
 
-    load_balancer::setup(lb_, dict_, tagging_.has_value(), hierarchy_.rank);
+    load_balancer::setup(lb_, dict_, tagging_.has_value());
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     setup_restarts_();
+    load_balancer::setup_log(lb_, dict_, hierarchy_.rank);
 }
 
 template<auto opts>
