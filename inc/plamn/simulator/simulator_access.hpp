@@ -230,7 +230,8 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
                 throw std::runtime_error("plamn Simulator: no resource " + name);
         }
     });
-    builder.gather();
+    if (hierarchy_.n_ranks > 1) // without MPI (one rank): no communicator to ask
+        builder.gather();
     return builder.build();
 }
 

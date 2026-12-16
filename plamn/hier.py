@@ -86,31 +86,30 @@ class HybridLevel:
         if initialize == "refine" and level == 0:
             raise ValueError("HybridLevel: level 0 has no coarser level to refine")
         source = "functions" if initialize == "maxwell" and level == 0 else None
+        unknown = set(self.populations) - set(sim.model.populations)
+        if unknown:
+            raise ValueError(f"HybridLevel: populations not in the model: {sorted(unknown)}")
         made = None
-        if self.populations:
-            entries = {
+        if callable(initialize):
+            made, names = initialize, list(sim.model.populations)
+        elif initialize == "maxwell":
+            # every population: this level's declaration, else the input's (level 0: loaded from
+            #  the input's functions already)
+            entries = (
+                {} if level == 0 else
+                {name: sim.model.model_dict[name] for name in sim.model.populations}
+            )
+            entries.update({
                 name: pp.population(sim.ndim, name, **declaration)
                 for name, declaration in self.populations.items()
-            }
-
-            def made(layout, name):
-                return pp.maxwellian(simulator.cpp_lib, layout, name, entries[name])
-
-            names = list(entries)
-        elif callable(initialize):
-            made, names = initialize, list(sim.model.populations)
-        elif initialize == "maxwell" and level > 0:
-            entries = {name: sim.model.model_dict[name] for name in sim.model.populations}
+            })
 
             def made(layout, name):
                 return pp.maxwellian(simulator.cpp_lib, layout, name, entries[name])
 
             names = list(entries)
         particles = None
-        if made:
-            unknown = set(names) - set(sim.model.populations)
-            if unknown:
-                raise ValueError(f"HybridLevel: populations not in the model: {sorted(unknown)}")
+        if made and names:
             particles = {name: (lambda layout, name=name: made(layout, name)) for name in names}
         return init_level(simulator, level, boxes, source=source, particles=particles)
 
@@ -141,7 +140,8 @@ def add_level(sim, level):
 
 def initialize(simulator):
     """the simulation's added levels, each its init, then finish_init (no diagnostics: the
-    Simulator's initialize writes them)"""
+    Simulator's initialize writes them). From level 0 again after a failed attempt"""
+    simulator.cpp_sim.reset_init()
     for ln, level in enumerate(simulator.simulation.plamn_levels):
         level.init(simulator, ln)
     simulator.cpp_sim.finish_init()

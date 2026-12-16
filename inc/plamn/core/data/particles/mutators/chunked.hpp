@@ -443,7 +443,7 @@ public:
     void empty_chunks();
     // emptied keeping its layout: on the device, laid out in regions, every chunk empty where it
     //  was (its region all room for the next arrivals), every slot a gap; a kernel, not waited
-    //  for. Else clear()
+    //  for: the device work after it is ordered after it, a host reader syncs first. Else clear()
     void empty_in_place();
     // reserve_arrivals, an array without particles on the device laid out from its arrivals
     //  instead (no sort): each chunk's region its arrivals, a quarter more and one. For a first
