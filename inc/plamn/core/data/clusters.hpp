@@ -4,15 +4,23 @@
 // how a level's patches are grouped into clusters, worked on together (a copy's receiving tile
 //  sets today): doc/simulator/clusters.md
 
-#include "damn/core/geometry/box.hpp"
 #include "damn/core/one_of.hpp"
-
-#include "mkn/kul/dao.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+
+namespace damn::core
+{
+template<typename Type, std::size_t dim>
+struct Box;
+} // namespace damn::core
+namespace mkn::kul::dao
+{
+template<typename E>
+struct names;
+} // namespace mkn::kul::dao
 
 namespace plamn::core
 {
