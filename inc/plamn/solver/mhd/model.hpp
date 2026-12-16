@@ -28,6 +28,7 @@
 #include "plamn/solver/model_def.hpp"
 
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
 
 #include "dict.hpp"
@@ -39,6 +40,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
 
 
 namespace plamn::solver
@@ -125,6 +127,8 @@ struct MHDModel<opts, true>
     using LevelData_t    = damn::amr::LevelData<opts.dimension, std::unique_ptr<Patch_t>>;
 
     std::map<int, LevelData_t> levels; // the levels the model is active on
+    // what moves together between patches, by key (the transfers' hierarchy/transfers.hpp)
+    std::map<std::string, std::vector<damn::amr::ResourcePair>> resources{};
     // damn's field copies by accessors, per resource key: resolved once
     std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
     std::map<std::string, diagnostic::Accessor<Patch_t>> quantities{}; // diagnostics' fields

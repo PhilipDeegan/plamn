@@ -92,7 +92,8 @@ void Simulator<opts>::sums_(std::size_t const ln, char const* const stage, doubl
         std::vector<std::string> names; // the model's resources, as its patches list them
         for_each_resource(*ld.data[order[0]],
                           [&](std::string const& name, auto&&) { names.push_back(name); });
-        std::string const where = n_ranks_ > 1 ? "R" + std::to_string(rank_) + " " : std::string{};
+        std::string const where
+            = hierarchy_.n_ranks > 1 ? "R" + std::to_string(hierarchy_.rank) + " " : std::string{};
 
         for (auto const& name : names)
         {
@@ -164,12 +165,12 @@ void Simulator<opts>::debug_regrid_(int const ln, double const t)
         }
         return out;
     }();
-    if (static_cast<std::size_t>(ln) + 1 != levels_.size() // the finest only
+    if (static_cast<std::size_t>(ln) + 1 != hierarchy_.levels.size() // the finest only
         or std::none_of(times.begin(), times.end(),
                         [&](double const x) { return std::abs(x - t) < 1e-12; }))
         return;
     std::vector<Box_t> boxes;
-    for (auto const& p : hierarchy_.levels[ln].patches)
+    for (auto const& p : hierarchy_.boxes.levels[ln].patches)
         boxes.push_back(p.box);
     std::printf("DEBUG_REGRID L%d t=%.10f %zu boxes\n", ln, t, boxes.size());
     std::fflush(stdout);
@@ -196,7 +197,7 @@ typename Simulator<opts>::RebalanceState Simulator<opts>::rebalance_state_()
                 names.push_back(pop + "_flux_" + c);
         }
     }
-    for (auto const ln : mkn::kul::range(levels_.size()))
+    for (auto const ln : mkn::kul::range(hierarchy_.levels.size()))
     {
         if (models_.is_mhd(ln))
             continue;
@@ -222,7 +223,7 @@ typename Simulator<opts>::RebalanceState Simulator<opts>::rebalance_state_()
                     add(1, pop.levelGhostParticlesOld());
                 }
             });
-            if (n_ranks_ > 1)
+            if (hierarchy_.n_ranks > 1)
                 damn::comm::all_reduce(std::span{sums}, damn::comm::Op::sum);
             out.particles.insert(out.particles.end(), sums.begin(), sums.end());
         }

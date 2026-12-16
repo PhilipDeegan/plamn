@@ -8,22 +8,21 @@
 // IWYU pragma: no_forward_declare damn::amr::Decompose
 // IWYU pragma: no_forward_declare damn::core::Point
 // IWYU pragma: no_forward_declare plamn::core::ExternalField
+// IWYU pragma: no_forward_declare damn::amr::LevelPair
+// IWYU pragma: no_forward_declare damn::amr::LevelRegion
+// IWYU pragma: no_forward_declare damn::amr::RegridGhosts
+// IWYU pragma: no_forward_declare plamn::simulator::coupling::LevelEdge
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
 
-#include "plamn/amr/field_access.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
-#include "plamn/amr/untiled.hpp"
-
-#include "plamn/models/hybrid/resources.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
@@ -36,16 +35,11 @@
 #include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/clustering.hpp"
-#include "damn/amr/copy.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
-#include "damn/amr/inter_level.hpp"
-#include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
-#include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/gather.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
@@ -53,16 +47,15 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/mpi/copy.hpp"
-#include "damn/mpi/inter_level.hpp"
-#include "damn/mpi/regrid.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/range.hpp"
+#include "plamn/hierarchy/ghosts.hpp"
+#include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/transfers.hpp"
 
 #include <algorithm>
-#include <any>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -79,9 +72,9 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
-#include <utility>
 #include <variant>
 #include <vector>
+
 
 namespace plamn
 {
@@ -100,13 +93,6 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file()
     throw std::runtime_error("PHARE_LOG: RANK_FILES, NULL or CLI, not " + mode);
 }
 
-// tiled fields come with untiled temporaries for whole patch operations
-template<typename Patch>
-concept TiledFieldsPatch = requires {
-    typename std::decay_t<Patch>::Grid_t;
-    typename std::decay_t<Patch>::Untiled_t;
-} and core::TiledField<typename std::decay_t<Patch>::Grid_t>;
-
 template<auto opts>
 class Simulator
 {
@@ -118,12 +104,8 @@ public:
     std::size_t static constexpr nbRefinedPart = opts.nbRefinedPart;
 
     // model free: a model's types are named only where the build enables it
-    using Models_t     = solver::Models<opts>;
-    using Hierarchy_t  = damn::amr::Hierarchy<dimension>;
-    using Neighbours_t = damn::amr::Neighbours<dimension>;
-    using LevelMap_t   = damn::amr::LevelMap<dimension>;
-    using Resources_t  = std::map<std::string, std::vector<damn::amr::ResourcePair>>;
-    using Box_t        = damn::core::Box<int, dimension>;
+    using Models_t = solver::Models<opts>;
+    using Box_t    = damn::core::Box<int, dimension>;
 
     // dict: the whole input, copied: patches keep references into it
     explicit Simulator(initializer::Dict const& dict)
@@ -192,11 +174,11 @@ public:
 
     MKN_KUL_FN_SIG_RET std::string to_str() const;
 
-    MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_; }
+    MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_.boxes; }
     MKN_KUL_FN_SIG_RET auto& models() { return models_; }
     MKN_KUL_FN_SIG_RET auto const& dict() const { return dict_; }
     MKN_KUL_FN_SIG_RET auto& level(std::size_t const ln = 0) { return data_(ln); }
-    MKN_KUL_FN_SIG_RET std::size_t n_levels() const { return levels_.size(); }
+    MKN_KUL_FN_SIG_RET std::size_t n_levels() const { return hierarchy_.levels.size(); }
     // level ln's substeps' dts in the last advance (tests: their count follows its stable dt)
     MKN_KUL_FN_SIG_RET std::vector<double> substep_dts(std::size_t const ln) const
     {
@@ -234,8 +216,8 @@ public:
         return core::particle_count(particles);
     }
 
-    MKN_KUL_FN_SIG_RET int rank() const { return rank_; }
-    MKN_KUL_FN_SIG_RET int ranks() const { return n_ranks_; }
+    MKN_KUL_FN_SIG_RET int rank() const { return hierarchy_.rank; }
+    MKN_KUL_FN_SIG_RET int ranks() const { return hierarchy_.n_ranks; }
 
     // over every rank (collective)
     MKN_KUL_FN_SIG_RET std::size_t total_particle_count(std::size_t const ln = 0)
@@ -247,7 +229,7 @@ public:
     // particle_count of every rank, on every rank (collective)
     MKN_KUL_FN_SIG_RET std::vector<std::size_t> particle_counts_per_rank(std::size_t const ln = 0)
     {
-        if (n_ranks_ == 1)
+        if (hierarchy_.n_ranks == 1)
             return {particle_count(ln)};
         return damn::comm::all_gather(particle_count(ln));
     }
@@ -280,28 +262,10 @@ public:
     MKN_KUL_FN_SIG_RET int time_ratio() const
     {
         static int const forced = mkn::kul::env::get_as("PLAMN_TIME_RATIO", 0);
-        return forced > 0 ? forced : hierarchy_.ratio * hierarchy_.ratio;
+        return forced > 0 ? forced : hierarchy_.boxes.ratio * hierarchy_.boxes.ratio;
     }
 
 private:
-    // one level, whatever its model: how its data moves (the data: the models')
-    struct Level
-    {
-        Neighbours_t neighbours;
-        std::optional<LevelMap_t> to_coarser; // levels > 0
-        // per local patch: the fine ghost cells no patch of the level covers, whole coarser
-        //  cells (B's touch up region)
-        std::vector<std::vector<Box_t>> level_ghost_cells;
-        double coarse_t = 0, coarse_dt = 0; // the coarser level's step this level subcycles in
-        // its last substep done (last_step): its new level ghosts swapped into the old ones
-        bool ghosts_swapped = false;
-        double old_t
-            = 0; // the start of its step (prepare_step): an MHD reflux redoes it from there
-        // bumped whenever the level's geometry is (re)built: what is kept per decomposition
-        //  (boxings, device box lists, launch lists) is rebuilt when it differs
-        std::uint64_t generation = 0;
-    };
-
     // damn::amr::advance's hooks
     struct Hooks
     {
@@ -370,6 +334,8 @@ private:
     //  coarser level's old and advanced states, linear in time, B made
     //  divergence free
     void refine_mhd_level_ghosts_(std::size_t ln, std::size_t s, double t);
+    MKN_KUL_FN_SIG_RET static std::vector<damn::amr::LevelPair> const&
+    mhd_state_pairs_(std::size_t s);
 
 
 
@@ -407,7 +373,7 @@ private:
     // the levels from n on gone, with their data; the levels to n made (no data yet)
     void resize_levels_(std::size_t const n)
     {
-        levels_.resize(n);
+        hierarchy_.levels.resize(n);
         models_.truncate(n);
     }
     // hybrid(the hybrid model) or mhd(the MHD model, its level), whichever owns level ln
@@ -485,401 +451,6 @@ private:
             decomposition_.busy_of(ln, ld.patches[i].box) += busy[i].seconds;
     }
 
-    // tiled fields: damn's schedules work on leased untiled temporaries: doc/simulator/simulator.md
-    //  a level's box copies collected over its patches, run at once (one launch on the GPU)
-    static void lease_(auto& ld, std::vector<std::string> const& names, amr::Lease const how)
-    {
-        if (ld.data.empty())
-            return;
-        lease_level_(ld, *ld.data[0], names, how);
-    }
-    static void release_(auto& ld)
-    {
-        if (ld.data.empty())
-            return;
-        release_level_(ld, *ld.data[0]);
-    }
-    static void lease_level_(auto& ld, TiledFieldsPatch auto& first,
-                             std::vector<std::string> const& names, amr::Lease const how)
-    {
-        auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
-        for (auto& patch : ld.data)
-            models::for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
-                if (std::find(names.begin(), names.end(), name) != names.end())
-                    patch->untiled.lease(name, grid, patch->layout, how, copies);
-            });
-        copies.run();
-    }
-    static void lease_level_(auto&, auto&, std::vector<std::string> const&, amr::Lease) {}
-    static void release_level_(auto& ld, TiledFieldsPatch auto& first)
-    {
-        auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
-        for (auto& patch : ld.data)
-            patch->untiled.release(copies);
-        copies.run();
-    }
-    static void release_level_(auto&, auto&) {}
-    // every tiled field of a patch leased (a regrid moves them all)
-    static void lease_all_(TiledFieldsPatch auto& patch, amr::Lease const how)
-    {
-        models::for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
-            patch.untiled.lease(name, grid, patch.layout, how);
-        });
-    }
-    static void lease_all_(auto&, amr::Lease) {}
-    // the field type a patch's field resources hold: its grids, its storage (an untiled hybrid
-    //  patch's views of its level's sets), a tiled patch's leased untiled temporaries
-    template<typename Patch>
-    struct resource_field_
-    {
-        using type = Patch::Grid_t;
-    };
-    template<typename Patch>
-        requires(requires { typename Patch::Storage_t; } and !TiledFieldsPatch<Patch>)
-    struct resource_field_<Patch>
-    {
-        using type = Patch::Storage_t;
-    };
-    template<TiledFieldsPatch Patch>
-    struct resource_field_<Patch>
-    {
-        using type = Patch::Untiled_t::field_type;
-    };
-    // damn's regrid of ld (MPI when there are ranks): tiled fields moved on untiled temporaries,
-    //  the old patches' read, each new one's leased as made and written back after
-    auto regrid_leased_(auto const& map, auto&& ld, auto const& make) const
-    {
-        return regrid_leased_(map, std::move(ld), make, n_ranks_ > 1);
-    }
-    auto regrid_leased_(auto const& map, auto&& ld, auto const& make, bool const mpi) const
-    {
-        for (auto& patch : ld.data)
-            lease_all_(*patch, amr::Lease::read);
-        auto const made = [&](auto const& p) {
-            auto patch = make(p);
-            lease_all_(*patch, amr::Lease::fill);
-            return patch;
-        };
-        auto out = mpi ? damn::mpi::regrid(map, std::move(ld), made)
-                       : damn::amr::regrid(map, std::move(ld), made);
-        release_(out);
-        if constexpr (requires { make.sets; })
-        {
-            using Patch_t = std::remove_cvref_t<decltype(*out.data[0])>;
-            Patch_t::Storage::settle(out.data, make.sets);
-        }
-        return out;
-    }
-
-    // a regrid's new patches made (make) in the level's sets (sets), or apart when they did not
-    //  fit there: regrid_leased_ frees the dropped patches' slots in sets
-    template<typename Make, typename Sets>
-    struct RegridMake
-    {
-        Make make;
-        std::shared_ptr<Sets> sets;
-        auto operator()(auto const& p) const { return make(p); }
-    };
-
-    // the leases of one operation, released when it ends (an exception too)
-    struct Leases
-    {
-        // a level's release, any model's (a refine leases levels of two patch types): at most
-        //  four levels' per operation, held in place
-        struct Release
-        {
-            void (*fn)(void*);
-            void* ld;
-        };
-        std::array<Release, 4> releases{};
-        std::size_t n = 0;
-        ~Leases()
-        {
-            for (std::size_t i = 0; i < n; ++i)
-                releases[i].fn(releases[i].ld);
-        }
-        template<typename LD>
-        void add(LD& ld, std::vector<std::string> const& names, amr::Lease const how)
-        {
-            if (n == releases.size())
-                throw std::logic_error("plamn Simulator::Leases: more than four leases");
-            lease_(ld, names, how);
-            releases[n++] = {[](void* l) { release_(*static_cast<LD*>(l)); }, std::addressof(ld)};
-        }
-    };
-    template<typename How>
-    static amr::Lease constexpr lease_of_()
-    {
-        if constexpr (std::is_same_v<How, std::decay_t<decltype(damn::amr::sum_borders)>>)
-            return amr::Lease::sum;
-        return amr::Lease::fill;
-    }
-
-    // key: one of register_resources_'s
-    void copy_(std::size_t const ln, auto const how, std::string const& key)
-    {
-        auto& l               = levels_[ln];
-        auto const& resources = resources_.at(key);
-        models_.visit(ln, [&](auto& model) {
-            auto& ld = model.levels[static_cast<int>(ln)];
-            static thread_local std::vector<std::string> dst, src; // read by the leases only
-            dst.clear(), src.clear();
-            for (auto const& r : resources)
-                dst.push_back(r.dst), src.push_back(r.src);
-            Leases leases;
-            leases.add(ld, dst, lease_of_<std::decay_t<decltype(how)>>()); // first: dst wins
-            leases.add(ld, src, amr::Lease::read);
-            if (n_ranks_ > 1)
-                damn::mpi::copy(how, l.neighbours, resources, access_(model, ld, key, how), ld);
-            else
-                damn::amr::copy(how, l.neighbours, resources, access_(model, ld, key, how), ld);
-        });
-    }
-
-    // a hybrid model's particle arrays, by the route's pairs (the plan) and accessors
-    template<amr::ParticleRoute Copies>
-    void copy_(std::size_t const ln, auto const how, Copies const& copies)
-    {
-        auto& l  = levels_[ln];
-        auto& ld = models_.hybrid.levels[static_cast<int>(ln)];
-        static thread_local std::vector<std::string> dst, src; // read by the leases only
-        dst.clear(), src.clear();
-        for (auto const& r : copies.pairs)
-            dst.push_back(r.dst), src.push_back(r.src);
-        Leases leases;
-        leases.add(ld, dst, lease_of_<std::decay_t<decltype(how)>>()); // first: dst wins
-        leases.add(ld, src, amr::Lease::read);
-        if (n_ranks_ > 1)
-            damn::mpi::copy(how, l.neighbours, copies.pairs, copies.access, ld);
-        else
-            damn::amr::copy(how, l.neighbours, copies.pairs, copies.access, ld);
-    }
-
-    // untiled field copies by accessors, resolved once per model; tiled patches (leased
-    //  temporaries) and particles by name
-    template<typename Model, typename LD, damn::amr::Region region, damn::amr::Arrival arrival>
-        requires(region != damn::amr::Region::Leaving
-                 and !TiledFieldsPatch<std::decay_t<decltype(*std::declval<LD&>().data[0])>>)
-    auto const& access_(Model& model, LD& ld, std::string const& key,
-                        damn::amr::CopyOp<region, arrival>)
-    {
-        using Patch_t = std::decay_t<decltype(*ld.data[0])>;
-        auto it       = model.field_access.find(key);
-        if (it == model.field_access.end())
-        {
-            if (damn::amr::size(ld) == 0) // no patch here: never called, one per pair all the same
-            {
-                static thread_local std::vector<amr::FieldAccess<Patch_t::field_ghost_width>> none;
-                none.resize(resources_.at(key).size());
-                return none;
-            }
-            it = model.field_access
-                     .emplace(key, amr::field_access<Patch_t::field_ghost_width>(
-                                       *ld.data[0], resources_.at(key)))
-                     .first;
-        }
-        return it->second;
-    }
-    static auto const& access_(auto&, auto&, std::string const&, auto)
-    {
-        return damn::amr::by_name;
-    }
-
-    // fn(level ln's data, level ln - 1's), each of its own model: across the model boundary
-    //  (MHD under hybrid) two patch types, which damn's refine / coarsen take
-    void with_level_pair_(std::size_t const ln, auto&& fn)
-    {
-        models_.visit(ln, [&](auto& fine) {
-            models_.visit(ln - 1, [&](auto& coarse) {
-                fn(fine.levels[static_cast<int>(ln)], coarse.levels[static_cast<int>(ln) - 1]);
-            });
-        });
-    }
-
-    // a fine level's pairs as the coarser level names them: the same model's, its own names; a
-    //  hybrid level over an MHD one, MHD's (simulator/coupling.hpp)
-    static auto const& coarse_pairs_(auto const&, auto const&,
-                                     std::vector<damn::amr::LevelPair> const& pairs)
-    {
-        return pairs;
-    }
-    template<typename Fine, typename Coarse>
-        requires(!simulator::coupling::is_mhd_level_v<Fine>
-                 and simulator::coupling::is_mhd_level_v<Coarse>)
-    static std::vector<damn::amr::LevelPair>
-    coarse_pairs_(Fine const&, Coarse const&, std::vector<damn::amr::LevelPair> const& pairs)
-    {
-        return simulator::coupling::to_mhd_coarse(pairs);
-    }
-
-    // a level data's patch type; either level of a pair tiled (their schedules go by name)
-    template<typename LD>
-    using patch_of_t = std::decay_t<decltype(*std::declval<LD&>().data[0])>;
-    template<typename FineLD, typename CoarseLD>
-    static constexpr bool any_tiled_v
-        = TiledFieldsPatch<patch_of_t<FineLD>> or TiledFieldsPatch<patch_of_t<CoarseLD>>;
-
-    // from level ln - 1 into level ln
-    void refine_(std::size_t const ln, auto const& op, damn::amr::LevelRegion const region,
-                 std::vector<damn::amr::LevelPair> const& level_pairs, double const alpha = 0)
-    {
-        auto& l = levels_[ln];
-        with_level_pair_(ln, [&](auto& ld, auto& coarse) {
-            auto const& pairs = coarse_pairs_(ld, coarse, level_pairs);
-            Leases leases;
-            lease_level_pairs_(leases, ld, coarse, pairs, /*refine=*/true);
-            auto const by = [&](auto const& access) {
-                if (n_ranks_ > 1)
-                    damn::mpi::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
-                else
-                    damn::amr::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
-            };
-            with_level_access_(ld, coarse, pairs, by);
-        });
-    }
-
-    // from level ln - 1 into level ln: a hybrid model's particle arrays, by the route's
-    //  accessors (both levels are hybrid: particles are split from hybrid levels only)
-    template<amr::ParticleRoute Refines>
-    void refine_(std::size_t const ln, auto const& op, damn::amr::LevelRegion const region,
-                 Refines const& refines)
-    {
-        auto& l = levels_[ln];
-        with_level_pair_(ln, [&](auto& ld, auto& coarse) {
-            Leases leases;
-            lease_level_pairs_(leases, ld, coarse, refines.pairs, /*refine=*/true);
-            auto const by = [&](auto const& access) {
-                if (n_ranks_ > 1)
-                    damn::mpi::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
-                else
-                    damn::amr::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
-            };
-            by(particle_access_(ld, coarse, refines));
-        });
-    }
-    template<typename FineLD, typename CoarseLD, typename Refines>
-        requires(std::is_same_v<patch_of_t<FineLD>, typename Refines::Patch_t>
-                 and std::is_same_v<patch_of_t<CoarseLD>, typename Refines::Patch_t>)
-    static auto const& particle_access_(FineLD&, CoarseLD&, Refines const& refines)
-    {
-        return refines.access;
-    }
-    static auto const& particle_access_(auto&, auto&, auto const&) { return damn::amr::by_name; }
-
-    // fn(how refine / coarsen reach the pairs' resources): accessors when resolved (untiled
-    //  fields), else by name; tiled patches by name only (their accessors are not even compiled:
-    //  a tiled grid has no point access)
-    template<typename FineLD, typename CoarseLD>
-        requires any_tiled_v<FineLD, CoarseLD>
-    void with_level_access_(FineLD&, CoarseLD&, std::vector<damn::amr::LevelPair> const&, auto&& fn)
-    {
-        fn(damn::amr::by_name);
-    }
-    template<typename FineLD, typename CoarseLD>
-        requires(!any_tiled_v<FineLD, CoarseLD>)
-    void with_level_access_(FineLD& fine, CoarseLD& coarse,
-                            std::vector<damn::amr::LevelPair> const& pairs, auto&& fn)
-    {
-        if (auto const* access = level_access_(fine, coarse, pairs))
-            fn(*access);
-        else
-            fn(damn::amr::by_name);
-    }
-
-    // tiled fields: the pairs' names leased on both levels (damn's plans read them on both),
-    //  the written ones first: fill (refine: the fine ones, coarsen: the coarse ones)
-    template<typename FineLD, typename CoarseLD>
-        requires any_tiled_v<FineLD, CoarseLD>
-    static void lease_level_pairs_(Leases& leases, FineLD& fine_ld, CoarseLD& coarse_ld,
-                                   std::vector<damn::amr::LevelPair> const& pairs,
-                                   bool const refine)
-    {
-        {
-            static thread_local std::vector<std::string> fine, coarser, all; // read by add only
-            fine.clear(), coarser.clear();
-            for (auto const& p : pairs)
-            {
-                fine.push_back(p.fine);
-                coarser.push_back(p.coarse);
-                if (!p.coarse_new.empty())
-                    coarser.push_back(p.coarse_new);
-            }
-            all.assign(fine.begin(), fine.end());
-            all.insert(all.end(), coarser.begin(), coarser.end());
-            if (refine)
-                leases.add(fine_ld, fine, amr::Lease::fill);
-            else
-                leases.add(coarse_ld, coarser, amr::Lease::fill);
-            leases.add(fine_ld, all, amr::Lease::read);
-            leases.add(coarse_ld, all, amr::Lease::read);
-        }
-    }
-    template<typename FineLD, typename CoarseLD>
-        requires(!any_tiled_v<FineLD, CoarseLD>)
-    static void lease_level_pairs_(Leases&, FineLD&, CoarseLD&,
-                                   std::vector<damn::amr::LevelPair> const&, bool)
-    {
-    }
-
-    // untiled fields' accessors, resolved once per models and pairs; null: by name (particle
-    //  arrays, tiled patches, or no patch of either level here yet)
-    template<typename FineLD, typename CoarseLD>
-    using level_access_t
-        = std::vector<amr::LevelFieldAccess<{.coarse = patch_of_t<CoarseLD>::field_ghost_width,
-                                             .fine   = patch_of_t<FineLD>::field_ghost_width}>>;
-
-    template<typename FineLD, typename CoarseLD>
-        requires(!any_tiled_v<FineLD, CoarseLD>)
-    auto const* level_access_(FineLD& fine, CoarseLD& coarse,
-                              std::vector<damn::amr::LevelPair> const& pairs)
-    {
-        using F        = patch_of_t<FineLD>;
-        using C        = patch_of_t<CoarseLD>;
-        using Access_t = level_access_t<FineLD, CoarseLD>;
-        using Cached_t = std::optional<Access_t>;
-        {
-            bool constexpr fine_mhd   = simulator::coupling::is_mhd_patch_v<F>;
-            bool constexpr coarse_mhd = simulator::coupling::is_mhd_patch_v<C>;
-            // looked up by reference: the pairs copied into a key once, when first resolved
-            auto it = level_access_cache_.find(
-                std::tuple<bool, bool, std::vector<damn::amr::LevelPair> const&>{
-                    fine_mhd, coarse_mhd, pairs});
-            if (it == level_access_cache_.end())
-            {
-                if (damn::amr::size(fine) == 0 or damn::amr::size(coarse) == 0)
-                    return static_cast<Access_t const*>(nullptr);
-                it = level_access_cache_
-                         .emplace(LevelAccessKey{fine_mhd, coarse_mhd, pairs},
-                                  amr::level_field_access<{.coarse = C::field_ghost_width,
-                                                           .fine   = F::field_ghost_width}>(
-                                      *coarse.data[0], *fine.data[0], pairs))
-                         .first;
-            }
-            auto const& cached = std::any_cast<Cached_t const&>(it->second);
-            return cached ? &*cached : static_cast<Access_t const*>(nullptr);
-        }
-    }
-    using LevelAccessKey = std::tuple<bool, bool, std::vector<damn::amr::LevelPair>>;
-    std::map<LevelAccessKey, std::any, std::less<>> level_access_cache_; // level_access_'s
-
-    // from level ln onto level ln - 1
-    void coarsen_(std::size_t const ln, auto const& op,
-                  std::vector<damn::amr::LevelPair> const& pairs)
-    {
-        auto& l = levels_[ln];
-        with_level_pair_(ln, [&](auto& ld, auto& coarse) {
-            Leases leases;
-            lease_level_pairs_(leases, ld, coarse, pairs, /*refine=*/false);
-            auto const by = [&](auto const& access) {
-                if (n_ranks_ > 1)
-                    damn::mpi::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
-                else
-                    damn::amr::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
-            };
-            with_level_access_(ld, coarse, pairs, by);
-        });
-    }
-
     // a box's load balancing weight: the particles it will hold, plus its cells for the field
     // work. Each rank evaluates its share of the boxes, then they are summed over ranks
     std::vector<double> box_weights_(int ln, std::vector<Box_t> const& boxes);
@@ -934,13 +505,10 @@ private:
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
     //  the finer level
     void rebuild_moments_(int lowest);
-    void allocate_level_(int ln); // the patch data of hierarchy_'s level ln, linked
+    void allocate_level_(int ln); // the patch data of hierarchy_.boxes's level ln, linked
     void link_level_(int ln);     // neighbours, map to the coarser level, level ghost cells
     void link_hybrid_level_(int ln);
     void link_mhd_level_(int ln);
-    // neighbours reaching reach cells, the map to the coarser level coarser_reach, the level ghost
-    //  cells of each local patch (gw: its field ghosts)
-    void link_geometry_(int ln, int reach, int coarser_reach, int gw);
     // a patch of level ln (its cells): its particle ghost box among the level's other patches
     template<typename Layout_t>
     MKN_KUL_FN_SIG_RET Layout_t layout_of_(int ln, Box_t const& box) const;
@@ -1005,18 +573,6 @@ private:
     // level ghost fills (patch ghosts, then level ghosts from the coarser level at time t)
     void fill_magnetic_ghosts_(std::size_t ln, std::string const& key, double t);
     void fill_electric_ghosts_(std::size_t ln, std::string const& key, double t);
-    // debug (NDEBUG not set): throws if a point of key's components (key_x, key_y, key_z) on
-    //  their ghost boxes is NaN, i.e. nothing filled it (HybridPatch starts NaN). Points past a
-    //  non periodic domain boundary are skipped
-    void check_set_(std::size_t ln, std::string const& key, std::string const& where);
-    // B over the level ghost cells of every local patch made divergence free
-    void touch_up_level_ghosts_(std::size_t ln, std::string const& key);
-    MKN_KUL_FN_SIG_RET double alpha_(std::size_t const ln, double const t) const
-    {
-        auto const& l = levels_[ln];
-        // no coarser step in progress (initialization, regrid): the coarser level's data now
-        return l.coarse_dt > 0 ? (t - l.coarse_t) / l.coarse_dt : 1;
-    }
 
     // a level ghost particle lives in one patch, its cell's owner (Surroundings): the others'
     //  copies of a split dropped, old (initialization, regrid, restart) or new (coarse step)
@@ -1030,7 +586,10 @@ private:
         void sums(char const* stage, double const t) { self.sums_(ln, stage, t); } // SUPER_DEBUG
 
         MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
-        MKN_KUL_FN_SIG_RET std::uint64_t generation() const { return self.levels_[ln].generation; }
+        MKN_KUL_FN_SIG_RET std::uint64_t generation() const
+        {
+            return self.hierarchy_.levels[ln].generation;
+        }
         MKN_KUL_FN_SIG_RET auto& data() { return self.data_(ln); }
         void per_patch(auto&& fn) { self.per_patch_(ln, fn); }
         // fn touching only its patch, never python: on damn's pools (per_patch_threaded_)
@@ -1039,10 +598,13 @@ private:
         //  timing
         void busy(std::span<double const> const seconds) { self.busy_(ln, seconds); }
         MKN_KUL_FN_SIG_RET bool timing() const { return self.decomposition_.timing; }
-        void copy(auto const how, std::string const& key) { self.copy_(ln, how, key); }
+        void copy(auto const how, std::string const& key)
+        {
+            hierarchy::copy(self.hierarchy_, self.models_, ln, how, key);
+        }
         void copy(auto const how, amr::ParticleRoute auto const& copies)
         {
-            self.copy_(ln, how, copies);
+            hierarchy::copy(self.hierarchy_, self.models_, ln, how, copies);
         }
         void fill_magnetic_ghosts(std::string const& key, double const t)
         {
@@ -1052,35 +614,38 @@ private:
         {
             self.fill_electric_ghosts_(ln, key, t);
         }
-        MKN_KUL_FN_SIG_RET double alpha(double const t) const { return self.alpha_(ln, t); }
+        MKN_KUL_FN_SIG_RET double alpha(double const t) const
+        {
+            return hierarchy::alpha(self.hierarchy_, ln, t);
+        }
         void check_set(std::string const& key, std::string const& where)
         {
-            self.check_set_(ln, key, where);
+            hierarchy::check_set(self.hierarchy_, self.data_(ln), ln, key, where);
         }
         MKN_KUL_FN_SIG_RET auto mesh_size() const
         {
-            return damn::amr::mesh_size(self.hierarchy_, static_cast<int>(ln));
+            return damn::amr::mesh_size(self.hierarchy_.boxes, static_cast<int>(ln));
         }
 
         // with the coarser level (ln > 0)
         MKN_KUL_FN_SIG_RET LevelServices coarser() const { return {self, ln - 1}; }
-        MKN_KUL_FN_SIG_RET double coarse_dt() const { return self.levels_[ln].coarse_dt; }
+        MKN_KUL_FN_SIG_RET double coarse_dt() const { return self.hierarchy_.levels[ln].coarse_dt; }
         MKN_KUL_FN_SIG_RET int time_ratio() const { return self.time_ratio(); }
         // its last step's share of its coarser level's step (flux sums' weight)
         MKN_KUL_FN_SIG_RET double substep_weight() const { return self.substep_weight_(ln); }
         void refine(auto const& op, damn::amr::LevelRegion const region,
                     std::vector<damn::amr::LevelPair> const& pairs, double const alpha = 0)
         {
-            self.refine_(ln, op, region, pairs, alpha);
+            hierarchy::refine(self.hierarchy_, self.models_, ln, op, region, pairs, alpha);
         }
         void refine(auto const& op, damn::amr::LevelRegion const region,
                     amr::ParticleRoute auto const& refines)
         {
-            self.refine_(ln, op, region, refines);
+            hierarchy::refine(self.hierarchy_, self.models_, ln, op, region, refines);
         }
         void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
         {
-            self.coarsen_(ln, op, pairs);
+            hierarchy::coarsen(self.hierarchy_, self.models_, ln, op, pairs);
         }
     };
     MKN_KUL_FN_SIG_RET LevelServices level_services_(std::size_t const ln) { return {*this, ln}; }
@@ -1109,10 +674,13 @@ private:
         MKN_KUL_FN_SIG_RET MHDLevel coarser() const { return {self, ln - 1}; }
         void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
         {
-            self.coarsen_(ln, op, pairs);
+            hierarchy::coarsen(self.hierarchy_, self.models_, ln, op, pairs);
         }
-        void copy(auto const how, std::string const& key) { self.copy_(ln, how, key); }
-        MKN_KUL_FN_SIG_RET double old_time() const { return self.levels_[ln].old_t; }
+        void copy(auto const how, std::string const& key)
+        {
+            hierarchy::copy(self.hierarchy_, self.models_, ln, how, key);
+        }
+        MKN_KUL_FN_SIG_RET double old_time() const { return self.hierarchy_.levels[ln].old_t; }
         MKN_KUL_FN_SIG_RET int time_ratio() const { return self.time_ratio(); }
         // its last step's share of its coarser level's step (flux sums' weight)
         MKN_KUL_FN_SIG_RET double substep_weight() const { return self.substep_weight_(ln); }
@@ -1120,8 +688,6 @@ private:
     // patch ghosts, then the physical boundaries'
     void fill_mhd_state_ghosts_(std::size_t ln, std::size_t s, double t);
     void fill_mhd_electric_ghosts_(std::size_t ln, double t);
-    // fn(patch, its physical boundary regions) for every local patch of MHD level ln
-    void mhd_physical_boundaries_(std::size_t ln, auto&& fn);
 
     // damn::amr::advance's hooks
     void advance_level_(int ln, damn::amr::Step const& step);
@@ -1142,9 +708,7 @@ private:
 
     damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
     initializer::Dict dict_;
-    Hierarchy_t hierarchy_;
-    std::vector<Level> levels_;
-    Resources_t resources_;                            // what moves together, by name
+    hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, resources
     std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
@@ -1183,9 +747,6 @@ private:
         int near_band         = -1; // -1: the default
     } lb_;
     std::optional<amr::CoarsestRebalanceCheck> rebalance_check_;
-    int rank_    = 0;
-    int n_ranks_ = 1;
-    damn::amr::Topology topology_;
 
 
     std::array<int, dimension> patch_size_{};

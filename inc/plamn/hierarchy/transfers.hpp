@@ -1,0 +1,396 @@
+#ifndef PLAMN_HIERARCHY_TRANSFERS_HPP
+#define PLAMN_HIERARCHY_TRANSFERS_HPP
+
+// the transfers of the models' data (solver::Models, given) across a hierarchy: within a level
+//  (copy) and between levels (refine, coarsen), MPI when there are ranks. Tiled fields on leased
+//  untiled temporaries (amr/leases.hpp)
+
+// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+
+#include "plamn/amr/field_access.hpp"
+#include "plamn/amr/leases.hpp"
+#include "plamn/amr/particle_access.hpp"
+#include "plamn/amr/untiled.hpp"
+
+#include "plamn/simulator/coupling.hpp"
+
+#include "damn/amr/copy.hpp"
+#include "damn/amr/inter_level.hpp"
+#include "damn/amr/level_data.hpp"
+#include "damn/amr/level_map.hpp"
+#include "damn/amr/neighbours.hpp"
+#include "damn/mpi/copy.hpp"
+#include "damn/mpi/inter_level.hpp"
+
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "plamn/hierarchy/hierarchy.hpp"
+
+#include <any>
+#include <cstddef>
+#include <format>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace plamn::hierarchy
+{
+// level ln's patches' borders, ghosts...: how (damn::amr's copy operations) for key's resources
+template<std::size_t dim>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, std::string const& key);
+// a hybrid model's particle arrays, by the route's pairs (the plan) and accessors
+template<std::size_t dim, amr::ParticleRoute Copies>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, Copies const& copies);
+// from level ln - 1 into level ln
+template<std::size_t dim>
+void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+            damn::amr::LevelRegion region, std::vector<damn::amr::LevelPair> const& pairs,
+            double alpha = 0);
+// from level ln - 1 into level ln: a hybrid model's particle arrays, by the route's accessors
+//  (both levels are hybrid: particles are split from hybrid levels only)
+template<std::size_t dim, amr::ParticleRoute Refines>
+void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+            damn::amr::LevelRegion region, Refines const& refines);
+// from level ln onto level ln - 1
+template<std::size_t dim>
+void coarsen(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+             std::vector<damn::amr::LevelPair> const& pairs);
+// level ln's place at t in its coarser level's step (old data: 0, new: 1); 1 when no coarser step
+//  is in progress (initialization, regrid): the coarser level's data now
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET double alpha(Hierarchy<dim> const& h, std::size_t ln, double t);
+
+} // namespace plamn::hierarchy
+
+namespace plamn::hierarchy::detail
+{
+// a level data's patch type; either level of a pair tiled (their schedules go by name)
+template<typename LD>
+using patch_of_t = std::decay_t<decltype(*std::declval<LD&>().data[0])>;
+template<typename FineLD, typename CoarseLD>
+inline constexpr bool any_tiled_v
+    = amr::TiledFieldsPatch<patch_of_t<FineLD>> or amr::TiledFieldsPatch<patch_of_t<CoarseLD>>;
+template<typename FineLD, typename CoarseLD>
+using level_access_t
+    = std::vector<amr::LevelFieldAccess<{.coarse = patch_of_t<CoarseLD>::field_ghost_width,
+                                         .fine   = patch_of_t<FineLD>::field_ghost_width}>>;
+
+// untiled field copies by accessors, resolved once per model; tiled patches (leased
+//  temporaries) and particles by name
+template<typename Model, typename LD, damn::amr::Region region, damn::amr::Arrival arrival>
+    requires(region != damn::amr::Region::Leaving and !amr::TiledFieldsPatch<patch_of_t<LD>>)
+auto const& copy_access(Model& model, LD& ld, std::string const& key,
+                        damn::amr::CopyOp<region, arrival>);
+auto const& copy_access(auto&, auto&, std::string const&, auto);
+
+// fn(level ln's data, level ln - 1's), each of its own model: across the model boundary
+//  (MHD under hybrid) two patch types, which damn's refine / coarsen take
+void with_level_pair(auto& models, std::size_t ln, auto&& fn);
+
+// a fine level's pairs as the coarser level names them: the same model's, its own names; a
+//  hybrid level over an MHD one, MHD's (simulator/coupling.hpp)
+auto const& coarse_pairs(auto const&, auto const&, std::vector<damn::amr::LevelPair> const& pairs);
+template<typename Fine, typename Coarse>
+    requires(!simulator::coupling::is_mhd_level_v<Fine>
+             and simulator::coupling::is_mhd_level_v<Coarse>)
+std::vector<damn::amr::LevelPair> coarse_pairs(Fine const&, Coarse const&,
+                                               std::vector<damn::amr::LevelPair> const& pairs);
+
+template<typename FineLD, typename CoarseLD, typename Refines>
+    requires(std::is_same_v<patch_of_t<FineLD>, typename Refines::Patch_t>
+             and std::is_same_v<patch_of_t<CoarseLD>, typename Refines::Patch_t>)
+auto const& particle_access(FineLD&, CoarseLD&, Refines const& refines);
+auto const& particle_access(auto&, auto&, auto const&);
+
+// fn(how refine / coarsen reach the pairs' resources): accessors when resolved (untiled
+//  fields), else by name; tiled patches by name only (their accessors are not even compiled:
+//  a tiled grid has no point access)
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires any_tiled_v<FineLD, CoarseLD>
+void with_level_access(Hierarchy<dim>&, FineLD&, CoarseLD&,
+                       std::vector<damn::amr::LevelPair> const&, auto&& fn);
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+void with_level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+                       std::vector<damn::amr::LevelPair> const& pairs, auto&& fn);
+
+// tiled fields: the pairs' names leased on both levels (damn's plans read them on both),
+//  the written ones first: fill (refine: the fine ones, coarsen: the coarse ones)
+template<typename FineLD, typename CoarseLD>
+    requires any_tiled_v<FineLD, CoarseLD>
+void lease_level_pairs(amr::Leases& leases, FineLD& fine_ld, CoarseLD& coarse_ld,
+                       std::vector<damn::amr::LevelPair> const& pairs, bool refine);
+template<typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+void lease_level_pairs(amr::Leases&, FineLD&, CoarseLD&, std::vector<damn::amr::LevelPair> const&,
+                       bool);
+
+// h's cached accessors of the pairs; null: by name (particle arrays, tiled patches, or no
+//  patch of either level here yet)
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+                         std::vector<damn::amr::LevelPair> const& pairs);
+} // namespace plamn::hierarchy::detail
+
+namespace plamn::hierarchy
+{
+
+
+
+template<std::size_t dim>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          std::string const& key)
+{
+    auto& l = h.levels[ln];
+    models.visit(ln, [&](auto& model) {
+        auto const& resources = model.resources.at(key);
+        auto& ld              = model.levels[static_cast<int>(ln)];
+        static thread_local std::vector<std::string> dst, src; // read by the leases only
+        dst.clear(), src.clear();
+        for (auto const& r : resources)
+            dst.push_back(r.dst), src.push_back(r.src);
+        amr::Leases leases;
+        leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
+        leases.add(ld, src, amr::Lease::read);
+        auto const& access = detail::copy_access(model, ld, key, how);
+        if (h.mpi())
+            damn::mpi::copy(how, l.neighbours, resources, access, ld);
+        else
+            damn::amr::copy(how, l.neighbours, resources, access, ld);
+    });
+}
+
+template<std::size_t dim, amr::ParticleRoute Copies>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          Copies const& copies)
+{
+    auto& l  = h.levels[ln];
+    auto& ld = models.hybrid.levels[static_cast<int>(ln)];
+    static thread_local std::vector<std::string> dst, src; // read by the leases only
+    dst.clear(), src.clear();
+    for (auto const& r : copies.pairs)
+        dst.push_back(r.dst), src.push_back(r.src);
+    amr::Leases leases;
+    leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
+    leases.add(ld, src, amr::Lease::read);
+    if (h.mpi())
+        damn::mpi::copy(how, l.neighbours, copies.pairs, copies.access, ld);
+    else
+        damn::amr::copy(how, l.neighbours, copies.pairs, copies.access, ld);
+}
+
+template<std::size_t dim>
+void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
+            damn::amr::LevelRegion const region,
+            std::vector<damn::amr::LevelPair> const& level_pairs, double const alpha)
+{
+    auto& l = h.levels[ln];
+    detail::with_level_pair(models, ln, [&](auto& ld, auto& coarse) {
+        auto const& pairs = detail::coarse_pairs(ld, coarse, level_pairs);
+        amr::Leases leases;
+        detail::lease_level_pairs(leases, ld, coarse, pairs, /*refine=*/true);
+        auto const by = [&](auto const& access) {
+            if (h.mpi())
+                damn::mpi::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
+            else
+                damn::amr::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
+        };
+        detail::with_level_access(h, ld, coarse, pairs, by);
+    });
+}
+
+template<std::size_t dim, amr::ParticleRoute Refines>
+void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
+            damn::amr::LevelRegion const region, Refines const& refines)
+{
+    auto& l = h.levels[ln];
+    detail::with_level_pair(models, ln, [&](auto& ld, auto& coarse) {
+        amr::Leases leases;
+        detail::lease_level_pairs(leases, ld, coarse, refines.pairs, /*refine=*/true);
+        auto const& access = detail::particle_access(ld, coarse, refines);
+        if (h.mpi())
+            damn::mpi::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
+        else
+            damn::amr::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
+    });
+}
+
+template<std::size_t dim>
+void coarsen(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
+             std::vector<damn::amr::LevelPair> const& pairs)
+{
+    auto& l = h.levels[ln];
+    detail::with_level_pair(models, ln, [&](auto& ld, auto& coarse) {
+        amr::Leases leases;
+        detail::lease_level_pairs(leases, ld, coarse, pairs, /*refine=*/false);
+        auto const by = [&](auto const& access) {
+            if (h.mpi())
+                damn::mpi::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
+            else
+                damn::amr::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
+        };
+        detail::with_level_access(h, ld, coarse, pairs, by);
+    });
+}
+
+template<std::size_t dim>
+double alpha(Hierarchy<dim> const& h, std::size_t const ln, double const t)
+{
+    auto const& l = h.levels[ln];
+    return l.coarse_dt > 0 ? (t - l.coarse_t) / l.coarse_dt : 1;
+}
+
+} // namespace plamn::hierarchy
+
+namespace plamn::hierarchy::detail
+{
+template<typename Model, typename LD, damn::amr::Region region, damn::amr::Arrival arrival>
+    requires(region != damn::amr::Region::Leaving and !amr::TiledFieldsPatch<patch_of_t<LD>>)
+auto const& copy_access(Model& model, LD& ld, std::string const& key,
+                        damn::amr::CopyOp<region, arrival>)
+{
+    using Patch_t = patch_of_t<LD>;
+    auto it       = model.field_access.find(key);
+    if (it == model.field_access.end())
+    {
+        if (damn::amr::size(ld) == 0) // no patch here: never called, one per pair all the same
+        {
+            static thread_local std::vector<amr::FieldAccess<Patch_t::field_ghost_width>> none;
+            none.resize(model.resources.at(key).size());
+            return none;
+        }
+        it = model.field_access
+                 .emplace(key, amr::field_access<Patch_t::field_ghost_width>(
+                                   *ld.data[0], model.resources.at(key)))
+                 .first;
+    }
+    return it->second;
+}
+
+auto const& copy_access(auto&, auto&, std::string const&, auto)
+{
+    return damn::amr::by_name;
+}
+
+void with_level_pair(auto& models, std::size_t const ln, auto&& fn)
+{
+    models.visit(ln, [&](auto& fine) {
+        models.visit(ln - 1, [&](auto& coarse) {
+            fn(fine.levels[static_cast<int>(ln)], coarse.levels[static_cast<int>(ln) - 1]);
+        });
+    });
+}
+
+auto const& coarse_pairs(auto const&, auto const&, std::vector<damn::amr::LevelPair> const& pairs)
+{
+    return pairs;
+}
+
+template<typename Fine, typename Coarse>
+    requires(!simulator::coupling::is_mhd_level_v<Fine>
+             and simulator::coupling::is_mhd_level_v<Coarse>)
+std::vector<damn::amr::LevelPair> coarse_pairs(Fine const&, Coarse const&,
+                                               std::vector<damn::amr::LevelPair> const& pairs)
+{
+    return simulator::coupling::to_mhd_coarse(pairs);
+}
+
+template<typename FineLD, typename CoarseLD, typename Refines>
+    requires(std::is_same_v<patch_of_t<FineLD>, typename Refines::Patch_t>
+             and std::is_same_v<patch_of_t<CoarseLD>, typename Refines::Patch_t>)
+auto const& particle_access(FineLD&, CoarseLD&, Refines const& refines)
+{
+    return refines.access;
+}
+
+auto const& particle_access(auto&, auto&, auto const&)
+{
+    return damn::amr::by_name;
+}
+
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires any_tiled_v<FineLD, CoarseLD>
+void with_level_access(Hierarchy<dim>&, FineLD&, CoarseLD&,
+                       std::vector<damn::amr::LevelPair> const&, auto&& fn)
+{
+    fn(damn::amr::by_name);
+}
+
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+void with_level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+                       std::vector<damn::amr::LevelPair> const& pairs, auto&& fn)
+{
+    if (auto const* access = level_access(h, fine, coarse, pairs))
+        fn(*access);
+    else
+        fn(damn::amr::by_name);
+}
+
+template<typename FineLD, typename CoarseLD>
+    requires any_tiled_v<FineLD, CoarseLD>
+void lease_level_pairs(amr::Leases& leases, FineLD& fine_ld, CoarseLD& coarse_ld,
+                       std::vector<damn::amr::LevelPair> const& pairs, bool const refine)
+{
+    static thread_local std::vector<std::string> fine, coarser, all; // read by add only
+    fine.clear(), coarser.clear();
+    for (auto const& p : pairs)
+    {
+        fine.push_back(p.fine);
+        coarser.push_back(p.coarse);
+        if (!p.coarse_new.empty())
+            coarser.push_back(p.coarse_new);
+    }
+    all.assign(fine.begin(), fine.end());
+    all.insert(all.end(), coarser.begin(), coarser.end());
+    if (refine)
+        leases.add(fine_ld, fine, amr::Lease::fill);
+    else
+        leases.add(coarse_ld, coarser, amr::Lease::fill);
+    leases.add(fine_ld, all, amr::Lease::read);
+    leases.add(coarse_ld, all, amr::Lease::read);
+}
+
+template<typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+void lease_level_pairs(amr::Leases&, FineLD&, CoarseLD&, std::vector<damn::amr::LevelPair> const&,
+                       bool)
+{
+}
+
+template<std::size_t dim, typename FineLD, typename CoarseLD>
+    requires(!any_tiled_v<FineLD, CoarseLD>)
+auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+                         std::vector<damn::amr::LevelPair> const& pairs)
+{
+    using F                   = patch_of_t<FineLD>;
+    using C                   = patch_of_t<CoarseLD>;
+    using Access_t            = level_access_t<FineLD, CoarseLD>;
+    using Cached_t            = std::optional<Access_t>;
+    using Key_t               = Hierarchy<dim>::AccessKey;
+    bool constexpr fine_mhd   = simulator::coupling::is_mhd_patch_v<F>;
+    bool constexpr coarse_mhd = simulator::coupling::is_mhd_patch_v<C>;
+    // looked up by reference: the pairs copied into a key once, when first resolved
+    auto it = h.level_access.find(std::tuple<bool, bool, std::vector<damn::amr::LevelPair> const&>{
+        fine_mhd, coarse_mhd, pairs});
+    if (it == h.level_access.end())
+    {
+        if (damn::amr::size(fine) == 0 or damn::amr::size(coarse) == 0)
+            return static_cast<Access_t const*>(nullptr);
+        it = h.level_access
+                 .emplace(Key_t{fine_mhd, coarse_mhd, pairs},
+                          amr::level_field_access<{.coarse = C::field_ghost_width,
+                                                   .fine   = F::field_ghost_width}>(
+                              *coarse.data[0], *fine.data[0], pairs))
+                 .first;
+    }
+    auto const& cached = std::any_cast<Cached_t const&>(it->second);
+    return cached ? &*cached : static_cast<Access_t const*>(nullptr);
+}
+
+} // namespace plamn::hierarchy::detail
+
+#endif // PLAMN_HIERARCHY_TRANSFERS_HPP
