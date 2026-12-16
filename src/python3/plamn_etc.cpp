@@ -16,6 +16,8 @@
 #include "plamn_dict.hpp"
 #include "plamn_maxwellian.hpp"
 
+#include "plamn/reset.hpp"
+
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -26,8 +28,6 @@
 #include "damn/core/memory/span.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 #include "damn/session.hpp"
-
-#include "plamn/reset.hpp"
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/h5_file.hpp"
 #endif

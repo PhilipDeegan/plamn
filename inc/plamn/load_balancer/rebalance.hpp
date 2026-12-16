@@ -10,8 +10,12 @@
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/load_balancer.hpp"
 
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
@@ -21,8 +25,6 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/range.hpp"
 #include "phlop/timing/scope.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/load_balancer/load_balancer.hpp"
 
 #include <algorithm>
 #include <array>

@@ -19,6 +19,9 @@
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/copy.hpp"
 #include "damn/amr/hierarchy.hpp"
@@ -29,8 +32,6 @@
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/transfers.hpp"
 
 #include <algorithm>
 #include <array>

@@ -60,7 +60,7 @@ SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
   - Regex: '^"dict\.hpp"'
-    Priority: 10
+    Priority: 12
   - Regex: '^"plamn/initializer/'
     Priority: 1
   - Regex: '^"(plamn/(core/|plamn_core\.hpp)|[a-z_0-9]+\.hpp")'
@@ -71,22 +71,28 @@ IncludeCategories:
     Priority: 4
   - Regex: '^"plamn/diagnostic/'
     Priority: 5
-  - Regex: '^"plamn/solver/'
+  - Regex: '^"plamn/hierarchy/'
     Priority: 6
-  - Regex: '^"plamn/simulator/'
+  - Regex: '^"plamn/solver/'
     Priority: 7
-  - Regex: '^"(tst|etc)/'
-    Priority: 8
-  - Regex: '^"damn/'
+  - Regex: '^"plamn/simulator/'
     Priority: 9
-  - Regex: '^[<"](gtest|gmock|benchmark)/'
-    Priority: 13
-  - Regex: '^[<"](thrust|highfive|caliper|nanobind|pybind11)/'
-    Priority: 11
-  - Regex: '^"'
+  # the other plamn dirs (load_balancer, timestepper, restarts, ...): over the solvers, under
+  #  the simulator
+  - Regex: '^"plamn/'
+    Priority: 8
+  - Regex: '^"(tst|etc)/'
     Priority: 10
+  - Regex: '^"damn/'
+    Priority: 11
+  - Regex: '^[<"](gtest|gmock|benchmark)/'
+    Priority: 15
+  - Regex: '^[<"](thrust|highfive|caliper|nanobind|pybind11)/'
+    Priority: 13
+  - Regex: '^"'
+    Priority: 12
   - Regex: '^<'
-    Priority: 14
+    Priority: 16
 SpaceAfterTemplateKeyword: false
 SpaceBeforeAssignmentOperators: true
 SpaceBeforeParens: ControlStatements

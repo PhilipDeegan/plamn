@@ -20,6 +20,8 @@
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "plamn/load_balancer/rebalance.hpp"
+
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
@@ -32,7 +34,6 @@
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
-#include "plamn/load_balancer/rebalance.hpp"
 
 #include <algorithm>
 #include <cstddef>

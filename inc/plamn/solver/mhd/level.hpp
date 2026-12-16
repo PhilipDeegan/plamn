@@ -12,6 +12,11 @@
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 
+#include "plamn/hierarchy/ghosts.hpp"
+#include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/sums.hpp"
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
@@ -20,10 +25,6 @@
 #include "damn/amr/level_map.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "plamn/hierarchy/ghosts.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/sums.hpp"
-#include "plamn/hierarchy/transfers.hpp"
 
 #include <cstddef>
 #include <deque>

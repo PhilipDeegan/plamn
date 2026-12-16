@@ -24,11 +24,17 @@
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/load_balancer.hpp"
+#include "plamn/load_balancer/record.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
@@ -46,11 +52,6 @@
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/transfers.hpp"
-#include "plamn/load_balancer/load_balancer.hpp"
-#include "plamn/load_balancer/record.hpp"
 
 #include <algorithm>
 #include <array>

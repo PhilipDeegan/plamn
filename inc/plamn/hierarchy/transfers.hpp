@@ -12,6 +12,8 @@
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+
 #include "plamn/solver/coupling_names.hpp"
 
 #include "damn/amr/copy.hpp"
@@ -24,7 +26,6 @@
 
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include <any>
 #include <cstddef>

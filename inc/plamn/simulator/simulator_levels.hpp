@@ -21,6 +21,9 @@
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
+#include "plamn/hierarchy/regrid.hpp"
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "plamn/solver/hybrid/compute.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -31,6 +34,8 @@
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/weights.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
@@ -49,9 +54,6 @@
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
-#include "plamn/hierarchy/regrid.hpp"
-#include "plamn/hierarchy/transfers.hpp"
-#include "plamn/load_balancer/weights.hpp"
 
 #include <algorithm>
 #include <array>

@@ -12,6 +12,9 @@
 
 #include "plamn/models/hybrid/resources.hpp"
 
+#include "plamn/hierarchy/regrid.hpp"
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
@@ -21,6 +24,8 @@
 #include "plamn/solver/hybrid/regrid.hpp"
 #include "plamn/solver/mhd/regrid.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/weights.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
@@ -39,9 +44,6 @@
 #include "damn/mpi/clustering.hpp"
 
 #include "phlop/timing/scope.hpp"
-#include "plamn/hierarchy/regrid.hpp"
-#include "plamn/hierarchy/transfers.hpp"
-#include "plamn/load_balancer/weights.hpp"
 
 #include <algorithm>
 #include <array>

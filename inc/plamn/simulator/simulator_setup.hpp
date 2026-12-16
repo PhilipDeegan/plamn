@@ -16,6 +16,8 @@
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
+#include "plamn/load_balancer/setup.hpp"
+
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
@@ -32,7 +34,6 @@
 #include "damn/mpi/topology.hpp"
 
 #include "dict.hpp"
-#include "plamn/load_balancer/setup.hpp"
 
 #include <algorithm>
 #include <array>

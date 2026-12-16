@@ -10,9 +10,13 @@
 // IWYU pragma: no_include "damn/amr/inter_level.hpp"
 // IWYU pragma: no_include "damn/amr/keep_partition.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/load_balancer/load_balancer.hpp"
 
 #include "damn/amr/hierarchy.hpp" // IWYU pragma: keep (Patch: the others forward declare it)
 #include "damn/comm/def.hpp"
@@ -21,8 +25,6 @@
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/load_balancer/load_balancer.hpp"
 
 #include <cstddef>
 #include <format>

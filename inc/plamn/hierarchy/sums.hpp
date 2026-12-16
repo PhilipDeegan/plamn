@@ -8,11 +8,11 @@
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "plamn/hierarchy/hierarchy.hpp"
+
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box_spans.hpp"
-
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include <algorithm>
 #include <array>
