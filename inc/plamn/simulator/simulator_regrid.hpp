@@ -5,7 +5,6 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/amr/leases.hpp"
-#include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
@@ -31,8 +30,6 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/regrid.hpp"
-#include "damn/comm/def.hpp"
-#include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -44,6 +41,7 @@
 #include "phlop/timing/scope.hpp"
 #include "plamn/hierarchy/regrid.hpp"
 #include "plamn/hierarchy/transfers.hpp"
+#include "plamn/load_balancer/weights.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,7 +50,6 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -247,57 +244,6 @@ bool Simulator<opts>::finer_still_covers_(
     return any_tag and all_covered; // no tag anywhere: clustered (empty), the finer levels go
 }
 
-template<auto opts>
-std::vector<double> Simulator<opts>::particle_weights_(int const ln,
-                                                       std::vector<Box_t> const& boxes)
-{
-    DAMN_LOG_SCOPE(1, "Simulator::particle_weights_");
-    std::vector<double> weights(boxes.size(), 0.);
-    if (lb_.mode == "homogeneous")
-    {
-        for (std::size_t b = 0; b < boxes.size(); ++b)
-            weights[b] = static_cast<double>(boxes[b].size());
-        return weights;
-    }
-
-    auto const fine = static_cast<std::size_t>(ln);
-    // the level's own particles, where it is
-    if (fine < hierarchy_.levels.size())
-        solver::hybrid::add_particles(models_.hybrid, hybrid_level_(fine), boxes, weights);
-    // where it is not (yet): the coarser level's particles, split
-    if (ln > 0)
-        solver::hybrid::add_split_particles(
-            models_.hybrid, hybrid_level_(fine - 1), boxes, hierarchy_.boxes.ratio,
-            fine < hierarchy_.levels.size() ? hierarchy_.boxes.levels[ln].patches
-                                            : std::vector<damn::amr::Patch<dimension>>{},
-            weights);
-    if (hierarchy_.n_ranks > 1)
-        damn::comm::all_reduce(std::span{weights}, damn::comm::Op::sum);
-    return weights;
-}
-
-template<auto opts>
-bool Simulator<opts>::should_rebalance_()
-{
-    if (!lb_.active or !tagging_ or hierarchy_.n_ranks == 1)
-        return false;
-    if (!lb_.automatic)
-        return (steps_ == 0 and lb_.on_init)
-               or (lb_.every > 0 and steps_ > 0 and steps_ % static_cast<int>(lb_.every) == 0);
-    return (*rebalance_check_)([&] {
-        DAMN_LOG_SCOPE(1, "Simulator::should_rebalance_::automatic");
-        // every rank's level 0 workload
-        double const mine = lb_.mode == "homogeneous" ? [&] {
-            double cells = 0;
-            for (auto const& p : data_(0).patches)
-                cells += static_cast<double>(p.box.size());
-            return cells;
-        }()
-                                                      : static_cast<double>(particle_count(0));
-        return damn::comm::all_gather(mine);
-    });
-}
-
 // after a regrid or a rebalance: every level's totals from the finest down to `lowest` (the
 //  coarsest whose finer level may have changed) from its own populations, then coarsened from
 //  the finer level as a synchronization does, then their ghosts: under a finer level the
@@ -336,26 +282,30 @@ void Simulator<opts>::rebalance_(double const t)
 
     // level 0 afresh ("levels": cut where a rank's share ends in a patch), by its particles
     auto const weigh = [this](int const ln, std::vector<Box_t> const& boxes) {
-        return particle_weights_(ln, boxes);
+        return load_balancer::particle_weights(lb_, hierarchy_, models_, ln, boxes);
     };
     damn::amr::Decompose<dimension> in{.topology   = hierarchy_.topology,
                                        .weigh      = weigh,
                                        .patch_size = patch_size_,
                                        .partition  = "levels",
-                                       .block      = rebalance_block,
+                                       .block      = lb_.block,
                                        .level_size = level_size_};
     if (smallest_patch_)
         in.smallest = *smallest_patch_;
-    DAMN_SUPER_DEBUG_DO(auto const debug_before = rebalance_state_();)
+    DAMN_SUPER_DEBUG_DO(auto const debug_before = load_balancer::state(
+                            lb_, hierarchy_, models_, [this](auto const& name, auto const ln) {
+                                return level_values(name, ln);
+                            });)
     auto const old0 = hierarchy_.boxes.levels[0];
     // "finest" / "aligned": every level decomposed together (their boxes known: clustered_), on
     //  the particles they hold; the finer levels below take theirs through level_of_
-    if (lb_.partition == "finest" or lb_.partition == "aligned")
+    if (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned")
     {
         std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
         for (std::size_t ln = 1; ln < hierarchy_.levels.size(); ++ln)
             boxes.push_back(clustered_[ln]);
-        planned_ = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.partition));
+        planned_
+            = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
     }
     auto level0 = planned_.empty() ? damn::amr::decompose_level(hierarchy_.boxes, 0,
                                                                 {hierarchy_.boxes.domain}, in)
@@ -406,7 +356,13 @@ void Simulator<opts>::rebalance_(double const t)
     }
     planned_.clear();
     rebuild_moments_(0);
-    DAMN_SUPER_DEBUG_DO(check_rebalance_(debug_before, t);)
+    DAMN_SUPER_DEBUG_DO(
+        load_balancer::check(debug_before,
+                             load_balancer::state(lb_, hierarchy_, models_,
+                                                  [this](auto const& name, auto const ln) {
+                                                      return level_values(name, ln);
+                                                  }),
+                             t);)
     record_decomposition_("rebalance", t);
 }
 

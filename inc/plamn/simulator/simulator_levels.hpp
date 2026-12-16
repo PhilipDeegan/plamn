@@ -51,6 +51,7 @@
 #include "phlop/timing/scope.hpp"
 #include "plamn/hierarchy/regrid.hpp"
 #include "plamn/hierarchy/transfers.hpp"
+#include "plamn/load_balancer/weights.hpp"
 
 #include <algorithm>
 #include <array>
@@ -76,7 +77,15 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     auto weigh = [this](int const l, std::vector<Box_t> const& patches) {
         if constexpr (Models_t::hybrid_on)
             if (!models_.is_mhd(static_cast<std::size_t>(l)))
-                return isInitialized_ ? particle_weights_(l, patches) : box_weights_(l, patches);
+                return isInitialized_
+                           ? load_balancer::particle_weights(lb_, hierarchy_, models_, l, patches)
+                           : load_balancer::box_weights(
+                                 hierarchy_, models_, dict_["simulation"], l, patches,
+                                 [this](int const l, Box_t const& b) {
+                                     return layout_of_<
+                                         typename solver::HybridModel<opts>::Patch_t::Layout_t>(l,
+                                                                                                b);
+                                 });
         std::vector<double> cells; // MHD: the work is per cell
         for (auto const& p : patches)
             cells.push_back(static_cast<double>(p.size()));
@@ -85,7 +94,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     // the level 0 cells about level 1 its coarse step reads: where its level ghost particles
     //  split from (a particle ghost width, in coarse cells at most); running level 0's far part
     //  out of order would need the stages' ghost exchanges on top
-    int near_band = lb_.near_band;
+    int near_band = lb_.spec.near_band;
     if constexpr (Models_t::hybrid_on)
         if (near_band < 0)
             near_band = static_cast<int>(solver::HybridModel<opts>::Patch_t::particle_ghost_width);
@@ -93,8 +102,8 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                                        .weigh      = weigh,
                                        .patch_size = patch_size_,
                                        .partition  = partition,
-                                       .spill      = lb_.spill,
-                                       .block      = rebalance_block,
+                                       .spill      = lb_.spec.spill,
+                                       .block      = lb_.block,
                                        .level_size = level_size_,
                                        .near_band  = std::max(near_band, 0)};
     if (smallest_patch_)
@@ -103,10 +112,11 @@ Simulator<opts>::decompose_in_(std::string const& partition)
 }
 
 // level ln from its boxes (that level's cells): planned_[ln] if decomposed with the others
-// (initialization, rebalance: finest / aligned), else damn::amr::decompose_level (lb_.partition,
-// lb_.spill; finest / aligned, a level alone: to the owners of the coarser cells under it),
-// weighed by the particles each patch will hold (MHD levels: cells); refined levels' patches in
-// whole coarse cells, so their tiles are even, starting on even indices (tile_set_mapper.hpp)
+// (initialization, rebalance: finest / aligned), else damn::amr::decompose_level
+// (lb_.spec.partition, lb_.spec.spill; finest / aligned, a level alone: to the owners of the
+// coarser cells under it), weighed by the particles each patch will hold (MHD levels: cells);
+// refined levels' patches in whole coarse cells, so their tiles are even, starting on even indices
+// (tile_set_mapper.hpp)
 template<auto opts>
 damn::amr::Level<Simulator<opts>::dimension>
 Simulator<opts>::level_of_(int const ln, std::vector<Box_t> const& boxes)
@@ -124,7 +134,8 @@ Simulator<opts>::level_of_(int const ln, std::vector<Box_t> const& boxes)
                                      + " planned on other boxes");
         return planned_[l];
     }
-    return damn::amr::decompose_level(hierarchy_.boxes, ln, boxes, decompose_in_(lb_.partition));
+    return damn::amr::decompose_level(hierarchy_.boxes, ln, boxes,
+                                      decompose_in_(lb_.spec.partition));
 }
 
 template<auto opts>
@@ -908,7 +919,7 @@ void Simulator<opts>::initialize_hybrid_()
     // every level known (pretag, tag_boxes) and a partition that needs them all: decomposed
     //  together before any level is made, on the particles they will hold (none exist yet)
     if (pretag_boxes and refinement_boxes_.empty()
-        and (lb_.partition == "finest" or lb_.partition == "aligned"))
+        and (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned"))
     {
         std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
         for (auto const& b : *pretag_boxes)
@@ -917,7 +928,8 @@ void Simulator<opts>::initialize_hybrid_()
                 break;
             boxes.push_back(b);
         }
-        planned_ = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.partition));
+        planned_
+            = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
     }
 
     // level 0 from the functions, every finer level from the one under it

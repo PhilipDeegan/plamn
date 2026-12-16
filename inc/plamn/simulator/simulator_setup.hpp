@@ -10,12 +10,9 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/core/utilities/variants.hpp"
 
-#include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/solver/hybrid/computed.hpp"
-#include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
@@ -28,8 +25,6 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
-#include "damn/comm/def.hpp"
-#include "damn/comm/reduce.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -37,7 +32,7 @@
 #include "damn/mpi/topology.hpp"
 
 #include "dict.hpp"
-#include "mkn/kul/env.hpp"
+#include "plamn/load_balancer/setup.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,11 +40,9 @@
 #include <format>
 #include <initializer_list>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -131,19 +124,7 @@ void Simulator<opts>::setup_()
             throw std::runtime_error("plamn Simulator: regrid_mode normal or high, not " + mode);
         regrid_mode_ = mode == "high" ? RegridMode::high : RegridMode::normal;
     }
-    lb_.partition = cppdict::get_value(dict_, "simulation/AMR/loadbalancing/partition",
-                                       std::string{"levels"});
-    if (auto const* env = std::getenv("PLAMN_PARTITION"); env and *env)
-        lb_.partition = env;
-    if (lb_.partition != "levels" and lb_.partition != "keep" and lb_.partition != "finest"
-        and lb_.partition != "aligned")
-        throw std::runtime_error("plamn Simulator: partition levels, keep, finest or aligned, not "
-                                 + lb_.partition);
-    lb_.spill = cppdict::get_value(dict_, "simulation/AMR/loadbalancing/spill", -1.);
-    if (auto const* env = std::getenv("PLAMN_SPILL"); env and *env)
-        lb_.spill = std::stod(env);
-    lb_.near_band = mkn::kul::env::get_as<int>(
-        "PLAMN_NEAR_BAND", cppdict::get_value(dict_, "simulation/AMR/loadbalancing/near_band", -1));
+    load_balancer::setup_partition(lb_.spec, dict_);
 
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
@@ -270,33 +251,12 @@ void Simulator<opts>::setup_()
         }
     }
 
-    if (tagging_ and amr.contains("loadbalancing"))
-    {
-        auto const& lb = amr["loadbalancing"];
-        auto const get = [&](std::string const& key, auto const fallback) {
-            return lb.contains(key) ? lb[key].template to<std::decay_t<decltype(fallback)>>()
-                                    : fallback;
-        };
-        lb_.active             = get("active", false);
-        lb_.automatic          = get("auto", false);
-        lb_.on_init            = get("on_init", false);
-        lb_.every              = get("every", std::size_t{0});
-        lb_.mode               = get("mode", std::string{"nppc"});
-        lb_.tolerance          = get("tolerance", 0.05);
-        lb_.next_rebalance     = get("next_rebalance", std::size_t{200});
-        lb_.backoff            = get("next_rebalance_backoff_multiplier", std::size_t{2});
-        lb_.max_next_rebalance = get("max_next_rebalance", std::size_t{1000});
-        amr::CoarsestRebalanceCheck check{lb_.next_rebalance, lb_.backoff, lb_.max_next_rebalance,
-                                          lb_.tolerance};
-        check.steps_to_next_check = lb_.on_init ? 0 : check.interval;
-        rebalance_check_.emplace(check);
-    }
+    load_balancer::setup(lb_, dict_, tagging_.has_value(), hierarchy_.rank);
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     setup_restarts_();
-    setup_decomposition_log_();
 }
 
 template<auto opts>
@@ -396,31 +356,6 @@ void Simulator<opts>::register_resources_()
 }
 
 
-template<auto opts>
-std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_t> const& boxes)
-{
-    auto const count
-        = solver::hybrid::initial_particle_counter(models_.hybrid, dict_["simulation"]);
-    std::vector<double> weights(boxes.size(), 0.);
-    for (std::size_t k = static_cast<std::size_t>(hierarchy_.rank); k < boxes.size();
-         k += static_cast<std::size_t>(hierarchy_.n_ranks))
-    {
-        double w = static_cast<double>(boxes[k].size()); // field work, a particle's worth a cell
-        // a refined level's particles are split from the coarser level's: the box (whole coarser
-        //  cells) holds the children of the coarse cells under it, as many leaving a fine cell
-        //  for a neighbour as entering it (exact but at the level's edges): the coarse box's
-        //  particles (populated cells: density above each population's cutoff) times the
-        //  children per particle
-        auto const count_ln = ln > 0 ? ln - 1 : ln;
-        auto const box = ln > 0 ? damn::core::coarsen(boxes[k], hierarchy_.boxes.ratio) : boxes[k];
-        double const per = ln > 0 ? static_cast<double>(opts.nbRefinedPart) : 1.;
-        using Layout_t   = solver::HybridModel<opts>::Patch_t::Layout_t;
-        weights[k]       = w + per * count(layout_of_<Layout_t>(count_ln, box));
-    }
-    if (hierarchy_.n_ranks > 1)
-        damn::comm::all_reduce(std::span{weights}, damn::comm::Op::sum);
-    return weights;
-}
 
 } // namespace plamn
 

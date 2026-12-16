@@ -32,6 +32,7 @@
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
+#include "plamn/load_balancer/rebalance.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -171,7 +172,7 @@ double Simulator<opts>::advance()
         throw std::runtime_error("plamn Simulator: initialize() first");
 
     if constexpr (Models_t::hybrid_on) // load balancing: by the hybrid levels' particles
-        if (should_rebalance_())
+        if (load_balancer::should_rebalance(lb_, hierarchy_, models_, steps_, tagging_.has_value()))
             rebalance_(currentTime_);
 
     dt_ = timestepper_.next([&](auto const& cfl) { return stable_dt_(cfl); });
@@ -199,7 +200,7 @@ double Simulator<opts>::advance()
     ++stepsTaken_;
     if (regrid_mode_ == RegridMode::normal and tagging_ and steps_ % regrid_interval_ == 0)
         regrid_(currentTime_);
-    if (decomposition_.every > 0 and steps_ % decomposition_.every == 0)
+    if (lb_.log.every > 0 and steps_ % lb_.log.every == 0)
         record_decomposition_("sample", currentTime_, /*always=*/true);
     return dt_;
 }
@@ -262,9 +263,9 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
         }
         else
         {
-            decomposition_.timing = !decomposition_.path.empty();
+            lb_.log.timing = !lb_.log.path.empty();
             solver::advance(model, hybrid_level_(ln), t, dt);
-            decomposition_.timing = false;
+            lb_.log.timing = false;
         }
     });
     if (external_field_ and external_field_->depends_on_time())
