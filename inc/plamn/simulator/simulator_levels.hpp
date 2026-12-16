@@ -162,7 +162,7 @@ template<typename Layout_t>
 Layout_t Simulator<opts>::layout_of_(int const ln, Box_t const& box) const
 {
     return Layout_t{box, damn::amr::mesh_size(hierarchy_, ln),
-                    damn::amr::position(hierarchy_, ln, box.lower), ln};
+                    damn::amr::position(hierarchy_, ln, box.lower), ln, &tiling_};
 }
 
 template<auto opts>

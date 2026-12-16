@@ -18,7 +18,7 @@
 //   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4 \
 //     -w mkn.avx
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
-//  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: DAMN_TILING_MAX_TILE_SIZE etc.
+//  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: damn's default tiling
 
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"

@@ -49,6 +49,7 @@
 #include "damn/comm/comm.hpp"
 #include "damn/comm/gather.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
@@ -1154,6 +1155,8 @@ private:
     // normal: plamn's; high: for etc/compare/phare: doc/simulator/simulator.md
     enum class RegridMode : std::uint8_t { normal, high };
     RegridMode regrid_mode_ = RegridMode::normal;
+    // the tile sets' tiling (simulation/tiling), every layout points at it
+    damn::core::TilingSpec tiling_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

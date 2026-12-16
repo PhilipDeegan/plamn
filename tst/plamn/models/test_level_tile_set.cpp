@@ -7,9 +7,9 @@
 #include "plamn/models/level_tile_set.hpp"
 #include "plamn/models/tile_padding.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/math.hpp"
 
 #include "gtest/gtest.h"
@@ -22,9 +22,6 @@ namespace plamn::models
 {
 namespace
 {
-    // the tiles these tests expect (a 64 cell patch more than one), whatever the environment
-    mkn::kul::env::PushEnv const tile_size{"DAMN_TILING_MAX_TILE_SIZE", "10"};
-
     std::uint32_t constexpr gw = 2;
 
     template<std::size_t dim>

@@ -6,6 +6,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/data/tiles/tile_set.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
 #include "damn/core/geometry/box.hpp"
@@ -289,7 +290,7 @@ public:
     template<typename T>
     using vector_t = damn::Vector<T, particle_allocation(alloc_mode)>;
 
-    TileSetVector(box_t const& box, auto const ghost_cells);
+    TileSetVector(box_t const& box, auto const ghost_cells, damn::core::TilingSpec const& tiling);
     TileSetVector(TileSetVector const& that);
     TileSetVector(TileSetVector&& that) noexcept;
     TileSetVector& operator=(TileSetVector const& that);

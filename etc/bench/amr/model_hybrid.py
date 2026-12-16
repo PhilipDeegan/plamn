@@ -133,11 +133,14 @@ CLASSES = ("same process", "same NUMA", "other NUMA", "other node")
 
 def tiles_of(patches, w, tile, damn_tiles=None):
     """each patch's tiles, its cost shared by their cells: (patch index per tile, cost per tile).
-    damn_tiles (plamn_etc.tile_cells_<dim>): damn's TileSet of the patch, no data (max / min tile
-    size from DAMN_TILING_*, as a run); else ceil(n / tile) tiles a side of the same size"""
+    damn_tiles (plamn_etc.tile_cells_<dim>): damn's greedy TileSet of the patch, no data, tiles of
+    at most tile cells a side (ph.tiling(max_tile_size=tile)); else ceil(n / tile) tiles a side of
+    the same size"""
     w = np.asarray(w, dtype=float)
     if damn_tiles is not None:
-        per_patch, cells = damn_tiles([(list(lo), list(up)) for lo, up in patches])
+        per_patch, cells = damn_tiles(
+            [(list(lo), list(up)) for lo, up in patches], max_tile_size=tile
+        )
         per_patch, cells = np.asarray(per_patch), np.asarray(cells, dtype=float)
         of_patch = np.repeat(np.arange(len(patches)), per_patch)
         patch_cells = np.bincount(of_patch, weights=cells, minlength=len(patches))
@@ -380,9 +383,9 @@ def main():
                    "is then cores, processes = cores / threads; the patches partitioned over the "
                    "processes, each process's tiles over its threads")
     p.add_argument("--tiles", choices=["damn", "even"], default="damn",
-                   help="damn: damn's TileSet of each patch (DAMN_TILING_* as a run); even: "
+                   help="damn: damn's greedy TileSet of each patch (tiles of at most --tile); even: "
                    "ceil(n / --tile) equal tiles a side")
-    p.add_argument("--tile", type=int, default=10, help="--tiles even: the largest tile a side")
+    p.add_argument("--tile", type=int, default=10, help="the largest tile a side")
     p.add_argument("--main-busy", type=float, default=0.0,
                    help="the main thread's share taken by MPI (not on tiles)")
     p.add_argument("--thread-eff", type=float, default=1.0,

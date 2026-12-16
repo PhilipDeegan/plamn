@@ -8,6 +8,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/data/tiles/tile_set.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
@@ -288,8 +289,10 @@ void TileSetSpan<Inner_t>::sync(Args&&... args) DAMN_ALL
 
 
 template<typename Inner_t>
-TileSetVector<Inner_t>::TileSetVector(box_t const& box, auto const ghost_cells)
-    : tiles_{box, static_cast<std::size_t>(ghost_cells), static_cast<std::size_t>(ghost_cells)}
+TileSetVector<Inner_t>::TileSetVector(box_t const& box, auto const ghost_cells,
+                                      damn::core::TilingSpec const& tiling)
+    : tiles_{box, static_cast<std::size_t>(ghost_cells), tiling,
+             static_cast<std::size_t>(ghost_cells)}
     , gaps_v_(tiles_.size())
     , gap_spans_(tiles_.size())
     , gap_idx_v_(tiles_.size())

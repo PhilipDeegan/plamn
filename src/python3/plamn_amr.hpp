@@ -142,20 +142,26 @@ void declare_amr(nb::module_& m)
           "none under smallest cells where the box is that wide, as the simulator's)");
 
     m.def(("tile_cells_" + d).c_str(),
-          [](std::vector<PyBox<dim>> const& boxes) {
+          [](std::vector<PyBox<dim>> const& boxes, std::size_t const min_tile_size,
+             std::size_t const max_tile_size) {
+              auto const tiling = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>(
+                  {.min_tile_size               = min_tile_size,
+                   .max_tile_size               = max_tile_size,
+                   .min_patch_size_before_split = 2 * min_tile_size});
               std::vector<std::size_t> tiles_per_box, cells_per_tile;
               tiles_per_box.reserve(boxes.size());
               for (auto const& [lo, up] : boxes)
               {
-                  damn::core::TileSet<damn::core::Box<int, dim>> const tiles{to_box<dim>(lo, up)};
+                  damn::core::TileSet<damn::core::Box<int, dim>> const tiles{to_box<dim>(lo, up),
+                                                                             tiling};
                   tiles_per_box.push_back(tiles.size());
                   for (auto const& tile : tiles())
                       cells_per_tile.push_back(tile.size());
               }
               return std::make_tuple(tiles_per_box, cells_per_tile);
           },
-          nb::arg("boxes"),
-          "damn's tiles of each box, no data (TileSet of boxes, DAMN_TILING_* as a run): "
+          nb::arg("boxes"), nb::arg("min_tile_size") = 4, nb::arg("max_tile_size") = 10,
+          "damn's tiles of each box, no data (TileSet of boxes, greedy: ph.tiling's defaults): "
           "(tiles per box, cells per tile, box after box)");
 
     m.def(("partition_" + d).c_str(),

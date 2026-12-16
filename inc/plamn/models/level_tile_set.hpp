@@ -52,9 +52,11 @@ public:
     static constexpr TilePadding default_padding{damn::aligned_bytes / sizeof(double)};
 
     // the level's local patches' cell boxes, in its order; the fields' ghost width; each tile's
-    //  padding: padding_of(patch, tile) (tile_padding.hpp), may differ per patch or per tile
+    //  padding: padding_of(patch, tile) (tile_padding.hpp), may differ per patch or per tile;
+    //  the tiles damn's (tiling: the layouts' TilingSpec)
     LevelTileSet(std::vector<Box_t> const& patches, std::uint32_t const ghost_width,
-                 auto&& padding_of)
+                 auto&& padding_of,
+                 damn::core::TilingSpec const& tiling = damn::core::default_tiling())
         requires std::is_invocable_r_v<TilePadding, decltype(padding_of), std::size_t, std::size_t>
         : ghost_width_{ghost_width}
     {
@@ -67,7 +69,7 @@ public:
             if constexpr (tiled)
             {
                 BoxTiles tiles{patches[p]};
-                damn::core::tile_set_make_tiles(tiles, damn::core::TilingOptions::from_env());
+                damn::core::tile_set_make_tiles(tiles, tiling);
                 boxes.insert(boxes.end(), tiles.tiles_.begin(), tiles.tiles_.end());
             }
             else
@@ -102,8 +104,10 @@ public:
     }
 
     LevelTileSet(std::vector<Box_t> const& patches, std::uint32_t const ghost_width,
-                 TilePadding const& padding = default_padding)
-        : LevelTileSet{patches, ghost_width, [&](std::size_t, std::size_t) { return padding; }}
+                 TilePadding const& padding           = default_padding,
+                 damn::core::TilingSpec const& tiling = damn::core::default_tiling())
+        : LevelTileSet{patches, ghost_width, [&](std::size_t, std::size_t) { return padding; },
+                       tiling}
     {
     }
 
