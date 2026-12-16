@@ -18,7 +18,6 @@
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 
-
 #include "gtest/gtest.h"
 
 #include <array>

@@ -104,7 +104,7 @@ public:
     }
 
     LevelTileSet(std::vector<Box_t> const& patches, std::uint32_t const ghost_width,
-                 TilePadding const& padding = default_padding,
+                 TilePadding const& padding           = default_padding,
                  damn::core::TilingSpec const& tiling = damn::core::default_tiling())
         : LevelTileSet{patches, ghost_width, [&](std::size_t, std::size_t) { return padding; },
                        tiling}
