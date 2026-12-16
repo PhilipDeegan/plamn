@@ -32,6 +32,9 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/gather.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -39,7 +42,6 @@
 #include "damn/core/logger.hpp"
 #include "damn/mpi/clustering.hpp"
 
-#include "mpi.h"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
@@ -49,6 +51,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -232,11 +235,11 @@ bool Simulator<opts>::finer_still_covers_(
         covered = every_patch_covers(static_cast<int>(fine), tags_(static_cast<int>(fine)),
                                      clustered_[fine], clustering_.nesting_buffer);
 
-    int any_tag = tags.empty() ? 0 : 1, all_covered = covered ? 1 : 0;
+    bool any_tag = !tags.empty(), all_covered = covered;
     if (n_ranks_ > 1)
     {
-        MPI_Allreduce(MPI_IN_PLACE, &any_tag, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-        MPI_Allreduce(MPI_IN_PLACE, &all_covered, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+        any_tag     = damn::comm::any(any_tag);
+        all_covered = damn::comm::all(all_covered);
     }
     return any_tag and all_covered; // no tag anywhere: clustered (empty), the finer levels go
 }
@@ -266,8 +269,7 @@ std::vector<double> Simulator<opts>::particle_weights_(int const ln,
                                   : std::vector<damn::amr::Patch<dimension>>{},
             weights);
     if (n_ranks_ > 1)
-        MPI_Allreduce(MPI_IN_PLACE, weights.data(), static_cast<int>(weights.size()), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
+        damn::comm::all_reduce(std::span{weights}, damn::comm::Op::sum);
     return weights;
 }
 
@@ -289,9 +291,7 @@ bool Simulator<opts>::should_rebalance_()
             return cells;
         }()
                                                       : static_cast<double>(particle_count(0));
-        std::vector<double> all(static_cast<std::size_t>(n_ranks_));
-        MPI_Allgather(&mine, 1, MPI_DOUBLE, all.data(), 1, MPI_DOUBLE, MPI_COMM_WORLD);
-        return all;
+        return damn::comm::all_gather(mine);
     });
 }
 

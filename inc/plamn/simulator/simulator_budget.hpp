@@ -18,6 +18,8 @@
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
@@ -26,7 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <mpi.h>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -56,8 +58,7 @@ std::vector<std::array<double, 5>> Simulator<opts>::composite_totals()
         });
     }
     if (n_ranks_ > 1)
-        MPI_Allreduce(MPI_IN_PLACE, out.data(), static_cast<int>(out.size() * 5), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
+        damn::comm::all_reduce(std::span{out.data()->data(), out.size() * 5}, damn::comm::Op::sum);
     return out;
 }
 

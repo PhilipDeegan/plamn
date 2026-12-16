@@ -14,17 +14,19 @@
 #include "damn/amr/metrics.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
 #include "dict.hpp"
-#include "mpi.h"
 #include "phlop/timing/scope.hpp"
 
 #include <array>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -152,10 +154,8 @@ void Simulator<opts>::record_decomposition_(std::string const& event, double con
         busy_rank[ln][static_cast<std::size_t>(rank_)] = mine;
         if (n_ranks_ > 1)
         {
-            MPI_Allreduce(MPI_IN_PLACE, busy[ln].data(), static_cast<int>(busy[ln].size()),
-                          MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-            MPI_Allreduce(MPI_IN_PLACE, busy_rank[ln].data(), n_ranks_, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+            damn::comm::all_reduce(std::span{busy[ln]}, damn::comm::Op::sum);
+            damn::comm::all_reduce(std::span{busy_rank[ln]}, damn::comm::Op::sum);
         }
     }
     auto const busy_steps = steps_ - d.steps_then;

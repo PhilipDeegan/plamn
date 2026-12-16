@@ -24,6 +24,9 @@
 
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -32,7 +35,6 @@
 
 #include "dict.hpp"
 #include "mkn/kul/env.hpp"
-#include "mpi.h"
 
 #include <algorithm>
 #include <array>
@@ -40,6 +42,7 @@
 #include <format>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -57,18 +60,15 @@ void Simulator<opts>::setup_()
     auto const& sim = dict_["simulation"];
 
     // the ranks, if MPI is running (plamn starts it with pyphare's startMPI)
-    int mpi_on = 0, mpi_done = 0;
-    MPI_Initialized(&mpi_on);
-    MPI_Finalized(&mpi_done);
-    if (mpi_on and !mpi_done)
+    bool const mpi_on = damn::comm::initialized() and !damn::comm::finalized();
+    if (mpi_on)
     {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank_);
-        MPI_Comm_size(MPI_COMM_WORLD, &n_ranks_);
+        rank_    = damn::comm::rank();
+        n_ranks_ = damn::comm::size();
     }
     topology_ = n_ranks_ > 1 ? damn::mpi::topology() : damn::amr::single_node();
 
-    if (mpi_on and !mpi_done and damn::mpi::env_flag("PHARE_SCOPE_TIMING")
-        and !damn::mpi::scope_timing_active())
+    if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
@@ -412,8 +412,7 @@ std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_
         weights[k]          = w + per * count(layout_of_<Layout_t>(count_ln, box));
     }
     if (n_ranks_ > 1)
-        MPI_Allreduce(MPI_IN_PLACE, weights.data(), static_cast<int>(weights.size()), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
+        damn::comm::all_reduce(std::span{weights}, damn::comm::Op::sum);
     return weights;
 }
 

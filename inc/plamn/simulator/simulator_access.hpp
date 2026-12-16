@@ -17,6 +17,10 @@
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/gather.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -35,12 +39,14 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <iterator>
 #include <numeric>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -150,18 +156,15 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
             });
     });
 
-    auto const gather = [&]<typename T>(std::vector<T> const& v, MPI_Datatype const type) {
-        int const n = static_cast<int>(v.size());
-        std::vector<int> counts(n_ranks_), displs(n_ranks_);
-        MPI_Allgather(&n, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-        std::partial_sum(counts.begin(), counts.end() - 1, displs.begin() + 1);
-        std::vector<T> all(static_cast<std::size_t>(displs.back() + counts.back()));
-        MPI_Allgatherv(v.data(), n, type, all.data(), counts.data(), displs.data(), type,
-                       MPI_COMM_WORLD);
-        return std::make_pair(all, displs);
+    // every rank's values, and where each rank's start
+    auto const gather = [&]<typename T>(std::vector<T> const& v) {
+        auto const counts = damn::comm::all_gather(static_cast<int>(v.size()));
+        std::vector<int> displs(counts.size());
+        std::exclusive_scan(counts.begin(), counts.end(), displs.begin(), 0);
+        return std::make_pair(damn::comm::all_gather_flat(std::span<T const>{v}), displs);
     };
-    auto const [values, value_at]   = gather(mine, MPI_DOUBLE);
-    auto const [all_sizes, size_at] = gather(sizes, MPI_INT);
+    auto const [values, value_at]   = gather(mine);
+    auto const [all_sizes, size_at] = gather(sizes);
 
     // a rank's patches come in level order: walk the level, taking each patch's values from its
     //  rank's next ones
@@ -235,10 +238,7 @@ Simulator<opts>::~Simulator()
 {
     if (!timing_)
         return;
-    int mpi_on = 0, mpi_done = 0;
-    MPI_Initialized(&mpi_on);
-    MPI_Finalized(&mpi_done);
-    if (!mpi_on or mpi_done)
+    if (!damn::comm::initialized() or damn::comm::finalized())
         return;         // too late to write
     std::error_code ec; // pyphare makes it on rank 0, maybe not yet
     std::filesystem::create_directories(std::filesystem::path{timings_prefix}.parent_path(), ec);
@@ -252,19 +252,19 @@ std::string Simulator<opts>::summary()
     auto constexpr gw = Patch_t::field_ghost_width;
 
     std::stringstream ss;
-    unsigned long long total = 0;
+    std::uint64_t total = 0;
     for (std::size_t ln = 0; ln < levels_.size(); ++ln)
     {
         auto& l  = levels_[ln];
         auto& ld = data_(ln);
         // patches, cells, patch ghost cells, level ghost cells, particles
-        std::array<unsigned long long, 5> mine{}, all{};
+        std::array<std::uint64_t, 5> mine{}, all{};
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& box   = ld.patches[i].box;
             auto const& links = l.neighbours.of[i];
             ++mine[0];
-            mine[1] += static_cast<unsigned long long>(box.size());
+            mine[1] += static_cast<std::uint64_t>(box.size());
             damn::core::for_each_point(damn::core::grow(box, gw), [&](auto const& p) {
                 if (damn::core::isIn(p, box))
                     return;
@@ -277,9 +277,12 @@ std::string Simulator<opts>::summary()
         mine[4] = particle_count(ln);
 
         all = mine;
-        if (n_ranks_ > 1)
-            MPI_Reduce(mine.data(), all.data(), static_cast<int>(mine.size()),
-                       MPI_UNSIGNED_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+        if (n_ranks_ > 1) // the sum on rank 0, none elsewhere
+        {
+            auto const sum = damn::comm::reduce_to(0, std::span<std::uint64_t const>{mine},
+                                                   damn::comm::Op::sum);
+            std::copy(sum.begin(), sum.end(), all.begin());
+        }
         ss << "lvl:" << ln << " (" << all[0] << "," << all[1] << "," << all[2] << "," << all[3]
            << ") parts(" << all[4] << "), \n";
         total += all[4];

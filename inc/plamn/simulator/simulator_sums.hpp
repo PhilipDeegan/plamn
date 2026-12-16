@@ -13,10 +13,11 @@
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "mkn/kul/range.hpp"
-#include "mpi.h"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +28,7 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -221,8 +223,7 @@ typename Simulator<opts>::RebalanceState Simulator<opts>::rebalance_state_()
                 }
             });
             if (n_ranks_ > 1)
-                MPI_Allreduce(MPI_IN_PLACE, sums.data(), static_cast<int>(sums.size()), MPI_DOUBLE,
-                              MPI_SUM, MPI_COMM_WORLD);
+                damn::comm::all_reduce(std::span{sums}, damn::comm::Op::sum);
             out.particles.insert(out.particles.end(), sums.begin(), sums.end());
         }
     }
