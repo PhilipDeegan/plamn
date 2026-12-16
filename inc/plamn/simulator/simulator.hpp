@@ -6,6 +6,7 @@
 
 // a high level header: the types it names by their headers, not iwyu's forward declarations
 // IWYU pragma: no_forward_declare damn::amr::Decompose
+// IWYU pragma: no_forward_declare damn::amr::Level
 // IWYU pragma: no_forward_declare damn::core::Point
 // IWYU pragma: no_forward_declare plamn::core::ExternalField
 // IWYU pragma: no_forward_declare damn::amr::LevelPair
@@ -21,12 +22,12 @@
 #include "plamn/core/models/external_field.hpp"
 
 #include "plamn/amr/load_balancing.hpp"
-#include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
+#include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
 
@@ -38,23 +39,18 @@
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
-#include "damn/amr/level_map.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/gather.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
-#include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/mpi/scope_timing.hpp"
 
-#include "mkn/kul/env.hpp"
-#include "mkn/kul/range.hpp"
-#include "plamn/hierarchy/ghosts.hpp"
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
+#include "plamn/load_balancer/decomposition_log.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,17 +60,16 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <variant>
 #include <vector>
+
 
 
 namespace plamn
@@ -198,7 +193,7 @@ public:
     MKN_KUL_FN_SIG_RET std::size_t particle_count(std::size_t const ln = 0)
     {
         std::size_t n = 0;
-        per_patch_(ln, [&](auto& patch) {
+        hybrid_level_(ln).per_patch([&](auto& patch) {
             for (auto& pop : patch.ions)
                 n += real_particles_(pop.domainParticles());
         });
@@ -263,11 +258,7 @@ public:
 
     // whistler waves need dt ~ dx^2; PLAMN_TIME_RATIO overrides it
     //  for experiments on the fine levels' ghosts' time interpolation
-    MKN_KUL_FN_SIG_RET int time_ratio() const
-    {
-        static int const forced = mkn::kul::env::get_as("PLAMN_TIME_RATIO", 0);
-        return forced > 0 ? forced : hierarchy_.boxes.ratio * hierarchy_.boxes.ratio;
-    }
+    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy_); }
 
 private:
     // damn::amr::advance's hooks
@@ -337,9 +328,6 @@ private:
     // MHD state s's level ghosts from the coarser level at t: rho, rhoV, Etot, B refined from the
     //  coarser level's old and advanced states, linear in time, B made
     //  divergence free
-    void refine_mhd_level_ghosts_(std::size_t ln, std::size_t s, double t);
-    MKN_KUL_FN_SIG_RET static std::vector<damn::amr::LevelPair> const&
-    mhd_state_pairs_(std::size_t s);
 
 
 
@@ -392,69 +380,6 @@ private:
                            std::array<double, 5>& totals)
         requires(requires { ld.data[0]->ions; });
 
-    // one patch's work, for every local patch of level ln
-    void per_patch_(std::size_t const ln, auto&& fn)
-    {
-        auto& ld = data_(ln);
-        if (!decomposition_.timing) // the decomposition log's busy time: a hybrid advance only
-        {
-            for (auto& patch : ld.data)
-                fn(*patch);
-            return;
-        }
-        for (std::size_t i = 0; i < ld.data.size(); ++i)
-        {
-            auto const t0 = std::chrono::steady_clock::now();
-            fn(*ld.data[i]);
-            decomposition_.busy_of(ln, ld.patches[i].box)
-                += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        }
-    }
-
-    // seconds[i]: level ln's patch i's work, into the decomposition log's busy time (if timed)
-    void busy_(std::size_t const ln, std::span<double const> const seconds)
-    {
-        if (!decomposition_.timing)
-            return;
-        auto& ld = data_(ln);
-        for (std::size_t i = 0; i < seconds.size(); ++i)
-            decomposition_.busy_of(ln, ld.patches[i].box) += seconds[i];
-    }
-
-    // fn touches only its patch and never python; serial while scope timing (phlop's timer
-    //  wants one thread a rank): doc/simulator/simulator.md
-    void per_patch_threaded_(std::size_t const ln, auto&& fn)
-    {
-        using Pool    = damn::core::ThreadPool;
-        auto& ld      = data_(ln);
-        using Patch_t = solver::HybridModel<opts>::Patch_t;
-        auto const n  = ld.data.size();
-        if constexpr (!Patch_t::per_patch_mover)
-            return per_patch_(ln, fn);
-        if (Pool::n_pools < 2 or n < 2 or damn::mpi::scope_timing_active())
-            return per_patch_(ln, fn);
-
-        // the calling thread's, a cache line per patch: pool threads write their patches' own
-        struct alignas(64) Busy
-        {
-            double seconds;
-        };
-        static thread_local std::vector<Busy> busy;
-        busy.assign(decomposition_.timing ? n : 0, Busy{0.});
-        Pool::INSTANCE().patch_exec(
-            n, [](std::size_t const i) { return i; },
-            [&](std::size_t const i) {
-                auto const t0 = std::chrono::steady_clock::now();
-                fn(*ld.data[i]);
-                if (!busy.empty())
-                    busy[i].seconds
-                        = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-                              .count();
-            });
-        for (auto const i : mkn::kul::range(busy.size()))
-            decomposition_.busy_of(ln, ld.patches[i].box) += busy[i].seconds;
-    }
-
     // a box's load balancing weight: the particles it will hold, plus its cells for the field
     // work. Each rank evaluates its share of the boxes, then they are summed over ranks
     std::vector<double> box_weights_(int ln, std::vector<Box_t> const& boxes);
@@ -467,37 +392,15 @@ private:
     MKN_KUL_FN_SIG_RET bool should_rebalance_();
     void rebalance_(double t); // level 0 onto new owners, then each finer level
 
-    // doc/simulator/simulator_decomposition.md
-    struct DecompositionLog
-    {
-        std::string path{}; // empty: off
-        int every = 0;
-        std::optional<damn::amr::Hierarchy<dimension>> last{}; // the last line's
-        // busy time: seconds of each patch's work in a hybrid level's advance (per_patch_,
-        //  outside the exchanges), by level and patch box, since the last line
-        bool timing    = false;
-        int steps_then = 0; // steps_ at the last line
-        std::vector<std::map<std::array<int, 2 * dimension>, double>> busy{};
-        double& busy_of(std::size_t const ln, Box_t const& box)
-        {
-            if (busy.size() <= ln)
-                busy.resize(ln + 1);
-            return busy[ln][Simulator::d_key_(box)];
-        }
-    } decomposition_;
+    load_balancer::DecompositionLog<dimension> decomposition_;
     void setup_decomposition_log_();
     MKN_KUL_FN_SIG_RET static int decomposition_reach_();
     MKN_KUL_FN_SIG_RET static bool busy_push_();
-    MKN_KUL_FN_SIG_RET static std::array<int, 2 * dimension> d_key_(Box_t const& box);
     void record_decomposition_(std::string const& event, double t, bool always = false);
 
     void register_resources_();
     // the MHD states' (conservative) and E's resources: MHDState_<s>, MHD_E, MHD_B (state 0's B)
     void register_mhd_resources_();
-    MKN_KUL_FN_SIG_RET static std::string mhd_state_key(std::size_t const s)
-    {
-        return "MHDState_" + std::to_string(s);
-    }
     // level ln's patches from its boxes (that level's cells): chopped into the largest patch
     //  size, partitioned along the Hilbert curve by the particles they will hold
     MKN_KUL_FN_SIG_RET damn::amr::Level<dimension> level_of_(int ln,
@@ -553,7 +456,6 @@ private:
     void regrid_level_(int ln, std::vector<Box_t> const& boxes, double t, bool keep_finer = false,
                        bool moved = false);
     // -DDAMN_SUPER_DEBUG only: doc/simulator/simulator_sums.md
-    void sums_(std::size_t ln, char const* stage, double t);
     void debug_regrid_(int ln, double t);
     // a rebalance moves data: what must survive it (rebalance_state_), checked after it
     struct RebalanceState
@@ -563,8 +465,8 @@ private:
     };
     MKN_KUL_FN_SIG_RET RebalanceState rebalance_state_();
     void check_rebalance_(RebalanceState const& before, double t);
-    // regrid_level_'s data, the level's model's: where the old level was, moved; the new cells
-    //  (outside old_cells) refined from the coarser level, then the ghosts
+    // regrid_level_'s data: moved to the level's new boxes, the level relinked, then its model's
+    //  (solver::hybrid::regridded, solver::mhd::regridded)
     void regrid_hybrid_data_(int ln, auto const& map, std::vector<Box_t> const& old_cells, double t,
                              bool moved);
     // a hybrid level's resources whose ghosts a rebalance moves (every field grid, the old level
@@ -574,124 +476,18 @@ private:
     // a new level ln's data, from the coarser level (regrid_, initialization)
     void initialize_refined_level_(int ln, double t);
 
-    // level ghost fills (patch ghosts, then level ghosts from the coarser level at time t)
-    void fill_magnetic_ghosts_(std::size_t ln, std::string const& key, double t);
-    void fill_electric_ghosts_(std::size_t ln, std::string const& key, double t);
-
     // a level ghost particle lives in one patch, its cell's owner (Surroundings): the others'
     //  copies of a split dropped, old (initialization, regrid, restart) or new (coarse step)
 
-    // what the models' solvers use of a level
-    struct LevelServices
+    // what each model's solvers use of a level
+    MKN_KUL_FN_SIG_RET solver::hybrid::HybridLevel<opts> hybrid_level_(std::size_t const ln)
     {
-        Simulator& self;
-        std::size_t ln;
-
-        void sums(char const* stage, double const t) { self.sums_(ln, stage, t); } // SUPER_DEBUG
-
-        MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
-        MKN_KUL_FN_SIG_RET std::uint64_t generation() const
-        {
-            return self.hierarchy_.levels[ln].generation;
-        }
-        MKN_KUL_FN_SIG_RET auto& data() { return self.data_(ln); }
-        void per_patch(auto&& fn) { self.per_patch_(ln, fn); }
-        // fn touching only its patch, never python: on damn's pools (per_patch_threaded_)
-        void per_patch_threaded(auto&& fn) { self.per_patch_threaded_(ln, fn); }
-        // work done over the level at once: seconds[i] patch i's (the decomposition log's), if
-        //  timing
-        void busy(std::span<double const> const seconds) { self.busy_(ln, seconds); }
-        MKN_KUL_FN_SIG_RET bool timing() const { return self.decomposition_.timing; }
-        void copy(auto const how, std::string const& key)
-        {
-            hierarchy::copy(self.hierarchy_, self.models_, ln, how, key);
-        }
-        void copy(auto const how, amr::ParticleRoute auto const& copies)
-        {
-            hierarchy::copy(self.hierarchy_, self.models_, ln, how, copies);
-        }
-        void fill_magnetic_ghosts(std::string const& key, double const t)
-        {
-            self.fill_magnetic_ghosts_(ln, key, t);
-        }
-        void fill_electric_ghosts(std::string const& key, double const t)
-        {
-            self.fill_electric_ghosts_(ln, key, t);
-        }
-        MKN_KUL_FN_SIG_RET double alpha(double const t) const
-        {
-            return hierarchy::alpha(self.hierarchy_, ln, t);
-        }
-        void check_set(std::string const& key, std::string const& where)
-        {
-            hierarchy::check_set(self.hierarchy_, self.data_(ln), ln, key, where);
-        }
-        MKN_KUL_FN_SIG_RET auto mesh_size() const
-        {
-            return damn::amr::mesh_size(self.hierarchy_.boxes, static_cast<int>(ln));
-        }
-
-        // with the coarser level (ln > 0)
-        MKN_KUL_FN_SIG_RET LevelServices coarser() const { return {self, ln - 1}; }
-        MKN_KUL_FN_SIG_RET double coarse_dt() const { return self.hierarchy_.levels[ln].coarse_dt; }
-        MKN_KUL_FN_SIG_RET int time_ratio() const { return self.time_ratio(); }
-        // its last step's share of its coarser level's step (flux sums' weight)
-        MKN_KUL_FN_SIG_RET double substep_weight() const { return self.substep_weight_(ln); }
-        void refine(auto const& op, damn::amr::LevelRegion const region,
-                    std::vector<damn::amr::LevelPair> const& pairs, double const alpha = 0)
-        {
-            hierarchy::refine(self.hierarchy_, self.models_, ln, op, region, pairs, alpha);
-        }
-        void refine(auto const& op, damn::amr::LevelRegion const region,
-                    amr::ParticleRoute auto const& refines)
-        {
-            hierarchy::refine(self.hierarchy_, self.models_, ln, op, region, refines);
-        }
-        void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
-        {
-            hierarchy::coarsen(self.hierarchy_, self.models_, ln, op, pairs);
-        }
-    };
-    MKN_KUL_FN_SIG_RET LevelServices level_services_(std::size_t const ln) { return {*this, ln}; }
-
-    // what the MHD model's advance uses of a level
-    struct MHDLevel
+        return {hierarchy_, models_, decomposition_, ln};
+    }
+    MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
-        Simulator& self;
-        std::size_t ln;
-
-        void sums(char const* stage, double const t) { self.sums_(ln, stage, t); } // SUPER_DEBUG
-
-        void per_patch(auto&& fn)
-        {
-            for (auto& patch : self.models_.mhd.levels[static_cast<int>(ln)].data)
-                fn(*patch);
-        }
-        void fill_state_ghosts(std::size_t const s, double const t)
-        {
-            self.fill_mhd_state_ghosts_(ln, s, t);
-        }
-        void fill_electric_ghosts(double const t) { self.fill_mhd_electric_ghosts_(ln, t); }
-
-        // with the coarser level
-        MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
-        MKN_KUL_FN_SIG_RET MHDLevel coarser() const { return {self, ln - 1}; }
-        void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
-        {
-            hierarchy::coarsen(self.hierarchy_, self.models_, ln, op, pairs);
-        }
-        void copy(auto const how, std::string const& key)
-        {
-            hierarchy::copy(self.hierarchy_, self.models_, ln, how, key);
-        }
-        MKN_KUL_FN_SIG_RET double old_time() const { return self.hierarchy_.levels[ln].old_t; }
-        MKN_KUL_FN_SIG_RET int time_ratio() const { return self.time_ratio(); }
-        // its last step's share of its coarser level's step (flux sums' weight)
-        MKN_KUL_FN_SIG_RET double substep_weight() const { return self.substep_weight_(ln); }
-    };
-    // patch ghosts, then the physical boundaries'
-    void fill_mhd_state_ghosts_(std::size_t ln, std::size_t s, double t);
-    void fill_mhd_electric_ghosts_(std::size_t ln, double t);
+        return {hierarchy_, models_, ln};
+    }
 
     // damn::amr::advance's hooks
     void advance_level_(int ln, damn::amr::Step const& step);
@@ -782,9 +578,7 @@ private:
     //  time_ratio^ln); adaptive, level 0 its step's, a finer level min(its coarser step, stable)
     double next_dt_(int ln, damn::amr::Step const& step);
     // level ln's last step's share of its coarser level's step
-    MKN_KUL_FN_SIG_RET double substep_weight_(std::size_t ln) const;
     // per level: its last step (damn's), its dt (constant: the table; adaptive: its last stable)
-    std::vector<damn::amr::Step> level_step_;
     std::vector<std::vector<double>> substep_dts_; // per level, in the last advance
     std::vector<double> level_dts_;
     double first_level0_dt_ = -1; // adaptive: the run's first level 0 dt (shrink limit)
@@ -805,7 +599,8 @@ private:
     // a start or a restart (its dt or mode may differ): the levels' dts and the split afresh
     void restart_stepping_()
     {
-        level_step_.clear();
+        for (auto& level : hierarchy_.levels)
+            level.substep_weight = 0;
         level_dts_.clear();
         first_level0_dt_ = -1;
         stepping_.reset();
@@ -827,7 +622,6 @@ private:
 #include "plamn/simulator/simulator_budget.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_computed.hpp"      // IWYU pragma: export
 #include "plamn/simulator/simulator_decomposition.hpp" // IWYU pragma: export
-#include "plamn/simulator/simulator_ghosts.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_levels.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_regrid.hpp"        // IWYU pragma: export
 #include "plamn/simulator/simulator_restarts.hpp"      // IWYU pragma: export

@@ -5,9 +5,7 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/amr/leases.hpp"
-#include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/load_balancing.hpp"
-#include "plamn/amr/masked.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
@@ -21,7 +19,8 @@
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
-#include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/hybrid/regrid.hpp"
+#include "plamn/solver/mhd/regrid.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
@@ -31,7 +30,6 @@
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
-#include "damn/amr/level_map.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
@@ -265,11 +263,11 @@ std::vector<double> Simulator<opts>::particle_weights_(int const ln,
     auto const fine = static_cast<std::size_t>(ln);
     // the level's own particles, where it is
     if (fine < hierarchy_.levels.size())
-        solver::hybrid::add_particles(models_.hybrid, level_services_(fine), boxes, weights);
+        solver::hybrid::add_particles(models_.hybrid, hybrid_level_(fine), boxes, weights);
     // where it is not (yet): the coarser level's particles, split
     if (ln > 0)
         solver::hybrid::add_split_particles(
-            models_.hybrid, level_services_(fine - 1), boxes, hierarchy_.boxes.ratio,
+            models_.hybrid, hybrid_level_(fine - 1), boxes, hierarchy_.boxes.ratio,
             fine < hierarchy_.levels.size() ? hierarchy_.boxes.levels[ln].patches
                                             : std::vector<damn::amr::Patch<dimension>>{},
             weights);
@@ -315,10 +313,10 @@ void Simulator<opts>::rebuild_moments_(int const lowest)
             auto const l = static_cast<std::size_t>(ln);
             if (models_.is_mhd(l))
                 continue;
-            solver::hybrid::compute_moments<opts>(level_services_(l));
+            solver::hybrid::compute_moments<opts>(hybrid_level_(l));
             if (l + 1 < hierarchy_.levels.size() and !models_.is_mhd(l + 1))
             { // with the closure's part (polytropic: Pe), as a synchronization
-                auto finer = level_services_(l + 1);
+                auto finer = hybrid_level_(l + 1);
                 solver::hybrid::coarsen_moments(finer);
                 solver::hybrid::synchronize_level(models_.hybrid, finer);
             }
@@ -386,11 +384,11 @@ void Simulator<opts>::rebalance_(double const t)
         }
         link_level_(0);
         set_external_field_(0, t);
-        fill_magnetic_ghosts_(0, "EM_B", t);
-        fill_electric_ghosts_(0, "EM_E", t);
+        hybrid_level_(0).fill_magnetic_ghosts("EM_B", t);
+        hybrid_level_(0).fill_electric_ghosts("EM_E", t);
         // the moments deposited again from the moved particles, the totals under level 1
         //  coarsened again after the finer levels (rebuild_moments_)
-        solver::hybrid::refined_moments(models_.hybrid, level_services_(0));
+        solver::hybrid::refined_moments(models_.hybrid, hybrid_level_(0));
         hierarchy::copy(hierarchy_, models_, 0, damn::amr::fill_ghosts, "IonPopMoments");
         prepare_step_(0, t);
     }
@@ -531,134 +529,32 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
                                           std::vector<Box_t> const& old_cells, double const t,
                                           bool const moved)
 {
-    using Patch_t    = solver::HybridModel<opts>::Patch_t;
-    using Splitter_t = solver::HybridModel<opts>::Splitter_t;
-    using damn::amr::LevelRegion;
-    auto const fine   = static_cast<std::size_t>(ln);
-    auto constexpr gw = Patch_t::field_ghost_width;
-    auto const make   = regrid_make_(models_.hybrid, ln, map);
-    auto& l           = hierarchy_.levels[fine];
-    auto& ld          = data_(fine);
-    ld                = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    auto const fine = static_cast<std::size_t>(ln);
+    auto const make = regrid_make_(models_.hybrid, ln, map);
+    auto& ld        = data_(fine);
+    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         ld.data[i]->rebox(
             solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, ln, ld.patches[i].box));
     link_level_(ln);
-    l.coarse_t  = t;
-    l.coarse_dt = 0; // the coarser level's data at t
-
-    if (moved) // a rebalance: no new cells, every field, ghosts included, and the old level
-    {          //  ghosts moved; the copies of a level ghost the owner's alone, the moments again
-        per_patch_(fine, [](auto& patch) {
-            for (auto& pop : patch.ions)
-            {
-                pop.patchGhostParticles().clear();
-                pop.levelGhostParticlesNew().clear();
-            }
-        });
-        solver::hybrid::own_level_ghosts(level_services_(fine), /*new_ghosts=*/false);
-        per_patch_(fine, [](auto& patch) {
-            for (auto& pop : patch.ions)
-                pop.levelGhostParticles() = pop.levelGhostParticlesOld();
-        });
-        solver::hybrid::sort_refined_particles(models_.hybrid, level_services_(fine));
-        solver::hybrid::refined_moments(models_.hybrid, level_services_(fine));
-        hierarchy::copy(hierarchy_, models_, ln, damn::amr::fill_ghosts, "IonPopMoments");
-        prepare_step_(ln, t);
-        return;
-    }
-
-    // the new cells from the coarser level: B divergence free, E, the domain particles split
-    using MaskedField = amr::Masked<amr::FieldRefiner, dimension>;
-    MaskedField const masked_field{{}, &old_cells};
-    hierarchy::refine(hierarchy_, models_, fine, masked_field, LevelRegion::Interior,
-                      amr::vector_pairs("EM_B", "EM_B"));
-    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-    {
-        auto& patch      = *ld.data[i];
-        auto const cells = ld.patches[i].box;
-        amr::with_untiled_resources<gw>(patch.emB, [&](auto const& B) { // tiled: untiled copies
-            for (auto const& region :
-                 masked_field.uncovered(cells, [](auto const& b) { return b; }))
-                amr::divergence_free_touch_up(B, cells, region,
-                                              damn::amr::mesh_size(hierarchy_.boxes, ln));
-        });
-    }
-    hierarchy::refine(hierarchy_, models_, fine, masked_field, LevelRegion::Interior,
-                      amr::vector_pairs("EM_E", "EM_E"));
-    per_patch_(fine, [](auto& patch) {
-        for (auto& pop : patch.ions)
-        {
-            pop.patchGhostParticles().clear();
-            pop.levelGhostParticles().clear();
-            pop.levelGhostParticlesOld().clear();
-            pop.levelGhostParticlesNew().clear();
-        }
-    });
-    using MaskedSplit  = amr::Masked<amr::ParticleSplitter<Splitter_t>, dimension>;
-    auto const& routes = *models_.hybrid.particle_routes;
-    hierarchy::refine(hierarchy_, models_, fine, MaskedSplit{{}, &old_cells}, LevelRegion::Interior,
-                      routes.interior_splits);
-
-    // ghosts: patch ghosts from the new neighbours, level ghosts from the coarser level now
-    fill_magnetic_ghosts_(fine, "EM_B", t);
-    fill_electric_ghosts_(fine, "EM_E", t);
-    hierarchy::refine(hierarchy_, models_, fine, amr::ParticleSplitter<Splitter_t>{},
-                      LevelRegion::LevelGhosts, routes.old_ghost_splits);
-    solver::hybrid::own_level_ghosts(level_services_(fine), /*new_ghosts=*/false);
-    per_patch_(fine, [](auto& patch) {
-        for (auto& pop : patch.ions)
-            pop.levelGhostParticles() = pop.levelGhostParticlesOld();
-    });
-    solver::hybrid::sort_refined_particles(models_.hybrid, level_services_(fine));
-
-    // the moments deposited again from the particles moved and split (domain and old level
-    //  ghosts: the last deposit of a step's end), the totals under a finer level coarsened again
-    //  once the hierarchy is regridded (rebuild_moments_)
-    solver::hybrid::refined_moments(models_.hybrid, level_services_(fine));
-    hierarchy::copy(hierarchy_, models_, ln, damn::amr::fill_ghosts, "IonPopMoments");
-    // the closure's state: its own where the old level was, the coarser level's on the new cells
-    auto level = level_services_(fine);
-    solver::hybrid::refine_state_level(models_.hybrid, level, masked_field, t);
+    hierarchy_.levels[fine].coarse_t  = t;
+    hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t
+    solver::hybrid::regridded(models_.hybrid, hybrid_level_(fine), old_cells, t, moved);
     prepare_step_(ln, t);
 }
 
-// the advanced state moved where the old level
-//  was, refined from the coarser level elsewhere (B divergence free there), then its ghosts
 template<auto opts>
 void Simulator<opts>::regrid_mhd_data_(int const ln, auto const& map,
                                        std::vector<Box_t> const& old_cells, double const t)
 {
-    using damn::amr::LevelRegion;
-    using Patch_t     = solver::MHDModel<opts>::Patch_t;
-    auto constexpr gw = Patch_t::field_ghost_width;
-    auto const fine   = static_cast<std::size_t>(ln);
-    auto const make   = regrid_make_(models_.mhd, ln, map);
-    auto& ld          = models_.mhd.levels[ln];
-    ld                = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    auto const fine = static_cast<std::size_t>(ln);
+    auto const make = regrid_make_(models_.mhd, ln, map);
+    auto& ld        = models_.mhd.levels[ln];
+    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
     link_level_(ln);
-    auto& l     = hierarchy_.levels[fine];
-    l.coarse_t  = t;
-    l.coarse_dt = 0; // the coarser level's data at t
-
-    using MaskedField = amr::Masked<amr::FieldRefiner, dimension>;
-    MaskedField const masked{{}, &old_cells};
-    std::vector<damn::amr::LevelPair> pairs{{"rho", "rho", ""}, {"Etot", "Etot", ""}};
-    for (auto const& p : amr::vector_pairs("rhoV", "rhoV"))
-        pairs.push_back(p);
-    hierarchy::refine(hierarchy_, models_, fine, masked, LevelRegion::Interior, pairs);
-    hierarchy::refine(hierarchy_, models_, fine, masked, LevelRegion::Interior,
-                      amr::vector_pairs("B", "B"));
-    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-    {
-        auto const cells = ld.patches[i].box;
-        amr::with_untiled_resources<gw>(ld.data[i]->states[0].B.grids, [&](auto const& B) {
-            for (auto const& region : masked.uncovered(cells, [](auto const& b) { return b; }))
-                amr::divergence_free_touch_up(B, cells, region,
-                                              damn::amr::mesh_size(hierarchy_.boxes, ln));
-        });
-    }
-    MHDLevel{*this, fine}.fill_state_ghosts(0, t);
+    hierarchy_.levels[fine].coarse_t  = t;
+    hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t
+    solver::mhd::regridded(mhd_level_(fine), old_cells, t);
     prepare_step_(ln, t);
 }
 
@@ -674,7 +570,7 @@ void Simulator<opts>::initialize_refined_level_(int const ln, double const t)
     }
     else if constexpr (Models_t::hybrid_on)
     {
-        auto level = level_services_(fine);
+        auto level = hybrid_level_(fine);
         solver::hybrid::initialize_refined(models_.hybrid, level, t);
         // made by a regrid: the closure's state from the coarser level now
         solver::hybrid::refine_state_level(models_.hybrid, level, amr::FieldRefiner{}, t);

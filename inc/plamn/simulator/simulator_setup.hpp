@@ -16,6 +16,7 @@
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
 #include "plamn/simulator/clusters.hpp"
@@ -321,7 +322,7 @@ void Simulator<opts>::register_mhd_resources_()
         for (auto const* v : {"rhoV", "B"})
             for (auto const* c : {"_x", "_y", "_z"})
                 names.push_back(Patch_t::state_name(v, s) + c);
-        models_.mhd.resources[mhd_state_key(s)] = damn::amr::same_names(names);
+        models_.mhd.resources[solver::mhd::state_key(s)] = damn::amr::same_names(names);
     }
     models_.mhd.resources["MHD_E"] = damn::amr::same_names({"E_x", "E_y", "E_z"});
     models_.mhd.resources["MHD_B"] = damn::amr::same_names(

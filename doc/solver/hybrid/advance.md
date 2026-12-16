@@ -47,7 +47,10 @@ longer pushes.
 
 ## Level services
 
-`level` is the simulator's services for one level (`Simulator::LevelServices`):
+`level` is a hybrid level (`solver::hybrid::HybridLevel`, `solver/hybrid/level.hpp`: the
+hierarchy, the models, the decomposition log, the level number). After a regrid moved its data,
+`solver::hybrid::regridded` (`solver/hybrid/regrid.hpp`) refines its new cells, its ghosts, its
+moments and closure state again.
 
 | Call | What |
 |---|---|

@@ -28,7 +28,7 @@ auto Simulator<opts>::computed(auto& patch, std::string const& key)
 template<auto opts>
 void Simulator<opts>::compute(std::size_t const ln, std::string const& key)
 {
-    solver::hybrid::compute(models_.hybrid, level_services_(ln), key);
+    solver::hybrid::compute(models_.hybrid, hybrid_level_(ln), key);
 }
 
 } // namespace plamn

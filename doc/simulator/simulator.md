@@ -110,7 +110,7 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 
 ## Threading over patches
 
-`per_patch_threaded_` hands patches to damn's thread pools:
+`HybridLevel::per_patch_threaded` hands patches to damn's thread pools:
 
 - untiled layouts: a patch to the next idle pool, round robin; a pool works one patch at a time;
 - tiled layouts: the threads work over tiles inside the kernels.

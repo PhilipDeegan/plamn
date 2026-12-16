@@ -3,7 +3,7 @@
 `inc/plamn/simulator/simulator_sums.hpp` is heavy debugging, compiled only with
 `-DDAMN_SUPER_DEBUG` (the calls sit in `DAMN_SUPER_DEBUG_DO`).
 
-## `sums_(ln, stage, t)`
+## `hierarchy::sums(hierarchy, models, ln, stage, t)`
 
 Per level and stage, every resource of the level's model summed, whatever the patches:
 
