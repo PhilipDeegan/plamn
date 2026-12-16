@@ -33,7 +33,6 @@
 #include <tuple>
 #include <type_traits>
 #include <typeindex>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
