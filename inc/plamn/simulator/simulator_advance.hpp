@@ -9,21 +9,27 @@
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
 #include "plamn/core/numerics/stable_dt/whistler.hpp"
+
 #include "plamn/amr/tagging.hpp"
+
 #include "plamn/models/mhd/patch.hpp"
+
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/models.hpp"
+
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/timestepper.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
+
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>

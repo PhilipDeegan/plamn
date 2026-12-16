@@ -8,23 +8,28 @@
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/untiled.hpp"
+
 #include "plamn/models/hybrid/resources.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/simulator/hierarchy_stepper.hpp"
 #include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/timestepper.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/broadcast.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
+
 #include "dict.hpp"
 #include "phlop/timing/scope.hpp"
-#include "plamn/simulator/hierarchy_stepper.hpp"
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/checkpoint.hpp"
