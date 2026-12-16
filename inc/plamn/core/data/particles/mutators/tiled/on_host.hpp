@@ -168,7 +168,7 @@ struct CrossTileCopyDAO
     DAMN_ALL
     {
         auto& src = ps.tiles_[tidx]();
-        src.copy_out([&](auto const& cell) DAMN_ALL -> std::decay_t<decltype(src)>* {
+        src.copy_out([&] DAMN_ALL(auto const& cell) -> std::decay_t<decltype(src)>* {
             auto const dst = ps.template dst_tile<type>(cell, static_cast<std::uint32_t>(tidx));
             return dst != ps.none() ? &ps.tiles_[dst]() : nullptr;
         });
