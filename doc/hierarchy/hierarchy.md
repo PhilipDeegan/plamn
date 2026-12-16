@@ -7,7 +7,7 @@
 | `boxes` | damn's hierarchy: each level's patch boxes and their ranks |
 | `levels` | each level's links: neighbours, map to the coarser level, level ghost cells; its step within the coarser one |
 | `rank`, `n_ranks`, `topology` | the ranks the levels are spread over |
-| `level_access` | refine / coarsen accessors, resolved once per models and pairs |
+| `level_access` | refine / coarsen accessors, resolved once per patch types (fine, coarse) and pairs |
 
 It is model free: which model owns a level is `solver::Models`' (`visit`), what moves together on
 a level, by key, the model's (`resources`). The operations across it are free functions taking the

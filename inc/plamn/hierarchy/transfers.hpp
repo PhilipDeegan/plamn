@@ -32,6 +32,8 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <typeindex>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -366,22 +368,22 @@ template<std::size_t dim, typename FineLD, typename CoarseLD>
 auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                          std::vector<damn::amr::LevelPair> const& pairs)
 {
-    using F                   = patch_of_t<FineLD>;
-    using C                   = patch_of_t<CoarseLD>;
-    using Access_t            = level_access_t<FineLD, CoarseLD>;
-    using Cached_t            = std::optional<Access_t>;
-    using Key_t               = Hierarchy<dim>::AccessKey;
-    bool constexpr fine_mhd   = simulator::coupling::is_mhd_patch_v<F>;
-    bool constexpr coarse_mhd = simulator::coupling::is_mhd_patch_v<C>;
+    using F        = patch_of_t<FineLD>;
+    using C        = patch_of_t<CoarseLD>;
+    using Access_t = level_access_t<FineLD, CoarseLD>;
+    using Cached_t = std::optional<Access_t>;
+    using Key_t    = Hierarchy<dim>::AccessKey;
+    std::type_index const fine_t{typeid(F)}, coarse_t{typeid(C)};
     // looked up by reference: the pairs copied into a key once, when first resolved
-    auto it = h.level_access.find(std::tuple<bool, bool, std::vector<damn::amr::LevelPair> const&>{
-        fine_mhd, coarse_mhd, pairs});
+    auto it = h.level_access.find(
+        std::tuple<std::type_index, std::type_index, std::vector<damn::amr::LevelPair> const&>{
+            fine_t, coarse_t, pairs});
     if (it == h.level_access.end())
     {
         if (damn::amr::size(fine) == 0 or damn::amr::size(coarse) == 0)
             return static_cast<Access_t const*>(nullptr);
         it = h.level_access
-                 .emplace(Key_t{fine_mhd, coarse_mhd, pairs},
+                 .emplace(Key_t{fine_t, coarse_t, pairs},
                           amr::level_field_access<{.coarse = C::field_ghost_width,
                                                    .fine   = F::field_ghost_width}>(
                               *coarse.data[0], *fine.data[0], pairs))

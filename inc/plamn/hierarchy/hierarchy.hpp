@@ -21,6 +21,7 @@
 #include <map>
 #include <optional>
 #include <tuple>
+#include <typeindex>
 #include <vector>
 
 namespace plamn::hierarchy
@@ -30,9 +31,10 @@ struct Hierarchy
 {
     struct Level;
 
-    // a refine / coarsen's untiled field accessors (transfers.hpp), resolved once per pair of
-    //  models (fine MHD, coarse MHD) and pairs
-    using AccessKey = std::tuple<bool, bool, std::vector<damn::amr::LevelPair>>;
+    // a refine / coarsen's untiled field accessors (transfers.hpp), resolved once per patch types
+    //  (fine, coarse: their accessors' type) and pairs
+    using AccessKey
+        = std::tuple<std::type_index, std::type_index, std::vector<damn::amr::LevelPair>>;
 
     damn::amr::Hierarchy<dim> boxes;
     std::vector<Level> levels;
