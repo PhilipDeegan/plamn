@@ -458,6 +458,34 @@ def _patch_coupled_input():
     MHDModel.nbr_populations = lambda self: len(getattr(self, "populations", []))
 
 
+def _patch_levels():
+    """Simulation.add_level(level) (plamn.hier: a level of the initial hierarchy and how it is
+    made), the Simulator initializing those levels through their own init"""
+    from pyphare.pharein.simulation import Simulation
+    from pyphare.simulator.simulator import Simulator
+
+    if hasattr(Simulation, "add_level"):
+        return
+
+    def add_level(self, level):
+        from plamn import hier
+
+        return hier.add_level(self, level)
+
+    Simulation.add_level = add_level
+    original = Simulator.cpp_initialize
+
+    def cpp_initialize(self):
+        if self.initialized or not getattr(self.simulation, "plamn_levels", None):
+            return original(self)
+        from plamn import hier
+
+        self._check_setup()
+        return hier.initialize(self)
+
+    Simulator.cpp_initialize = cpp_initialize
+
+
 def patch():
     """idempotent (nothing runs at import)"""
     global _patched  # noqa: PLW0603
@@ -485,6 +513,7 @@ def patch():
     _patch_tag_boxes()
     _patch_time_step_keys()
     _patch_coupled_input()
+    _patch_levels()
 
     # restart directories: 10 digits each side of the point, as the C++ restart_path_for_time
     #  (pyphare's 5 decimals cannot tell small steps apart); keep_last deletes by this name
