@@ -17,8 +17,8 @@
 #include "plamn_maxwellian.hpp"
 
 #include "plamn/reset.hpp"
+#include "plamn/restarts/paths.hpp"
 
-#include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
 #include "damn/comm/comm.hpp"
@@ -133,11 +133,11 @@ NB_MODULE(plamn_etc, m)
     });
     // pyphare's restarts: where a time's restart is, and what it was run with
     m.def("restart_path_for_time", [](std::string const& dir, double const time) {
-        return plamn::simulator::restart_dir_for_time(dir, time);
+        return plamn::restarts::restart_dir_for_time(dir, time);
     });
     m.def("serialized_simulation_string", [](std::string const& dir) {
         DAMN_WITH_HIGHFIVE({
-            damn::hdf5::h5::HighFiveFile file{plamn::simulator::restart_file_in(dir),
+            damn::hdf5::h5::HighFiveFile file{plamn::restarts::restart_file_in(dir),
                                               damn::hdf5::h5::HiFile::ReadOnly, false};
             return file.read_attribute<std::string>("/restart", "serialized_simulation");
         })
