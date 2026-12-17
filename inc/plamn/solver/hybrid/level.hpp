@@ -34,11 +34,11 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/range.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>

@@ -4,6 +4,7 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
@@ -37,11 +38,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
