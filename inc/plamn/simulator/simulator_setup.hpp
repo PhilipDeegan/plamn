@@ -16,7 +16,8 @@
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
-#include "plamn/load_balancer/setup.hpp"
+#include "plamn/load_balancer/load_balancer.hpp"
+#include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
@@ -126,7 +127,6 @@ void Simulator<opts>::setup_()
             throw std::runtime_error("plamn Simulator: regrid_mode normal or high, not " + mode);
         regrid_mode_ = mode == "high" ? RegridMode::high : RegridMode::normal;
     }
-    load_balancer::setup_partition(lb_.spec, dict_);
 
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
@@ -253,13 +253,13 @@ void Simulator<opts>::setup_()
         }
     }
 
-    load_balancer::setup(lb_, dict_, tagging_.has_value());
+    lb_ = load_balancer::LoadBalancer<dimension>::from(dict_["simulation"], tagging_.has_value());
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     restarts::setup(restarts_, dict_);
-    load_balancer::setup_log(lb_, dict_, hierarchy_.rank);
+    load_balancer::open_log(lb_.log, hierarchy_.rank);
 }
 
 template<auto opts>

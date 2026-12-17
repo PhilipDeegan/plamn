@@ -40,7 +40,7 @@ def density_empty_middle(x, y):
     return rho
 
 
-def config(protons_density, steps=1):
+def config(protons_density, steps=1, decomposition=None):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
@@ -52,6 +52,7 @@ def config(protons_density, steps=1):
         largest_patch_size=patch,
         hyper_resistivity=0.001,
         resistivity=0.001,
+        **({"decomposition": decomposition} if decomposition else {}),
         strict=True,
     )
 

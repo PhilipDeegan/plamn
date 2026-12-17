@@ -571,7 +571,7 @@ def remote_ranks(h, reach=None):
 
 
 def read_decomposition(path, costs=None):
-    """the simulator's decomposition log (simulation/AMR/decomposition/log, PLAMN_DECOMPOSITION):
+    """the simulator's decomposition log (ph.decomposition):
     per line its event, t, step, the NoDataHierarchy ("hierarchy": critical_path(),
     total_work_imbalance(), comm_cost(), metrics()...), the simulator's own counts per level
     ("levels": metrics, with level_ghost_cells = ghost_box_cells less the same level ghost

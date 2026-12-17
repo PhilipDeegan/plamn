@@ -8,7 +8,6 @@ From the plamn root (tst/plamn/python on the path for test_load_balancing):
     mpirun -n 3 python3 -m tst.plamn.python.test_busy_time
 """
 
-import os
 import unittest
 from pathlib import Path
 from statistics import median
@@ -40,20 +39,16 @@ class BusyTimeTest(unittest.TestCase):
         for repeat in range(repeats):
             path = Path("phare_outputs") / f"busy_n{size}_{repeat}.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
-            os.environ.update(
-                PLAMN_DECOMPOSITION=str(path), PLAMN_DECOMPOSITION_EVERY="1"
+            sim = config(
+                density_empty_middle, steps, ph.decomposition(path, every=1)
             )
             try:
                 self.simulator = (
-                    ph.Simulator(config(density_empty_middle, steps), log_to_file=False)
-                    .setup()
-                    .initialize()
+                    ph.Simulator(sim, log_to_file=False).setup().initialize()
                 )
                 for _ in range(steps):
                     self.simulator.advance()
             finally:
-                for key in ("PLAMN_DECOMPOSITION", "PLAMN_DECOMPOSITION_EVERY"):
-                    os.environ.pop(key)
                 if hasattr(self, "simulator"):
                     self.simulator.reset()
                     del self.simulator
