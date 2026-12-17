@@ -12,6 +12,8 @@
 
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/hierarchy/shape.hpp"
+
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -108,14 +110,13 @@ void Simulator<opts>::setup_()
         cells[i]                         = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
         hierarchy_.boxes.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
         hierarchy_.boxes.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
-        patch_size_[i]                   = cells[i];
         hierarchy_.boxes.domain.lower[i] = 0;
         hierarchy_.boxes.domain.upper[i] = cells[i] - 1;
         domainBox_.push_back(cells[i] - 1);
         cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
-    tiling_         = tiling_from(sim);
-    clusters_       = clusters_from(sim);
+    shape_.tiling   = tiling_from(sim);
+    shape_.clusters = clusters_from(sim);
     auto const& amr = sim["AMR"];
     decoupling_     = decoupling_from(amr);
     {
@@ -130,27 +131,9 @@ void Simulator<opts>::setup_()
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
         pretag_enabled_ = std::string_view{env} == "1";
-    if (amr.contains("smallest_patch_size"))
-    {
-        auto const smallest = amr["smallest_patch_size"].template to<std::vector<int>>();
-        smallest_patch_.emplace();
-        for (std::size_t i = 0; i < dimension; ++i)
-            (*smallest_patch_)[i] = smallest[i];
-    }
-    if (amr.contains("largest_patch_size"))
-    {
-        auto const largest = amr["largest_patch_size"].template to<std::vector<int>>();
-        for (std::size_t i = 0; i < dimension; ++i)
-            patch_size_[i] = largest[i];
-    }
-
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
-    if (!amr.contains("largest_patch_size"))
-        for (auto [ln, box] = std::pair{0, hierarchy_.boxes.domain};
-             ln < hierarchy_.boxes.max_levels;
-             ++ln, box = damn::core::refine(box, hierarchy_.boxes.ratio))
-            level_size_.push_back(box.shape().toArray());
+    shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
     models_.set_levels(sim, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
     // a feedback's boundary meets no physical one for now: periodic domains only

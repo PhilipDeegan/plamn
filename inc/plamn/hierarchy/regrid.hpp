@@ -11,20 +11,14 @@
 
 #include "plamn/hierarchy/hierarchy.hpp"
 
-#include "damn/amr/hierarchy.hpp"
-#include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
+#include "damn/amr/cartesian/links.hpp"
 #include "damn/amr/regrid.hpp"
-#include "damn/core/geometry/box.hpp"
 #include "damn/mpi/regrid.hpp"
-
-#include "mkn/kul/std/array.hpp"
 
 #include <cstddef>
 #include <memory>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace plamn::hierarchy
 {
@@ -45,11 +39,10 @@ template<std::size_t dim>
 auto regrid(Hierarchy<dim> const& h, auto const& map, auto&& ld, auto const& make);
 auto regrid(auto const& map, auto&& ld, auto const& make, bool mpi);
 
-// level ln's links: its neighbours reaching reach cells, its map to the coarser level
-//  coarser_reach, the level ghost cells of each local patch of models' level ln (gw: its field
-//  ghosts); a new generation
+// level ln's links (damn::amr::cartesian::link) for models' level ln's patches, reach the model's;
+//  a new generation
 template<std::size_t dim>
-void link(Hierarchy<dim>& h, auto& models, int ln, int reach, int coarser_reach, int gw);
+void link(Hierarchy<dim>& h, auto& models, int ln, damn::amr::cartesian::Reach const& reach);
 
 } // namespace plamn::hierarchy
 
@@ -89,30 +82,13 @@ auto regrid(auto const& map, auto&& ld, auto const& make, bool const mpi)
 }
 
 template<std::size_t dim>
-void link(Hierarchy<dim>& h, auto& models, int const ln, int const reach, int const coarser_reach,
-          int const gw)
+void link(Hierarchy<dim>& h, auto& models, int const ln, damn::amr::cartesian::Reach const& reach)
 {
     auto& l = h.levels[ln];
     ++l.generation; // a new decomposition: what is kept per decomposition is stale
-    l.neighbours = damn::amr::make_neighbours(h.boxes, ln, h.rank, h.topology, reach);
-    if (ln == 0)
-        return;
-    l.to_coarser = damn::amr::make_level_map(h.boxes, ln - 1, h.rank, h.topology, coarser_reach);
-    l.level_ghost_cells.clear();
     models.visit(static_cast<std::size_t>(ln), [&](auto& model) {
-        for (auto const& p : model.levels[ln].patches)
-        {
-            auto& cells = l.level_ghost_cells.emplace_back();
-            cells.push_back(damn::core::grow(p.box, mkn::kul::ConstArray<int, dim>(gw)));
-            for (auto const& covered : damn::amr::covered_by_level(h.boxes, ln, cells.front()))
-            {
-                std::vector<damn::core::Box<int, dim>> rest;
-                for (auto const& c : cells)
-                    for (auto const& r : c.remove(covered))
-                        rest.push_back(r);
-                cells = std::move(rest);
-            }
-        }
+        l.links = damn::amr::cartesian::link(h.boxes, static_cast<std::size_t>(ln),
+                                             model.levels[ln].patches, h.rank, h.topology, reach);
     });
 }
 

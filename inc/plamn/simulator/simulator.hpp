@@ -17,7 +17,6 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/external_field.hpp"
@@ -26,9 +25,11 @@
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
+#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
+#include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/models.hpp"
 
@@ -51,7 +52,6 @@
 #include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
-#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -356,12 +356,6 @@ private:
     {
         return models_.hybrid.levels[static_cast<int>(ln)];
     }
-    // the levels from n on gone, with their data; the levels to n made (no data yet)
-    void resize_levels_(std::size_t const n)
-    {
-        hierarchy_.levels.resize(n);
-        models_.truncate(n);
-    }
     // hybrid(the hybrid model) or mhd(the MHD model, its level), whichever owns level ln
     void step_model_(std::size_t ln, auto&& hybrid, auto&& mhd);
 
@@ -395,8 +389,13 @@ private:
     void register_mhd_resources_();
     // level ln's patches from its boxes (that level's cells): chopped into the largest patch
     //  size, partitioned along the Hilbert curve by the particles they will hold
-    MKN_KUL_FN_SIG_RET damn::amr::Level<dimension> level_of_(int ln,
-                                                             std::vector<Box_t> const& boxes);
+    MKN_KUL_FN_SIG_RET damn::amr::Level<dimension> level_of_(int const ln,
+                                                             std::vector<Box_t> const& boxes)
+    {
+        return damn::amr::decompose_level(hierarchy_.boxes, static_cast<std::size_t>(ln), boxes,
+                                          shape_.planned,
+                                          [&] { return decompose_in_(lb_.spec.partition); });
+    }
     // damn::amr::decompose's settings: this run's topology, patch size, spill, its weights (the
     //  particles a patch will hold, or holds; MHD levels: cells), `partition`
     MKN_KUL_FN_SIG_RET damn::amr::Decompose<dimension> decompose_in_(std::string const& partition);
@@ -404,24 +403,18 @@ private:
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
     //  the finer level
     void rebuild_moments_(int lowest);
-    void allocate_level_(int ln); // the patch data of hierarchy_.boxes's level ln, linked
-    void link_level_(int ln);     // neighbours, map to the coarser level, level ghost cells
-    void link_hybrid_level_(int ln);
-    void link_mhd_level_(int ln);
-    // a patch of level ln (its cells): its particle ghost box among the level's other patches
-    template<typename Layout_t>
-    MKN_KUL_FN_SIG_RET Layout_t layout_of_(int ln, Box_t const& box) const;
-    // binding: a patch's place in its level's sets (Patch_t::Binding), else its own sets
-    MKN_KUL_FN_SIG_RET auto make_patch_(auto const& model, int ln, Box_t const& box,
-                                        auto&&... binding) const;
-    // a model's sets laid out on a level's local patches (their layouts, in its order)
-    MKN_KUL_FN_SIG_RET auto make_sets_(auto const& model, int ln, auto const& layouts) const;
-    MKN_KUL_FN_SIG_RET bool under_hybrid_(int ln) const;
-    MKN_KUL_FN_SIG_RET bool over_mhd_(int ln) const;
-    // a regrid's make of a model's patches (map: damn's regrid map of level ln): the new patches
-    //  not kept from the old level laid out in one LevelSets, each bound by its place; kept
-    //  patches keep their sets, a prototype has its own
-    MKN_KUL_FN_SIG_RET auto regrid_make_(auto const& model, int ln, auto const& map) const;
+    // what making a level's patches reads (solver/levels.hpp)
+    MKN_KUL_FN_SIG_RET solver::LevelMaker<opts> maker_()
+    {
+        return {.hierarchy              = hierarchy_,
+                .shape                  = shape_,
+                .models                 = models_,
+                .sim                    = dict_["simulation"],
+                .syncs                  = simulator::coupling::syncs(coupling_spec_),
+                .refluxes               = simulator::coupling::refluxes(coupling_spec_),
+                .external_field         = external_field_.has_value(),
+                .external_field_in_time = external_field_ and external_field_->depends_on_time()};
+    }
     // the boxes of level ln + 1 from level ln's tagged cells (collective)
     // level ln's tagged cells on this rank's patches (level ln's index space), clustered into
     //  level ln + 1's boxes (every rank's)
@@ -504,10 +497,6 @@ private:
     // normal: plamn's; high: for etc/compare/phare: doc/simulator/simulator.md
     enum class RegridMode : std::uint8_t { normal, high };
     RegridMode regrid_mode_ = RegridMode::normal;
-    // the tile sets' tiling (simulation/tiling), every layout points at it
-    damn::core::TilingSpec tiling_{};
-    // the level's clusters (simulation/clusters), every layout points at it
-    core::ClustersSpec clusters_{};
     // levels' decoupled cells chopped apart from their coupled ones (simulation/AMR/decoupling)
     DecouplingSpec decoupling_ = DecouplingSpec::of<DecouplingMode::none>();
     // refinement="tagging": every level's boxes found from B alone before any particle is made
@@ -515,18 +504,10 @@ private:
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};
-    // levels decomposed together (finest, aligned) where every level's boxes are known
-    //  (initialization with pretag or tag_boxes, rebalance), taken by level_of_, then cleared
-    std::vector<damn::amr::Level<dimension>> planned_{};
+    hierarchy::Shape<dimension> shape_;         // how its boxes become patches
     load_balancer::LoadBalancer<dimension> lb_; // its input, its checks, its decomposition log
 
 
-    std::array<int, dimension> patch_size_{};
-    // smallest_patch_size: damn::amr::Decompose::smallest, its default if unset
-    std::optional<std::array<int, dimension>> smallest_patch_;
-    // per level, without largest_patch_size: a patch is at most the level's domain
-    //  (level 0's cells on a refined level cut its boxes in 2^dim per level)
-    std::vector<std::array<int, dimension>> level_size_;
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
     // the hierarchy's stepping: the input's Spec, where the run is in time, the substeps' split

@@ -7,6 +7,7 @@
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
+#include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
 
@@ -101,8 +102,8 @@ void Simulator<opts>::load_restart_()
         lb_.check->steps_to_next_check = header.rebalance->second;
     }
     restarts::read_levels(
-        file, header.levels, hierarchy_, models_, [this](int const ln) { allocate_level_(ln); },
-        header.clustered, clustered_);
+        file, header.levels, hierarchy_, models_,
+        [this](int const ln) { solver::allocate(maker_(), ln); }, header.clustered, clustered_);
     rebuild_after_load_();
 #else
     throw std::runtime_error("plamn Simulator: restarts need HDF5 (damn_hdf5)");

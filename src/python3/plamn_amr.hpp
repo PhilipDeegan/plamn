@@ -59,6 +59,30 @@ PyBox<dim> from_box(damn::core::Box<int, dim> const& b)
     return {b.lower.toArray(), b.upper.toArray()};
 }
 
+// python's sizes (cells per direction), as damn's: none negative
+template<std::size_t dim>
+std::array<std::size_t, dim> sizes(IntArray<dim> const& cells)
+{
+    std::array<std::size_t, dim> out{};
+    for (std::size_t d = 0; d < dim; ++d)
+    {
+        if (cells[d] < 0)
+            throw std::invalid_argument("plamn.amr: a negative size");
+        out[d] = static_cast<std::size_t>(cells[d]);
+    }
+    return out;
+}
+
+template<std::size_t dim>
+std::vector<std::array<std::size_t, dim>> sizes(std::vector<IntArray<dim>> const& cells)
+{
+    std::vector<std::array<std::size_t, dim>> out;
+    out.reserve(cells.size());
+    for (auto const& c : cells)
+        out.push_back(sizes<dim>(c));
+    return out;
+}
+
 // ranks given as each rank's node, and its memory domain on the node (none: one per node)
 inline damn::amr::Topology topology_of(std::vector<int> const& node_of_rank,
                                        std::vector<int> const& numa_of_rank = {})
@@ -308,18 +332,18 @@ void declare_decompose(nb::module_& m)
            std::optional<IntArray<dim>> const& smallest, int const band, int const edge) {
             auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
             auto const topology = topology_of(node_of_rank, numa_of_rank);
-            damn::amr::Decompose<dim> in{.topology   = topology,
-                                         .weigh      = weigh_of<dim>(weigh, costs, ppc),
-                                         .patch_size = patch_size,
-                                         .partition  = partition,
-                                         .spill      = spill,
-                                         .block      = block,
-                                         .cut        = cut,
-                                         .level_size = level_size,
-                                         .under_size = under_size,
-                                         .coupling   = {.band = band, .edge = edge}};
+            damn::amr::Decompose<dim> in{.topology  = topology,
+                                         .weigh     = weigh_of<dim>(weigh, costs, ppc),
+                                         .shape     = {.largest   = sizes<dim>(patch_size),
+                                                       .per_level = sizes<dim>(level_size),
+                                                       .coupled   = sizes<dim>(under_size)},
+                                         .partition = partition,
+                                         .spill     = spill,
+                                         .block     = block,
+                                         .cut       = cut,
+                                         .coupling  = {.band = band, .edge = edge}};
             if (smallest)
-                in.smallest = *smallest;
+                in.shape.smallest = sizes<dim>(*smallest);
             std::vector<std::vector<damn::core::Box<int, dim>>> bs(boxes.size());
             for (std::size_t k = 0; k < boxes.size(); ++k)
                 for (auto const& [lo, up] : boxes[k])

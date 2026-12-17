@@ -120,7 +120,7 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
                 });
             if (nb != 3) // a resource of another type than resource_field's
                 throw std::runtime_error("plamn: touch_up_level_ghosts found no " + key);
-            for (auto const& region : l.level_ghost_cells[i])
+            for (auto const& region : l.links.level_ghost_cells[i])
                 amr::divergence_free_touch_up(std::array{&B[0], &B[1], &B[2]}, ld.patches[i].box,
                                               region, dx);
         }
