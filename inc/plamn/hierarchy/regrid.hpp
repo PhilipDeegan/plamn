@@ -19,16 +19,25 @@
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace plamn::hierarchy
 {
-// a regrid's new patches made (make) in the level's sets (sets), or apart when they did not fit
-//  there: regrid frees the dropped patches' slots in sets
+// one of a level's sets (a cluster's) at a regrid: its new patches made there, or in apart when
+//  they did not fit
+template<typename Sets>
+struct RegridSettle
+{
+    std::shared_ptr<Sets> sets, apart;
+};
+
+// a regrid's new patches made (make) in their cluster's sets, or apart: regrid frees the dropped
+//  patches' slots in each sets and takes its apart in
 template<typename Make, typename Sets>
 struct RegridMake
 {
     Make make;
-    std::shared_ptr<Sets> sets;
+    std::vector<RegridSettle<Sets>> settles;
     auto operator()(auto const& p) const { return make(p); }
 };
 
@@ -102,7 +111,8 @@ template<typename Make, typename Sets>
 void settle(auto& ld, RegridMake<Make, Sets> const& make)
 {
     using Patch_t = std::remove_cvref_t<decltype(*ld.data[0])>;
-    Patch_t::Storage::settle(ld.data, make.sets);
+    for (auto const& s : make.settles)
+        Patch_t::Storage::settle(ld.data, s.sets, s.apart);
 }
 
 } // namespace plamn::hierarchy::detail

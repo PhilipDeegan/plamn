@@ -105,6 +105,16 @@ ClusterKey<dim> cluster_key(ClustersSpec const* const spec, damn::core::Box<int,
     return (*spec)([&](auto const& dao) { return cluster_key(dao, box, i); });
 }
 
+// the sets object a patch's data is in: its cluster's (all, blocks); patch mode, or none, one for
+//  the level (sets a patch would multiply allocations and launches)
+template<std::size_t dim>
+ClusterKey<dim> storage_key(ClustersSpec const* const spec, damn::core::Box<int, dim> const& box)
+{
+    if (!spec or spec->mode == ClustersMode::patch)
+        return {};
+    return cluster_key(spec, box, 0);
+}
+
 } // namespace plamn::core
 
 #endif /*PLAMN_CORE_DATA_CLUSTERS_HPP*/

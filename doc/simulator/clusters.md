@@ -2,7 +2,9 @@
 
 How a level's patches are grouped into clusters, a cluster's patches worked on together. Today:
 a copy's receiving tile sets (SoAChunkedWinTS in unified memory) are received a cluster at a
-time (`doc/amr/device_items.md`).
+time (`doc/amr/device_items.md`), and in modes all and blocks a cluster's patches are in sets of
+their own ([level_sets.md](../models/level_sets.md)): what works per sets object (zeroing the
+moments, a level transform's launch) is per cluster. Step hooks: [step_hooks.md](step_hooks.md).
 
 ```python
 ph.Simulation(..., clusters=ph.clusters(mode="all"))
@@ -24,5 +26,8 @@ its params and checks them there; `Simulation(clusters=...)` takes only such a s
   patch's layout points at it (`PatchLayout::clusters`) and its tile sets take it
   (`make_particles(layout)`). `cluster_key(spec, box, i)`: patches with equal keys are one
   cluster.
+- `storage_key(spec, box)`: the sets a patch is in, its cluster's in modes all and blocks; in
+  mode patch, or without `clusters`, one for the level (sets per patch would multiply the
+  allocations and launches). The same run either way (`tst/plamn/python/test_cluster_sets.py`).
 - Without `clusters`: a patch each. Tile sets made outside a simulator (tests, tools) have none,
   a set each; a test sets a set's `clusters`.

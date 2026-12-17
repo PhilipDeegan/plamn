@@ -1,0 +1,111 @@
+"""a level's data in a sets object per cluster (simulation/clusters all, blocks) is the same run as
+in one for the level (no clusters): every rank's fields, ion density and particles after the
+steps the same bits, a tagging run's regrids putting its new patches in their cluster's sets.
+The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled)
+
+    mpirun -n 3 python3 -m tst.plamn.python.test_cluster_sets   (phlop: --tags mpi)
+"""
+
+import os
+import unittest
+
+import numpy as np
+
+import plamn.backend.phare as ph
+from tst.plamn.python.test_work_modes import state
+
+CELLS = (40, 40)
+DL = (0.2, 0.2)
+PATCH = (10, 10)
+STEPS = 6
+
+
+def config(clusters, **kwargs):
+    ph.global_vars.sim = None
+    ph.clearDict()
+    sim = ph.Simulation(
+        model_layout=os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped"),
+        time_step_nbr=STEPS,
+        time_step=0.005,
+        cells=CELLS,
+        dl=DL,
+        largest_patch_size=PATCH,
+        smallest_patch_size=PATCH,
+        hyper_resistivity=0.001,
+        resistivity=0.001,
+        clusters=clusters,
+        **kwargs,
+    )
+    L = [c * d for c, d in zip(CELLS, DL)]
+
+    def wave(x, y):
+        # a periodic bump at the centre, for the tagging
+        bump = (
+            (1 - np.cos(2 * np.pi * x / L[0])) * (1 - np.cos(2 * np.pi * y / L[1])) / 4
+        )
+        return 1.0 + 0.5 * bump**4
+
+    def const(v):
+        return lambda x, y: v + 0.0 * x
+
+    ph.MaxwellianFluidModel(
+        bx=const(1.0),
+        by=lambda x, y: 0.6 * (wave(x, y) - 1.0),
+        bz=const(0.0),
+        protons={
+            "charge": 1,
+            "density": wave,
+            "vbulkx": lambda x, y: 0.2 * wave(x, y),
+            "vbulky": const(0.1),
+            "vbulkz": const(0.0),
+            "vthx": const(0.5),
+            "vthy": const(0.5),
+            "vthz": const(0.5),
+            "nbr_part_per_cell": 20,
+            "init": {"seed": 1234},
+        },
+    )
+    ph.ElectronModel(closure="isothermal", Te=0.0)
+    return sim
+
+
+def run(clusters, **kwargs):
+    simulator = (
+        ph.Simulator(config(clusters, **kwargs), log_to_file=False).setup().initialize()
+    )
+    try:
+        for _ in range(STEPS):
+            simulator.advance()
+        return state(simulator)
+    finally:
+        simulator.reset()
+
+
+CLUSTERS = {
+    "all": lambda: ph.clusters(mode="all"),
+    "blocks1": lambda: ph.clusters(mode="blocks", side=1),
+    "blocks2": lambda: ph.clusters(mode="blocks", side=2),
+}
+
+
+class ClusterSetsTest(unittest.TestCase):
+    def assertSame(self, a, b, name):
+        self.assertEqual(sorted(a), sorted(b), name)
+        for k in a:
+            np.testing.assert_array_equal(a[k], b[k], err_msg=f"{name} {k}")
+
+    def check(self, **kwargs):
+        ph.startMPI()
+        one = run(None, **kwargs)
+        for name, clusters in CLUSTERS.items():
+            self.assertSame(one, run(clusters(), **kwargs), name)
+
+    def test_fixed_boxes(self):
+        self.check(refinement_boxes={"L0": {"B0": [(10, 10), (25, 25)]}})
+
+    def test_tagging_regrids(self):
+        self.check(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()
