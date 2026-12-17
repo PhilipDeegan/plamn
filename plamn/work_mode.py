@@ -1,0 +1,45 @@
+"""how a level's patch work and the copy after it run: Simulation(work_mode=ph.work_mode(...)), one
+of the modes below (doc/simulator/work_mode.md). Without one, whole_patch.
+
+    ph.Simulation(..., work_mode=ph.work_mode(mode="distance_first_overlaps"))
+
+A spec called with a dict populator writes itself: spec(dp), under path (default
+"simulation/work_mode")."""
+
+from dataclasses import dataclass
+
+PATH = "simulation/work_mode"
+
+
+@dataclass
+class WorkMode:
+    mode = None
+
+    def __call__(self, dp, path=PATH):
+        dp.add_string(f"{path}/mode", self.mode)
+        return dp
+
+
+@dataclass
+class WholePatch(WorkMode):
+    """the level's patch work, then the copy"""
+
+    mode = "whole_patch"
+
+
+@dataclass
+class DistanceFirstOverlaps(WorkMode):
+    """the copy in flight while the patch work runs: the patches feeding other ranks first, a
+    peer's message sent once its source patches are done, the rest of the copy after"""
+
+    mode = "distance_first_overlaps"
+
+
+MODES = {cls.mode: cls for cls in (WholePatch, DistanceFirstOverlaps)}
+
+
+def work_mode(mode="whole_patch", **params):
+    """the spec of mode (whole_patch or distance_first_overlaps) from its params, checked here"""
+    if mode not in MODES:
+        raise ValueError(f"work_mode: mode one of {list(MODES)}, not {mode!r}")
+    return MODES[mode](**params)

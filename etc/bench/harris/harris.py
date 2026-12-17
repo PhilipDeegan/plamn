@@ -6,7 +6,8 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                             [--threads N] [--no-timers] [--plamn DIR]
+                             [--threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                             [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
 """
@@ -26,6 +27,14 @@ PLAMN = HERE.parents[2]
 PHARES = Path("/mkn/git/phare")
 TILING_GPU = PHARES / "tiling_gpu"
 CODES = ["master", "pr_1601", "plamn"]
+
+
+def load_exec_module():
+    """plamn/exec.py by path: importing the plamn package loads its C++ module"""
+    spec = importlib.util.spec_from_file_location("plamn_exec", PLAMN / "plamn" / "exec.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def is_plamn(code):
@@ -96,6 +105,8 @@ def particles_per_level(simulator, pop="protons"):
 
 def child(args):
     """runs in the code's own process and cwd: one coarse step, timed"""
+    # PHARE makes the timings directory on rank 0 only: on another host (--exec) it is missing
+    Path(".phare/timings").mkdir(parents=True, exist_ok=True)
     if is_plamn(args.code):
         import plamn
 
@@ -126,6 +137,10 @@ def child(args):
         # PHARE master's pyphare (plamn's) rejects model_layout, dropped above: plamn picks its
         #  module from the attribute
         sim.model_layout = layout
+        if args.work_mode:
+            from plamn.work_mode import work_mode
+
+            sim.work_mode = work_mode(args.work_mode)
 
     t0 = time.perf_counter()
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
@@ -215,10 +230,17 @@ def parent(args):
         for code in args.codes
         for c in ([f"plamn_{lay}" for lay in args.plamn_layouts] if code == "plamn" else [code])
     ]
+    extra = dict(kv.split("=", 1) for kv in args.env)
+    if args.exec:  # the ranks over the exec file's hosts
+        exec_file = load_exec_module()
+        spec = exec_file.load(args.exec)
+        args.np = args.np or exec_file.total_ranks(spec)
+    args.np = args.np or 1
     for code in codes:
-        cwd = out / code
+        name = f"{code}_{args.label}" if args.label else code
+        cwd = out / name
         cwd.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, **counters)
+        env = dict(os.environ, **counters, **extra)
         if args.no_timers:  # not inherited either: timing serialises a level's patches
             env.pop("PHARE_SCOPE_TIMING", None)
         else:
@@ -226,22 +248,35 @@ def parent(args):
         # a pool per thread (a patch each), set for 1 too: the environment's would win
         env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
-        # a rank's cores: one per thread pool (else its pools share the one core it is bound to)
-        pe = ["--map-by", f"slot:PE={args.threads}"] if args.threads > 1 else []
-        mpi = ["mpirun", "-n", str(args.np), *pe, "--bind-to", "core"] if args.np > 1 else []
+        if args.exec:
+            names = ["PYTHONPATH", "PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL", *counters, *extra]
+            names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
+            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind)
+        else:
+            # a rank's cores: one per thread pool (else its pools share the one core it is bound
+            #  to); --bind: none, or an mpirun --map-by spec, instead
+            pe = ["--map-by", f"slot:PE={args.threads}"] if args.threads > 1 else []
+            if args.bind == "none":
+                how = ["--bind-to", "none"]
+            elif args.bind in (None, "core"):
+                how = [*pe, "--bind-to", "core"]
+            else:
+                how = ["--map-by", args.bind, "--bind-to", "core"]
+            mpi = ["mpirun", "-n", str(args.np), *how] if args.np > 1 else []
         cmd = mpi + [sys.executable, str(Path(__file__).resolve()), "--child", code]
         cmd += ["--ndim", str(args.ndim), "--levels", str(args.levels), "--steps", str(args.steps)]
         cmd += ["--plots", str(Path(args.plots).resolve())] if args.plots else []
         cmd += ["--tiling-gpu", str(args.tiling_gpu)] + (
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
+        cmd += ["--work-mode", args.work_mode] if args.work_mode else []
         log = cwd / "run.log"
         print(f"{code}: running in {cwd}", flush=True)
         with open(log, "w") as f:
             if subprocess.call(cmd, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT):
                 print(f"{code}: failed, see {log}")
                 continue
-        rows.append(json.loads((cwd / "result.json").read_text()))
+        rows.append(dict(json.loads((cwd / "result.json").read_text()), code=name))
 
     print(
         f"\nharris {args.ndim}D, {args.steps} coarse step(s), max {args.levels} levels, {args.np} rank(s)"
@@ -286,7 +321,15 @@ def main(argv):
         "--plots", default=None, help="a PNG per quantity per code here at the end (2D, 1 rank)"
     )
     p.add_argument(
-        "--np", type=int, default=1, help="MPI ranks per code (mpirun -n, a rank per core: no taskset)"
+        "--np",
+        type=int,
+        default=None,
+        help="MPI ranks per code (mpirun -n, a rank per core: no taskset); default 1, or the exec file's total",
+    )
+    p.add_argument(
+        "--exec",
+        default=os.environ.get("PLAMN_EXEC"),
+        help="exec file (plamn/exec.py): the hosts the ranks go to (default $PLAMN_EXEC)",
     )
     p.add_argument(
         "--plamn-layouts", nargs="+", default=["AoSMapped"], help="plamn runs once per layout"
@@ -305,6 +348,17 @@ def main(argv):
         help="no scope timers: plamn runs a level's patches serially while they time",
     )
     p.add_argument("--plamn", default=str(PLAMN), help="the plamn checkout run (its plamn package)")
+    p.add_argument(
+        "--work-mode",
+        default=None,
+        choices=["whole_patch", "distance_first_overlaps"],
+        help="plamn's work mode (ph.work_mode): doc/simulator/work_mode.md",
+    )
+    p.add_argument("--env", nargs="*", default=[], help="K=V for the codes' environment")
+    p.add_argument("--label", default=None, help="the run's directory: <code>_<label>")
+    p.add_argument(
+        "--bind", default=None, help="core (default), none, or an mpirun --map-by spec; overrides the exec file's"
+    )
     p.add_argument("--child", dest="code", default=None, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     PLAMN = Path(args.plamn).resolve()

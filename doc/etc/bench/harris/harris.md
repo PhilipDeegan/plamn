@@ -9,7 +9,8 @@ setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMIN
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                            [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                            [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                           [--threads N] [--no-timers] [--plamn DIR]
+                           [--threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                           [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 ```
 
 ## The runs
@@ -31,6 +32,28 @@ One process per code: each has its own pyphare on PYTHONPATH (a PHARE checkout's
 a pool each. `--no-timers`: no scope timers, as plamn runs a level's patches serially while they
 time (threads against ranks need it). `--plamn DIR`: the plamn checkout run (its `plamn` package),
 to compare branches.
+
+## Work modes
+
+`--work-mode M`: plamn's work mode (`ph.work_mode`, [work_mode.md](../../../simulator/work_mode.md)),
+the copies in flight with the patch work or not. It needs ranks and pools, without scope timers
+(which make the patch work serial), e.g. 4 ranks x 3 pools, each work mode:
+
+```
+etc/bench/harris/harris.py --codes plamn --np 4 --threads 3 --steps 20 --no-timers \
+    --work-mode distance_first_overlaps --label overlap
+```
+
+`--env K=V ...` sets the codes' environment, `--label` names the run's directory
+(`<code>_<label>`), `--bind` is mpirun's binding: `core` (a rank per `--threads` cores, the
+default), `none`, or an Open MPI map-by spec (`slot:PE=4`: 4 cores a rank).
+
+## Over several hosts
+
+`--exec FILE` (or `PLAMN_EXEC`) names an exec file ([exec.md](../../../plamn/exec.md)): the hosts
+the ranks go to, how many on each and what wraps them there, e.g. a desktop and a laptop over the
+network, the laptop's ranks under a thermal governor. `--np` is then the file's total unless
+given.
 
 ## Reading the timers
 

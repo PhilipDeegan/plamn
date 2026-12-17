@@ -32,6 +32,7 @@
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/models.hpp"
+#include "plamn/solver/work_mode.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -459,7 +460,7 @@ private:
     // what each model's solvers use of a level
     MKN_KUL_FN_SIG_RET solver::hybrid::HybridLevel<opts> hybrid_level_(std::size_t const ln)
     {
-        return {hierarchy_, models_, lb_.log, ln};
+        return {hierarchy_, models_, lb_.log, ln, &work_mode_};
     }
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
@@ -499,6 +500,8 @@ private:
     RegridMode regrid_mode_ = RegridMode::normal;
     // levels' decoupled cells chopped apart from their coupled ones (simulation/AMR/decoupling)
     DecouplingSpec decoupling_ = DecouplingSpec::of<DecouplingMode::none>();
+    // how a hybrid level's patch work and the copy after it run (simulation/work_mode)
+    solver::WorkModeSpec work_mode_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

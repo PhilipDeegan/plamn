@@ -46,6 +46,11 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, std::string
 // a hybrid model's particle arrays, by the route's pairs (the plan) and accessors
 template<std::size_t dim, amr::ParticleRoute Copies>
 void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, Copies const& copies);
+// body(pairs, access, ld) for key's resources (or the route's particle arrays) on level ln, leased
+//  while it runs: a copy made by the caller (copy's, or a damn::mpi::Copy in flight)
+void with_copy(auto& models, std::size_t ln, auto how, std::string const& key, auto&& body);
+template<amr::ParticleRoute Copies>
+void with_copy(auto& models, std::size_t ln, auto how, Copies const& copies, auto&& body);
 // from level ln - 1 into level ln
 template<std::size_t dim>
 void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
@@ -146,11 +151,9 @@ namespace plamn::hierarchy
 
 
 
-template<std::size_t dim>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          std::string const& key)
+void with_copy(auto& models, std::size_t const ln, auto const how, std::string const& key,
+               auto&& body)
 {
-    auto& l = h.levels[ln];
     models.visit(ln, [&](auto& model) {
         auto const& resources = model.resources.at(key);
         auto& ld              = model.levels[static_cast<int>(ln)];
@@ -161,19 +164,14 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
         amr::Leases leases;
         leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
         leases.add(ld, src, amr::Lease::read);
-        auto const& access = detail::copy_access(model, ld, key, how);
-        if (h.mpi())
-            damn::mpi::copy(how, l.links.neighbours, resources, access, ld);
-        else
-            damn::amr::copy(how, l.links.neighbours, resources, access, ld);
+        body(resources, detail::copy_access(model, ld, key, how), ld);
     });
 }
 
-template<std::size_t dim, amr::ParticleRoute Copies>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          Copies const& copies)
+template<amr::ParticleRoute Copies>
+void with_copy(auto& models, std::size_t const ln, auto const how, Copies const& copies,
+               auto&& body)
 {
-    auto& l  = h.levels[ln];
     auto& ld = models.hybrid.levels[static_cast<int>(ln)];
     static thread_local std::vector<std::string> dst, src; // read by the leases only
     dst.clear(), src.clear();
@@ -182,10 +180,37 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
     amr::Leases leases;
     leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
     leases.add(ld, src, amr::Lease::read);
-    if (h.mpi())
-        damn::mpi::copy(how, l.links.neighbours, copies.pairs, copies.access, ld);
-    else
-        damn::amr::copy(how, l.links.neighbours, copies.pairs, copies.access, ld);
+    body(copies.pairs, copies.access, ld);
+}
+
+namespace detail
+{
+    // level ln's copy: damn::mpi's over ranks, damn::amr's on one
+    template<std::size_t dim>
+    auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
+    {
+        return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
+            auto& n = h.levels[ln].links.neighbours;
+            if (h.mpi())
+                damn::mpi::copy(how, n, pairs, access, ld);
+            else
+                damn::amr::copy(how, n, pairs, access, ld);
+        };
+    }
+} // namespace detail
+
+template<std::size_t dim>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          std::string const& key)
+{
+    with_copy(models, ln, how, key, detail::copy_on(h, ln, how));
+}
+
+template<std::size_t dim, amr::ParticleRoute Copies>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          Copies const& copies)
+{
+    with_copy(models, ln, how, copies, detail::copy_on(h, ln, how));
 }
 
 template<std::size_t dim>

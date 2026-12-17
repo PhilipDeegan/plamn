@@ -28,6 +28,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
@@ -117,6 +118,7 @@ void Simulator<opts>::setup_()
     }
     shape_.tiling   = tiling_from(sim);
     shape_.clusters = clusters_from(sim);
+    work_mode_      = work_mode_from(sim);
     auto const& amr = sim["AMR"];
     decoupling_     = decoupling_from(amr);
     {
