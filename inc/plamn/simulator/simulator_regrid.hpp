@@ -22,6 +22,7 @@
 #include "plamn/solver/hybrid/moments.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/hybrid/regrid.hpp"
+#include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/regrid.hpp"
 #include "plamn/solver/models.hpp"
 
@@ -286,15 +287,12 @@ void Simulator<opts>::rebalance_(double const t)
     auto const weigh = [this](int const ln, std::vector<Box_t> const& boxes) {
         return load_balancer::particle_weights(lb_, hierarchy_, models_, ln, boxes);
     };
-    damn::amr::Decompose<dimension> in{.topology   = hierarchy_.topology,
-                                       .weigh      = weigh,
-                                       .patch_size = patch_size_,
-                                       .partition  = "levels",
-                                       .block      = lb_.block,
-                                       .level_size = level_size_,
-                                       .coupling   = coupling_()};
-    if (smallest_patch_)
-        in.smallest = *smallest_patch_;
+    damn::amr::Decompose<dimension> in{.topology  = hierarchy_.topology,
+                                       .weigh     = weigh,
+                                       .shape     = shape_.patches,
+                                       .partition = "levels",
+                                       .block     = lb_.block,
+                                       .coupling  = coupling_()};
     DAMN_SUPER_DEBUG_DO(auto const debug_before = load_balancer::state(
                             lb_, hierarchy_, models_, [this](auto const& name, auto const ln) {
                                 return level_values(name, ln);
@@ -308,12 +306,12 @@ void Simulator<opts>::rebalance_(double const t)
         std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
         for (std::size_t ln = 1; ln < hierarchy_.levels.size(); ++ln)
             boxes.push_back(clustered_[ln]);
-        planned_
+        shape_.planned
             = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
     }
-    auto level0 = planned_.empty() ? damn::amr::decompose_level(hierarchy_.boxes, 0,
-                                                                {hierarchy_.boxes.domain}, in)
-                                   : planned_[0];
+    auto level0 = shape_.planned.empty() ? damn::amr::decompose_level(hierarchy_.boxes, 0,
+                                                                      {hierarchy_.boxes.domain}, in)
+                                         : shape_.planned[0];
 
     if (!damn::amr::same_decomposition(old0, level0))
     {
@@ -327,7 +325,8 @@ void Simulator<opts>::rebalance_(double const t)
             = damn::amr::make_regrid_map(old0, hierarchy_.boxes.levels[0], hierarchy_.rank,
                                          damn::amr::periodic_shifts(hierarchy_.boxes, 0));
         auto& ld = data_(0);
-        ld       = hierarchy::regrid(map, std::move(ld), regrid_make_(models_.hybrid, 0, map),
+        ld       = hierarchy::regrid(map, std::move(ld),
+                                     solver::regrid_make(maker_(), models_.hybrid, 0, map),
                                      /*mpi=*/true);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -336,7 +335,7 @@ void Simulator<opts>::rebalance_(double const t)
             for (auto& pop : ld.data[i]->ions)
                 pop.patchGhostParticles().clear();
         }
-        link_level_(0);
+        solver::link(hierarchy_, models_, 0);
         set_external_field_(0, t);
         hybrid_level_(0).fill_magnetic_ghosts("EM_B", t);
         hybrid_level_(0).fill_electric_ghosts("EM_E", t);
@@ -354,11 +353,11 @@ void Simulator<opts>::rebalance_(double const t)
         auto const l = static_cast<int>(ln);
         if (damn::amr::same_decomposition(hierarchy_.boxes.levels[ln],
                                           level_of_(l, clustered_[ln])))
-            link_level_(l);
+            solver::link(hierarchy_, models_, l);
         else
             regrid_level_(l, clustered_[ln], t, /*keep_finer=*/true, /*moved=*/true);
     }
-    planned_.clear();
+    shape_.planned.clear();
     rebuild_moments_(0);
     DAMN_SUPER_DEBUG_DO(
         load_balancer::check(debug_before,
@@ -398,7 +397,7 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
             continue;
         if (boxes.empty())
         {
-            resize_levels_(fine);
+            solver::resize_levels(hierarchy_, models_, fine);
             clustered_.resize(fine);
             damn::amr::remove_finer_levels(hierarchy_.boxes, ln);
             break;
@@ -445,7 +444,8 @@ void Simulator<opts>::regrid_level_(int const ln, std::vector<Box_t> const& boxe
         = keep_finer ? std::vector<damn::amr::Level<dimension>>(
                            hierarchy_.boxes.levels.begin() + ln + 1, hierarchy_.boxes.levels.end())
                      : std::vector<damn::amr::Level<dimension>>{};
-    resize_levels_(keep_finer ? std::max(hierarchy_.levels.size(), fine + 1) : fine + 1);
+    solver::resize_levels(hierarchy_, models_,
+                          keep_finer ? std::max(hierarchy_.levels.size(), fine + 1) : fine + 1);
     damn::amr::set_level(hierarchy_.boxes, level_of_(ln, boxes)); // drops the finer: put back below
     for (auto const& level : finer)
         damn::amr::set_level(hierarchy_.boxes, level);
@@ -490,13 +490,13 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
                                           bool const moved)
 {
     auto const fine = static_cast<std::size_t>(ln);
-    auto const make = regrid_make_(models_.hybrid, ln, map);
+    auto const make = solver::regrid_make(maker_(), models_.hybrid, ln, map);
     auto& ld        = data_(fine);
     ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         ld.data[i]->rebox(
             solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, ln, ld.patches[i].box));
-    link_level_(ln);
+    solver::link(hierarchy_, models_, ln);
     hierarchy_.levels[fine].coarse_t  = t;
     hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t
     solver::hybrid::regridded(models_.hybrid, hybrid_level_(fine), old_cells, t, moved);
@@ -508,10 +508,10 @@ void Simulator<opts>::regrid_mhd_data_(int const ln, auto const& map,
                                        std::vector<Box_t> const& old_cells, double const t)
 {
     auto const fine = static_cast<std::size_t>(ln);
-    auto const make = regrid_make_(models_.mhd, ln, map);
+    auto const make = solver::regrid_make(maker_(), models_.mhd, ln, map);
     auto& ld        = models_.mhd.levels[ln];
     ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
-    link_level_(ln);
+    solver::link(hierarchy_, models_, ln);
     hierarchy_.levels[fine].coarse_t  = t;
     hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t
     solver::mhd::regridded(mhd_level_(fine), old_cells, t);

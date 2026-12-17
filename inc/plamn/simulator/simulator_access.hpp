@@ -264,7 +264,7 @@ std::string Simulator<opts>::summary()
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& box   = ld.patches[i].box;
-            auto const& links = l.neighbours.of[i];
+            auto const& links = l.links.neighbours.of[i];
             ++mine[0];
             mine[1] += static_cast<std::uint64_t>(box.size());
             damn::core::for_each_point(damn::core::grow(box, gw), [&](auto const& p) {

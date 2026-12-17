@@ -14,14 +14,13 @@
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/resources.hpp"
-#include "plamn/amr/split/splitter.hpp"
 #include "plamn/amr/tagging.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
-#include "plamn/hierarchy/regrid.hpp"
+#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/compute.hpp"
@@ -29,7 +28,7 @@
 #include "plamn/solver/hybrid/initialize.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/initialize.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -49,7 +48,6 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -87,9 +85,9 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                            : load_balancer::box_weights(
                                  hierarchy_, models_, dict_["simulation"], l, patches,
                                  [this](int const l, Box_t const& b) {
-                                     return layout_of_<
-                                         typename solver::HybridModel<opts>::Patch_t::Layout_t>(l,
-                                                                                                b);
+                                     return hierarchy::layout_of<
+                                         typename solver::HybridModel<opts>::Patch_t::Layout_t>(
+                                         hierarchy_, shape_, l, b);
                                  });
         std::vector<double> cells; // MHD: the work is per cell
         for (auto const& p : patches)
@@ -103,26 +101,18 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     if constexpr (Models_t::hybrid_on)
         if (near_band < 0)
             near_band = static_cast<int>(solver::HybridModel<opts>::Patch_t::particle_ghost_width);
-    damn::amr::Decompose<dimension> in{.topology   = hierarchy_.topology,
-                                       .weigh      = weigh,
-                                       .patch_size = patch_size_,
-                                       .partition  = partition,
-                                       .spill      = lb_.spec.spill,
-                                       .block      = lb_.block,
-                                       .level_size = level_size_,
-                                       .near_band  = std::max(near_band, 0),
-                                       .coupling   = coupling_()};
-    if (smallest_patch_)
-        in.smallest = *smallest_patch_;
+    damn::amr::Decompose<dimension> in{.topology  = hierarchy_.topology,
+                                       .weigh     = weigh,
+                                       .shape     = shape_.patches,
+                                       .partition = partition,
+                                       .spill     = lb_.spec.spill,
+                                       .block     = lb_.block,
+                                       .near_band = std::max(near_band, 0),
+                                       .coupling  = coupling_()};
     return in;
 }
 
-// level ln from its boxes (that level's cells): planned_[ln] if decomposed with the others
-// (initialization, rebalance: finest / aligned), else damn::amr::decompose_level
-// (lb_.spec.partition, lb_.spec.spill; finest / aligned, a level alone: to the owners of the
-// coarser cells under it), weighed by the particles each patch will hold (MHD levels: cells);
-// refined levels' patches in whole coarse cells, so their tiles are even, starting on even indices
-// (tile_set_mapper.hpp)
+// the levels' coupling to their finer levels: the model's field ghost width + 1
 template<auto opts>
 damn::amr::Coupling Simulator<opts>::coupling_() const
 {
@@ -135,223 +125,11 @@ damn::amr::Coupling Simulator<opts>::coupling_() const
 }
 
 template<auto opts>
-damn::amr::Level<Simulator<opts>::dimension>
-Simulator<opts>::level_of_(int const ln, std::vector<Box_t> const& boxes)
-{
-    auto const l = static_cast<std::size_t>(ln);
-    if (l < planned_.size())
-    {
-        std::size_t planned = 0, given = 0;
-        for (auto const& p : planned_[l].patches)
-            planned += p.box.size();
-        for (auto const& b : boxes)
-            given += b.size();
-        if (planned != given)
-            throw std::runtime_error("plamn Simulator: level " + std::to_string(ln)
-                                     + " planned on other boxes");
-        return planned_[l];
-    }
-    return damn::amr::decompose_level(hierarchy_.boxes, ln, boxes,
-                                      decompose_in_(lb_.spec.partition));
-}
-
-template<auto opts>
 void Simulator<opts>::make_level_(int const ln, std::vector<Box_t> const& boxes)
 {
     DAMN_LOG_SCOPE(1, "Simulator::make_level_");
     damn::amr::set_level(hierarchy_.boxes, level_of_(ln, boxes));
-    allocate_level_(ln);
-}
-
-template<auto opts>
-void Simulator<opts>::allocate_level_(int const ln)
-{
-    resize_levels_(static_cast<std::size_t>(ln) + 1);
-    models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
-        // one allocation per set for the level: its local patches laid out, each bound by its
-        //  place (allocate makes them in the same order)
-        auto const& level = hierarchy_.boxes.levels[ln];
-        using Patch_t     = std::remove_cvref_t<decltype(model)>::Patch_t;
-        using Binding     = Patch_t::Binding;
-        using Layout_t    = Patch_t::Layout_t;
-        std::vector<Layout_t> layouts;
-        for (auto const& p : damn::amr::local_patches(level, hierarchy_.rank))
-            layouts.push_back(layout_of_<Layout_t>(ln, p.box));
-        auto const sets   = make_sets_(model, ln, layouts);
-        std::size_t index = 0;
-        model.levels[ln]  = damn::amr::allocate(level, hierarchy_.rank, [&](auto const& p) {
-            // no local patch: allocate's prototype (Patch{}), with sets of its own
-            return make_patch_(model, ln, p.box,
-                               layouts.empty() ? Binding{} : Binding{sets, index++});
-        });
-    });
-    link_level_(ln);
-}
-
-template<auto opts>
-template<typename Layout_t>
-Layout_t Simulator<opts>::layout_of_(int const ln, Box_t const& box) const
-{
-    return Layout_t{box,
-                    damn::amr::mesh_size(hierarchy_.boxes, ln),
-                    damn::amr::position(hierarchy_.boxes, ln, box.lower),
-                    ln,
-                    &tiling_,
-                    &clusters_};
-}
-
-template<auto opts>
-auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& box,
-                                  auto&&... binding) const
-{
-    using Model_t = std::remove_cvref_t<decltype(model)>;
-    if constexpr (solver::is_mhd_model_v<Model_t>)
-    {
-        using Patch_t     = Model_t::Patch_t;
-        using Layout_t    = Patch_t::Layout_t;
-        auto const layout = layout_of_<Layout_t>(ln, box);
-        // without a binding: sets of its own, the external field's too
-        if constexpr (sizeof...(binding) == 0)
-            return std::make_unique<Patch_t>(
-                layout, model.n_states(), under_hybrid_(ln),
-                typename Patch_t::Binding{make_sets_(model, ln, std::vector{layout}), 0});
-        else
-            return std::make_unique<Patch_t>(layout, model.n_states(), under_hybrid_(ln),
-                                             std::forward<decltype(binding)>(binding)...);
-    }
-    else
-        return solver::hybrid::make_patch(
-            model, layout_of_<typename Model_t::Patch_t::Layout_t>(ln, box), dict_["simulation"],
-            solver::hybrid::surroundings(model, hierarchy_.boxes, ln, box),
-            std::forward<decltype(binding)>(binding)...);
-}
-
-template<auto opts>
-auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& layouts) const
-{
-    using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
-    if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
-        return Patch_t::make_sets(
-            model.n_states(), layouts, under_hybrid_(ln),
-            {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
-    else
-        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln),
-                                  over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_),
-                                  over_mhd_(ln) and simulator::coupling::refluxes(coupling_spec_));
-}
-
-template<auto opts>
-auto Simulator<opts>::regrid_make_(auto const& model, int const ln, auto const& map) const
-{
-    using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
-    using Layout  = Patch_t::Layout_t;
-    using Binding = Patch_t::Binding;
-    using Sets_t  = Patch_t::Sets_t;
-
-    auto constexpr none = damn::amr::not_local;
-    std::vector<Layout> layouts;
-    std::vector<std::size_t> place(map.new_local.size(), none); // its index in layouts
-    for (std::size_t d = 0; d < map.new_local.size(); ++d)
-        if (map.kept[d] == none)
-        {
-            place[d] = layouts.size();
-            layouts.push_back(layout_of_<Layout>(ln, map.new_local[d].box));
-        }
-
-    // the new patches in the level's sets' free space (the old patches' slices are read while
-    //  the regrid makes the new ones), else in sets of their own
-    std::shared_ptr<Sets_t> sets;
-    if (auto const it = model.levels.find(ln);
-        it != model.levels.end() and !it->second.data.empty())
-        sets = it->second.data[0]->binding_.sets;
-    std::vector<std::size_t> slots;
-    std::shared_ptr<Sets_t> apart;
-    if (!layouts.empty())
-    {
-        if (auto placed = sets ? sets->place(layouts) : std::nullopt)
-            slots = std::move(*placed);
-        else
-        {
-            apart = make_sets_(model, ln, layouts);
-            for (std::size_t i = 0; i < layouts.size(); ++i)
-                slots.push_back(i);
-        }
-    }
-    auto const into = apart ? apart : sets;
-    return hierarchy::RegridMake{[this, &model, ln, &map, place = std::move(place),
-                                  slots = std::move(slots), into](auto const& p) {
-                                     for (std::size_t d = 0; d < map.new_local.size(); ++d)
-                                         if (place[d] != none and map.new_local[d].box == p.box)
-                                             return make_patch_(model, ln, p.box,
-                                                                Binding{into, slots[place[d]]});
-                                     return make_patch_(model, ln, p.box, Binding{});
-                                 },
-                                 sets};
-}
-
-
-// a hybrid level over an MHD level (fixed by the index: max_mhd_level)
-template<auto opts>
-bool Simulator<opts>::over_mhd_(int const ln) const
-{
-    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
-    {
-        if (ln == 0)
-            return false;
-        auto const l = static_cast<std::size_t>(ln);
-        return models_.is_mhd(l - 1) and !models_.is_mhd(l);
-    }
-    else
-        return false;
-}
-
-// the finest MHD level, a hybrid level over it (fixed by the index: max_mhd_level)
-template<auto opts>
-bool Simulator<opts>::under_hybrid_(int const ln) const
-{
-    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
-    {
-        if (ln + 1 >= hierarchy_.boxes.max_levels)
-            return false;
-        auto const l = static_cast<std::size_t>(ln);
-        return models_.is_mhd(l) and !models_.is_mhd(l + 1);
-    }
-    else
-        return false;
-}
-
-template<auto opts>
-void Simulator<opts>::link_level_(int const ln)
-{
-    if constexpr (Models_t::mhd_on)
-        if (models_.is_mhd(static_cast<std::size_t>(ln)))
-            return link_mhd_level_(ln);
-    if constexpr (Models_t::hybrid_on)
-        link_hybrid_level_(ln);
-}
-
-// the level's neighbours, as far as its fields reach outside a patch: ghosts plus primal nodes;
-//  to the coarser level, as far as a refined ghost's stencil reaches
-template<auto opts>
-void Simulator<opts>::link_mhd_level_(int const ln)
-{
-    auto constexpr gw = solver::MHDModel<opts>::Patch_t::field_ghost_width;
-    hierarchy::link(hierarchy_, models_, ln, gw + 1, gw + 1 + 4, gw);
-}
-
-template<auto opts>
-void Simulator<opts>::link_hybrid_level_(int const ln)
-{
-    using Patch_t     = solver::HybridModel<opts>::Patch_t;
-    using Splitter_t  = solver::HybridModel<opts>::Splitter_t;
-    auto const pgw    = Patch_t::particle_ghost_width;
-    auto constexpr gw = Patch_t::field_ghost_width;
-    // the level's neighbours, as far as any resource reaches outside its patch: field ghosts
-    // plus primal nodes, or particle ghosts; to the coarser level: as far as a refined field
-    // ghost's stencil, or a split particle's parent, reaches
-    auto constexpr reach = std::max<int>(gw + 1, pgw);
-    hierarchy::link(hierarchy_, models_, ln, reach,
-                    reach + 2 * amr::splitBoxGrowth<Splitter_t>() + 4, gw);
+    solver::allocate(maker_(), ln);
 }
 
 template<auto opts>
@@ -869,10 +647,10 @@ void Simulator<opts>::reset_init()
     init_phases_.clear();
     fields_from_.clear();
     clustered_.clear();
-    planned_.clear();
+    shape_.planned.clear();
     if (!hierarchy_.levels.empty())
     {
-        resize_levels_(0);
+        solver::resize_levels(hierarchy_, models_, 0);
         hierarchy_.boxes.levels.clear();
     }
 }
@@ -944,7 +722,7 @@ void Simulator<opts>::initialize_hybrid_()
                 break;
             boxes.push_back(b);
         }
-        planned_
+        shape_.planned
             = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
     }
 
@@ -982,7 +760,7 @@ void Simulator<opts>::initialize_hybrid_()
 template<auto opts>
 void Simulator<opts>::finish_init_()
 {
-    planned_.clear(); // made: later levels (regrids) level by level
+    shape_.planned.clear(); // made: later levels (regrids) level by level
     // the totals under a finer level the finer one's from the start, as after a synchronization
     //  (PLAMN_INIT_SYNC=0: each level's own deposit until the first synchronization, for
     //  etc/compare/phare with refinement boxes)
@@ -1037,7 +815,7 @@ std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::preta
         hybrid_level_(ln + 1).fill_magnetic_ghosts("EM_B", stepper_.time().start);
         boxes.push_back(std::move(level_boxes));
     }
-    resize_levels_(0);
+    solver::resize_levels(hierarchy_, models_, 0);
     hierarchy_.boxes.levels.clear();
     return boxes;
 }

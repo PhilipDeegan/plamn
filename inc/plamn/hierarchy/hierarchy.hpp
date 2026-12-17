@@ -6,11 +6,12 @@
 //  level, and what moves on it, is solver::Models'. The operations across it are free functions:
 //  hierarchy/transfers.hpp, hierarchy/ghosts.hpp, hierarchy/regrid.hpp: doc/hierarchy/hierarchy.md
 
+// IWYU pragma: no_include <format>
+
+#include "damn/amr/cartesian/links.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
-#include "damn/core/def.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp" // IWYU pragma: keep (MKN_KUL_FN_SIG_RET)
 
@@ -19,7 +20,6 @@
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <optional>
 #include <tuple>
 #include <typeindex>
 #include <vector>
@@ -51,11 +51,8 @@ struct Hierarchy
 template<std::size_t dim>
 struct Hierarchy<dim>::Level
 {
-    damn::amr::Neighbours<dim> neighbours;
-    std::optional<damn::amr::LevelMap<dim>> to_coarser; // levels > 0
-    // per local patch: the fine ghost cells no patch of the level covers, whole coarser cells
-    //  (B's touch up region)
-    std::vector<std::vector<damn::core::Box<int, dim>>> level_ghost_cells;
+    // neighbours, the map to the coarser level, the level ghost cells (B's touch up region)
+    damn::amr::cartesian::Links<dim> links;
     double coarse_t = 0, coarse_dt = 0; // the coarser level's step this level subcycles in
     // its last substep done (last_step): its new level ghosts swapped into the old ones
     bool ghosts_swapped = false;
