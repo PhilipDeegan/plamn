@@ -52,6 +52,7 @@ _forward = {
     "partition": ("plamn.load_balancing", "partition"),  # Simulation(partition=ph.partition(...))
     "decomposition": ("plamn.load_balancing", "decomposition"),  # Simulation(decomposition=...)
     "decoupling": ("plamn.decoupling", "decoupling"),  # Simulation(decoupling=...)
+    "work_mode": ("plamn.work_mode", "work_mode"),  # Simulation(work_mode=...)
 }
 
 

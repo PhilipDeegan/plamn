@@ -18,6 +18,11 @@ test_load_balancing.py:
   - tags: [mpi]
     prefix: "mpirun --oversubscribe -n 3"
 
+test_work_modes.py:
+  - {}
+  - tags: [mpi]
+    prefix: "mpirun --oversubscribe -n 3"
+
 test_hybrid_alfven1d.py:
   - {}
   - tags: [mpi]

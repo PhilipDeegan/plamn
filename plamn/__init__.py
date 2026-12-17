@@ -314,6 +314,14 @@ def _patch_tag_boxes():
                     f"Simulation decoupling: ph.decoupling(...), not {sim.decoupling!r}"
                 )
             sim.decoupling(dp)
+        if getattr(sim, "work_mode", None) is not None:  # ph.work_mode(...): writes itself
+            from plamn.work_mode import WorkMode
+
+            if not isinstance(sim.work_mode, WorkMode):
+                raise ValueError(
+                    f"Simulation work_mode: ph.work_mode(...), not {sim.work_mode!r}"
+                )
+            sim.work_mode(dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -428,6 +436,7 @@ PLAMN_KEYWORDS = (
     "partition",
     "decomposition",
     "decoupling",
+    "work_mode",
 )
 
 

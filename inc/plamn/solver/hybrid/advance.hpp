@@ -159,16 +159,22 @@ void deposit_level(auto& level, auto const... args)
 // the level ghost particles split from the coarser level at both ends of its step, weighted
 // linearly in time: each held by one patch, deposited once,
 // before the border sums complete every patch's copy
+// the level ghosts' time weight at t
+inline double level_ghost_alpha(auto& level, double const t)
+{
+    auto const alpha = level.alpha(t);
+    if (alpha < -1e-10 or alpha > 1 + 1e-10)
+        throw std::runtime_error("plamn Simulator: level ghost time interpolation coefficient "
+                                 + std::to_string(alpha));
+    return std::clamp(alpha, 0., 1.);
+}
+
 template<auto opts>
 void deposit_level_ghosts(auto& level, double const t)
 {
     if (level.number() == 0)
         return;
-    auto alpha = level.alpha(t);
-    if (alpha < -1e-10 or alpha > 1 + 1e-10)
-        throw std::runtime_error("plamn Simulator: level ghost time interpolation coefficient "
-                                 + std::to_string(alpha));
-    alpha = std::clamp(alpha, 0., 1.);
+    auto const alpha = level_ghost_alpha(level, t);
     level.per_patch_threaded(
         [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); });
 }
@@ -231,6 +237,30 @@ namespace detail
             deposit_level<opts, core::ParticleType::Domain>(level);
         }
     }
+
+    // host memory, per patch movers: a patch's deposits (domain if domains, its level ghosts) in
+    //  one task, then the border sums, in flight while the patches run in the level's work mode;
+    //  per patch the same deposits in the same order: the same moments either way
+    template<auto opts>
+    void deposit_and_sum_per_patch(auto& level, double const t, bool const domains)
+    {
+        DAMN_LOG_SCOPE(1, "Simulator::fill_ion_borders_"); // with the deposits
+        bool const ghosts  = level.number() != 0;
+        double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
+        level.per_patch_then_copy(
+            [&](auto& patch) {
+                if (domains)
+                {
+                    for (auto& pop : patch.ions)
+                        pop.patchGhostParticles().clear();
+                    hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+                }
+                if (ghosts)
+                    hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch,
+                                                                                        alpha);
+            },
+            damn::amr::sum_borders, "IonPopBorderSum");
+    }
 } // namespace detail
 
 
@@ -281,6 +311,9 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
 {
     using Patch_t = HybridModel<opts>::Patch_t;
     DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+    // every particle deposited once, by the patch owning its cell (the domain_only predictor
+    //  deposits its pushed copies in the updater)
+    bool const exchange = mode != core::UpdaterMode::domain_only;
     {
         DAMN_LOG_SCOPE(1, "Simulator::move_ions::push"); // and deposit
         auto const move = [&](auto& accessor, auto const& boxings) {
@@ -292,10 +325,17 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
                 mover.move(boxings, dt);
         };
         if constexpr (Patch_t::per_patch_mover)
-            level.per_patch_threaded([&](auto& patch) {
+        {
+            auto const push = [&](auto& patch) {
                 simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
                 move(accessor, core::OnePatchBoxings{*patch.boxing});
-            });
+            };
+            if (exchange) // a patch's leavers sent once it is pushed (the level's work mode)
+                level.per_patch_then_copy(push, damn::amr::gather_leaving,
+                                          model.particle_routes->gather_leaving);
+            else
+                level.per_patch_threaded(push);
+        }
         else
         { // the level's patches at once, each with its boxing by patch id
             auto& data        = level.data();
@@ -308,38 +348,40 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             move(accessor, boxings);
         }
     }
-    std::future<void> settled;                    // the settle on its own thread, if it is
-    std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
-    if (mode != core::UpdaterMode::domain_only)
+    if constexpr (Patch_t::per_patch_mover and opts.alloc_mode == damn::AllocatorMode::CPU)
+        detail::deposit_and_sum_per_patch<opts>(level, t + dt, exchange);
+    else
     {
-        // every particle deposited once, by the patch owning its cell (the domain_only
-        //  predictor deposits its pushed copies in the updater)
+        std::future<void> settled;                    // the settle on its own thread, if it is
+        std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
+        if (exchange)
         {
-            DAMN_LOG_SCOPE(2, "Simulator::move_ions::gather_leaving");
-            level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
-        }
-        {
+            if constexpr (!Patch_t::per_patch_mover)
+            {
+                DAMN_LOG_SCOPE(2, "Simulator::move_ions::gather_leaving");
+                level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
+            }
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
             detail::deposit_domains<opts>(level);
         }
-    }
-    {
-        DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
-        deposit_level_ghosts<opts>(level, t + dt);
-    }
-    // the deposits done (they read the halos), the settle beside the border sums
-    if constexpr (!Patch_t::per_patch_mover)
-        if (mode != core::UpdaterMode::domain_only)
-            settled = detail::settle<opts>(level, rest);
+        {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
+            deposit_level_ghosts<opts>(level, t + dt);
+        }
+        // the deposits done (they read the halos), the settle beside the border sums
+        if constexpr (!Patch_t::per_patch_mover)
+            if (exchange)
+                settled = detail::settle<opts>(level, rest);
 
-    // then the border sums: every patch's copy of a node the same
-    fill_ion_borders(level);
-    if (settled.valid()) // every particle in its tile before anything reads them
-    {
-        DAMN_LOG_SCOPE(2, "Simulator::move_ions::settled");
-        settled.get();
+        // then the border sums: every patch's copy of a node the same
+        fill_ion_borders(level);
+        if (settled.valid()) // every particle in its tile before anything reads them
+        {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settled");
+            settled.get();
+        }
+        rest.reset();
     }
-    rest.reset();
     compute_moments<opts>(level);
 }
 

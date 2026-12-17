@@ -139,3 +139,8 @@ name is printed: a rank stuck in a collective is the one whose file stops.
 `PHARE_SCOPE_TIMING=1` at setup turns on phlop's `DAMN_LOG_SCOPE` timers, a file per rank under
 `.phare/timings/`, written when the simulator goes (pyphare's reset; collective). Read them with
 `python3 -m phlop.timing.scope_timer`.
+
+## Work modes
+
+How a hybrid level's patch work and the copy after it run (`simulation/work_mode`,
+`ph.work_mode(...)`): [work_mode.md](work_mode.md).
