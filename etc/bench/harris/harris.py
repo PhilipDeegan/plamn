@@ -121,6 +121,8 @@ def child(args):
     module.final_time = module.time_step * args.steps
     if args.ppc:
         module.ppc = args.ppc
+    if args.cells:
+        module.cells = tuple(args.cells)
     dropped = []
     # config() gets a pyphare.pharein of its own: the simulator's isinstance(sim, ph.Simulation)
     #  needs the real class
@@ -282,6 +284,7 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += ["--cells", *map(str, args.cells)] if args.cells else []
         cmd += (
             ["--largest-patch-size", str(args.largest_patch_size)]
             if args.largest_patch_size
@@ -371,6 +374,13 @@ def main(argv):
         default=None,
         choices=["whole_patch", "distance_first_overlaps"],
         help="plamn's work mode (ph.work_mode): doc/simulator/work_mode.md",
+    )
+    p.add_argument(
+        "--cells",
+        type=positive_int,
+        nargs="+",
+        default=None,
+        help="the input's cells a direction (default: the input's, 100 50 in 2D); dl kept",
     )
     p.add_argument(
         "--largest-patch-size",
