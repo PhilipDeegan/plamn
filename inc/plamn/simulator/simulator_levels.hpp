@@ -112,6 +112,26 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     return in;
 }
 
+template<auto opts>
+void Simulator<opts>::plan_known_(std::optional<std::vector<std::vector<Box_t>>> const& tagged)
+{
+    auto known = refinement_boxes_.empty() ? tagged : std::nullopt;
+    if (!refinement_boxes_.empty() and coupling_().on())
+        known = refinement_boxes_;
+    if (!known
+        or !(lb_.spec.partition == "finest" or lb_.spec.partition == "aligned" or coupling_().on()))
+        return;
+    std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
+    for (auto const& b : *known)
+    {
+        if (b.empty() or static_cast<int>(boxes.size()) >= hierarchy_.boxes.max_levels)
+            break;
+        boxes.push_back(b);
+    }
+    shape_.planned
+        = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
+}
+
 // the levels' coupling to their finer levels: the model's field ghost width + 1
 template<auto opts>
 damn::amr::Coupling Simulator<opts>::coupling_() const
@@ -187,6 +207,7 @@ void Simulator<opts>::initialize_mhd_()
         load_restart_();
     else
     {
+        plan_known_(std::nullopt); // decoupled: level 0 chopped with the refinement boxes known
         make_level_(0, {hierarchy_.boxes.domain});
         auto level = mhd_level_(0);
         level.per_patch([&](auto& patch) {
@@ -219,6 +240,7 @@ void Simulator<opts>::initialize_mhd_()
                 make_level_(ln + 1, boxes);
                 initialize_refined_(static_cast<std::size_t>(ln) + 1, stepper_.time().start);
             }
+        shape_.planned.clear(); // made: later levels (regrids) level by level
         // every level's old state at t0, for the finer levels' time interpolation
         for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
             prepare_step_(static_cast<int>(ln), stepper_.time().start);
@@ -706,25 +728,7 @@ void Simulator<opts>::initialize_hybrid_()
     else if (tagging_ and pretag_enabled_)
         pretag_boxes = pretag_();
 
-    // every level known (pretag, tag_boxes; refinement boxes when decoupled) and a partition (or
-    //  decoupling) that needs them all: decomposed together before any level is made, on the
-    //  particles they will hold (none exist yet)
-    auto known = refinement_boxes_.empty() ? pretag_boxes : std::nullopt;
-    if (!refinement_boxes_.empty() and coupling_().on())
-        known = refinement_boxes_;
-    if (known
-        and (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned" or coupling_().on()))
-    {
-        std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
-        for (auto const& b : *known)
-        {
-            if (b.empty() or static_cast<int>(boxes.size()) >= hierarchy_.boxes.max_levels)
-                break;
-            boxes.push_back(b);
-        }
-        shape_.planned
-            = damn::amr::decompose(hierarchy_.boxes, 0, boxes, decompose_in_(lb_.spec.partition));
-    }
+    plan_known_(pretag_boxes); // on the particles the levels will hold (none exist yet)
 
     // level 0 from the functions, every finer level from the one under it
     auto const init_level = [&](std::size_t const ln, std::vector<Box_t> const& boxes) {
