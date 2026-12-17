@@ -137,6 +137,21 @@ double Simulator<opts>::advance(auto&& wrap)
 }
 
 template<auto opts>
+auto Simulator<opts>::step_clusters_(std::size_t const ln)
+    -> std::vector<std::vector<std::size_t>> const&
+{
+    if (step_clusters_of_.size() <= ln)
+        step_clusters_of_.resize(ln + 1, {std::numeric_limits<std::uint64_t>::max(), {}});
+    auto& [generation, of] = step_clusters_of_[ln];
+    if (generation != hierarchy_.levels[ln].generation)
+    {
+        of         = clusters(ln);
+        generation = hierarchy_.levels[ln].generation;
+    }
+    return of;
+}
+
+template<auto opts>
 std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t const ln)
 {
     using Key = core::ClusterKey<dimension>;

@@ -34,11 +34,13 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/range.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +58,13 @@ struct HybridLevel
     std::size_t ln;
     WorkModeSpec const* work_mode = nullptr; // none: whole_patch
     WorkTimeline* timeline        = nullptr; // none, or off: no timeline
+    // a cluster's local patches (cluster_of): the patch work and level transforms on them only,
+    //  no copies (a level's); none: the level
+    std::vector<std::size_t> const* only = nullptr;
+    // the level's step a cluster at a time, these its clusters (each's patches), the copies
+    //  between the level's: work_mode/clusters (doc/simulator/work_mode.md); none: the level at
+    //  once
+    std::vector<std::vector<std::size_t>> const* clusters = nullptr;
 
     MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
     // bumped when the level's geometry is rebuilt (what is kept per decomposition)
@@ -63,7 +72,14 @@ struct HybridLevel
     MKN_KUL_FN_SIG_RET auto& data();
     MKN_KUL_FN_SIG_RET auto mesh_size() const;
 
-    // fn(patch) for every local patch
+    // the level restricted to patches (local indices): every sets object holding one of them
+    //  held by them alone (sets per cluster: doc/simulator/clusters.md), else throws
+    MKN_KUL_FN_SIG_RET HybridLevel cluster_of(std::vector<std::size_t> const& patches);
+    // its patches (the cluster's), and the i-th's index in the level
+    MKN_KUL_FN_SIG_RET std::size_t size();
+    MKN_KUL_FN_SIG_RET std::size_t at(std::size_t const i) const { return only ? (*only)[i] : i; }
+
+    // fn(patch) for every local patch (the cluster's)
     void per_patch(auto&& fn);
     // fn touching only its patch, never python: on damn's pools; serial while scope timing
     //  (phlop's timer wants one thread a rank): doc/simulator/simulator.md. stage: its name in
@@ -73,7 +89,8 @@ struct HybridLevel
     //  in flight while the patches run in the work mode distance_first_overlaps (per patch movers,
     //  ranks and pools; else one after the other): doc/simulator/work_mode.md
     void per_patch_then_copy(auto&& fn, auto how, auto const& what, std::string_view stage = {});
-    // work done over the level at once: seconds[i] patch i's, into the busy time if timed
+    // work done over the level (cluster) at once: seconds[i] its patch i's, into the busy time if
+    //  timed
     void busy(std::span<double const> seconds);
     MKN_KUL_FN_SIG_RET bool timing() const { return log.timing; }
 
@@ -103,6 +120,9 @@ struct HybridLevel
 
 private:
     using Clock = WorkTimeline::Clock;
+
+    // copies are the level's: throws on a cluster
+    void whole_(char const* what) const;
 
     // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
     //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
@@ -136,17 +156,54 @@ auto HybridLevel<opts>::mesh_size() const
 }
 
 template<auto opts>
-void HybridLevel<opts>::per_patch(auto&& fn)
+auto HybridLevel<opts>::cluster_of(std::vector<std::size_t> const& patches) -> HybridLevel
 {
     auto& ld = data();
+    std::vector<void const*> sets;
+    for (auto const i : patches)
+        if (auto const* s = ld.data.at(i)->binding_.sets.get();
+            std::ranges::find(sets, s) == sets.end())
+            sets.push_back(s);
+    for (auto const& patch : ld.data)
+        if (std::ranges::find(sets, patch->binding_.sets.get()) != sets.end()
+            and std::ranges::find_if(patches, [&](auto const i) { return ld.data[i] == patch; })
+                    == patches.end())
+            throw std::runtime_error(
+                "plamn HybridLevel::cluster_of: the patches share sets with "
+                "others (sets per cluster: simulation/clusters all or blocks)");
+    auto level = *this;
+    level.only = &patches;
+    return level;
+}
+
+template<auto opts>
+std::size_t HybridLevel<opts>::size()
+{
+    return only ? only->size() : data().data.size();
+}
+
+template<auto opts>
+void HybridLevel<opts>::whole_(char const* const what) const
+{
+    if (only)
+        throw std::logic_error(std::string{"plamn HybridLevel: "} + what
+                               + " is the level's, not a cluster's");
+}
+
+template<auto opts>
+void HybridLevel<opts>::per_patch(auto&& fn)
+{
+    auto& ld     = data();
+    auto const n = size();
     if (!log.timing)
     {
-        for (auto& patch : ld.data)
-            fn(*patch);
+        for (std::size_t k = 0; k < n; ++k)
+            fn(*ld.data[at(k)]);
         return;
     }
-    for (std::size_t i = 0; i < ld.data.size(); ++i)
+    for (std::size_t k = 0; k < n; ++k)
     {
+        auto const i  = at(k);
         auto const t0 = std::chrono::steady_clock::now();
         fn(*ld.data[i]);
         log.busy_of(ln, ld.patches[i].box)
@@ -169,7 +226,7 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
 {
     using Pool    = damn::core::ThreadPool;
     using Patch_t = HybridModel<opts>::Patch_t;
-    auto const n  = data().data.size();
+    auto const n  = size();
     if constexpr (!Patch_t::per_patch_mover)
     {
         per_patch(fn);
@@ -190,8 +247,9 @@ template<auto opts>
 void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto const& what,
                                             std::string_view const stage)
 {
-    using Pool       = damn::core::ThreadPool;
-    using Patch_t    = HybridModel<opts>::Patch_t;
+    using Pool    = damn::core::ThreadPool;
+    using Patch_t = HybridModel<opts>::Patch_t;
+    whole_("per_patch_then_copy");
     auto const n     = data().data.size();
     auto const begin = Clock::now();
     if constexpr (Patch_t::per_patch_mover)
@@ -229,23 +287,23 @@ void HybridLevel<opts>::timed_patches_(auto&& fn, auto&& run)
     auto& ld         = data();
     auto& spans      = spans_(); // pool threads write their patches' own
     bool const timed = log.timing or (timeline and timeline->on());
-    spans.assign(timed ? ld.data.size() : 0, WorkTimeline::Span{});
-    run([&](std::size_t const i) {
+    spans.assign(timed ? size() : 0, WorkTimeline::Span{});
+    run([&](std::size_t const k) {
         if (spans.empty())
         {
-            fn(*ld.data[i]);
+            fn(*ld.data[at(k)]);
             return;
         }
-        auto& span  = spans[i];
+        auto& span  = spans[k];
         span.thread = timeline_thread();
         span.t0     = Clock::now();
-        fn(*ld.data[i]);
+        fn(*ld.data[at(k)]);
         span.t1 = Clock::now();
     });
     if (log.timing)
-        for (auto const i : mkn::kul::range(spans.size()))
-            log.busy_of(ln, ld.patches[i].box)
-                += std::chrono::duration<double>(spans[i].t1 - spans[i].t0).count();
+        for (auto const k : mkn::kul::range(spans.size()))
+            log.busy_of(ln, ld.patches[at(k)].box)
+                += std::chrono::duration<double>(spans[k].t1 - spans[k].t0).count();
 }
 
 template<auto opts>
@@ -259,8 +317,8 @@ void HybridLevel<opts>::record_(std::string_view const stage, std::string_view c
     auto& ld = data();
     static thread_local std::vector<std::size_t> cells;
     cells.clear();
-    for (auto const& patch : ld.patches)
-        cells.push_back(patch.box.size());
+    for (std::size_t k = 0; k < size(); ++k)
+        cells.push_back(ld.patches[at(k)].box.size());
     timeline->threads = Pool::n_pools * Pool::threads_per_pool;
     timeline->record(ln, stage, mode, begin, work_end, end, spans_(), cells);
 }
@@ -278,25 +336,28 @@ void HybridLevel<opts>::busy(std::span<double const> const seconds)
     if (!log.timing)
         return;
     auto& ld = data();
-    for (std::size_t i = 0; i < seconds.size(); ++i)
-        log.busy_of(ln, ld.patches[i].box) += seconds[i];
+    for (std::size_t k = 0; k < seconds.size(); ++k)
+        log.busy_of(ln, ld.patches[at(k)].box) += seconds[k];
 }
 
 template<auto opts>
 void HybridLevel<opts>::copy(auto const how, std::string const& key)
 {
+    whole_("copy");
     hierarchy::copy(hierarchy, models, ln, how, key);
 }
 
 template<auto opts>
 void HybridLevel<opts>::copy(auto const how, amr::ParticleRoute auto const& copies)
 {
+    whole_("copy");
     hierarchy::copy(hierarchy, models, ln, how, copies);
 }
 
 template<auto opts>
 void HybridLevel<opts>::fill_magnetic_ghosts(std::string const& key, double const t)
 {
+    whole_("fill_magnetic_ghosts");
     hierarchy::fill_ghosts(hierarchy, models, ln, key, t,
                            [&] { return amr::kept_vector_pairs("EM_B_old", key, "EM_B"); });
     if (ln > 0)
@@ -307,6 +368,7 @@ void HybridLevel<opts>::fill_magnetic_ghosts(std::string const& key, double cons
 template<auto opts>
 void HybridLevel<opts>::fill_electric_ghosts(std::string const& key, double const t)
 {
+    whole_("fill_electric_ghosts");
     hierarchy::fill_ghosts(hierarchy, models, ln, key, t,
                            [&] { return amr::kept_vector_pairs("EM_E_old", key, "EM_E"); });
     check_set(key, "electric ghosts");
@@ -334,6 +396,7 @@ template<auto opts>
 void HybridLevel<opts>::refine(auto const& op, damn::amr::LevelRegion const region,
                                std::vector<damn::amr::LevelPair> const& pairs, double const alpha)
 {
+    whole_("refine");
     hierarchy::refine(hierarchy, models, ln, op, region, pairs, alpha);
 }
 
@@ -341,12 +404,14 @@ template<auto opts>
 void HybridLevel<opts>::refine(auto const& op, damn::amr::LevelRegion const region,
                                amr::ParticleRoute auto const& refines)
 {
+    whole_("refine");
     hierarchy::refine(hierarchy, models, ln, op, region, refines);
 }
 
 template<auto opts>
 void HybridLevel<opts>::coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
 {
+    whole_("coarsen");
     hierarchy::coarsen(hierarchy, models, ln, op, pairs);
 }
 

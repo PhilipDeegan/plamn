@@ -471,8 +471,14 @@ private:
     // what each model's solvers use of a level
     MKN_KUL_FN_SIG_RET solver::hybrid::HybridLevel<opts> hybrid_level_(std::size_t const ln)
     {
-        return {hierarchy_, models_, lb_.log, ln, &work_mode_, &timeline_};
+        solver::hybrid::HybridLevel<opts> level{hierarchy_, models_,     lb_.log,
+                                                ln,         &work_mode_, &timeline_};
+        if (cluster_steps_)
+            level.clusters = &step_clusters_(ln);
+        return level;
     }
+    // level ln's clusters (clusters(ln)) for its step, kept per decomposition
+    MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -515,6 +521,10 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
+    bool cluster_steps_ = false; // work_mode/clusters
+    // per level: the generation its clusters are of, and them
+    std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
+        step_clusters_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

@@ -1,7 +1,8 @@
 """a level's data in a sets object per cluster (simulation/clusters all, blocks) is the same run as
 in one for the level (no clusters): every rank's fields, ion density and particles after the
 steps the same bits, a tagging run's regrids putting its new patches in their cluster's sets.
-The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled)
+So is a hybrid level's step a cluster at a time between the level's copies
+(work_mode(clusters=True)). The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled)
 
     mpirun -n 3 python3 -m tst.plamn.python.test_cluster_sets   (phlop: --tags mpi)
 """
@@ -81,6 +82,9 @@ def run(clusters, **kwargs):
         simulator.reset()
 
 
+FIXED = {"L0": {"B0": [(10, 10), (25, 25)]}}
+TAGGING = dict(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
+
 CLUSTERS = {
     "all": lambda: ph.clusters(mode="all"),
     "blocks1": lambda: ph.clusters(mode="blocks", side=1),
@@ -94,17 +98,26 @@ class ClusterSetsTest(unittest.TestCase):
         for k in a:
             np.testing.assert_array_equal(a[k], b[k], err_msg=f"{name} {k}")
 
-    def check(self, **kwargs):
+    def check(self, steps=False, **kwargs):
+        """steps: each level's step per cluster too"""
         ph.startMPI()
         one = run(None, **kwargs)
+        if steps:
+            kwargs["work_mode"] = ph.work_mode(clusters=True)
         for name, clusters in CLUSTERS.items():
             self.assertSame(one, run(clusters(), **kwargs), name)
 
     def test_fixed_boxes(self):
-        self.check(refinement_boxes={"L0": {"B0": [(10, 10), (25, 25)]}})
+        self.check(refinement_boxes=FIXED)
 
     def test_tagging_regrids(self):
-        self.check(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
+        self.check(**TAGGING)
+
+    def test_steps_per_cluster(self):
+        self.check(steps=True, refinement_boxes=FIXED)
+
+    def test_steps_per_cluster_tagging(self):
+        self.check(steps=True, **TAGGING)
 
 
 if __name__ == "__main__":

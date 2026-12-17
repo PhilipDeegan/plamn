@@ -46,6 +46,19 @@
 
 namespace plamn::solver::hybrid
 {
+// fn(level) on each of its clusters (HybridLevel::clusters, cluster_of) in turn, else on the level:
+//  a step's work between its copies, the copies the level's
+void each_cluster(auto& level, auto&& fn)
+{
+    if (!level.clusters)
+        return fn(level);
+    for (auto const& patches : *level.clusters)
+    {
+        auto part = level.cluster_of(patches);
+        fn(part);
+    }
+}
+
 void fill_ion_borders(auto&& level)
 {
     // the first exchange after the push: waits here are other ranks' longer pushes
@@ -143,7 +156,7 @@ void deposit_level(auto& level, auto const... args)
     using Patch_t       = HybridModel<opts>::Patch_t;
     using LevelData_t   = HybridModel<opts>::LevelData_t;
     auto constexpr spec = Patch_t::depositor_spec;
-    simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::em> accessor{level.data()};
+    simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::em> accessor{level.data(), level.only};
     auto const deposit = [&]<core::DepositorSpec spec_>() {
         core::ParticlesDepositor<spec_, decltype(accessor)> depositor{accessor};
         depositor.template operator()<type>(args...).join();
@@ -206,7 +219,7 @@ template<auto opts>
 void average(auto& level, double const t, double const dt)
 {
     DAMN_LOG_SCOPE(1, "Simulator::average_");
-    detail::average_electromag<opts>(level);
+    each_cluster(level, [](auto& part) { detail::average_electromag<opts>(part); });
     level.fill_electric_ghosts("EMAvg_E", t + dt / 2);
 }
 
@@ -230,13 +243,14 @@ namespace detail
                 "deposit_domains");
         else
         {
-            for (auto& patch : level.data().data)
-                for (auto& pop : patch->ions)
+            level.per_patch([](auto& patch) {
+                for (auto& pop : patch.ions)
                     if constexpr (core::is_tiled(opts.layout_mode)
                                   and requires { pop.patchGhostParticles().empty_in_place(); })
                         pop.patchGhostParticles().empty_in_place(); // the next sync's room
                     else
                         pop.patchGhostParticles().clear();
+            });
             deposit_level<opts, core::ParticleType::Domain>(level);
         }
     }
@@ -250,19 +264,22 @@ namespace detail
         DAMN_LOG_SCOPE(1, "Simulator::fill_ion_borders_"); // with the deposits
         bool const ghosts  = level.number() != 0;
         double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
-        level.per_patch_then_copy(
-            [&](auto& patch) {
-                if (domains)
-                {
-                    for (auto& pop : patch.ions)
-                        pop.patchGhostParticles().clear();
-                    hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-                }
-                if (ghosts)
-                    hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch,
-                                                                                        alpha);
-            },
-            damn::amr::sum_borders, "IonPopBorderSum", "deposit_and_sum");
+        auto const deposit = [&](auto& patch) {
+            if (domains)
+            {
+                for (auto& pop : patch.ions)
+                    pop.patchGhostParticles().clear();
+                hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+            }
+            if (ghosts)
+                hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha);
+        };
+        if (!level.clusters)
+            return level.per_patch_then_copy(deposit, damn::amr::sum_borders, "IonPopBorderSum",
+                                             "deposit_and_sum");
+        each_cluster(level,
+                     [&](auto& part) { part.per_patch_threaded(deposit, "deposit_and_sum"); });
+        level.copy(damn::amr::sum_borders, "IonPopBorderSum");
     }
 } // namespace detail
 
@@ -333,22 +350,35 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
                 simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
                 move(accessor, core::OnePatchBoxings{*patch.boxing});
             };
-            if (exchange) // a patch's leavers sent once it is pushed (the level's work mode)
+            if (exchange and !level.clusters) // a patch's leavers sent once it is pushed
                 level.per_patch_then_copy(push, damn::amr::gather_leaving,
                                           model.particle_routes->gather_leaving, "push");
             else
-                level.per_patch_threaded(push, "push");
+            {
+                each_cluster(level, [&](auto& part) { part.per_patch_threaded(push, "push"); });
+                if (exchange)
+                    level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
+            }
         }
         else
-        { // the level's patches at once, each with its boxing by patch id
+        { // the level's (cluster's) patches at once, each with its boxing by patch id
             auto& data        = level.data();
             using LevelData_t = HybridModel<opts>::LevelData_t;
-            simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg> accessor{data};
-            // the patches' boxings (and their device box lists), kept per decomposition
+            using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+            // the level's patches' boxings (and their device box lists), kept per decomposition
             auto& boxings = model.level_boxings[static_cast<int>(level.number())];
             if (boxings.generation != level.generation())
-                boxings.rebuild(level.generation(), accessor, data);
-            move(accessor, boxings);
+            {
+                Accessor_t all{data};
+                boxings.rebuild(level.generation(), all, data);
+            }
+            each_cluster(level, [&](auto& part) {
+                if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+                    if (part.only) // the device box lists are in the level's order
+                        throw std::runtime_error("plamn move_ions: no clusters on the device yet");
+                Accessor_t accessor{data, part.only};
+                move(accessor, boxings);
+            });
         }
     }
     if constexpr (Patch_t::per_patch_mover and opts.alloc_mode == damn::AllocatorMode::CPU)
@@ -365,11 +395,11 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
                 level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
             }
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
-            detail::deposit_domains<opts>(level);
+            each_cluster(level, [](auto& part) { detail::deposit_domains<opts>(part); });
         }
         {
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
-            deposit_level_ghosts<opts>(level, t + dt);
+            each_cluster(level, [&](auto& part) { deposit_level_ghosts<opts>(part, t + dt); });
         }
         // the deposits done (they read the halos), the settle beside the border sums
         if constexpr (!Patch_t::per_patch_mover)
@@ -385,7 +415,7 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
         }
         rest.reset();
     }
-    compute_moments<opts>(level);
+    each_cluster(level, [](auto& part) { compute_moments<opts>(part); });
 }
 
 // B predicted (into emPred) or corrected (into em) from E by Faraday, then its ghosts,
@@ -397,10 +427,10 @@ void faraday_ampere_ohm(HybridModel<opts> const& model, auto& level, auto&& E_of
 {
     {
         DAMN_LOG_SCOPE(1, "Simulator::faraday");
-        faraday_level<B_to, opts>(level, E_of, dt);
+        each_cluster(level, [&](auto& part) { faraday_level<B_to, opts>(part, E_of, dt); });
     }
     level.fill_magnetic_ghosts(key, t + dt);
-    ampere_ohm<B_to>(model, level, {stage, t, dt});
+    each_cluster(level, [&](auto& part) { ampere_ohm<B_to>(model, part, {stage, t, dt}); });
 }
 
 } // namespace plamn::solver::hybrid::detail
