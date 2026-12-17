@@ -287,6 +287,21 @@ private:
             return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
         }
         void advance(int ln, damn::amr::Step const& step) { self.advance_level_(ln, step); }
+        // a hybrid level's step with its stages run by driver (solver::hybrid::StageDriver)
+        void advance(int ln, damn::amr::Step const& step, solver::hybrid::StageDriver& driver)
+        {
+            self.stage_driver_ = &driver;
+            try
+            {
+                self.advance_level_(ln, step);
+            }
+            catch (...)
+            {
+                self.stage_driver_ = nullptr;
+                throw;
+            }
+            self.stage_driver_ = nullptr;
+        }
         void prepare_step(int ln, double t) { self.prepare_step_(ln, t); }
         void first_step(int ln, double t, double ct, double cdt)
         {
@@ -476,6 +491,7 @@ private:
                                                 ln,         &work_mode_, &timeline_};
         if (cluster_steps_)
             level.clusters = &step_clusters_(ln);
+        level.driver = stage_driver_;
         return level;
     }
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
@@ -522,7 +538,8 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
-    bool cluster_steps_ = false; // work_mode/clusters
+    bool cluster_steps_                        = false;   // work_mode/clusters
+    solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generation its clusters are of, and them
     std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
         step_clusters_of_{};

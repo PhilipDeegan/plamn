@@ -1,6 +1,8 @@
 """python's step hooks (Simulator.advance_with, doc/simulator/step_hooks.md): hooks running every op
 as it comes are advance(), the same bits; the ops come in damn's order; an op a hook never runs, or
-runs twice, raises; a level's clusters hold its patches once
+runs twice, raises; a level's clusters hold its patches once. A hybrid level's stages run from
+python (run(stages=fn)) in order, its clusters in any order within a stage, are advance(); out of
+order, or left undone, they raise
 
     mpirun -n 3 python3 -m tst.plamn.python.test_step_hooks   (phlop: --tags mpi)
 """
@@ -8,9 +10,10 @@ runs twice, raises; a level's clusters hold its patches once
 import unittest
 
 import numpy as np
+import test_cluster_sets as cs
+from test_work_modes import state
 
 import plamn.backend.phare as ph
-from test_work_modes import STEPS, config, state
 
 
 class Immediate:
@@ -40,13 +43,54 @@ OPS = (
 )
 
 
+class Staged:
+    """every level's advance by its stages, each stage's clusters in order (reverse: backwards)"""
+
+    def __init__(self, reverse=False):
+        self.reverse = reverse
+
+    def advance(self, ln, step, run):
+        def stages(s):
+            clusters = range(s.clusters)
+            for k in s.stages:
+                for c in reversed(clusters) if self.reverse else clusters:
+                    s.compute(k, c)
+                s.exchange(k)
+
+        run(stages=stages)
+
+
+def run_cs(step, clusters, **kwargs):
+    """test_cluster_sets's run, each step by step(cpp)"""
+    simulator = (
+        ph.Simulator(
+            cs.config(clusters, refinement_boxes=cs.FIXED, **kwargs), log_to_file=False
+        )
+        .setup()
+        .initialize()
+    )
+    try:
+        for _ in range(cs.STEPS):
+            step(simulator.cpp_sim)
+        return state(simulator)
+    finally:
+        simulator.reset()
+
+
 class StepHooksTest(unittest.TestCase):
+    def assertSame(self, a, b, name=""):
+        self.assertEqual(sorted(a), sorted(b), name)
+        for k in a:
+            np.testing.assert_array_equal(a[k], b[k], err_msg=f"{name} {k}")
+
     def run_(self, step):
         simulator = (
-            ph.Simulator(config("whole_patch"), log_to_file=False).setup().initialize()
+            ph.Simulator(cs.config(None, refinement_boxes=cs.FIXED), log_to_file=False)
+            .setup()
+            .initialize()
         )
         try:
-            for _ in range(STEPS):
+            for _ in range(cs.STEPS):
                 step(simulator.cpp_sim)
             return state(simulator)
         finally:
@@ -61,7 +105,7 @@ class StepHooksTest(unittest.TestCase):
         for k in plain:
             np.testing.assert_array_equal(plain[k], hooked[k], err_msg=k)
         # a step: level 0, then level 1's substeps within it, synchronized onto level 0
-        step = hooks.ops[: len(hooks.ops) // STEPS]
+        step = hooks.ops[: len(hooks.ops) // cs.STEPS]
         self.assertEqual(step[:2], [("prepare_step", 0), ("advance", 0)])
         self.assertIn(("first_step", 1), step)
         self.assertLess(step.index(("first_step", 1)), step.index(("synchronize", 1)))
@@ -82,7 +126,9 @@ class StepHooksTest(unittest.TestCase):
 
         for hooks in (Skips(), Twice()):
             simulator = (
-                ph.Simulator(config("whole_patch"), log_to_file=False)
+                ph.Simulator(
+                    cs.config(None, refinement_boxes=cs.FIXED), log_to_file=False
+                )
                 .setup()
                 .initialize()
             )
@@ -95,7 +141,9 @@ class StepHooksTest(unittest.TestCase):
     def test_a_levels_clusters_hold_its_patches_once(self):
         ph.startMPI()
         simulator = (
-            ph.Simulator(config("whole_patch"), log_to_file=False).setup().initialize()
+            ph.Simulator(cs.config(None, refinement_boxes=cs.FIXED), log_to_file=False)
+            .setup()
+            .initialize()
         )
         try:
             cpp = simulator.cpp_sim
@@ -104,6 +152,51 @@ class StepHooksTest(unittest.TestCase):
                 self.assertEqual(patches, list(range(len(patches))))
         finally:
             simulator.reset()
+
+    def test_stages_in_order_are_advance(self):
+        ph.startMPI()
+        plain = run_cs(lambda cpp: cpp.advance(), None)
+        self.assertSame(
+            plain, run_cs(lambda cpp: cpp.advance_with(Staged()), None), "level"
+        )
+        by_cluster = dict(work_mode=ph.work_mode(clusters=True))
+        for reverse in (False, True):
+            hooks = Staged(reverse)
+            staged = run_cs(
+                lambda cpp, hooks=hooks: cpp.advance_with(hooks),
+                ph.clusters(mode="blocks", side=1),
+                **by_cluster,
+            )
+            self.assertSame(plain, staged, f"clusters reverse={reverse}")
+
+    def test_stages_out_of_order_raise(self):
+        ph.startMPI()
+
+        def early(s):  # the second stage before the first's copy
+            s.compute(0, 0)
+            s.compute(1, 0)
+
+        def partial(s):  # a copy before every cluster's stage
+            s.compute(0, 0)
+            s.exchange(0)
+
+        def unfinished(s):  # the step left undone
+            s.compute(0, 0)
+
+        class Hooks:
+            def __init__(self, stages):
+                self.stages = stages
+
+            def advance(self, ln, step, run):
+                run(stages=self.stages)
+
+        for stages in (early, partial, unfinished):
+            with self.subTest(stages.__name__), self.assertRaises(RuntimeError):
+                run_cs(
+                    lambda cpp, stages=stages: cpp.advance_with(Hooks(stages)),
+                    ph.clusters(mode="blocks", side=1),
+                    work_mode=ph.work_mode(clusters=True),
+                )
 
 
 if __name__ == "__main__":

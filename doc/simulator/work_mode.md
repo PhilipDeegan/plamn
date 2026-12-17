@@ -60,8 +60,9 @@ time between its copies (`solver::hybrid::each_cluster`): each part of the step 
 copies (Faraday, Ampere and Ohm, the average, the push, the deposits, the moments) runs on
 each of the level's clusters in turn (`HybridLevel::cluster_of`: the patch work, the level
 transforms and the depositors and movers on its patches), then the copy on the level. The same
-bits as the level at once (`tst/plamn/python/test_cluster_sets.py`). The step's order within
-each part, ahead of taking clusters out of step: [step_hooks.md](step_hooks.md).
+bits as the level at once (`tst/plamn/python/test_cluster_sets.py`). The parts are the step's
+stages (`inc/plamn/solver/hybrid/stages.hpp`), which python can run itself:
+[step_hooks.md](step_hooks.md).
 
 - The clusters are `Simulation(clusters=)`'s, all or blocks: a cluster's patches are whole sets
   objects ([clusters.md](clusters.md)), else `cluster_of` throws (mode patch: one sets for the

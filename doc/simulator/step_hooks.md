@@ -26,10 +26,27 @@ sim.cpp_sim.advance_with(Hooks())
   call it from a later hook of the same step (the work it depends on and the work depending on
   it are the caller's to order). An op never run by the step's end, a `run()` twice or after its
   step, raises.
-- Hooks running every op as it comes are `advance()`, the same bits
-  (`tst/plamn/python/test_step_hooks.py`).
-- `run(patches=None)`: the whole level. A cluster's patches (`patches`, a list of the level's
-  local patch indices) are not supported yet: the level's ops restricted to some of its patches
-  are the next step.
+- Hooks running every op as it comes are `advance()`, the same bits, and so are stages run in
+  order, a stage's clusters in any order (`tst/plamn/python/test_step_hooks.py`).
+- A hybrid level's `advance` hook: `run(stages=fn)` runs its step by its stages
+  (`inc/plamn/solver/hybrid/stages.hpp`), `fn(s)` running them: `s.stages` their names in order,
+  `s.clusters` the level's clusters (a count: `ph.work_mode(clusters=True)`'s, else 1, the level),
+  `s.compute(stage, cluster)` a stage's work on a cluster, `s.exchange(stage)` its copy on the
+  level (a stage by its name or index). For now in lockstep: a cluster's stage after the previous
+  stage's copy, a copy after every cluster's stage, each once; out of order, again, or a stage left
+  undone at the step's end raises, as does `stages` on an MHD level.
+
+```python
+class Hooks:
+    def advance(self, ln, step, run):
+        def stages(s):
+            for k in s.stages:
+                for c in range(s.clusters):  # any order
+                    s.compute(k, c)
+                s.exchange(k)
+
+        run(stages=stages)
+```
+
 - `sim.cpp_sim.clusters(ln)`: level `ln`'s local patches grouped by `simulation/clusters`
   ([clusters.md](clusters.md)), per cluster its patch indices.

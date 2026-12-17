@@ -231,6 +231,9 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     models_.visit(ln, [&](auto& model) {
         if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
         {
+            if (stage_driver_)
+                throw std::runtime_error("plamn step stages: a hybrid level's, not MHD level "
+                                         + std::to_string(ln) + "'s");
             auto level = mhd_level_(ln);
             solver::advance(model, level, t, t + dt);
         }
