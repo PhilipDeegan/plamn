@@ -4,6 +4,7 @@
 // plamn_etc's data free hierarchy tools (plamn.amr.Chopper): damn's chopping, partitioning and
 // decomposition metrics on boxes given from python, no simulation
 
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/cost.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
@@ -308,18 +309,28 @@ void declare_decompose(nb::module_& m)
            std::optional<IntArray<dim>> const& smallest, int const band, int const edge) {
             auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
             auto const topology = topology_of(node_of_rank, numa_of_rank);
-            damn::amr::Decompose<dim> in{.topology   = topology,
-                                         .weigh      = weigh_of<dim>(weigh, costs, ppc),
-                                         .patch_size = patch_size,
-                                         .partition  = partition,
-                                         .spill      = spill,
-                                         .block      = block,
-                                         .cut        = cut,
-                                         .level_size = level_size,
-                                         .under_size = under_size,
-                                         .coupling   = {.band = band, .edge = edge}};
+            auto const size     = [](IntArray<dim> const& cells) {
+                std::array<std::size_t, dim> out{};
+                for (std::size_t d = 0; d < dim; ++d)
+                    out[d] = static_cast<std::size_t>(cells[d]);
+                return out;
+            };
+            damn::amr::cartesian::PatchShape<dim> shape{};
+            shape.largest = size(patch_size);
+            for (auto const& cells : level_size)
+                shape.per_level.push_back(size(cells));
+            for (auto const& cells : under_size) // coupling off: the cells under the finer level
+                shape.coupled.push_back(size(cells));
             if (smallest)
-                in.smallest = *smallest;
+                shape.smallest = size(*smallest);
+            damn::amr::Decompose<dim> const in{.topology  = topology,
+                                               .weigh     = weigh_of<dim>(weigh, costs, ppc),
+                                               .shape     = shape,
+                                               .partition = partition,
+                                               .spill     = spill,
+                                               .block     = block,
+                                               .cut       = cut,
+                                               .coupling  = {.band = band, .edge = edge}};
             std::vector<std::vector<damn::core::Box<int, dim>>> bs(boxes.size());
             for (std::size_t k = 0; k < boxes.size(); ++k)
                 for (auto const& [lo, up] : boxes[k])

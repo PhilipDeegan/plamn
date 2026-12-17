@@ -286,15 +286,12 @@ void Simulator<opts>::rebalance_(double const t)
     auto const weigh = [this](int const ln, std::vector<Box_t> const& boxes) {
         return load_balancer::particle_weights(lb_, hierarchy_, models_, ln, boxes);
     };
-    damn::amr::Decompose<dimension> in{.topology   = hierarchy_.topology,
-                                       .weigh      = weigh,
-                                       .patch_size = patch_size_,
-                                       .partition  = "levels",
-                                       .block      = lb_.block,
-                                       .level_size = level_size_,
-                                       .coupling   = coupling_()};
-    if (smallest_patch_)
-        in.smallest = *smallest_patch_;
+    damn::amr::Decompose<dimension> in{.topology  = hierarchy_.topology,
+                                       .weigh     = weigh,
+                                       .shape     = shape_(),
+                                       .partition = "levels",
+                                       .block     = lb_.block,
+                                       .coupling  = coupling_()};
     DAMN_SUPER_DEBUG_DO(auto const debug_before = load_balancer::state(
                             lb_, hierarchy_, models_, [this](auto const& name, auto const ln) {
                                 return level_values(name, ln);

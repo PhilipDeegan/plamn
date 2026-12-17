@@ -43,6 +43,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/copy.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
@@ -103,17 +104,14 @@ Simulator<opts>::decompose_in_(std::string const& partition)
     if constexpr (Models_t::hybrid_on)
         if (near_band < 0)
             near_band = static_cast<int>(solver::HybridModel<opts>::Patch_t::particle_ghost_width);
-    damn::amr::Decompose<dimension> in{.topology   = hierarchy_.topology,
-                                       .weigh      = weigh,
-                                       .patch_size = patch_size_,
-                                       .partition  = partition,
-                                       .spill      = lb_.spec.spill,
-                                       .block      = lb_.block,
-                                       .level_size = level_size_,
-                                       .near_band  = std::max(near_band, 0),
-                                       .coupling   = coupling_()};
-    if (smallest_patch_)
-        in.smallest = *smallest_patch_;
+    damn::amr::Decompose<dimension> in{.topology  = hierarchy_.topology,
+                                       .weigh     = weigh,
+                                       .shape     = shape_(),
+                                       .partition = partition,
+                                       .spill     = lb_.spec.spill,
+                                       .block     = lb_.block,
+                                       .near_band = std::max(near_band, 0),
+                                       .coupling  = coupling_()};
     return in;
 }
 
@@ -132,6 +130,24 @@ damn::amr::Coupling Simulator<opts>::coupling_() const
     else
         reach = solver::MHDModel<opts>::Patch_t::field_ghost_width;
     return coupling_of(decoupling_, reach + 1);
+}
+
+template<auto opts>
+auto Simulator<opts>::shape_() const -> damn::amr::cartesian::PatchShape<dimension>
+{
+    auto const size = [](std::array<int, dimension> const& cells) {
+        std::array<std::size_t, dimension> out{};
+        for (std::size_t d = 0; d < dimension; ++d)
+            out[d] = static_cast<std::size_t>(cells[d]);
+        return out;
+    };
+    damn::amr::cartesian::PatchShape<dimension> shape{};
+    shape.largest = size(patch_size_);
+    for (auto const& cells : level_size_)
+        shape.per_level.push_back(size(cells));
+    if (smallest_patch_)
+        shape.smallest = size(*smallest_patch_);
+    return shape;
 }
 
 template<auto opts>

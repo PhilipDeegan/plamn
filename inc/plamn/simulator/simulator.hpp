@@ -75,6 +75,11 @@ namespace damn::amr
 {
 struct Coupling;
 } // namespace damn::amr
+namespace damn::amr::cartesian
+{
+template<std::size_t dim>
+struct PatchShape;
+} // namespace damn::amr::cartesian
 namespace plamn::timestepper
 {
 struct CFL;
@@ -377,6 +382,8 @@ private:
     void rebalance_(double t); // level 0 onto new owners, then each finer level
     // decoupling_ for damn::amr::Decompose: band < 0 given the model's (field ghost width + 1)
     MKN_KUL_FN_SIG_RET damn::amr::Coupling coupling_() const;
+    // patch_size_, level_size_ and smallest_patch_ as damn::amr::Decompose's shape
+    MKN_KUL_FN_SIG_RET damn::amr::cartesian::PatchShape<dimension> shape_() const;
     // a line of the decomposition log (load_balancer::record), once initialized: the
     //  initialization's regrids are its "init" line
     void record_decomposition_(std::string const& event, double const t, bool const always = false)
@@ -522,7 +529,7 @@ private:
 
 
     std::array<int, dimension> patch_size_{};
-    // smallest_patch_size: damn::amr::Decompose::smallest, its default if unset
+    // smallest_patch_size: damn::amr::cartesian::PatchShape::smallest, its default if unset
     std::optional<std::array<int, dimension>> smallest_patch_;
     // per level, without largest_patch_size: a patch is at most the level's domain
     //  (level 0's cells on a refined level cut its boxes in 2^dim per level)
