@@ -291,7 +291,8 @@ void Simulator<opts>::rebalance_(double const t)
                                        .patch_size = patch_size_,
                                        .partition  = "levels",
                                        .block      = lb_.block,
-                                       .level_size = level_size_};
+                                       .level_size = level_size_,
+                                       .coupling   = coupling_()};
     if (smallest_patch_)
         in.smallest = *smallest_patch_;
     DAMN_SUPER_DEBUG_DO(auto const debug_before = load_balancer::state(
@@ -299,9 +300,10 @@ void Simulator<opts>::rebalance_(double const t)
                                 return level_values(name, ln);
                             });)
     auto const old0 = hierarchy_.boxes.levels[0];
-    // "finest" / "aligned": every level decomposed together (their boxes known: clustered_), on
-    //  the particles they hold; the finer levels below take theirs through level_of_
-    if (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned")
+    // "finest" / "aligned", or decoupling: every level decomposed together (their boxes known:
+    //  clustered_), on the particles they hold; the finer levels below take theirs through
+    //  level_of_
+    if (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned" or coupling_().on())
     {
         std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
         for (std::size_t ln = 1; ln < hierarchy_.levels.size(); ++ln)

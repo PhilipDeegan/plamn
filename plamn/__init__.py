@@ -306,6 +306,14 @@ def _patch_tag_boxes():
                     f"Simulation decomposition: ph.decomposition(...), not {sim.decomposition!r}"
                 )
             sim.decomposition(dp)
+        if getattr(sim, "decoupling", None) is not None:  # ph.decoupling(...): writes itself
+            from plamn.decoupling import Decoupling
+
+            if not isinstance(sim.decoupling, Decoupling):
+                raise ValueError(
+                    f"Simulation decoupling: ph.decoupling(...), not {sim.decoupling!r}"
+                )
+            sim.decoupling(dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -419,6 +427,7 @@ PLAMN_KEYWORDS = (
     "clusters",
     "partition",
     "decomposition",
+    "decoupling",
 )
 
 

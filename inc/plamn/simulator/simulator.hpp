@@ -38,6 +38,7 @@
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/hierarchy_stepper.hpp"
 #include "plamn/simulator/level_field.hpp"
 
@@ -70,6 +71,10 @@
 #include <variant>
 #include <vector>
 
+namespace damn::amr
+{
+struct Coupling;
+} // namespace damn::amr
 namespace plamn::timestepper
 {
 struct CFL;
@@ -370,6 +375,8 @@ private:
         requires(requires { ld.data[0]->ions; });
 
     void rebalance_(double t); // level 0 onto new owners, then each finer level
+    // decoupling_ for damn::amr::Decompose: band < 0 given the model's (field ghost width + 1)
+    MKN_KUL_FN_SIG_RET damn::amr::Coupling coupling_() const;
     // a line of the decomposition log (load_balancer::record), once initialized: the
     //  initialization's regrids are its "init" line
     void record_decomposition_(std::string const& event, double const t, bool const always = false)
@@ -501,6 +508,8 @@ private:
     damn::core::TilingSpec tiling_{};
     // the level's clusters (simulation/clusters), every layout points at it
     core::ClustersSpec clusters_{};
+    // levels' decoupled cells chopped apart from their coupled ones (simulation/AMR/decoupling)
+    DecouplingSpec decoupling_ = DecouplingSpec::of<DecouplingMode::none>();
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

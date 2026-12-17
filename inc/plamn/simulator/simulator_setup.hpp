@@ -23,6 +23,7 @@
 
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
 
@@ -116,6 +117,7 @@ void Simulator<opts>::setup_()
     tiling_         = tiling_from(sim);
     clusters_       = clusters_from(sim);
     auto const& amr = sim["AMR"];
+    decoupling_     = decoupling_from(amr);
     {
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))

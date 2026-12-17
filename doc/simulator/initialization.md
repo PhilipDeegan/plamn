@@ -26,5 +26,5 @@ makes later is refined from the coarser one the same way (its closure's state re
 coarser level's, not the input's).
 
 With the `finest` and `aligned` partitions every level of the initial hierarchy is decomposed
-together before the first is made: their boxes must all be known then (refinement boxes, pretag,
-tag boxes).
+together before the first is made: their boxes must all be known then (pretag, tag boxes). With
+decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
