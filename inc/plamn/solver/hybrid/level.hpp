@@ -66,12 +66,13 @@ struct HybridLevel
     // fn(patch) for every local patch
     void per_patch(auto&& fn);
     // fn touching only its patch, never python: on damn's pools; serial while scope timing
-    //  (phlop's timer wants one thread a rank): doc/simulator/simulator.md
-    void per_patch_threaded(auto&& fn);
+    //  (phlop's timer wants one thread a rank): doc/simulator/simulator.md. stage: its name in
+    //  the work timeline
+    void per_patch_threaded(auto&& fn, std::string_view stage = {});
     // per_patch_threaded(fn), then copy(how, what) (a resource key or a particle route), the copy
     //  in flight while the patches run in the work mode distance_first_overlaps (per patch movers,
     //  ranks and pools; else one after the other): doc/simulator/work_mode.md
-    void per_patch_then_copy(auto&& fn, auto how, auto const& what);
+    void per_patch_then_copy(auto&& fn, auto how, auto const& what, std::string_view stage = {});
     // work done over the level at once: seconds[i] patch i's, into the busy time if timed
     void busy(std::span<double const> seconds);
     MKN_KUL_FN_SIG_RET bool timing() const { return log.timing; }
@@ -109,8 +110,8 @@ private:
     // fn on the pools (true), else per_patch(fn) (false)
     bool threaded_(auto&& fn);
     // the last timed_patches_'s spans into the timeline, if on
-    void record_(std::string_view mode, Clock::time_point begin, Clock::time_point work_end,
-                 Clock::time_point end);
+    void record_(std::string_view stage, std::string_view mode, Clock::time_point begin,
+                 Clock::time_point work_end, Clock::time_point end);
     MKN_KUL_FN_SIG_RET static std::vector<WorkTimeline::Span>& spans_();
 };
 
@@ -154,13 +155,13 @@ void HybridLevel<opts>::per_patch(auto&& fn)
 }
 
 template<auto opts>
-void HybridLevel<opts>::per_patch_threaded(auto&& fn)
+void HybridLevel<opts>::per_patch_threaded(auto&& fn, std::string_view const stage)
 {
     auto const begin = Clock::now();
     if (!threaded_(fn))
         return;
     auto const end = Clock::now();
-    record_("work", begin, end, end);
+    record_(stage, "work", begin, end, end);
 }
 
 template<auto opts>
@@ -186,7 +187,8 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
 }
 
 template<auto opts>
-void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto const& what)
+void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto const& what,
+                                            std::string_view const stage)
 {
     using Pool       = damn::core::ThreadPool;
     using Patch_t    = HybridModel<opts>::Patch_t;
@@ -211,14 +213,14 @@ void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto cons
                     work_end = Clock::now();
                     c.finish();
                 });
-            record_("distance_first_overlaps", begin, work_end, Clock::now());
+            record_(stage, "distance_first_overlaps", begin, work_end, Clock::now());
             return;
         }
     bool const threaded = threaded_(fn);
     auto const work_end = Clock::now();
     hierarchy::copy(hierarchy, models, ln, how, what);
     if (threaded)
-        record_("whole_patch", begin, work_end, Clock::now());
+        record_(stage, "whole_patch", begin, work_end, Clock::now());
 }
 
 template<auto opts>
@@ -247,8 +249,9 @@ void HybridLevel<opts>::timed_patches_(auto&& fn, auto&& run)
 }
 
 template<auto opts>
-void HybridLevel<opts>::record_(std::string_view const mode, Clock::time_point const begin,
-                                Clock::time_point const work_end, Clock::time_point const end)
+void HybridLevel<opts>::record_(std::string_view const stage, std::string_view const mode,
+                                Clock::time_point const begin, Clock::time_point const work_end,
+                                Clock::time_point const end)
 {
     using Pool = damn::core::ThreadPool;
     if (!timeline or !timeline->on())
@@ -259,7 +262,7 @@ void HybridLevel<opts>::record_(std::string_view const mode, Clock::time_point c
     for (auto const& patch : ld.patches)
         cells.push_back(patch.box.size());
     timeline->threads = Pool::n_pools * Pool::threads_per_pool;
-    timeline->record(ln, mode, begin, work_end, end, spans_(), cells);
+    timeline->record(ln, stage, mode, begin, work_end, end, spans_(), cells);
 }
 
 template<auto opts>

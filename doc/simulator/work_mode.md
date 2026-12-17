@@ -32,7 +32,8 @@ Each patch's time goes into the decomposition log's busy time in both modes.
 `ph.work_mode(mode=..., timeline="dir")` (dict `simulation/work_mode/timeline`), in either mode:
 each threaded call of a hybrid level's patch work (`HybridLevel::per_patch_threaded`,
 `per_patch_then_copy`) is a line of `dir/rank.<rank>.jsonl` (`inc/plamn/solver/work_timeline.hpp`):
-the level, the mode (`work` without a copy), the pools' threads, the times the work began, the
+the level, the stage (the call site's name: `push`, `deposit_and_sum`, a computed quantity's
+key...), the mode (`work` without a copy), the pools' threads, the times the work began, the
 patch work ended and the copy after ended, and per patch its thread, start, end and cells. Each
 patch's task writes its own span, as the busy time's; the lines are buffered and written a MiB at
 a time.
@@ -42,7 +43,7 @@ python3 etc/bench/harris/harris.py --codes plamn --work-mode distance_first_over
 python3 etc/experiments/work_timeline/analyse.py <run dir>/timeline
 ```
 
-`analyse.py` splits the threads' idle time per rank, level and mode: while patches are still
+`analyse.py` splits the threads' idle time per rank, level, stage and mode: while patches are still
 handed out (`dispatch`), after the last one started (`tail`: the threads with nothing left while
 the last patches finish), and while the copy after ends (`copy`), with the size of the patches the
 tail waits on.

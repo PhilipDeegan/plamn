@@ -39,11 +39,11 @@ struct WorkTimeline
 
     MKN_KUL_FN_SIG_RET bool on() const { return !dir.empty(); }
 
-    // ln's call: its patches' spans and cells (by patch index), the work from begin to work_end,
-    //  the copy after to end (work_end: none)
-    void record(std::size_t ln, std::string_view mode, Clock::time_point begin,
-                Clock::time_point work_end, Clock::time_point end, std::span<Span const> spans,
-                std::span<std::size_t const> cells);
+    // ln's call at stage: its patches' spans and cells (by patch index), the work from begin to
+    //  work_end, the copy after to end (work_end: none)
+    void record(std::size_t ln, std::string_view stage, std::string_view mode,
+                Clock::time_point begin, Clock::time_point work_end, Clock::time_point end,
+                std::span<Span const> spans, std::span<std::size_t const> cells);
     void flush();
 
     WorkTimeline() = default;
@@ -78,16 +78,18 @@ inline WorkTimeline::~WorkTimeline()
     }
 }
 
-inline void WorkTimeline::record(std::size_t const ln, std::string_view const mode,
-                                 Clock::time_point const begin, Clock::time_point const work_end,
-                                 Clock::time_point const end, std::span<Span const> const spans,
+inline void WorkTimeline::record(std::size_t const ln, std::string_view const stage,
+                                 std::string_view const mode, Clock::time_point const begin,
+                                 Clock::time_point const work_end, Clock::time_point const end,
+                                 std::span<Span const> const spans,
                                  std::span<std::size_t const> const cells)
 {
     auto out = std::back_inserter(buffer_);
-    std::format_to(out,
-                   R"({{"ln":{},"mode":"{}","threads":{},"begin":{:.9f},"work_end":{:.9f},)"
-                   R"("end":{:.9f},"patches":[)",
-                   ln, mode, threads, since_(begin), since_(work_end), since_(end));
+    std::format_to(
+        out,
+        R"({{"ln":{},"stage":"{}","mode":"{}","threads":{},"begin":{:.9f},"work_end":{:.9f},)"
+        R"("end":{:.9f},"patches":[)",
+        ln, stage, mode, threads, since_(begin), since_(work_end), since_(end));
     for (std::size_t i = 0; i < spans.size(); ++i)
         std::format_to(out, "{}[{},{},{:.9f},{:.9f},{}]", i ? "," : "", i, spans[i].thread,
                        since_(spans[i].t0), since_(spans[i].t1), cells[i]);

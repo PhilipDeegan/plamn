@@ -17,6 +17,7 @@
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"

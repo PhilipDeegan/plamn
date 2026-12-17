@@ -176,7 +176,8 @@ void deposit_level_ghosts(auto& level, double const t)
         return;
     auto const alpha = level_ghost_alpha(level, t);
     level.per_patch_threaded(
-        [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); });
+        [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); },
+        "deposit_level_ghosts");
 }
 
 namespace detail
@@ -220,11 +221,13 @@ namespace detail
     {
         using Patch_t = HybridModel<opts>::Patch_t;
         if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
-            level.per_patch_threaded([](auto& patch) {
-                for (auto& pop : patch.ions)
-                    pop.patchGhostParticles().clear();
-                hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-            });
+            level.per_patch_threaded(
+                [](auto& patch) {
+                    for (auto& pop : patch.ions)
+                        pop.patchGhostParticles().clear();
+                    hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+                },
+                "deposit_domains");
         else
         {
             for (auto& patch : level.data().data)
@@ -259,7 +262,7 @@ namespace detail
                     hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch,
                                                                                         alpha);
             },
-            damn::amr::sum_borders, "IonPopBorderSum");
+            damn::amr::sum_borders, "IonPopBorderSum", "deposit_and_sum");
     }
 } // namespace detail
 
@@ -332,9 +335,9 @@ void move_ions(HybridModel<opts>& model, auto& level, double const t, double con
             };
             if (exchange) // a patch's leavers sent once it is pushed (the level's work mode)
                 level.per_patch_then_copy(push, damn::amr::gather_leaving,
-                                          model.particle_routes->gather_leaving);
+                                          model.particle_routes->gather_leaving, "push");
             else
-                level.per_patch_threaded(push);
+                level.per_patch_threaded(push, "push");
         }
         else
         { // the level's patches at once, each with its boxing by patch id

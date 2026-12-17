@@ -4,7 +4,7 @@ rank.<rank>.jsonl per rank): doc/simulator/work_mode.md#timeline
 
     python3 etc/experiments/work_timeline/analyse.py <dir> [--rank R] [--calls N]
 
-Per rank, level and mode, summed over the calls, in thread seconds (a call's threads times its
+Per rank, level, stage and mode, summed over the calls, in thread seconds (a call's threads times its
 time):
     work      the threads over the work (begin to work_end)
     busy      patch tasks running, util = busy / work
@@ -61,7 +61,7 @@ def table(dir, rank=None, n_calls=0):
         for k, call in enumerate(calls_of(path)):
             if n_calls and k >= n_calls:
                 break
-            key = (r, call["ln"], call["mode"])
+            key = (r, call["ln"], call.get("stage") or "-", call["mode"])
             row = rows[key]
             row["calls"] += 1
             for name, value in zip(COLUMNS[1:], split(call)):
@@ -72,18 +72,20 @@ def table(dir, rank=None, n_calls=0):
 
 def show(rows, sizes):
     print(
-        f"{'rank':>4} {'ln':>2} {'mode':24} {'calls':>6} {'work s':>9} {'util':>5} "
+        f"{'rank':>4} {'ln':>2} {'stage':20} {'mode':24} {'calls':>6} {'work s':>9} {'util':>5} "
         f"{'dispatch':>8} {'tail':>6} {'copy':>6} {'tail patch':>10}"
     )
-    for (r, ln, mode), row in sorted(rows.items()):
+    for (r, ln, stage, mode), row in sorted(rows.items()):
         work = row["work"] or 1.0
-        mean = sum(sizes[(r, ln, mode)]) / max(len(sizes[(r, ln, mode)]), 1)
+        mean = sum(sizes[(r, ln, stage, mode)]) / max(
+            len(sizes[(r, ln, stage, mode)]), 1
+        )
         n_tail = row["tail_cells"] / mean if mean else 0
         busy, dispatch, tail, copy = (
             f"{100 * row[k] / work:.1f}%" for k in ("busy", "dispatch", "tail", "copy")
         )
         print(
-            f"{r:>4} {ln:>2} {mode:24} {row['calls']:>6} {row['work']:>9.3f} {busy:>5} "
+            f"{r:>4} {ln:>2} {stage:20} {mode:24} {row['calls']:>6} {row['work']:>9.3f} {busy:>5} "
             f"{dispatch:>8} {tail:>6} {copy:>6} {n_tail / max(row['calls'], 1):>9.2f}x"
         )
     print(
