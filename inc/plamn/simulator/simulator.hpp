@@ -13,6 +13,7 @@
 // IWYU pragma: no_forward_declare damn::amr::LevelRegion
 // IWYU pragma: no_forward_declare damn::amr::RegridGhosts
 // IWYU pragma: no_forward_declare plamn::simulator::coupling::LevelEdge
+// IWYU pragma: no_forward_declare damn::amr::Step
 
 #include "plamn/initializer/data_provider.hpp"
 
@@ -28,18 +29,18 @@
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
-#include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/level.hpp"
-#include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
+#include "plamn/restarts/restarts.hpp"
+#include "plamn/timestepper/stepping.hpp"
+#include "plamn/timestepper/timestepper.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/level_field.hpp"
-#include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
@@ -55,7 +56,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -67,7 +67,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -120,17 +119,17 @@ public:
     // PHARE_SCOPE_TIMING=1 at setup: a file per rank, written when the simulator goes
     inline static std::string const timings_prefix = ".phare/timings/rank.";
 
-    MKN_KUL_FN_SIG_RET double startTime() { return startTime_; }
-    MKN_KUL_FN_SIG_RET double endTime() { return finalTime_; }
-    MKN_KUL_FN_SIG_RET double timeStep() { return dt_; }
-    MKN_KUL_FN_SIG_RET double currentTime() { return currentTime_; }
+    MKN_KUL_FN_SIG_RET double startTime() { return time_.start; }
+    MKN_KUL_FN_SIG_RET double endTime() { return time_.final_time; }
+    MKN_KUL_FN_SIG_RET double timeStep() { return time_.dt; }
+    MKN_KUL_FN_SIG_RET double currentTime() { return time_.t; }
     // a constant dt: steps counted (after time_step_nbr of them t is the final time give or take
     //  the rounding of their sum); an adaptive dt's last step lands on the final time exactly
     MKN_KUL_FN_SIG_RET bool finished()
     {
-        if (timestepper_.adaptive())
-            return !(currentTime_ < finalTime_);
-        return stepsTaken_ >= timeStepNbr_;
+        if (time_.timestepper.adaptive())
+            return !(time_.t < time_.final_time);
+        return time_.steps_taken >= time_.step_count;
     }
 
     void initialize();
@@ -182,7 +181,7 @@ public:
     // level ln's substeps' dts in the last advance (tests: their count follows its stable dt)
     MKN_KUL_FN_SIG_RET std::vector<double> substep_dts(std::size_t const ln) const
     {
-        return ln < substep_dts_.size() ? substep_dts_[ln] : std::vector<double>{};
+        return ln < time_.substeps.size() ? time_.substeps[ln] : std::vector<double>{};
     }
 
     // a field resource's values on the domain nodes of every local patch of level ln, patch by
@@ -332,26 +331,10 @@ private:
 
 
 
-    void setup_restarts_();
     void write_restart_(std::string const& dir);
-    // the resources a restart stores of a level of the model's
-    MKN_KUL_FN_SIG_RET static auto restart_names_(auto const& model)
-    {
-        if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
-            return solver::mhd::restart_names(model);
-        else
-            return solver::hybrid::restart_names(model);
-    }
     void load_restart_();
     void rebuild_after_load_();
-    struct Restarts
-    {
-        std::string dir, serialized, load_path;  // load_path: set to restart from it
-        std::vector<double> timestamps, elapsed; // elapsed: seconds of wall time after setup
-        std::size_t next_elapsed = 0;
-        double restart_time      = 0;
-        std::chrono::steady_clock::time_point start;
-    } restarts_;
+    restarts::Restarts restarts_; // where they go, when they are due, the one to load
 
     // the models and the levels each owns (their levels' patch data)
     solver::Models<opts> models_;
@@ -390,7 +373,7 @@ private:
             load_balancer::record(lb_, hierarchy_, models_,
                                   {.event      = event,
                                    .t          = t,
-                                   .step       = steps_,
+                                   .step       = time_.steps,
                                    .always     = always,
                                    .cell_width = cellWidth_});
     }
@@ -488,7 +471,7 @@ private:
     //  caller's (advance returns)
     void substep_end_(std::size_t const ln, double const t)
     {
-        auto const level0_end = currentTime_ + dt_; // advance() adds dt_ after the levels
+        auto const level0_end = time_.t + time_.dt; // advance() adds dt after the levels
         if (!on_substep_end or ln == 0
             or std::abs(t - level0_end) <= 1e-12 * std::max(1., std::abs(level0_end)))
             return;
@@ -520,9 +503,6 @@ private:
     // levels decomposed together (finest, aligned) where every level's boxes are known
     //  (initialization with pretag or tag_boxes, rebalance), taken by level_of_, then cleared
     std::vector<damn::amr::Level<dimension>> planned_{};
-    std::vector<int> level_steps_; // per level > 0: its substeps in the coarser level's step
-    int steps_      = 0;
-    int stepsTaken_ = 0; // by this job (steps_ is the run's, a restart's included)
     load_balancer::LoadBalancer<dimension> lb_; // its input, its checks, its decomposition log
 
 
@@ -534,55 +514,23 @@ private:
     std::vector<std::array<int, dimension>> level_size_;
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
-    Timestepper timestepper_; // each step's dt, the time after it
+    // where the run is in time: level 0's steps, the levels' substeps, a restart's
+    timestepper::Stepping<dimension> time_;
     // the input's external field, if any (core/models/external_field.hpp): set on a level's
     //  patches at t whenever the level is made, moved or loaded, and after each of its steps
     //  when it depends on time; nothing reads it yet
     std::optional<core::ExternalField<dimension>> external_field_;
     void set_external_field_(std::size_t ln, double t);
     // the adaptive dt: level 0's stable dt (each level steps at its own: next_dt_)
-    double stable_dt_(Timestepper::CFL const& cfl);
+    double stable_dt_(timestepper::Timestepper::CFL const& cfl);
     // level ln's stable dt at t (hybrid: whistler, MHD: fast + Hall, diffusive), all ranks; the
     //  adaptive run stops (non-finite speed, Timestepper's substep / shrink limits) throw
     double level_stable_dt_(std::size_t ln, double t);
     // this rank's bound of level ln (-1: a non-finite speed)
-    double level_bound_(std::size_t ln, Timestepper::CFL const& cfl);
+    double level_bound_(std::size_t ln, timestepper::Timestepper::CFL const& cfl);
     // damn::amr::TimeRefinement's next_dt: constant, the level's dt of the table (dt /
     //  time_ratio^ln); adaptive, level 0 its step's, a finer level min(its coarser step, stable)
     double next_dt_(int ln, damn::amr::Step const& step);
-    // level ln's last step's share of its coarser level's step
-    // per level: its last step (damn's), its dt (constant: the table; adaptive: its last stable)
-    std::vector<std::vector<double>> substep_dts_; // per level, in the last advance
-    std::vector<double> level_dts_;
-    double first_level0_dt_ = -1; // adaptive: the run's first level 0 dt (shrink limit)
-    // the substeps' split (SAMRAI's), kept across steps; made at the first advance
-    std::optional<damn::amr::TimeRefinement<dimension>> stepping_;
-    // a restart's split state, for stepping_ when it is made
-    std::optional<damn::amr::TimeRefinementState> restored_stepping_;
-    // a restart's timestepper state: resumed (same mode and dt) or not (afresh from the restart)
-    std::optional<Timestepper::State> restored_timestepper_;
-    void start_timestepper_()
-    {
-        if (restored_timestepper_)
-            timestepper_.resume(*restored_timestepper_, startTime_);
-        else
-            timestepper_.start_at(startTime_);
-        restored_timestepper_.reset();
-    }
-    // a start or a restart (its dt or mode may differ): the levels' dts and the split afresh
-    void restart_stepping_()
-    {
-        for (auto& level : hierarchy_.levels)
-            level.substep_weight = 0;
-        level_dts_.clear();
-        first_level0_dt_ = -1;
-        stepping_.reset();
-    }
-    double dt_          = 0; // this step's
-    int timeStepNbr_    = 0;
-    double startTime_   = 0;
-    double finalTime_   = 0;
-    double currentTime_ = 0;
     bool isInitialized_ = false;
     bool timing_        = false; // this simulator started the scope timers
 };

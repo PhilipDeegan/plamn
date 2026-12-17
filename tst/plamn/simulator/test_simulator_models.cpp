@@ -6,8 +6,9 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
+#include "plamn/restarts/paths.hpp"
+
 #include "plamn/simulator/diagnostics.hpp"
-#include "plamn/simulator/restart_paths.hpp"
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -228,7 +229,7 @@ TEST(SimulatorModels, mhdRestartContinuesTheRun)
         first.advance();
 
     auto from                                      = mhd_input({"MHDModel"}, function(wave), 8);
-    from["simulation"]["restarts"]["loadPath"]     = simulator::restart_dir_for_time(dir, t_write);
+    from["simulation"]["restarts"]["loadPath"]     = restarts::restart_dir_for_time(dir, t_write);
     from["simulation"]["restarts"]["restart_time"] = t_write;
     Simulator<mhd_only> second{from};
     second.initialize();

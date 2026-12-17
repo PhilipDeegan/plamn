@@ -408,7 +408,7 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
         else
         {
             make_level_(ln + 1, boxes);
-            initialize_refined_level_(ln + 1, startTime_);
+            initialize_refined_level_(ln + 1, time_.start);
             prepare_step_(ln + 1, t);
             set_external_field_(fine, t);
         }

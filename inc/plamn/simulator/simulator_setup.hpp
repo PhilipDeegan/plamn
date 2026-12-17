@@ -17,12 +17,13 @@
 #include "plamn/solver/mhd/model.hpp"
 
 #include "plamn/load_balancer/setup.hpp"
+#include "plamn/restarts/restarts.hpp"
+#include "plamn/timestepper/timestepper.hpp"
 
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
-#include "plamn/simulator/timestepper.hpp"
 
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
@@ -93,12 +94,12 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    timestepper_ = Timestepper::FROM(dict_);
+    time_.timestepper = timestepper::Timestepper::FROM(dict_);
     if (core::has_external_field(sim))
         external_field_.emplace(sim);
-    dt_          = timestepper_.dt();
-    timeStepNbr_ = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
-    finalTime_   = timestepper_.final_time();
+    time_.dt         = time_.timestepper.dt();
+    time_.step_count = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
+    time_.final_time = time_.timestepper.final_time();
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
     std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
@@ -257,7 +258,7 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
-    setup_restarts_();
+    restarts::setup(restarts_, dict_);
     load_balancer::setup_log(lb_, dict_, hierarchy_.rank);
 }
 
