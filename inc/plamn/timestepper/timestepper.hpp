@@ -1,24 +1,28 @@
 #ifndef PLAMN_TIMESTEPPER_TIMESTEPPER_HPP
 #define PLAMN_TIMESTEPPER_TIMESTEPPER_HPP
 
-// the simulation's time steps, constant or adaptive, from simulation/time_step:
-// doc/timestepper/timestepper.md
-// times counted from the start (constant: start + n * dt, adaptive: a Kahan sum) so a restart of
-// the same mode and dt resumes the times bit for bit
+// the simulation's time steps, constant or adaptive, from simulation/time_step: the Spec, its
+//  mode's functions chosen once: doc/timestepper/timestepper.md
+// times counted from the clock's start (constant: start + n * dt, adaptive: a Kahan sum) so a
+//  restart of the same mode and dt resumes the times bit for bit
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/timestepper/stepping.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
-#include "damn/core/def.hpp"
+#include "damn/amr/time_refinement.hpp"
 
 #include "dict.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace plamn::timestepper
 {
@@ -30,7 +34,7 @@ struct CFL
     double particles = 0.5; // a hybrid level's domain particles: this share of a cell jump
 };
 
-// what a restart keeps of a Timestepper: the mode and dt it was for, its start, steps, Kahan
+// what a restart keeps of the clock: the mode and dt it was for, its start, steps, Kahan
 //  compensation
 struct State
 {
@@ -41,118 +45,166 @@ struct State
     double compensation = 0;
 };
 
-class Timestepper
+// a level's stable dt over the ranks at t, the adaptive run's stops checked (the stepper's): only
+//  adaptive asks
+struct Stable
 {
-public:
-    using CFL   = timestepper::CFL;
-    using State = timestepper::State;
+    void* self;
+    double (*fn)(void* self, std::size_t ln, double t);
 
-    // dict: the whole dict (its "simulation" node)
-    MKN_KUL_FN_SIG_RET static Timestepper FROM(initializer::Dict const& dict);
+    double operator()(std::size_t const ln, double const t) const { return fn(self, ln, t); }
+};
 
-    MKN_KUL_FN_SIG_RET State state() const;
-    // a restart at t: the steps resumed if the mode is the same (constant: and dt), else from t
-    void resume(State const& s, double t);
-    // steps counted from t (the start, or a restart's time)
-    void start_at(double t);
+// level ln's next dt after step (damn::amr::TimeRefinement's), on a hierarchy of max_levels
+//  levels and time_ratio
+struct LevelStep
+{
+    std::size_t ln;
+    damn::amr::Step const& step;
+    int max_levels;
+    int time_ratio;
+};
 
-    MKN_KUL_FN_SIG_RET bool adaptive() const { return mode_ == TimeStepType::adaptive; }
-    MKN_KUL_FN_SIG_RET double dt() const { return dt_; }
-    MKN_KUL_FN_SIG_RET double time() const { return time_; }
-    MKN_KUL_FN_SIG_RET double final_time() const { return final_time_; }
-    MKN_KUL_FN_SIG_RET CFL const& cfl() const { return cfl_; }
+struct Spec;
+
+namespace constant
+{
+    double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
+    double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
+    double end_step(Stepping& s);
+    bool finished(Spec const& spec, Stepping const& s);
+    bool resumes(Spec const& spec, State const& saved);
+} // namespace constant
+
+namespace adaptive
+{
+    double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
+    double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
+    double end_step(Stepping& s);
+    bool finished(Spec const& spec, Stepping const& s);
+    bool resumes(Spec const& spec, State const& saved);
+} // namespace adaptive
+
+// the input's steps: constant, dt each; adaptive, each level's stable dt up to final_time
+struct Spec
+{
+    TimeStepType mode = TimeStepType::constant;
+    double dt         = 0; // constant: every level 0 step's
+    double final_time = 0;
+    int step_count    = 0; // constant: the job's steps (time_step_nbr)
+    CFL cfl           = {};
     // adaptive run stops: a finer level's stable dt more than this many times smaller than its
     //  coarser level's; level 0's more than that many times smaller than the run's first
-    MKN_KUL_FN_SIG_RET int fine_level_substeps_max() const { return fine_level_substeps_max_; }
-    MKN_KUL_FN_SIG_RET int level0_dt_shrink_max() const { return level0_dt_shrink_max_; }
+    int fine_level_substeps_max = 1000;
+    int level0_dt_shrink_max    = 1000;
 
-    // the next step's dt: constant, the dict's; adaptive, stable(cfl) up to final_time
-    double next(auto&& stable);
-    // a step of dt() done: the time after it
-    double end_step() { return adaptive() ? adaptive_() : constant_(); }
+    // the mode's, chosen once (FROM):
+    //  level 0's next dt (adaptive: stable, up to final_time)
+    double (*next_dt)(Spec const&, Stepping const&, Stable const&) = constant::next_dt;
+    //  a level's next dt (constant: dt / time_ratio^ln; adaptive: level 0 its step's, a finer
+    //   level its stable dt, at most its coarser level's step)
+    double (*level_dt)(Spec const&, Stepping&, LevelStep const&, Stable const&)
+        = constant::level_dt;
+    //  a step of s.dt done: the time after it
+    double (*end_step)(Stepping&) = constant::end_step;
+    //  the job done (constant: its step count; adaptive: final_time reached)
+    bool (*finished)(Spec const&, Stepping const&) = constant::finished;
+    //  a restart's clock continued (same mode; constant: and dt), else started afresh
+    bool (*resumes)(Spec const&, State const&) = constant::resumes;
 
-private:
-    double constant_();
-    double adaptive_();
-
-    TimeStepType mode_           = TimeStepType::constant;
-    double dt_                   = 0;
-    double final_time_           = 0;
-    CFL cfl_                     = {};
-    int fine_level_substeps_max_ = 1000;
-    int level0_dt_shrink_max_    = 1000;
-    double start_                = 0;
-    double time_                 = 0;
-    std::size_t steps_           = 0;
-    double compensation_         = 0; // Kahan: the low order bits the sum lost
+    // dict: the whole dict (its "simulation" node)
+    MKN_KUL_FN_SIG_RET static Spec FROM(initializer::Dict const& dict);
 };
 
 
 
-inline Timestepper Timestepper::FROM(initializer::Dict const& dict)
+inline Spec Spec::FROM(initializer::Dict const& dict)
 {
-    Timestepper ts;
-    ts.mode_       = cppdict::get_value(dict, "simulation/time_step/mode", TimeStepType::constant);
-    ts.dt_         = cppdict::get_value(dict, "simulation/time_step/value", 0.);
-    ts.final_time_ = dict["simulation"]["final_time"].template to<double>();
-    ts.cfl_.wave   = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
-    ts.cfl_.diffusive = cppdict::get_value(dict, "simulation/time_step/cfl_diffusive", 0.);
-    ts.cfl_.particles = cppdict::get_value(dict, "simulation/time_step/cfl_particles", 0.5);
-    ts.fine_level_substeps_max_
+    Spec s;
+    s.mode          = cppdict::get_value(dict, "simulation/time_step/mode", TimeStepType::constant);
+    s.dt            = cppdict::get_value(dict, "simulation/time_step/value", 0.);
+    s.final_time    = dict["simulation"]["final_time"].template to<double>();
+    s.step_count    = cppdict::get_value(dict, "simulation/time_step_nbr", 0);
+    s.cfl.wave      = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
+    s.cfl.diffusive = cppdict::get_value(dict, "simulation/time_step/cfl_diffusive", 0.);
+    s.cfl.particles = cppdict::get_value(dict, "simulation/time_step/cfl_particles", 0.5);
+    s.fine_level_substeps_max
         = cppdict::get_value(dict, "simulation/time_step/fine_level_substeps_max", 1000);
-    ts.level0_dt_shrink_max_
+    s.level0_dt_shrink_max
         = cppdict::get_value(dict, "simulation/time_step/level0_dt_shrink_max", 1000);
-    if (ts.adaptive() and ts.cfl_.wave <= 0)
-        throw std::runtime_error("plamn Timestepper: adaptive needs cfl_wave > 0");
-    return ts;
+    if (s.mode == TimeStepType::adaptive)
+    {
+        if (s.cfl.wave <= 0)
+            throw std::runtime_error("plamn timestepper: adaptive needs cfl_wave > 0");
+        s.next_dt  = adaptive::next_dt;
+        s.level_dt = adaptive::level_dt;
+        s.end_step = adaptive::end_step;
+        s.finished = adaptive::finished;
+        s.resumes  = adaptive::resumes;
+    }
+    return s;
 }
 
-inline State Timestepper::state() const
+inline double constant::next_dt(Spec const& spec, Stepping const&, Stable const&)
 {
-    return {.mode         = static_cast<int>(mode_),
-            .dt           = dt_,
-            .start        = start_,
-            .steps        = static_cast<std::uint64_t>(steps_),
-            .compensation = compensation_};
+    return spec.dt;
 }
 
-inline void Timestepper::resume(State const& s, double const t)
+inline double constant::level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const&)
 {
-    if (s.mode != static_cast<int>(mode_) or (!adaptive() and s.dt != dt_))
-        return start_at(t);
-    start_        = s.start;
-    time_         = t;
-    steps_        = static_cast<std::size_t>(s.steps);
-    compensation_ = s.compensation;
+    if (s.level_dts.empty()) // the table: dt / time_ratio per level
+    {
+        s.level_dts.push_back(spec.dt);
+        for (int l = 1; l < at.max_levels; ++l)
+            s.level_dts.push_back(s.level_dts.back() / at.time_ratio);
+    }
+    return s.level_dts.at(at.ln);
 }
 
-inline void Timestepper::start_at(double const t)
+inline double constant::end_step(Stepping& s)
 {
-    start_        = t;
-    time_         = t;
-    steps_        = 0;
-    compensation_ = 0;
+    return s.t = s.clock_start + static_cast<double>(++s.clock_steps) * s.dt;
 }
 
-double Timestepper::next(auto&& stable)
+inline bool constant::finished(Spec const& spec, Stepping const& s)
 {
-    if (adaptive())
-        dt_ = std::min(stable(cfl_), final_time_ - time_);
-    return dt_;
+    return s.steps_taken >= spec.step_count;
 }
 
-inline double Timestepper::constant_()
+inline bool constant::resumes(Spec const& spec, State const& saved)
 {
-    return time_ = start_ + static_cast<double>(++steps_) * dt_;
+    return saved.mode == static_cast<int>(TimeStepType::constant) and saved.dt == spec.dt;
 }
 
-inline double Timestepper::adaptive_()
+inline double adaptive::next_dt(Spec const& spec, Stepping const& s, Stable const& stable)
 {
-    ++steps_;
-    double const y    = dt_ - compensation_;
-    double const next = time_ + y;
-    compensation_     = (next - time_) - y;
-    return time_      = next;
+    return std::min(stable(0, s.t), spec.final_time - s.t);
+}
+
+inline double adaptive::level_dt(Spec const&, Stepping&, LevelStep const& at, Stable const& stable)
+{
+    if (at.ln == 0)
+        return at.step.dt;
+    return std::min(at.step.coarse_dt, stable(at.ln, at.step.t + at.step.dt));
+}
+
+inline double adaptive::end_step(Stepping& s)
+{
+    ++s.clock_steps;
+    double const y    = s.dt - s.compensation;
+    double const next = s.t + y;
+    s.compensation    = (next - s.t) - y;
+    return s.t        = next;
+}
+
+inline bool adaptive::finished(Spec const& spec, Stepping const& s)
+{
+    return !(s.t < spec.final_time);
+}
+
+inline bool adaptive::resumes(Spec const&, State const& saved)
+{
+    return saved.mode == static_cast<int>(TimeStepType::adaptive);
 }
 
 } // namespace plamn::timestepper

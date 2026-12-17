@@ -303,8 +303,8 @@ std::string Simulator<opts>::to_str() const
     ss << "------------------------------------\n";
     ss << "interpolation order  : " << interp_order << "\n";
     ss << "dimension            : " << dimension << "\n";
-    ss << "time step            : " << time_.dt << "\n";
-    ss << "number of time steps : " << time_.step_count << "\n";
+    ss << "time step            : " << stepper_.time().dt << "\n";
+    ss << "number of time steps : " << stepper_.spec().step_count << "\n";
     ss << "levels               : " << hierarchy_.levels.size() << "\n";
     return ss.str();
 }

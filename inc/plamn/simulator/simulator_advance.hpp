@@ -22,7 +22,6 @@
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/rebalance.hpp"
-#include "plamn/timestepper/stepping.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
 #include "plamn/simulator/coupling.hpp"
@@ -31,7 +30,6 @@
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
-#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
@@ -39,11 +37,9 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iomanip>
 #include <limits>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -65,7 +61,7 @@ void Simulator<opts>::step_model_(std::size_t const ln, auto&& hybrid, auto&& mh
 // this rank's bound of level ln, by its model: hybrid the whistler bound, MHD fast + Hall and the
 //  diffusive one (-1: a non-finite MHD wave speed, logged)
 template<auto opts>
-double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::Timestepper::CFL const& cfl)
+double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::CFL const& cfl)
 {
     double level = std::numeric_limits<double>::max();
     models_.visit(ln, [&](auto& model) {
@@ -99,65 +95,13 @@ double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::Timestep
     return level;
 }
 
-// a level's stable dt over the ranks, with the adaptive run stops: a non-finite wave speed, level
-//  0's dt more than level0_dt_shrink_max times under the run's first one, a finer level's more
-//  than fine_level_substeps_max times under its coarser level's last
 template<auto opts>
-double Simulator<opts>::level_stable_dt_(std::size_t const ln, double const t)
+void Simulator<opts>::start_stepping_()
 {
-    auto const local = level_bound_(ln, time_.timestepper.cfl());
-    auto const dt    = hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
-    auto const at    = [&] {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << " on level " << ln << " at t = " << t;
-        return ss.str();
-    };
-    if (!(dt > 0)) // every rank: the first such cell logged by the rank that has it
-        throw std::runtime_error("plamn: non-finite wave speed" + at());
-    if (time_.level_dts.size() <= ln)
-        time_.level_dts.resize(ln + 1, -1);
-    if (ln == 0)
-    {
-        if (time_.first_level0_dt < 0)
-            time_.first_level0_dt = dt;
-        else if (!(time_.first_level0_dt <= time_.timestepper.level0_dt_shrink_max() * dt))
-        {
-            std::ostringstream ss;
-            ss << std::setprecision(17) << "plamn: stable dt" << at() << " is " << dt
-               << ", more than level0_dt_shrink_max = " << time_.timestepper.level0_dt_shrink_max()
-               << " times smaller than the run's first (" << time_.first_level0_dt << ")";
-            throw std::runtime_error(ss.str());
-        }
-    }
-    else if (auto const coarser = time_.level_dts[ln - 1];
-             !(coarser <= time_.timestepper.fine_level_substeps_max() * dt))
-    {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << "plamn: stable dt" << at() << " is " << dt
-           << ", more than fine_level_substeps_max = "
-           << time_.timestepper.fine_level_substeps_max() << " times smaller than on level "
-           << ln - 1 << " (" << coarser << ")";
-        throw std::runtime_error(ss.str());
-    }
-    return time_.level_dts[ln] = dt;
-}
-
-// the adaptive dt of a step: level 0's stable dt (its finer levels step at their own, next_dt_)
-template<auto opts>
-double Simulator<opts>::stable_dt_(timestepper::Timestepper::CFL const&)
-{
-    return level_stable_dt_(0, time_.t);
-}
-
-template<auto opts>
-double Simulator<opts>::next_dt_(int const level_number, damn::amr::Step const& step)
-{
-    auto const ln = static_cast<std::size_t>(level_number);
-    if (!time_.timestepper.adaptive())
-        return timestepper::table_dt(time_, ln, time_ratio(), hierarchy_.boxes.max_levels);
-    if (ln == 0)
-        return step.dt;
-    return std::min(step.coarse_dt, level_stable_dt_(ln, step.t + step.dt));
+    for (auto& level : hierarchy_.levels)
+        level.substep_weight = 0;
+    StepOps ops{*this};
+    stepper_.start(ops);
 }
 
 template<auto opts>
@@ -167,30 +111,22 @@ double Simulator<opts>::advance()
     if (!isInitialized_)
         throw std::runtime_error("plamn Simulator: initialize() first");
 
+    auto const& now = stepper_.time();
     if constexpr (Models_t::hybrid_on) // load balancing: by the hybrid levels' particles
-        if (load_balancer::should_rebalance(lb_, hierarchy_, models_, time_.steps,
+        if (load_balancer::should_rebalance(lb_, hierarchy_, models_, now.steps,
                                             tagging_.has_value()))
-            rebalance_(time_.t);
+            rebalance_(now.t);
 
-    time_.dt = time_.timestepper.next([&](auto const& cfl) { return stable_dt_(cfl); });
-    if (!(time_.dt > 0))
-    {
-        std::ostringstream ss;
-        ss << std::setprecision(17) << "plamn: zero-length step on level 0 at t = " << time_.t;
-        throw std::runtime_error(ss.str());
-    }
-    time_.substeps.clear();
-    Hooks hooks{*this};
-    // the substeps' split (SAMRAI's, grow_dt 1e3)
-    timestepper::split(
-        time_, {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3})
-        .advance(hierarchy_.boxes, hooks, time_.t, time_.dt);
-    timestepper::end_step(time_);
-    if (regrid_mode_ == RegridMode::normal and tagging_ and time_.steps % regrid_interval_ == 0)
-        regrid_(time_.t);
-    if (lb_.log.every > 0 and time_.steps % lb_.log.every == 0)
-        record_decomposition_("sample", time_.t, /*always=*/true);
-    return time_.dt;
+    StepOps ops{*this};
+    // the substeps' split: SAMRAI's, grow_dt 1e3
+    auto const dt = stepper_.advance(
+        hierarchy_.boxes, ops,
+        {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
+    if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)
+        regrid_(now.t);
+    if (lb_.log.every > 0 and now.steps % lb_.log.every == 0)
+        record_decomposition_("sample", now.t, /*always=*/true);
+    return dt;
 }
 
 // SAMRAI's TimeRefinementIntegrator::atRegridPoint / coarserLevelRegridsToo: level ln regrids its
@@ -203,7 +139,8 @@ void Simulator<opts>::after_step_(int const ln, double const t, bool const last)
     if (regrid_mode_ != RegridMode::high)
         return;
     auto const steps = [&](int const l) { // level 0: this step not counted yet (advance())
-        return l == 0 ? time_.steps + 1 : time_.level_steps.at(static_cast<std::size_t>(l));
+        auto const& now = stepper_.time();
+        return l == 0 ? now.steps + 1 : now.level_steps.at(static_cast<std::size_t>(l));
     };
     auto const at_regrid_point = [&](int const l) {
         return l + 1 < hierarchy_.boxes.max_levels and steps(l) > 0
@@ -219,7 +156,7 @@ void Simulator<opts>::regrid_after_step_(int const ln, double const t)
 {
     if (tagging_)
         regrid_(t, ln, /*always=*/true);
-    else if (time_.steps == 0) // refinement boxes: level 0's first step only
+    else if (stepper_.time().steps == 0) // refinement boxes: level 0's first step only
         for (int fine = ln + 1; fine < static_cast<int>(hierarchy_.levels.size()); ++fine)
         {
             std::vector<Box_t> boxes;
@@ -238,7 +175,6 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     auto const t                         = step.t;
     auto const dt                        = step.dt;
     hierarchy_.levels[ln].substep_weight = step.coarse_dt > 0 ? step.dt / step.coarse_dt : 0.;
-    timestepper::substep(time_, ln, dt);
     DAMN_SUPER_DEBUG_DO(hierarchy::sums(hierarchy_, models_, ln, "start", t);)
     models_.visit(ln, [&](auto& model) {
         if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
@@ -315,13 +251,11 @@ template<auto opts>
 void Simulator<opts>::first_step_(int const level_number, double, double const coarse_t,
                                   double const coarse_dt)
 {
-    auto const ln = static_cast<std::size_t>(level_number);
-    time_.level_steps.resize(std::max(time_.level_steps.size(), ln + 1));
-    time_.level_steps[ln] = 0; // SAMRAI counts a level's steps within the coarser level's step
-    auto& l               = hierarchy_.levels[ln];
-    l.coarse_t            = coarse_t;
-    l.coarse_dt           = coarse_dt;
-    l.ghosts_swapped      = false;
+    auto const ln    = static_cast<std::size_t>(level_number);
+    auto& l          = hierarchy_.levels[ln];
+    l.coarse_t       = coarse_t;
+    l.coarse_dt      = coarse_dt;
+    l.ghosts_swapped = false;
     step_model_(
         ln,
         [&](auto& model) {

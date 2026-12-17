@@ -33,7 +33,8 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 
 ## Advance
 
-`advance()` is `damn::amr::advance` (time refinement, `doc/amr/time_refinement.md` in damn). Each
+`advance()` is the hierarchy stepper's ([hierarchy_stepper.md](hierarchy_stepper.md)): level 0's
+dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one, since whistler
 waves need `dt ~ dx^2`; `PLAMN_TIME_RATIO` overrides that for

@@ -39,7 +39,7 @@ namespace plamn
 template<auto opts>
 bool Simulator<opts>::dump_restarts(double const timestamp, double const timestep)
 {
-    if (!restarts::due(restarts_, timestamp, timestep, time_.start))
+    if (!restarts::due(restarts_, timestamp, timestep, stepper_.time().start))
         return false;
     write_restart_(restarts::restart_dir_for_time(restarts_.dir, timestamp));
     return true;
@@ -57,18 +57,18 @@ void Simulator<opts>::write_restart_(std::string const& dir)
 
     h5::HighFiveFile file{restarts::restart_file_in(dir),
                           h5::HiFile::Create | h5::HiFile::Truncate};
-    restarts::Header header{.time        = time_.t,
-                            .step        = time_.steps,
-                            .dt          = time_.dt,
+    auto const& now = stepper_.time();
+    restarts::Header header{.time        = now.t,
+                            .step        = now.steps,
+                            .dt          = now.dt,
                             .levels      = static_cast<int>(hierarchy_.levels.size()),
                             .ranks       = hierarchy_.n_ranks,
                             .clustered   = static_cast<int>(clustered_.size()),
                             .serialized  = restarts_.serialized,
-                            .timestepper = time_.timestepper.state()};
+                            .timestepper = stepper_.clock_state()};
     if (lb_.check)
         header.rebalance.emplace(lb_.check->interval, lb_.check->steps_to_next_check);
-    if (time_.split)
-        header.split = time_.split->state();
+    header.split = stepper_.split_state();
     restarts::write(file, header);
     restarts::write_levels(
         file, hierarchy_, models_, [this](std::size_t const ln) { return hybrid_level_(ln); },
@@ -90,16 +90,16 @@ void Simulator<opts>::load_restart_()
         throw std::runtime_error("plamn Simulator: a restart written on "
                                  + std::to_string(header.ranks) + " ranks, loaded on "
                                  + std::to_string(hierarchy_.n_ranks) + ": not yet");
-    time_.start = header.time;
-    time_.t     = time_.start;
-    time_.steps = header.step;
+    // the clock continued at the start (start_stepping_), the split at the first advance
+    stepper_.restore({.time  = header.time,
+                      .steps = header.step,
+                      .clock = header.timestepper,
+                      .split = header.split});
     if (lb_.check and header.rebalance)
     {
         lb_.check->interval            = header.rebalance->first;
         lb_.check->steps_to_next_check = header.rebalance->second;
     }
-    time_.restored_timestepper = header.timestepper; // resumed at the start (timestepper::start)
-    time_.restored_split       = header.split;       // restored at the first advance
     restarts::read_levels(
         file, header.levels, hierarchy_, models_, [this](int const ln) { allocate_level_(ln); },
         header.clustered, clustered_);
@@ -120,12 +120,12 @@ void Simulator<opts>::rebuild_after_load_()
             if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
             {
                 auto level = mhd_level_(ln);
-                solver::mhd::restart_loaded(model, level, time_.t);
+                solver::mhd::restart_loaded(model, level, stepper_.time().t);
             }
             else
                 solver::hybrid::restart_loaded(model, hybrid_level_(ln));
         });
-        prepare_step_(static_cast<int>(ln), time_.t);
+        prepare_step_(static_cast<int>(ln), stepper_.time().t);
     }
 }
 

@@ -37,7 +37,6 @@
 
 #include "plamn/load_balancer/weights.hpp"
 #include "plamn/restarts/restarts.hpp"
-#include "plamn/timestepper/stepping.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
@@ -356,9 +355,9 @@ void Simulator<opts>::initialize()
     };
     init();
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln) // made, or loaded from a restart
-        set_external_field_(ln, time_.t);
+        set_external_field_(ln, stepper_.time().t);
     isInitialized_ = true; // the levels' work done (a failure above is retried), then its record
-    record_decomposition_("init", time_.t, /*always=*/true);
+    record_decomposition_("init", stepper_.time().t, /*always=*/true);
 }
 
 template<auto opts>
@@ -401,7 +400,7 @@ void Simulator<opts>::initialize_mhd_()
         level.per_patch([&](auto& patch) {
             solver::mhd::initialize_state(models_.mhd, patch, dict_["simulation"]);
         });
-        level.fill_state_ghosts(0, time_.start);
+        level.fill_state_ghosts(0, stepper_.time().start);
         // a face on a periodic boundary is initialized twice (at 0 and at L): every patch
         //  holding it takes the max of its copies, once, after the ghost fill
         level.copy(damn::amr::max_borders, "MHD_B");
@@ -409,7 +408,7 @@ void Simulator<opts>::initialize_mhd_()
         for (std::size_t ln = 1; ln <= refinement_boxes_.size(); ++ln)
         {
             make_level_(static_cast<int>(ln), refinement_boxes_[ln - 1]);
-            initialize_refined_(ln, time_.start);
+            initialize_refined_(ln, stepper_.time().start);
         }
         // tagging: each new level from the tags of the one under it, as long as some are (or
         //  from the supplied tag boxes); pretag is a hybrid one (B before any particle): the
@@ -426,16 +425,13 @@ void Simulator<opts>::initialize_mhd_()
                 clustered_.resize(static_cast<std::size_t>(ln) + 2);
                 clustered_[ln + 1] = boxes;
                 make_level_(ln + 1, boxes);
-                initialize_refined_(static_cast<std::size_t>(ln) + 1, time_.start);
+                initialize_refined_(static_cast<std::size_t>(ln) + 1, stepper_.time().start);
             }
         // every level's old state at t0, for the finer levels' time interpolation
         for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
-            prepare_step_(static_cast<int>(ln), time_.start);
-        time_.t = time_.start;
+            prepare_step_(static_cast<int>(ln), stepper_.time().start);
     }
-    timestepper::restart(time_, hierarchy_);
-    timestepper::start(time_);
-    time_.dt       = time_.timestepper.next([&](auto const& cfl) { return stable_dt_(cfl); });
+    start_stepping_();
     isInitialized_ = true;
 }
 
@@ -879,7 +875,7 @@ template<auto opts>
 void Simulator<opts>::init_fields(std::size_t const ln, InitFrom const from)
 {
     init_phase_(ln, 1);
-    init_fields_(ln, from, time_.start);
+    init_fields_(ln, from, stepper_.time().start);
     ++init_phases_[ln];
 }
 
@@ -895,7 +891,7 @@ template<auto opts>
 void Simulator<opts>::init_moments(std::size_t const ln)
 {
     init_phase_(ln, 3);
-    init_moments_(ln, time_.start);
+    init_moments_(ln, stepper_.time().start);
     ++init_phases_[ln];
 }
 
@@ -905,9 +901,7 @@ void Simulator<opts>::initialize_hybrid_()
     if (!restarts_.load_path.empty()) // pyphare's restart_time: every level from the file
     {
         load_restart_();
-        timestepper::restart(time_, hierarchy_);
-        timestepper::start(time_);
-        time_.dt       = time_.timestepper.next([&](auto const& cfl) { return stable_dt_(cfl); });
+        start_stepping_();
         isInitialized_ = true;
         return;
     }
@@ -979,12 +973,9 @@ void Simulator<opts>::finish_init_()
         rebuild_moments_(0);
     // every level's E and B at t0, for the finer levels' time interpolation
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
-        prepare_step_(static_cast<int>(ln), time_.start);
+        prepare_step_(static_cast<int>(ln), stepper_.time().start);
 
-    time_.t = time_.start;
-    timestepper::restart(time_, hierarchy_);
-    timestepper::start(time_);
-    time_.dt = time_.timestepper.next([&](auto const& cfl) { return stable_dt_(cfl); });
+    start_stepping_();
 }
 
 template<auto opts>
@@ -996,9 +987,9 @@ void Simulator<opts>::finish_init()
         throw std::runtime_error("plamn Simulator: finish_init before every level has its moments");
     finish_init_();
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
-        set_external_field_(ln, time_.t);
+        set_external_field_(ln, stepper_.time().t);
     isInitialized_ = true; // the levels' work done (a failure above is retried), then its record
-    record_decomposition_("init", time_.t, /*always=*/true);
+    record_decomposition_("init", stepper_.time().t, /*always=*/true);
 }
 
 // refinement="tagging" with pretag: every level's boxes before any particle, from B alone as the
@@ -1025,7 +1016,7 @@ std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::preta
         make_level_(ln + 1, level_boxes);
         solver::hybrid::refine_magnetic(models_.hybrid,
                                         hybrid_level_(static_cast<std::size_t>(ln) + 1));
-        hybrid_level_(ln + 1).fill_magnetic_ghosts("EM_B", time_.start);
+        hybrid_level_(ln + 1).fill_magnetic_ghosts("EM_B", stepper_.time().start);
         boxes.push_back(std::move(level_boxes));
     }
     resize_levels_(0);
