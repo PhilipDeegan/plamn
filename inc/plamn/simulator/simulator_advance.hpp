@@ -107,6 +107,12 @@ void Simulator<opts>::start_stepping_()
 template<auto opts>
 double Simulator<opts>::advance()
 {
+    return advance([](StepOps& ops) -> StepOps& { return ops; });
+}
+
+template<auto opts>
+double Simulator<opts>::advance(auto&& wrap)
+{
     DAMN_LOG_SCOPE(1, "Simulator::advance");
     if (!isInitialized_)
         throw std::runtime_error("plamn Simulator: initialize() first");
@@ -118,15 +124,40 @@ double Simulator<opts>::advance()
             rebalance_(now.t);
 
     StepOps ops{*this};
+    decltype(auto) wrapped = wrap(ops);
     // the substeps' split: SAMRAI's, grow_dt 1e3
     auto const dt = stepper_.advance(
-        hierarchy_.boxes, ops,
+        hierarchy_.boxes, wrapped,
         {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)
         regrid_(now.t);
     if (lb_.log.every > 0 and now.steps % lb_.log.every == 0)
         record_decomposition_("sample", now.t, /*always=*/true);
     return dt;
+}
+
+template<auto opts>
+std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t const ln)
+{
+    using Key = core::ClusterKey<dimension>;
+    std::vector<std::vector<std::size_t>> out;
+    std::vector<Key> keys;
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t i = 0; i < patches.size(); ++i)
+        {
+            auto const key = core::cluster_key(&shape_.clusters, patches[i].box, i);
+            auto const at  = std::ranges::find(keys, key);
+            if (at == keys.end())
+            {
+                keys.push_back(key);
+                out.push_back({i});
+            }
+            else
+                out[static_cast<std::size_t>(std::distance(keys.begin(), at))].push_back(i);
+        }
+    });
+    return out;
 }
 
 // SAMRAI's TimeRefinementIntegrator::atRegridPoint / coarserLevelRegridsToo: level ln regrids its

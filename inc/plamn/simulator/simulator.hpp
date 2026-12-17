@@ -162,6 +162,12 @@ public:
     MKN_KUL_FN_SIG_RET bool initialized() const { return isInitialized_; }
 
     double advance();
+    // advance() with the stepper's ops wrapped: wrap(ops) gives the ops the stepper calls, which
+    //  run ops' own when and as they choose (python's step hooks: doc/simulator/step_hooks.md)
+    double advance(auto&& wrap);
+    // level ln's local patches in clusters (simulation/clusters): per cluster its patch indices,
+    //  in the order of their first patch
+    MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> clusters(std::size_t ln);
     bool dump_restarts(double timestamp, double timestep);
     // at the end of level ln's substeps (at their end time t) that are not a level 0 step's end:
     //  the finest after advancing, coarser ones after their synchronization (fine dumps:
