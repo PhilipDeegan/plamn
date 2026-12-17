@@ -126,9 +126,10 @@ def child(args):
     #  needs the real class
     proxy = types.ModuleType("pharein_for_config")
     proxy.__dict__.update(ph.__dict__)
-    proxy.Simulation = simulation_without_unknown_keywords(
-        ph, {"max_nbr_levels": args.levels}, dropped
-    )
+    overrides = {"max_nbr_levels": args.levels}
+    if args.largest_patch_size:
+        overrides["largest_patch_size"] = args.largest_patch_size
+    proxy.Simulation = simulation_without_unknown_keywords(ph, overrides, dropped)
     module.ph = proxy
     ph.global_vars.sim = None
     layout = args.code.split("_", 1)[1] if is_plamn(args.code) else "AoSMapped"
@@ -281,6 +282,11 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += (
+            ["--largest-patch-size", str(args.largest_patch_size)]
+            if args.largest_patch_size
+            else []
+        )
         cmd += ["--timeline", str(cwd.resolve() / "timeline")] if args.timeline else []
         log = cwd / "run.log"
         print(f"{code}: running in {cwd}", flush=True)
@@ -365,6 +371,12 @@ def main(argv):
         default=None,
         choices=["whole_patch", "distance_first_overlaps"],
         help="plamn's work mode (ph.work_mode): doc/simulator/work_mode.md",
+    )
+    p.add_argument(
+        "--largest-patch-size",
+        type=positive_int,
+        default=None,
+        help="the input's largest_patch_size, cells a direction (default: the input's, none)",
     )
     p.add_argument(
         "--timeline",
