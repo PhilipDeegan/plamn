@@ -84,6 +84,14 @@ class NoDataHierarchy:
             self.numa_of_rank or [],
         )
 
+    def coupling(self, band=None, edge=0):
+        """each level's patches by what the finer level reads within a step: "coupled" (within
+        band cells of the finer level's boxes, coarsened; None: the ghost width + 1), "edge"
+        (edge cells around those) or "decoupled" (the finest level: all), per level a list"""
+        band = _ghosts[self.interp_order] + 1 if band is None else band
+        fn = getattr(plamn_etc, f"coupling_{self.ndim}")
+        return fn(*self.domain, self.periodic, self.ratio, self.levels, band, edge)
+
     def total_work_imbalance(self):
         """the busiest rank's work over all levels (each level's weight times r^l) over the mean:
         the step time's bound when a rank's levels overlap perfectly (level 0's work far from
@@ -170,8 +178,10 @@ class NoDataHierarchy:
             )
         return "\n".join(lines)
 
-    def hierarchy(self):
-        """the patches as a pharesee PatchHierarchy (time 0), a cell centred "rank" field"""
+    def hierarchy(self, coupling=None):
+        """the patches as a pharesee PatchHierarchy (time 0), a cell centred "rank" field;
+        coupling (self.coupling's): a "coupling" field too, 2 coupled, 1 edge, 0 decoupled"""
+        classes = {"coupled": 2.0, "edge": 1.0, "decoupled": 0.0}
         from pyphare.core.box import Box
         from pyphare.core.gridlayout import GridLayout
         from pyphare.pharesee.hierarchy.hierarchy import PatchHierarchy
@@ -194,7 +204,16 @@ class NoDataHierarchy:
                     centering=["dual"] * self.ndim,
                     ghosts_nbr=[0] * self.ndim,
                 )
-                out.append(Patch({"rank": data}, patch_id=f"p{ln}#{i}"))
+                fields = {"rank": data}
+                if coupling is not None:
+                    fields["coupling"] = FieldData(
+                        layout,
+                        "coupling",
+                        np.full(box.shape, classes[coupling[ln][i]]),
+                        centering=["dual"] * self.ndim,
+                        ghosts_nbr=[0] * self.ndim,
+                    )
+                out.append(Patch(fields, patch_id=f"p{ln}#{i}"))
             levels[ln] = PatchLevel(ln, out)
         lower, upper = self.domain
         return PatchHierarchy({0.0: levels}, Box(np.asarray(lower), np.asarray(upper)))

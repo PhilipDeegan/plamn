@@ -5,6 +5,7 @@
 // decomposition metrics on boxes given from python, no simulation
 
 #include "damn/amr/cost.hpp"
+#include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/estimate.hpp"
 #include "damn/amr/hierarchy.hpp"
@@ -304,7 +305,7 @@ void declare_decompose(nb::module_& m)
            std::vector<IntArray<dim>> const& level_size,
            std::vector<IntArray<dim>> const& under_size, nb::object const& weigh,
            std::map<std::string, double> const& costs, std::vector<double> const& ppc,
-           std::optional<IntArray<dim>> const& smallest) {
+           std::optional<IntArray<dim>> const& smallest, int const band, int const edge) {
             auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
             auto const topology = topology_of(node_of_rank, numa_of_rank);
             damn::amr::Decompose<dim> in{.topology   = topology,
@@ -315,7 +316,8 @@ void declare_decompose(nb::module_& m)
                                          .block      = block,
                                          .cut        = cut,
                                          .level_size = level_size,
-                                         .under_size = under_size};
+                                         .under_size = under_size,
+                                         .coupling   = {.band = band, .edge = edge}};
             if (smallest)
                 in.smallest = *smallest;
             std::vector<std::vector<damn::core::Box<int, dim>>> bs(boxes.size());
@@ -338,14 +340,44 @@ void declare_decompose(nb::module_& m)
         nb::arg("cut") = true, nb::arg("level_size") = std::vector<IntArray<dim>>{},
         nb::arg("under_size") = std::vector<IntArray<dim>>{}, nb::arg("weigh") = nb::none(),
         nb::arg("costs") = std::map<std::string, double>{}, nb::arg("ppc") = std::vector<double>{},
-        nb::arg("smallest") = nb::none(),
+        nb::arg("smallest") = nb::none(), nb::arg("band") = -1, nb::arg("edge") = 0,
         "damn::amr::decompose, as a run does it: levels from_level, from_level + 1, ... from "
         "boxes (each level's cells), on `levels` (the hierarchy so far, (lower, upper, rank) per "
         "patch: the fixed coarser levels and, partition 'keep', the ones replaced); partition "
         "levels | keep | finest | aligned. Weights: weigh(ln, boxes) if given, else costs "
         "(particle, cell, ghost_cell, patch, reach) over cells times ppc[ln] particles; smallest: "
-        "the smallest patch (damn's default, 3, if none). Returns each new level's (lower, "
-        "upper, rank)");
+        "the smallest patch (damn's default, 3, if none); band, edge: damn::amr::Coupling "
+        "(band < 0: off), each level's coupled, edge and decoupled cells chopped apart. Returns "
+        "each new level's (lower, upper, rank)");
+}
+
+template<std::size_t dim>
+void declare_coupling(nb::module_& m)
+{
+    auto const d = std::to_string(dim);
+    m.def(("coupling_" + d).c_str(),
+          [](IntArray<dim> const& domain_lower, IntArray<dim> const& domain_upper,
+             std::array<bool, dim> const& periodic, int const ratio,
+             std::vector<std::vector<PyPatch<dim>>> const& levels, int const band_cells,
+             int const edge_cells) {
+              auto const h = hierarchy_of<dim>(domain_lower, domain_upper, periodic, ratio, levels);
+              damn::amr::Coupling const coupling{.band = band_cells, .edge = edge_cells};
+              std::vector<std::vector<std::string>> out(h.levels.size());
+              for (std::size_t ln = 0; ln < h.levels.size(); ++ln)
+                  for (auto const& p : h.levels[ln].patches)
+                  {
+                      using enum damn::amr::Coupled;
+                      auto const c
+                          = damn::amr::coupling_of(h, static_cast<int>(ln), p.box, coupling);
+                      out[ln].emplace_back(c == yes ? "coupled" : c == edge ? "edge" : "decoupled");
+                  }
+              return out;
+          },
+          nb::arg("domain_lower"), nb::arg("domain_upper"), nb::arg("periodic"), nb::arg("ratio"),
+          nb::arg("levels"), nb::arg("band"), nb::arg("edge") = 0,
+          "damn::amr::coupling_of per patch of `levels` ((lower, upper, rank) per patch): "
+          "coupled (within band cells of the finer level, coarsened), edge (edge cells around "
+          "those) or decoupled; the finest level all decoupled");
 }
 
 template<std::size_t dim>
@@ -406,6 +438,9 @@ inline void declare_amr(nb::module_& m)
     declare_decompose<1>(m);
     declare_decompose<2>(m);
     declare_decompose<3>(m);
+    declare_coupling<1>(m);
+    declare_coupling<2>(m);
+    declare_coupling<3>(m);
     declare_amr<1>(m);
     declare_amr<2>(m);
     declare_amr<3>(m);

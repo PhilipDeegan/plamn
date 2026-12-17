@@ -40,9 +40,11 @@
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/copy.hpp"
+#include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
@@ -108,7 +110,8 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                                        .spill      = lb_.spec.spill,
                                        .block      = lb_.block,
                                        .level_size = level_size_,
-                                       .near_band  = std::max(near_band, 0)};
+                                       .near_band  = std::max(near_band, 0),
+                                       .coupling   = coupling_()};
     if (smallest_patch_)
         in.smallest = *smallest_patch_;
     return in;
@@ -120,6 +123,17 @@ Simulator<opts>::decompose_in_(std::string const& partition)
 // coarser cells under it), weighed by the particles each patch will hold (MHD levels: cells);
 // refined levels' patches in whole coarse cells, so their tiles are even, starting on even indices
 // (tile_set_mapper.hpp)
+template<auto opts>
+damn::amr::Coupling Simulator<opts>::coupling_() const
+{
+    int reach = 0; // the model's field ghost width
+    if constexpr (Models_t::hybrid_on)
+        reach = solver::HybridModel<opts>::Patch_t::field_ghost_width;
+    else
+        reach = solver::MHDModel<opts>::Patch_t::field_ghost_width;
+    return coupling_of(decoupling_, reach + 1);
+}
+
 template<auto opts>
 damn::amr::Level<Simulator<opts>::dimension>
 Simulator<opts>::level_of_(int const ln, std::vector<Box_t> const& boxes)
@@ -914,13 +928,17 @@ void Simulator<opts>::initialize_hybrid_()
     else if (tagging_ and pretag_enabled_)
         pretag_boxes = pretag_();
 
-    // every level known (pretag, tag_boxes) and a partition that needs them all: decomposed
-    //  together before any level is made, on the particles they will hold (none exist yet)
-    if (pretag_boxes and refinement_boxes_.empty()
-        and (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned"))
+    // every level known (pretag, tag_boxes; refinement boxes when decoupled) and a partition (or
+    //  decoupling) that needs them all: decomposed together before any level is made, on the
+    //  particles they will hold (none exist yet)
+    auto known = refinement_boxes_.empty() ? pretag_boxes : std::nullopt;
+    if (!refinement_boxes_.empty() and coupling_().on())
+        known = refinement_boxes_;
+    if (known
+        and (lb_.spec.partition == "finest" or lb_.spec.partition == "aligned" or coupling_().on()))
     {
         std::vector<std::vector<Box_t>> boxes{{hierarchy_.boxes.domain}};
-        for (auto const& b : *pretag_boxes)
+        for (auto const& b : *known)
         {
             if (b.empty() or static_cast<int>(boxes.size()) >= hierarchy_.boxes.max_levels)
                 break;
