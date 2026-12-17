@@ -128,7 +128,7 @@ jobs:
     name: cuda layouts ${{ matrix.target.name }} (simulated H100)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:cuda
-    timeout-minutes: 75 # the slowest: ~40 of tests, ~15 of builds
+    timeout-minutes: 120 # the slowest: ~40 to 65 of tests (runners vary), ~10 of builds
     # sm_90 / H100: as the cuda job above
     env:
       CUDA_ARCH: sm_90
