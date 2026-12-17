@@ -310,6 +310,18 @@ class AmrTest(unittest.TestCase):
         crossing = plamn_etc.coupling_2(*domain, [True, False], 2, plain, 2, 0)
         self.assertEqual(len(crossing[0]), len(plain[0]))
 
+    def test_a_logged_hierarchy_couples_by_its_reach(self):
+        # a decomposition log's hierarchy (an MHD one: interp_order 0, no hybrid ghost width):
+        #  its default band the logged reach + 1
+        from plamn.amr import NoDataHierarchy
+
+        levels = [[([0, 0], [63, 47], 0)], [([20, 16], [43, 39], 0)]]
+        h = NoDataHierarchy(2, ([0, 0], [63, 47]), [True, False], 2, [0.1, 0.1], [0.0, 0.0], 0,
+                            [0], levels, [[1.0], [1.0]], reach=2)
+        self.assertEqual(h.field_ghosts, 2)
+        self.assertEqual(h.coupling(), h.coupling(band=3))
+        self.assertEqual(len(h.metrics()), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

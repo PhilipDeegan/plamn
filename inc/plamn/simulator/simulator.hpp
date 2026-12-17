@@ -400,6 +400,10 @@ private:
     // damn::amr::decompose's settings: this run's topology, patch size, spill, its weights (the
     //  particles a patch will hold, or holds; MHD levels: cells), `partition`
     MKN_KUL_FN_SIG_RET damn::amr::Decompose<dimension> decompose_in_(std::string const& partition);
+    // every level known (tagged: pretag, tag_boxes; the refinement boxes when decoupled) and a
+    //  partition (or decoupling) that needs them all: decomposed together into shape_.planned
+    //  before any level is made
+    void plan_known_(std::optional<std::vector<std::vector<Box_t>>> const& tagged);
     void make_level_(int ln, std::vector<Box_t> const& boxes);
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
     //  the finer level

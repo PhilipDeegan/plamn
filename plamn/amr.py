@@ -64,14 +64,20 @@ class NoDataHierarchy:
     levels: list = field(default_factory=list)  # [[(lower, upper, rank)]]
     weights: list = field(default_factory=list)  # [[weight per patch]]
     numa_of_rank: list = None  # each rank's memory domain on its node (None: one a node)
+    reach: int = None  # the model's field ghost width (a log's), None: interp_order's
 
     @property
     def ranks(self):
         return len(self.node_of_rank)
 
+    @property
+    def field_ghosts(self):
+        """the model's field ghost width: reach, else the hybrid one of interp_order"""
+        return _ghosts[self.interp_order] if self.reach is None else self.reach
+
     def metrics(self, reach=None):
         """damn::amr::metrics per level (a list of dicts)"""
-        reach = _ghosts[self.interp_order] if reach is None else reach
+        reach = self.field_ghosts if reach is None else reach
         fn = getattr(plamn_etc, f"metrics_{self.ndim}")
         return fn(
             *self.domain,
@@ -88,7 +94,7 @@ class NoDataHierarchy:
         """each level's patches by what the finer level reads within a step: "coupled" (within
         band cells of the finer level's boxes, coarsened; None: the ghost width + 1), "edge"
         (edge cells around those) or "decoupled" (the finest level: all), per level a list"""
-        band = _ghosts[self.interp_order] + 1 if band is None else band
+        band = self.field_ghosts + 1 if band is None else band
         fn = getattr(plamn_etc, f"coupling_{self.ndim}")
         return fn(*self.domain, self.periodic, self.ratio, self.levels, band, edge)
 
@@ -565,7 +571,7 @@ def remote_ranks(h, reach=None):
     """per level, (max, mean) over ranks of the other ranks whose patches lie within reach of
     the rank's patches (same level ghosts, periodic images included): how many ranks each rank
     exchanges ghosts with"""
-    reach = _ghosts[h.interp_order] if reach is None else reach
+    reach = h.field_ghosts if reach is None else reach
     lower, upper = (np.asarray(b) for b in h.domain)
     extent = upper - lower + 1
     out = []
@@ -618,6 +624,7 @@ def read_decomposition(path, costs=None):
             rec["nodes"],
             [[(lo, up, r) for lo, up, r in lvl["patches"]] for lvl in rec["levels"]],
             [lvl["weights"] for lvl in rec["levels"]],
+            reach=rec["reach"],
         )
         levels = []
         for lvl in rec["levels"]:
@@ -683,7 +690,7 @@ def cost_fit(records, ratio=None, terms=("particles", "cells"), reduce=None):
             steps = rec["busy_steps"]
             if steps <= 0:
                 continue
-            reach = rec.get("reach", _ghosts[h.interp_order])
+            reach = rec.get("reach", h.field_ghosts)
             line = []
             for ln, m in enumerate(rec["levels"]):
                 busy = m.get("busy", [])
