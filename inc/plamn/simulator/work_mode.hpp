@@ -5,6 +5,8 @@
 
 #include "plamn/solver/work_mode.hpp"
 
+#include "dict.hpp"
+
 #include <string>
 
 namespace plamn
@@ -25,6 +27,13 @@ solver::WorkModeSpec work_mode_from(Dict const& sim)
     spec.select(mode);
     spec([](auto const& dao) { dao.validate(); });
     return spec;
+}
+
+// sim: the dict's "simulation". Its "work_mode/timeline": where the timeline goes, none: off
+template<typename Dict>
+std::string work_timeline_from(Dict const& sim)
+{
+    return cppdict::get_value(sim, "work_mode/timeline", std::string{});
 }
 
 } // namespace plamn

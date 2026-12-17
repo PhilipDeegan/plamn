@@ -137,10 +137,10 @@ def child(args):
         # PHARE master's pyphare (plamn's) rejects model_layout, dropped above: plamn picks its
         #  module from the attribute
         sim.model_layout = layout
-        if args.work_mode:
+        if args.work_mode or args.timeline:
             from plamn.work_mode import work_mode
 
-            sim.work_mode = work_mode(args.work_mode)
+            sim.work_mode = work_mode(args.work_mode or "whole_patch", timeline=args.timeline)
 
     t0 = time.perf_counter()
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
@@ -174,9 +174,20 @@ def child(args):
         "dropped": sorted(set(dropped)),
         "ranks": n_ranks,
     }
-    if rank == 0:
-        Path("result.json").write_text(json.dumps(result))
+    if rank == 0:  # into the run's log: rank 0 may be on another host, with its own files
+        print(RESULT + json.dumps(result), flush=True)
     return 0
+
+
+RESULT = "harris result: "
+
+
+def result_of(log):
+    """the result rank 0 printed into this run's log"""
+    lines = [ln for ln in log.read_text().splitlines() if ln.startswith(RESULT)]
+    if not lines:
+        raise RuntimeError(f"{log}: no result")
+    return json.loads(lines[-1][len(RESULT) :])
 
 
 def plot_fields(simulator, out, code):
@@ -240,7 +251,7 @@ def parent(args):
         name = f"{code}_{args.label}" if args.label else code
         cwd = out / name
         cwd.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, **counters, **extra)
+        env = {**os.environ, **counters, **extra}  # --env wins
         if args.no_timers:  # not inherited either: timing serialises a level's patches
             env.pop("PHARE_SCOPE_TIMING", None)
         else:
@@ -251,7 +262,7 @@ def parent(args):
         if args.exec:
             names = ["PYTHONPATH", "PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL", *counters, *extra]
             names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
-            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind)
+            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, args.threads)
         else:
             # a rank's cores: one per thread pool (else its pools share the one core it is bound
             #  to); --bind: none, or an mpirun --map-by spec, instead
@@ -270,13 +281,14 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += ["--timeline", str(cwd.resolve() / "timeline")] if args.timeline else []
         log = cwd / "run.log"
         print(f"{code}: running in {cwd}", flush=True)
         with open(log, "w") as f:
             if subprocess.call(cmd, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT):
                 print(f"{code}: failed, see {log}")
                 continue
-        rows.append(dict(json.loads((cwd / "result.json").read_text()), code=name))
+        rows.append(dict(result_of(log), code=name))
 
     print(
         f"\nharris {args.ndim}D, {args.steps} coarse step(s), max {args.levels} levels, {args.np} rank(s)"
@@ -353,6 +365,14 @@ def main(argv):
         default=None,
         choices=["whole_patch", "distance_first_overlaps"],
         help="plamn's work mode (ph.work_mode): doc/simulator/work_mode.md",
+    )
+    p.add_argument(
+        "--timeline",
+        nargs="?",
+        const=True,
+        default=None,
+        help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline, "
+        "etc/experiments/work_timeline/analyse.py",
     )
     p.add_argument("--env", nargs="*", default=[], help="K=V for the codes' environment")
     p.add_argument("--label", default=None, help="the run's directory: <code>_<label>")

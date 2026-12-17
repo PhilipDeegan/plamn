@@ -71,22 +71,26 @@ def total_ranks(spec):
     return sum(int(h["ranks"]) for h in spec["hosts"])
 
 
-def mpirun(spec, cwd, env_names=(), np=None, bind=None):
-    """the command before a rank's own: mpirun, its options, and, over hosts, this file as rank"""
+def mpirun(spec, cwd, env_names=(), np=None, bind=None, threads=1):
+    """the command before a rank's own: mpirun, its options, and, over hosts, this file as rank.
+    threads: a rank's cores bound to it (bind core)"""
     np = np or total_ranks(spec)
     bind = bind or spec.get("bind", "core")
     cmd = ["mpirun", "-n", str(np)]
-    cmd += {"core": ["--bind-to", "core"], "none": ["--bind-to", "none"]}.get(
+    pe = ["--map-by", f"slot:PE={threads}"] if threads > 1 else []
+    cmd += {"core": [*pe, "--bind-to", "core"], "none": ["--bind-to", "none"]}.get(
         bind, ["--map-by", bind, "--bind-to", "core"]
     )
-    if len(spec["hosts"]) > 1:
+    # one host not this one is placed as several are
+    over_hosts = len(spec["hosts"]) > 1 or this_host(spec) is None
+    if over_hosts:
         mine = local_addresses()
         cmd += ["-H", ",".join(f"{mpi_host(h, mine)}:{h['ranks']}" for h in spec["hosts"])]
         cmd += ["--wdir", str(Path.home())]  # the run directory is made by each rank, see rank()
         for name in env_names:
             cmd += ["-x", name]
     cmd += shlex.split(spec.get("mpirun", ""))
-    if len(spec["hosts"]) == 1 and "wrap" not in spec["hosts"][0]:
+    if not over_hosts and "wrap" not in spec["hosts"][0]:
         return cmd
     return cmd + [
         sys.executable,

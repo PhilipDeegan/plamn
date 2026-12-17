@@ -1,7 +1,7 @@
 """how a level's patch work and the copy after it run: Simulation(work_mode=ph.work_mode(...)), one
 of the modes below (doc/simulator/work_mode.md). Without one, whole_patch.
 
-    ph.Simulation(..., work_mode=ph.work_mode(mode="distance_first_overlaps"))
+    ph.Simulation(..., work_mode=ph.work_mode(mode="distance_first_overlaps", timeline="tl"))
 
 A spec called with a dict populator writes itself: spec(dp), under path (default
 "simulation/work_mode")."""
@@ -13,10 +13,16 @@ PATH = "simulation/work_mode"
 
 @dataclass
 class WorkMode:
+    """timeline: a directory, each rank's threaded patch work and copies timed into it
+    (etc/experiments/work_timeline/analyse.py), in any mode"""
+
     mode = None
+    timeline: str | None = None
 
     def __call__(self, dp, path=PATH):
         dp.add_string(f"{path}/mode", self.mode)
+        if self.timeline:
+            dp.add_string(f"{path}/timeline", str(self.timeline))
         return dp
 
 

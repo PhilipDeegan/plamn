@@ -207,7 +207,9 @@ void Simulator<opts>::initialize_mhd_()
         load_restart_();
     else
     {
-        plan_known_(std::nullopt); // decoupled: level 0 chopped with the refinement boxes known
+        // decoupled: level 0 chopped with the refinement boxes or supplied tag boxes known
+        plan_known_(tagging_ and !supplied_tag_boxes_.empty() ? std::optional{supplied_tag_boxes_}
+                                                              : std::nullopt);
         make_level_(0, {hierarchy_.boxes.domain});
         auto level = mhd_level_(0);
         level.per_patch([&](auto& patch) {

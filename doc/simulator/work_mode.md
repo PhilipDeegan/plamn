@@ -16,7 +16,7 @@ ph.Simulation(..., work_mode=ph.work_mode(mode="distance_first_overlaps"))
 `HybridLevel::per_patch_then_copy(fn, how, what)` runs them (`inc/plamn/solver/hybrid/level.hpp`),
 the copy's leases and accessors from `hierarchy::with_copy` (`inc/plamn/hierarchy/transfers.hpp`).
 `distance_first_overlaps` applies to per patch movers (untiled: their leases are no-ops and the
-patch work runs on damn's pools) with several ranks and pools, and no scope timing (which makes
+patch work runs on damn's pools) with several ranks and pools, more than one local patch, and no scope timing (which makes
 the patch work serial); otherwise `whole_patch`.
 
 Where (`inc/plamn/solver/hybrid/advance.hpp`, `move_ions`):
@@ -26,3 +26,23 @@ Where (`inc/plamn/solver/hybrid/advance.hpp`, `move_ions`):
   flight; per patch the same deposits in the same order in either mode
 
 Each patch's time goes into the decomposition log's busy time in both modes.
+
+## Timeline
+
+`ph.work_mode(mode=..., timeline="dir")` (dict `simulation/work_mode/timeline`), in either mode:
+each threaded call of a hybrid level's patch work (`HybridLevel::per_patch_threaded`,
+`per_patch_then_copy`) is a line of `dir/rank.<rank>.jsonl` (`inc/plamn/solver/work_timeline.hpp`):
+the level, the mode (`work` without a copy), the pools' threads, the times the work began, the
+patch work ended and the copy after ended, and per patch its thread, start, end and cells. Each
+patch's task writes its own span, as the busy time's; the lines are buffered and written a MiB at
+a time.
+
+```sh
+python3 etc/bench/harris/harris.py --codes plamn --work-mode distance_first_overlaps --timeline ...
+python3 etc/experiments/work_timeline/analyse.py <run dir>/timeline
+```
+
+`analyse.py` splits the threads' idle time per rank, level and mode: while patches are still
+handed out (`dispatch`), after the last one started (`tail`: the threads with nothing left while
+the last patches finish), and while the copy after ends (`copy`), with the size of the patches the
+tail waits on.

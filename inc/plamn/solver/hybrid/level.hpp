@@ -21,6 +21,7 @@
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_mode.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/decomposition_log.hpp"
 
@@ -39,6 +40,7 @@
 #include <format>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plamn::solver::hybrid
@@ -53,6 +55,7 @@ struct HybridLevel
     load_balancer::DecompositionLog<dimension>& log;
     std::size_t ln;
     WorkModeSpec const* work_mode = nullptr; // none: whole_patch
+    WorkTimeline* timeline        = nullptr; // none, or off: no timeline
 
     MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
     // bumped when the level's geometry is rebuilt (what is kept per decomposition)
@@ -85,7 +88,7 @@ struct HybridLevel
     // with the coarser level (ln > 0)
     MKN_KUL_FN_SIG_RET HybridLevel coarser() const
     {
-        return {hierarchy, models, log, ln - 1, work_mode};
+        return {hierarchy, models, log, ln - 1, work_mode, timeline};
     }
     MKN_KUL_FN_SIG_RET double coarse_dt() const { return hierarchy.levels[ln].coarse_dt; }
     MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy); }
@@ -98,9 +101,17 @@ struct HybridLevel
     void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs);
 
 private:
-    // run(task) on the pools, task(i) timed into the busy time while timing: task(i) runs fn on
-    //  patch i
+    using Clock = WorkTimeline::Clock;
+
+    // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
+    //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
     void timed_patches_(auto&& fn, auto&& run);
+    // fn on the pools (true), else per_patch(fn) (false)
+    bool threaded_(auto&& fn);
+    // the last timed_patches_'s spans into the timeline, if on
+    void record_(std::string_view mode, Clock::time_point begin, Clock::time_point work_end,
+                 Clock::time_point end);
+    MKN_KUL_FN_SIG_RET static std::vector<WorkTimeline::Span>& spans_();
 };
 
 
@@ -145,29 +156,47 @@ void HybridLevel<opts>::per_patch(auto&& fn)
 template<auto opts>
 void HybridLevel<opts>::per_patch_threaded(auto&& fn)
 {
+    auto const begin = Clock::now();
+    if (!threaded_(fn))
+        return;
+    auto const end = Clock::now();
+    record_("work", begin, end, end);
+}
+
+template<auto opts>
+bool HybridLevel<opts>::threaded_(auto&& fn)
+{
     using Pool    = damn::core::ThreadPool;
     using Patch_t = HybridModel<opts>::Patch_t;
-    auto& ld      = data();
-    auto const n  = ld.data.size();
+    auto const n  = data().data.size();
     if constexpr (!Patch_t::per_patch_mover)
-        return per_patch(fn);
+    {
+        per_patch(fn);
+        return false;
+    }
     if (Pool::n_pools < 2 or n < 2 or damn::mpi::scope_timing_active())
-        return per_patch(fn);
+    {
+        per_patch(fn);
+        return false;
+    }
     timed_patches_(fn, [&](auto const& task) {
         Pool::INSTANCE().patch_exec(n, [](std::size_t const i) { return i; }, task);
     });
+    return true;
 }
 
 template<auto opts>
 void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto const& what)
 {
-    using Pool    = damn::core::ThreadPool;
-    using Patch_t = HybridModel<opts>::Patch_t;
-    auto const n  = data().data.size();
+    using Pool       = damn::core::ThreadPool;
+    using Patch_t    = HybridModel<opts>::Patch_t;
+    auto const n     = data().data.size();
+    auto const begin = Clock::now();
     if constexpr (Patch_t::per_patch_mover)
-        if (work_mode and work_mode->holds<WorkMode::distance_first_overlaps>() and hierarchy.mpi()
+        if (work_mode and work_mode->mode == WorkMode::distance_first_overlaps and hierarchy.mpi()
             and Pool::n_pools > 1 and n > 1 and !damn::mpi::scope_timing_active())
         {
+            Clock::time_point work_end;
             hierarchy::with_copy(
                 models, ln, how, what, [&](auto const& pairs, auto const& access, auto& ld) {
                     damn::mpi::Copy c{how, hierarchy.levels[ln].links.neighbours, pairs, access,
@@ -179,34 +208,65 @@ void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto cons
                                              .on_done = [&](std::size_t const i) { c.done(i); },
                                              .idle    = [&] { c.poll(); }});
                     });
+                    work_end = Clock::now();
                     c.finish();
                 });
+            record_("distance_first_overlaps", begin, work_end, Clock::now());
             return;
         }
-    per_patch_threaded(fn);
+    bool const threaded = threaded_(fn);
+    auto const work_end = Clock::now();
     hierarchy::copy(hierarchy, models, ln, how, what);
+    if (threaded)
+        record_("whole_patch", begin, work_end, Clock::now());
 }
 
 template<auto opts>
 void HybridLevel<opts>::timed_patches_(auto&& fn, auto&& run)
 {
-    // the calling thread's, a cache line per patch: pool threads write their patches' own
-    struct alignas(64) Busy
-    {
-        double seconds;
-    };
-    auto& ld = data();
-    static thread_local std::vector<Busy> busy;
-    busy.assign(log.timing ? ld.data.size() : 0, Busy{0.});
+    auto& ld         = data();
+    auto& spans      = spans_(); // pool threads write their patches' own
+    bool const timed = log.timing or (timeline and timeline->on());
+    spans.assign(timed ? ld.data.size() : 0, WorkTimeline::Span{});
     run([&](std::size_t const i) {
-        auto const t0 = std::chrono::steady_clock::now();
+        if (spans.empty())
+        {
+            fn(*ld.data[i]);
+            return;
+        }
+        auto& span  = spans[i];
+        span.thread = timeline_thread();
+        span.t0     = Clock::now();
         fn(*ld.data[i]);
-        if (!busy.empty())
-            busy[i].seconds
-                = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        span.t1 = Clock::now();
     });
-    for (auto const i : mkn::kul::range(busy.size()))
-        log.busy_of(ln, ld.patches[i].box) += busy[i].seconds;
+    if (log.timing)
+        for (auto const i : mkn::kul::range(spans.size()))
+            log.busy_of(ln, ld.patches[i].box)
+                += std::chrono::duration<double>(spans[i].t1 - spans[i].t0).count();
+}
+
+template<auto opts>
+void HybridLevel<opts>::record_(std::string_view const mode, Clock::time_point const begin,
+                                Clock::time_point const work_end, Clock::time_point const end)
+{
+    using Pool = damn::core::ThreadPool;
+    if (!timeline or !timeline->on())
+        return;
+    auto& ld = data();
+    static thread_local std::vector<std::size_t> cells;
+    cells.clear();
+    for (auto const& patch : ld.patches)
+        cells.push_back(patch.box.size());
+    timeline->threads = Pool::n_pools * Pool::threads_per_pool;
+    timeline->record(ln, mode, begin, work_end, end, spans_(), cells);
+}
+
+template<auto opts>
+std::vector<WorkTimeline::Span>& HybridLevel<opts>::spans_()
+{
+    static thread_local std::vector<WorkTimeline::Span> spans; // the calling thread's
+    return spans;
 }
 
 template<auto opts>
