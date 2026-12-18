@@ -158,7 +158,7 @@ class CoupledUniformTest(unittest.TestCase):
         from plamn import plamn_etc
 
         band, edge = 3, 2
-        simulation(True, SEEDS[0], decoupling=ph.decoupling(band=band, edge=edge))
+        simulation(True, SEEDS[0], decoupling=ph.decoupling(mode="band", band=band, edge=edge))
         simulator = ph.Simulator(ph.global_vars.sim, log_to_file=False).setup().initialize()
         cpp = simulator.cpp_sim
         coarse, fine = cpp.all_patch_boxes(0), cpp.all_patch_boxes(1)

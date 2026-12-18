@@ -53,4 +53,6 @@ def work_mode(mode="whole_patch", **params):
     """the spec of mode (whole_patch or distance_first_overlaps) from its params, checked here"""
     if mode not in MODES:
         raise ValueError(f"work_mode: mode one of {list(MODES)}, not {mode!r}")
-    return MODES[mode](**params)
+    from plamn.knobs import made
+
+    return made("work_mode", MODES[mode], params)

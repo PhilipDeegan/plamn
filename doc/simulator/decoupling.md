@@ -15,7 +15,8 @@ ph.Simulation(..., decoupling=ph.decoupling(mode="band", band=3, edge=4))
 ```
 
 `ph.decoupling(mode="band", **params)` (`plamn.decoupling.decoupling`) builds the mode's spec
-and checks it; `Simulation(decoupling=...)` takes only such a spec.
+and checks it; `Simulation(decoupling=...)` takes such a spec, or a dict of the same
+arguments (`{"mode": "band", "band": 3}`) made into it ([knobs.md](knobs.md)). Without one: none.
 
 | `ph.decoupling(mode=...)`: class (`plamn/decoupling.py`) | dict, under `simulation/AMR/decoupling/` | Levels |
 |---|---|---|

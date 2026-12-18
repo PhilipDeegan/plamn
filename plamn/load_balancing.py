@@ -13,29 +13,74 @@ from dataclasses import dataclass
 PARTITION_PATH = "simulation/AMR/loadbalancing"
 DECOMPOSITION_PATH = "simulation/AMR/decomposition"
 
-MODES = ("levels", "keep", "finest", "aligned")
-
 
 @dataclass
 class Partition:
-    """mode: levels (each level along the curve), keep (where the data is), finest / aligned
-    (every level together where all are known); spill >= 0: no rank over (1 + spill) of its
-    share; near_band >= 0, with finest: the level 0 cells about level 1 with level 1's owners
-    (else a particle ghost width)"""
-
-    mode: str = "levels"
-    spill: float = -1.0
-    near_band: int = -1
-
-    def __post_init__(self):
-        if self.mode not in MODES:
-            raise ValueError(f"partition mode: one of {MODES}, not {self.mode!r}")
+    mode = None
 
     def __call__(self, dp, path=PARTITION_PATH):
         dp.add_string(f"{path}/partition", self.mode)
-        dp.add_double(f"{path}/spill", float(self.spill))
-        dp.add_int(f"{path}/near_band", int(self.near_band))
+        dp.add_double(f"{path}/spill", -1.0 if getattr(self, "spill", None) is None else self.spill)
+        near_band = getattr(self, "near_band", None)
+        dp.add_int(f"{path}/near_band", -1 if near_band is None else near_band)
         return dp
+
+
+def _at_least_zero(what, value, kind=float):
+    if value is None:
+        return None
+    if kind(value) < 0:
+        raise ValueError(f"partition {what}: 0 or above, not {value!r}")
+    return kind(value)
+
+
+@dataclass
+class Levels(Partition):
+    """each level along the curve on its own"""
+
+    mode = "levels"
+
+
+@dataclass
+class Keep(Partition):
+    """a regridded level's patches with their data's owner, a new one with the coarser patch's
+    under it; spill: no rank over (1 + spill) of its share (None: no spill)"""
+
+    mode = "keep"
+    spill: float = None
+
+    def __post_init__(self):
+        self.spill = _at_least_zero("spill", self.spill)
+
+
+@dataclass
+class Finest(Partition):
+    """every level together where all are known, the finest along the curve, each coarser patch
+    with the owner of the fine cells above it; spill as keep's; near_band: the level 0 cells
+    within it of level 1 with level 1's owners (None: a particle ghost width)"""
+
+    mode = "finest"
+    spill: float = None
+    near_band: int = None
+
+    def __post_init__(self):
+        self.spill = _at_least_zero("spill", self.spill)
+        self.near_band = _at_least_zero("near_band", self.near_band, int)
+
+
+@dataclass
+class Aligned(Partition):
+    """every level together where all are known, the coarsest along the curve, each finer
+    patch with the owner of most of the coarse cells under it; spill as keep's"""
+
+    mode = "aligned"
+    spill: float = None
+
+    def __post_init__(self):
+        self.spill = _at_least_zero("spill", self.spill)
+
+
+MODES = {cls.mode: cls for cls in (Levels, Keep, Finest, Aligned)}
 
 
 @dataclass
@@ -61,7 +106,11 @@ class Decomposition:
 
 def partition(mode="levels", **params):
     """the partition spec of mode (levels, keep, finest or aligned), checked here"""
-    return Partition(mode, **params)
+    if mode not in MODES:
+        raise ValueError(f"partition: mode one of {list(MODES)}, not {mode!r}")
+    from plamn.knobs import made
+
+    return made("partition", MODES[mode], params)
 
 
 def decomposition(log, **params):

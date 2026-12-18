@@ -361,6 +361,11 @@ def level_boxes(simulator):
     return [cpp.all_patch_boxes(ln) for ln in range(cpp.n_levels())]
 
 
+def partition(mode, spill):
+    """ph.partition of mode, with spill where the mode spills ("levels" does not)"""
+    return ph.partition(mode) if mode == "levels" else ph.partition(mode, spill=spill)
+
+
 class HybridRefinementTest(unittest.TestCase):
     def test_alfven_reflux_does_not_kick_the_coarse_cells_beside_the_box(self):
         one, two = alfven(False, 1), alfven(True, 1)
@@ -403,7 +408,7 @@ class HybridRefinementTest(unittest.TestCase):
 
         band, edge = 3, 2
         out = harris(5, patch=(10, 10), measure=level_boxes,
-                     decoupling=ph.decoupling(band=band, edge=edge))
+                     decoupling=ph.decoupling(mode="band", band=band, edge=edge))
         self.assertEqual(out["levels"], 2)
         coarse, fine = out["measured"][0]
         cells = [(list(c), list(c)) for c in np.ndindex(100, 100)]
@@ -628,7 +633,7 @@ class HybridRefinementTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             logs[mode] = path
             out[mode] = harris(steps, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
-                               by_node=True, partition=ph.partition(mode, spill=spill),
+                               by_node=True, partition=partition(mode, spill),
                                decomposition=ph.decomposition(path))
             out[mode]["nodes"] = out[mode]["final"]
         self.assertEqual(out["keep"]["levels"], out["levels"]["levels"])
@@ -670,7 +675,7 @@ class HybridRefinementTest(unittest.TestCase):
             os.environ["PLAMN_PRETAG"] = "1"
             try:
                 out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
-                                   by_node=True, partition=ph.partition(mode, spill=0.2),
+                                   by_node=True, partition=partition(mode, 0.2),
                                    decomposition=ph.decomposition(path))
             finally:
                 os.environ.pop("PLAMN_PRETAG")

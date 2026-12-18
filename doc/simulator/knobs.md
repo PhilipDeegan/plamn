@@ -1,0 +1,30 @@
+# Knobs
+
+plamn's own `Simulation` keywords, each written under `simulation/` in the input dict and read
+by the simulator (`plamn/knobs.py` lists them):
+
+| Knob | Builder (`plamn/...`) | Modes | Doc |
+|---|---|---|---|
+| `tiling` | `ph.tiling` (`tiling.py`) | greedy, fit, count | [tiling.md](tiling.md) |
+| `clusters` | `ph.clusters` (`clusters.py`) | patch, all, blocks | [clusters.md](clusters.md) |
+| `partition` | `ph.partition` (`load_balancing.py`) | levels, keep, finest, aligned | [simulator.md](simulator.md) |
+| `decomposition` | `ph.decomposition` (`load_balancing.py`) | (a log: path, every) | [decomposition_log.md](../load_balancer/decomposition_log.md) |
+| `decoupling` | `ph.decoupling` (`decoupling.py`) | none, band | [decoupling.md](decoupling.md) |
+| `coupling` | `ph.coupling` (`coupling.py`) | the feedback: none, sync, reflux, sync_and_reflux | [coupling.md](coupling.md) |
+| `work_mode` | `ph.work_mode` (`work_mode.py`) | [work_mode.md](work_mode.md) | [work_mode.md](work_mode.md) |
+
+A knob takes its spec, built and checked by its builder, or a dict of the builder's arguments,
+`{"mode": ..., **params}`, made into the same spec and checked the same way (without `mode`, the
+builder's default, which is also the default without the knob):
+
+```python
+ph.Simulation(..., tiling=ph.tiling(mode="fit", max_tile_size=8))
+ph.Simulation(..., tiling={"mode": "fit", "max_tile_size": 8})  # the same
+ph.Simulation(..., coupling={"mode": "sync", "pressure": "tensor"})
+```
+
+A mode's parameters are its spec's fields only: a parameter of another mode is refused. A spec
+writes itself into the dict when called with pyphare's dict populator, `spec(dp)`.
+
+A new knob is a module with a builder and a spec base class, one entry in `KNOBS`: the keyword,
+`ph.<knob>` and the dict write follow from it.

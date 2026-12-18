@@ -56,8 +56,10 @@ class Band(Decoupling):
 MODES = {cls.mode: cls for cls in (NoDecoupling, Band)}
 
 
-def decoupling(mode="band", **params):
+def decoupling(mode="none", **params):
     """the spec of mode (none or band) from its params, checked here"""
     if mode not in MODES:
         raise ValueError(f"decoupling: mode one of {list(MODES)}, not {mode!r}")
-    return MODES[mode](**params)
+    from plamn.knobs import made
+
+    return made("decoupling", MODES[mode], params)

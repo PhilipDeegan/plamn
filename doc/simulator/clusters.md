@@ -12,7 +12,8 @@ ph.Simulation(..., clusters=ph.clusters(mode="blocks", side=2))  # 2^dim patches
 ```
 
 `ph.clusters(mode="patch", **params)` (`plamn.clusters.clusters`) builds the mode's spec from
-its params and checks them there; `Simulation(clusters=...)` takes only such a spec.
+its params and checks them there; `Simulation(clusters=...)` takes such a spec, or a dict of the
+same arguments made into it ([knobs.md](knobs.md)).
 
 | `ph.clusters(mode=...)`: class (`plamn/clusters.py`) | dict, under `simulation/clusters/` | A cluster |
 |---|---|---|
