@@ -60,4 +60,6 @@ def clusters(mode="patch", **params):
     """the spec of mode (patch, all or blocks) from its params, checked here"""
     if mode not in MODES:
         raise ValueError(f"clusters: mode one of {list(MODES)}, not {mode!r}")
-    return MODES[mode](**params)
+    from plamn.knobs import made
+
+    return made("clusters", MODES[mode], params)

@@ -267,61 +267,16 @@ def _patch_time_step_keys():
     Adaptive.populate_dict = populate_dict
 
 
-def _patch_tag_boxes():
+def _patch_populate_amr():
     from pyphare.pharein.initialize import general
 
     populate_amr = general.populate_amr
 
-    def populate_amr_with_tag_boxes(dp, sim):
+    def populate_amr_with_plamn(dp, sim):
         populate_amr(dp, sim)
-        # the model boundary's feedback pieces (inc/plamn/simulator/coupling_spec.hpp)
-        for k, v in (getattr(sim, "coupling", None) or {}).items():
-            if k == "band_cells":
-                dp.add_int(f"simulation/AMR/coupling/{k}", int(v))
-            else:
-                dp.add_string(f"simulation/AMR/coupling/{k}", str(v))
-        if getattr(sim, "tiling", None) is not None:  # ph.tiling(...): a spec writes itself
-            from plamn.tiling import Tiling
+        from plamn import knobs
 
-            if not isinstance(sim.tiling, Tiling):
-                raise ValueError(f"Simulation tiling: ph.tiling(...), not {sim.tiling!r}")
-            sim.tiling(dp)
-        if getattr(sim, "clusters", None) is not None:  # ph.clusters(...): writes itself
-            from plamn.clusters import Clusters
-
-            if not isinstance(sim.clusters, Clusters):
-                raise ValueError(f"Simulation clusters: ph.clusters(...), not {sim.clusters!r}")
-            sim.clusters(dp)
-        if getattr(sim, "partition", None) is not None:  # ph.partition(...): writes itself
-            from plamn.load_balancing import Partition
-
-            if not isinstance(sim.partition, Partition):
-                raise ValueError(f"Simulation partition: ph.partition(...), not {sim.partition!r}")
-            sim.partition(dp)
-        if getattr(sim, "decomposition", None) is not None:  # ph.decomposition(...)
-            from plamn.load_balancing import Decomposition
-
-            if not isinstance(sim.decomposition, Decomposition):
-                raise ValueError(
-                    f"Simulation decomposition: ph.decomposition(...), not {sim.decomposition!r}"
-                )
-            sim.decomposition(dp)
-        if getattr(sim, "decoupling", None) is not None:  # ph.decoupling(...): writes itself
-            from plamn.decoupling import Decoupling
-
-            if not isinstance(sim.decoupling, Decoupling):
-                raise ValueError(
-                    f"Simulation decoupling: ph.decoupling(...), not {sim.decoupling!r}"
-                )
-            sim.decoupling(dp)
-        if getattr(sim, "work_mode", None) is not None:  # ph.work_mode(...): writes itself
-            from plamn.work_mode import WorkMode
-
-            if not isinstance(sim.work_mode, WorkMode):
-                raise ValueError(
-                    f"Simulation work_mode: ph.work_mode(...), not {sim.work_mode!r}"
-                )
-            sim.work_mode(dp)
+        knobs.write(sim, dp)  # each knob's spec (a dict given: made into it), plamn/knobs.py
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -330,7 +285,7 @@ def _patch_tag_boxes():
                     dp.add_int(path + f"B{i}/lower/{k}", lower[d])
                     dp.add_int(path + f"B{i}/upper/{k}", upper[d])
 
-    general.populate_amr = populate_amr_with_tag_boxes
+    general.populate_amr = populate_amr_with_plamn
 
 
 def _patch_layout_for():
@@ -426,18 +381,9 @@ def _patch_live_simulators():
 
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
-#  layout and allocator (cpp_lib reads them; default AoSMapped, CPU)
-PLAMN_KEYWORDS = (
-    "model_layout",
-    "allocator",
-    "coupling",
-    "tiling",
-    "clusters",
-    "partition",
-    "decomposition",
-    "decoupling",
-    "work_mode",
-)
+#  layout and allocator (cpp_lib reads them; default AoSMapped, CPU), and the knobs
+#  (plamn/knobs.py)
+PLAMN_KEYWORDS = ("model_layout", "allocator")
 
 
 def _patch_keywords():
@@ -449,7 +395,9 @@ def _patch_keywords():
 
     def check_optional_keywords(**kwargs):
         extra = list(original(**kwargs))
-        return extra + [k for k in PLAMN_KEYWORDS if k not in extra]
+        from plamn.knobs import KNOBS
+
+        return extra + [k for k in (*PLAMN_KEYWORDS, *KNOBS) if k not in extra]
 
     check_optional_keywords._plamn = True
     simulation.check_optional_keywords = check_optional_keywords
@@ -565,7 +513,7 @@ def patch():
     _patch_live_simulators()
     _patch_population_options()
     _patch_electron_closures()
-    _patch_tag_boxes()
+    _patch_populate_amr()
     _patch_time_step_keys()
     _patch_coupled_input()
     _patch_levels()

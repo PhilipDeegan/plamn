@@ -403,7 +403,7 @@ class HybridRefinementTest(unittest.TestCase):
 
         band, edge = 3, 2
         out = harris(5, patch=(10, 10), measure=level_boxes,
-                     decoupling=ph.decoupling(band=band, edge=edge))
+                     decoupling=ph.decoupling(mode="band", band=band, edge=edge))
         self.assertEqual(out["levels"], 2)
         coarse, fine = out["measured"][0]
         cells = [(list(c), list(c)) for c in np.ndindex(100, 100)]

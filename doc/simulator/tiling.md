@@ -10,7 +10,8 @@ ph.Simulation(..., tiling=ph.tiling(mode="count", counts=(2, 2, 1)))
 ```
 
 `ph.tiling(mode="greedy", **params)` (`plamn.tiling.tiling`) builds the mode's spec from its
-params and checks them there; `Simulation(tiling=...)` takes only such a spec.
+params and checks them there; `Simulation(tiling=...)` takes such a spec, or a dict of the same
+arguments made into it ([knobs.md](knobs.md)).
 
 | `ph.tiling(mode=...)`: class (`plamn/tiling.py`) | dict, under `simulation/tiling/` | Tiles along an axis |
 |---|---|---|
