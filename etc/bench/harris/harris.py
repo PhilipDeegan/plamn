@@ -8,7 +8,7 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
                              [--threads N] [--pool-threads N] [--lb-every N] [--warmup N]
                              [--no-timers]
-                             [--plamn DIR] [--work-mode M]
+                             [--plamn DIR] [--work-mode M] [--clusters C]
                              [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
@@ -144,10 +144,19 @@ def child(args):
         # PHARE master's pyphare (plamn's) rejects model_layout, dropped above: plamn picks its
         #  module from the attribute
         sim.model_layout = layout
-        if args.work_mode or args.timeline:
+        if args.clusters:  # sets per cluster, a hybrid level's step a cluster at a time
+            from plamn.clusters import clusters
+
+            mode, _, side = args.clusters.partition(":")
+            sim.clusters = clusters(mode=mode, **({"side": int(side)} if side else {}))
+        if args.work_mode or args.timeline or args.clusters:
             from plamn.work_mode import work_mode
 
-            sim.work_mode = work_mode(args.work_mode or "whole_patch", timeline=args.timeline)
+            sim.work_mode = work_mode(
+                args.work_mode or "whole_patch",
+                timeline=args.timeline,
+                **({"clusters": True} if args.clusters else {}),
+            )
 
     t0 = time.perf_counter()
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
@@ -295,6 +304,7 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += ["--clusters", args.clusters] if args.clusters else []
         cmd += ["--lb-every", str(args.lb_every)] if args.lb_every else []
         cmd += ["--warmup", str(args.warmup)]
         cmd += ["--cells", *map(str, args.cells)] if args.cells else []
@@ -417,6 +427,12 @@ def main(argv):
         default=None,
         help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline/<time>, "
         "etc/experiments/work_timeline/analyse.py",
+    )
+    p.add_argument(
+        "--clusters",
+        default=None,
+        help="plamn's clusters (ph.clusters): all, or blocks:N (N^dim patches a cluster); a "
+        "hybrid level's step a cluster at a time",
     )
     p.add_argument(
         "--warmup",

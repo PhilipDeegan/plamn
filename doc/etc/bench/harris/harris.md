@@ -9,7 +9,7 @@ setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMIN
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                            [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                            [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                           [--threads N] [--pool-threads N] [--lb-every N] [--warmup N] [--no-timers] [--plamn DIR] [--work-mode M]
+                           [--threads N] [--pool-threads N] [--lb-every N] [--warmup N] [--clusters C] [--no-timers] [--plamn DIR] [--work-mode M]
                            [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 ```
 
@@ -39,6 +39,8 @@ to compare branches.
 0.1% tolerance: patches move nearly every step, and every move rebuilds the copies' plans, the
 inter-level ones most: with a finer level that is most of a step). `--warmup N`: N coarse steps
 before the timed ones, e.g. the first, which load balances whatever `--lb-every`.
+`--clusters all|blocks:N`: plamn's sets per cluster (`ph.clusters`), a hybrid level's step a
+cluster at a time (`work_mode(clusters=True)`).
 
 ## Work modes
 
