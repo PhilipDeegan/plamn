@@ -374,7 +374,8 @@ void deposits(auto& level, double const t, bool const domains)
 {
     using Patch_t = HybridModel<opts>::Patch_t;
     if constexpr (Patch_t::per_patch_mover and opts.alloc_mode == damn::AllocatorMode::CPU)
-        level.per_patch_threaded(detail::deposit_patch_fn<opts>(level, t, domains), "deposit_and_sum");
+        level.per_patch_threaded(detail::deposit_patch_fn<opts>(level, t, domains),
+                                 "deposit_and_sum");
     else
     {
         if (domains)
