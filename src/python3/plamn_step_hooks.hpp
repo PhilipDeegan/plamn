@@ -123,9 +123,12 @@ inline void PyStageDriver::drive(solver::hybrid::StageTable& stages)
     nb::list names;
     for (auto const name : step_stage_names)
         names.append(nb::str(name.data(), name.size()));
+    nb::list coupled;
+    for (std::size_t c = 0; c < stages.clusters(); ++c)
+        coupled.append(nb::bool_(stages.coupled(c)));
     auto const ns = nb::module_::import_("types").attr("SimpleNamespace")(
         nb::arg("stages") = names, nb::arg("clusters") = stages.clusters(),
-        nb::arg("held")    = stages.held(),
+        nb::arg("held") = stages.held(), nb::arg("coupled") = coupled,
         nb::arg("compute") = nb::cpp_function(
             [&stages, index, live](nb::handle const k, std::size_t const c) {
                 live();

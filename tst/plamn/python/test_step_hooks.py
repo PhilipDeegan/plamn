@@ -65,11 +65,15 @@ class Staged:
 class Held:
     """every level's advance by its stages without their copies (held: done as the clusters go):
     stage after stage, or greedy: always the lowest cluster that can go on, so the first ones run
-    ahead as far as their neighbours let them (skew: how far apart the clusters got)"""
+    ahead as far as their neighbours let them (skew: how far apart the clusters got);
+    coupled_first: greedy, the clusters the finer level reads first (behind: the stages the
+    others had left when those were done)"""
 
-    def __init__(self, greedy=False):
-        self.greedy = greedy
+    def __init__(self, greedy=False, coupled_first=False):
+        self.greedy = greedy or coupled_first
+        self.coupled_first = coupled_first
         self.skew = 0
+        self.behind = 0
 
     def advance(self, ln, step, run):
         def stages(s):
@@ -80,20 +84,26 @@ class Held:
                     for c in range(s.clusters):
                         s.compute(k, c)
                 return
+            n = len(s.stages)
             at = [0] * s.clusters
-            limit = (
-                time.monotonic() + 600
-            )  # a schedule that never goes on: fails, not hangs
-            while min(at, default=len(s.stages)) < len(s.stages):
-                for c in range(
-                    s.clusters
-                ):  # the lowest cluster that can go on, one stage
-                    if at[c] < len(s.stages) and s.ready(s.stages[at[c]], c):
+            order = list(range(s.clusters))
+            if self.coupled_first:
+                order.sort(key=lambda c: not s.coupled[c])
+            # a schedule that never goes on fails, it does not hang
+            limit = time.monotonic() + 600
+            while min(at, default=n) < n:
+                # the first cluster that can go on, one stage
+                for c in order:
+                    if at[c] < n and s.ready(s.stages[at[c]], c):
                         s.compute(s.stages[at[c]], c)
                         at[c] += 1
                         self.skew = max(self.skew, max(at) - min(at))
+                        coupled = [a for a, k in zip(at, s.coupled) if k]
+                        if coupled and min(coupled) == n and not self.behind:
+                            self.behind = n - min(at)
                         break
-                else:  # other ranks' messages to come: ready polls for them
+                else:
+                    # other ranks' messages to come: ready polls for them
                     if time.monotonic() > limit:
                         raise RuntimeError("held stages: no cluster can go on")
 
@@ -230,6 +240,37 @@ class StepHooksTest(unittest.TestCase):
             # over ranks the skew depends on how each rank's clusters lie
             if g and plamn.etc.mpi_size() == 1:
                 self.assertGreater(hooks.skew, 1, "greedy: the clusters never apart")
+
+    def test_coupled_clusters_first(self):
+        """the clusters level 1 reads (a box over L0's 4 central patches) first, the others as
+        late as their neighbours let them: advance() over the same clusters"""
+        ph.startMPI()
+        boxes = {"L0": {"B0": [(15, 15), (19, 19)]}}
+        by_cluster = dict(refinement_boxes=boxes, work_mode=ph.work_mode(clusters=True))
+        blocks = ph.clusters(mode="blocks", side=1)
+
+        def run(step):
+            simulator = (
+                ph.Simulator(cs.config(blocks, **by_cluster), log_to_file=False)
+                .setup()
+                .initialize()
+            )
+            try:
+                coupled = list(simulator.cpp_sim.coupled(0))
+                for _ in range(cs.STEPS):
+                    step(simulator.cpp_sim)
+                return coupled, state(simulator)
+            finally:
+                simulator.reset()
+
+        coupled, plain = run(lambda cpp: cpp.advance())
+        hooks = Held(coupled_first=True)
+        _, first = run(lambda cpp: cpp.advance_with(hooks))
+        self.assertSame(plain, first, "coupled first")
+        # one rank: L0's 16 patches in rows, the central 4 coupled
+        if plamn.etc.mpi_size() == 1:
+            self.assertEqual(coupled, [0] * 5 + [1, 1, 0, 0, 1, 1] + [0] * 5)
+            self.assertGreater(hooks.behind, 0, "the others never left behind")
 
     def test_stages_out_of_order_raise(self):
         ph.startMPI()

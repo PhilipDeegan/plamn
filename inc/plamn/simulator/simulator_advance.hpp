@@ -29,6 +29,7 @@
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/core/def.hpp"
@@ -156,6 +157,45 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
         generation = hierarchy_.levels[ln].generation;
     }
     return of;
+}
+
+template<auto opts>
+std::vector<std::uint8_t> Simulator<opts>::coupled(std::size_t const ln)
+{
+    return coupled_of_(ln, clusters(ln));
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_of_(std::size_t const ln,
+                                  std::vector<std::vector<std::size_t>> const& clusters)
+    -> std::vector<std::uint8_t>
+{
+    std::vector<std::uint8_t> out(clusters.size(), 0);
+    auto const& levels = hierarchy_.boxes.levels;
+    if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
+        return out;
+    std::vector<Box_t> finer;
+    for (auto const& p : levels[ln + 1].patches)
+        finer.push_back(p.box);
+    auto band = coupling_().band; // none: what the model's refines read, its ghost width + 1
+    if (band < 0)
+    {
+        if constexpr (Models_t::hybrid_on)
+            band = solver::HybridModel<opts>::Patch_t::field_ghost_width + 1;
+        else
+            band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
+    }
+    auto const region
+        = damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t c = 0; c < clusters.size(); ++c)
+            out[c] = std::ranges::any_of(clusters[c], [&](auto const i) {
+                return std::ranges::any_of(
+                    region, [&](auto const& r) { return static_cast<bool>(patches[i].box * r); });
+            });
+    });
+    return out;
 }
 
 template<auto opts>

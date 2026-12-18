@@ -69,6 +69,10 @@ damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
   over the sets differ, and so may a CPU's or compiler's rounding of them (~1e-16 relative).
 - Tiled fields (AoSCMTS): a patch leased while the copy reads it (its stage done) or writes it
   (its next stage), nothing held between.
+- `s.coupled[c]`: cluster `c` read by the finer level (a patch of it within the coupling band of
+  the finer level's boxes, coarsened: `simulation/AMR/decoupling`'s band, else the model's ghost
+  width + 1; `sim.cpp_sim.coupled(ln)` per `clusters(ln)`). A schedule running those first leaves
+  the others as far behind as their neighbours let them (`test_coupled_clusters_first`).
 - `s.ready(stage, c)`: `s.compute(stage, c)` would neither raise nor wait, other ranks' messages
   polled for. Clusters are per rank (`s.clusters`: the local ones) and wait for their remote
   neighbours' messages: a schedule computing ready clusters only (and polling when none is) never

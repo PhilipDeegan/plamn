@@ -37,8 +37,10 @@ struct StageTable
 {
     virtual ~StageTable() = default;
 
-    virtual std::size_t clusters() const               = 0;
-    virtual bool held() const                          = 0;
+    virtual std::size_t clusters() const = 0;
+    virtual bool held() const            = 0;
+    // cluster c read by the finer level (its level ghosts, its refines): a schedule's first
+    virtual bool coupled(std::size_t c) const          = 0;
     virtual void compute(std::size_t k, std::size_t c) = 0;
     virtual void exchange(std::size_t k)               = 0;
     // compute(k, c) would neither raise nor wait (held: on other ranks' messages, polled for)

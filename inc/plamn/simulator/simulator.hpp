@@ -173,6 +173,10 @@ public:
     // level ln's local patches in clusters (simulation/clusters): per cluster its patch indices,
     //  in the order of their first patch
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> clusters(std::size_t ln);
+    // per cluster of clusters(ln): 1 if a patch of it is in the cells level ln + 1 reads (its
+    //  boxes coarsened, grown by the coupling band: damn::amr::coupled_region), else 0 (none
+    //  finer: all 0)
+    MKN_KUL_FN_SIG_RET std::vector<std::uint8_t> coupled(std::size_t ln);
     bool dump_restarts(double timestamp, double timestep);
     // at the end of level ln's substeps (at their end time t) that are not a level 0 step's end:
     //  the finest after advancing, coarser ones after their synchronization (fine dumps:
@@ -496,8 +500,17 @@ private:
         if (cluster_steps_)
             level.clusters = &step_clusters_(ln);
         level.driver = stage_driver_;
+        if (cluster_steps_ and stage_driver_) // for the driver's schedule
+        {
+            if (step_coupled_.size() <= ln)
+                step_coupled_.resize(hierarchy_.boxes.max_levels);
+            step_coupled_[ln] = coupled_of_(ln, *level.clusters);
+            level.coupled     = &step_coupled_[ln];
+        }
         return level;
     }
+    MKN_KUL_FN_SIG_RET std::vector<std::uint8_t>
+    coupled_of_(std::size_t ln, std::vector<std::vector<std::size_t>> const& clusters);
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
@@ -547,6 +560,7 @@ private:
     // per level: the generation its clusters are of, and them
     std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
         step_clusters_of_{};
+    std::vector<std::vector<std::uint8_t>> step_coupled_{}; // per level, its step's clusters'
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

@@ -112,6 +112,7 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
             },
             nb::arg("hooks"))
         .def("clusters", &Simulator::clusters, nb::arg("level"))
+        .def("coupled", &Simulator::coupled, nb::arg("level"))
         .def("startTime", &Simulator::startTime)
         .def("currentTime", &Simulator::currentTime)
         .def("endTime", &Simulator::endTime)

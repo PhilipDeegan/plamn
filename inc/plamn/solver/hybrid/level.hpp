@@ -72,6 +72,8 @@ struct HybridLevel
     std::vector<std::vector<std::size_t>> const* clusters = nullptr;
     // its step's stages run by this (python's step hooks), none: in order (solver::advance)
     StageDriver* driver = nullptr;
+    // per cluster: 1 if the finer level reads it (Simulator::coupled), for the driver
+    std::vector<std::uint8_t> const* coupled = nullptr;
 
     MKN_KUL_FN_SIG_RET std::size_t number() const { return ln; }
     // bumped when the level's geometry is rebuilt (what is kept per decomposition)

@@ -574,6 +574,10 @@ struct LevelStages final : StageTable
 
     std::size_t clusters() const override { return n; }
     bool held() const override { return held_; }
+    bool coupled(std::size_t const c) const override
+    {
+        return level.coupled and c < level.coupled->size() and (*level.coupled)[c];
+    }
     void compute(std::size_t k, std::size_t c) override;
     void exchange(std::size_t k) override;
     bool ready(std::size_t k, std::size_t c) override;
