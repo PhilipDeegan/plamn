@@ -9,7 +9,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -128,7 +127,7 @@ inline void WorkTimeline::stop_(std::string_view const why)
     std::fprintf(stderr, "plamn: work timeline %s/rank.%d.jsonl: %.*s, recording stopped\n",
                  dir.c_str(), rank, static_cast<int>(why.size()), why.data());
     dir.clear();
-    buffer_ = {};
+    buffer_ = std::string{};
     file_.reset();
 }
 

@@ -67,7 +67,7 @@ def rank_files_dir(dir):
 def table(dir, rank=None, n_calls=0):
     rows = defaultdict(lambda: dict.fromkeys(COLUMNS, 0))
     sizes = defaultdict(list)
-    files = sorted(rank_files_dir(dir).glob("rank.*.jsonl"), key=lambda p: int(p.suffixes[0][1:]))
+    files = sorted(Path(dir).glob("rank.*.jsonl"), key=lambda p: int(p.suffixes[0][1:]))
     for path in files:
         r = int(path.suffixes[0][1:])
         if rank is not None and r != rank:
@@ -122,7 +122,8 @@ def main():
     print(f"timeline {dir}")
     rows, sizes = table(dir, args.rank, args.calls)
     if not rows:
-        raise SystemExit(f"{args.dir}: no rank.<rank>.jsonl")
+        of = f" of rank {args.rank}" if args.rank is not None else ""
+        raise SystemExit(f"{dir}: no calls{of}")
     show(rows, sizes)
 
 
