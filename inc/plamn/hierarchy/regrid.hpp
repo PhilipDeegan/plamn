@@ -16,8 +16,11 @@
 #include "damn/mpi/regrid.hpp"
 
 #include <cstddef>
+#include <format>
+#include <initializer_list>
 #include <memory>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -93,8 +96,8 @@ auto regrid(auto const& map, auto&& ld, auto const& make, bool const mpi)
 template<std::size_t dim>
 void link(Hierarchy<dim>& h, auto& models, int const ln, damn::amr::cartesian::Reach const& reach)
 {
-    auto& l = h.levels[ln];
-    ++l.generation; // a new decomposition: what is kept per decomposition is stale
+    auto& l      = h.levels[ln];
+    l.generation = ++h.generations; // a new decomposition: what is kept per decomposition is stale
     models.visit(static_cast<std::size_t>(ln), [&](auto& model) {
         l.links = damn::amr::cartesian::link(h.boxes, static_cast<std::size_t>(ln),
                                              model.levels[ln].patches, h.rank, h.topology, reach);
@@ -111,8 +114,20 @@ template<typename Make, typename Sets>
 void settle(auto& ld, RegridMake<Make, Sets> const& make)
 {
     using Patch_t = std::remove_cvref_t<decltype(*ld.data[0])>;
+    // the patches by their sets, once: each settle sees its sets' and apart's alone
+    std::unordered_map<void const*, std::vector<Patch_t*>> of;
+    for (auto& patch : ld.data)
+        of[patch->binding_.sets.get()].push_back(patch.get());
+    std::vector<Patch_t*> group;
     for (auto const& s : make.settles)
-        Patch_t::Storage::settle(ld.data, s.sets, s.apart);
+    {
+        group.clear();
+        for (void const* const key :
+             {static_cast<void const*>(s.sets.get()), static_cast<void const*>(s.apart.get())})
+            if (auto const it = of.find(key); key and it != of.end())
+                group.insert(group.end(), it->second.begin(), it->second.end());
+        Patch_t::Storage::settle(group, s.sets, s.apart);
+    }
 }
 
 } // namespace plamn::hierarchy::detail

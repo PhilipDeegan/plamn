@@ -176,15 +176,17 @@ template<auto opts>
 auto HybridLevel<opts>::cluster_of(std::vector<std::size_t> const& patches) -> HybridLevel
 {
     auto& ld = data();
-    std::vector<void const*> sets;
+    std::vector<void const*> sets; // the cluster's (few: one per cluster with its own sets)
+    std::vector<char> in(ld.data.size(), 0);
     for (auto const i : patches)
-        if (auto const* s = ld.data.at(i)->binding_.sets.get();
+    {
+        in.at(i) = 1;
+        if (auto const* s = ld.data[i]->binding_.sets.get();
             std::ranges::find(sets, s) == sets.end())
             sets.push_back(s);
-    for (auto const& patch : ld.data)
-        if (std::ranges::find(sets, patch->binding_.sets.get()) != sets.end()
-            and std::ranges::find_if(patches, [&](auto const i) { return ld.data[i] == patch; })
-                    == patches.end())
+    }
+    for (std::size_t i = 0; i < ld.data.size(); ++i)
+        if (!in[i] and std::ranges::find(sets, ld.data[i]->binding_.sets.get()) != sets.end())
             throw std::runtime_error(
                 "plamn HybridLevel::cluster_of: the patches share sets with "
                 "others (sets per cluster: simulation/clusters all or blocks)");

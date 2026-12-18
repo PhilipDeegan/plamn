@@ -126,6 +126,14 @@ double Simulator<opts>::advance(auto&& wrap)
     DAMN_LOG_SCOPE(1, "Simulator::advance");
     if (!isInitialized_)
         throw std::runtime_error("plamn Simulator: initialize() first");
+    if (advancing_) // a step hook's advance() would take this step's stage driver
+        throw std::logic_error("plamn Simulator::advance: within an advance");
+    advancing_ = true;
+    struct Advancing
+    {
+        bool& on;
+        ~Advancing() { on = false; }
+    } const advancing{advancing_};
 
     auto const& now = stepper_.time();
     if constexpr (Models_t::hybrid_on) // load balancing: by the hybrid levels' particles

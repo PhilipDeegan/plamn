@@ -40,6 +40,9 @@ struct Hierarchy
     std::vector<Level> levels;
     int rank    = 0;
     int n_ranks = 1;
+    // the last level generation given out (Level::generation): never one twice in the
+    //  hierarchy's life, a level made again included
+    std::uint64_t generations = 0;
     damn::amr::Topology topology; // the ranks' nodes
     std::map<AccessKey, std::any, std::less<>> level_access{};
 
@@ -60,8 +63,9 @@ struct Hierarchy<dim>::Level
     double old_t = 0;
     // its last step's share of its coarser level's step (flux sums' weight); 0 at level 0
     double substep_weight = 0;
-    // bumped whenever the level's geometry is (re)built: what is kept per decomposition
-    //  (boxings, device box lists, launch lists) is rebuilt when it differs
+    // a new one (Hierarchy::generations) whenever the level's geometry is (re)built: what is
+    //  kept per decomposition (boxings, device box lists, launch lists, step clusters) is rebuilt
+    //  when it differs. 0: never linked
     std::uint64_t generation = 0;
 };
 

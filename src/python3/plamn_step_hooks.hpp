@@ -26,6 +26,14 @@ struct StepRuns
 {
     bool alive          = true;
     std::size_t pending = 0;
+
+    // every run handed out done, else throws
+    void check() const
+    {
+        if (pending > 0)
+            throw std::runtime_error("plamn step hooks: " + std::to_string(pending)
+                                     + " op(s) handed to a hook never run");
+    }
 };
 
 // ops' own, through hooks' method of the op's name if it has one. hooks: borrowed for the step
@@ -60,6 +68,8 @@ struct PyStepOps
     void after_step(int const ln, double const t, bool const last)
     {
         hook_("after_step", [o = &ops, ln, t, last] { o->after_step(ln, t, last); }, ln, t, last);
+        if (ln == 0) // level 0's last op: every run done before the stepper moves its time on
+            runs->check();
     }
 
 private:
@@ -210,14 +220,16 @@ inline nb::dict step_dict(damn::amr::Step const& step)
 template<typename Sim>
 double advance_with(Sim& sim, nb::object const& hooks)
 {
-    auto runs     = std::make_shared<StepRuns>();
+    auto runs = std::make_shared<StepRuns>();
+    struct Ended // every exit, a throw's too: a run kept after its step refuses
+    {
+        StepRuns& runs;
+        ~Ended() { runs.alive = false; }
+    } const ended{*runs};
     auto const dt = sim.advance([&](auto& ops) {
         return PyStepOps<std::remove_reference_t<decltype(ops)>>{ops, hooks.ptr(), runs};
     });
-    runs->alive   = false;
-    if (runs->pending > 0)
-        throw std::runtime_error("plamn step hooks: " + std::to_string(runs->pending)
-                                 + " op(s) handed to a hook never run");
+    runs->check();
     return dt;
 }
 

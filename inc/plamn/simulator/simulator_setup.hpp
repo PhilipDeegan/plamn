@@ -122,6 +122,10 @@ void Simulator<opts>::setup_()
     work_mode_      = work_mode_from(sim);
     timeline_.dir   = work_timeline_from(sim);
     cluster_steps_  = work_mode_clusters_from(sim);
+    if constexpr (Models_t::hybrid_on)
+        if (cluster_steps_ and solver::hybrid::detail::settles_after_push<opts>())
+            throw std::runtime_error("plamn: work_mode clusters with a layout that settles after "
+                                     "its push (SoAChunkedWinTS on the host): not yet");
     timeline_.rank  = hierarchy_.rank;
     auto const& amr = sim["AMR"];
     decoupling_     = decoupling_from(amr);
