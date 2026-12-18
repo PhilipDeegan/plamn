@@ -6,7 +6,9 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                             [--threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                             [--threads N] [--pool-threads N] [--lb-every N] [--warmup N]
+                             [--no-timers]
+                             [--plamn DIR] [--work-mode M]
                              [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
@@ -118,7 +120,7 @@ def child(args):
     module = load_config(
         Path(args.tiling_gpu) / "tests/simulator/layouts" / f"test_harris_{args.ndim}d_layouts.py"
     )
-    module.final_time = module.time_step * args.steps
+    module.final_time = module.time_step * (args.warmup + args.steps)
     if args.ppc:
         module.ppc = args.ppc
     if args.cells:
@@ -132,6 +134,8 @@ def child(args):
     if args.largest_patch_size:
         overrides["largest_patch_size"] = args.largest_patch_size
     proxy.Simulation = simulation_without_unknown_keywords(ph, overrides, dropped)
+    if args.lb_every:  # the input's load balancer, rebalancing every --lb-every steps instead
+        proxy.LoadBalancer = lambda **kw: ph.LoadBalancer(**{**kw, "every": args.lb_every})
     module.ph = proxy
     ph.global_vars.sim = None
     layout = args.code.split("_", 1)[1] if is_plamn(args.code) else "AoSMapped"
@@ -153,6 +157,8 @@ def child(args):
     rank = int(os.environ.get("OMPI_COMM_WORLD_RANK", "0"))
     n_ranks = int(os.environ.get("OMPI_COMM_WORLD_SIZE", "1"))
     initial = particles_per_level(simulator) if n_ranks == 1 else None  # outside the timed regions
+    for _ in range(args.warmup):  # untimed: the first step's load balance and plans
+        simulator.advance()
     t0 = time.perf_counter()
     for _ in range(args.steps):
         simulator.advance()
@@ -253,6 +259,7 @@ def parent(args):
     args.np = args.np or 1
     # this invocation's timelines apart from earlier ones' (whose ranks may have been more)
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    cores = args.threads * args.pool_threads  # a rank's threads, a core each
     for code in codes:
         name = f"{code}_{args.label}" if args.label else code
         cwd = out / name
@@ -262,17 +269,18 @@ def parent(args):
             env.pop("PHARE_SCOPE_TIMING", None)
         else:
             env["PHARE_SCOPE_TIMING"] = "1"
-        # a pool per thread (a patch each), set for 1 too: the environment's would win
-        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
+        # --threads pools of --pool-threads threads each (a pool works a patch), set for 1 too:
+        #  the environment's would win
+        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL=str(args.pool_threads))
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         if args.exec:
             names = ["PYTHONPATH", "PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL", *counters, *extra]
             names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
-            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, args.threads)
+            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, cores)
         else:
-            # a rank's cores: one per thread pool (else its pools share the one core it is bound
+            # a rank's cores: one per thread (else its threads share the one core it is bound
             #  to); --bind: none, or an mpirun --map-by spec, instead
-            pe = ["--map-by", f"slot:PE={args.threads}"] if args.threads > 1 else []
+            pe = ["--map-by", f"slot:PE={cores}"] if cores > 1 else []
             if args.bind == "none":
                 how = ["--bind-to", "none"]
             elif args.bind in (None, "core"):
@@ -287,6 +295,8 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += ["--lb-every", str(args.lb_every)] if args.lb_every else []
+        cmd += ["--warmup", str(args.warmup)]
         cmd += ["--cells", *map(str, args.cells)] if args.cells else []
         cmd += (
             ["--largest-patch-size", str(args.largest_patch_size)]
@@ -367,7 +377,13 @@ def main(argv):
         "--tiling-gpu", default=str(TILING_GPU), help="checkout holding the harris tests"
     )
     p.add_argument(
-        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS), a thread each"
+        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS)"
+    )
+    p.add_argument(
+        "--pool-threads",
+        type=positive_int,
+        default=1,
+        help="threads per pool (PHARE_THREADS_PER_POOL): a rank's threads are --threads times it",
     )
     p.add_argument(
         "--no-timers",
@@ -401,6 +417,18 @@ def main(argv):
         default=None,
         help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline/<time>, "
         "etc/experiments/work_timeline/analyse.py",
+    )
+    p.add_argument(
+        "--warmup",
+        type=int,
+        default=0,
+        help="coarse steps run before the timed ones (the first one's load balance and plans)",
+    )
+    p.add_argument(
+        "--lb-every",
+        type=positive_int,
+        default=None,
+        help="the input's load balancer every N coarse steps (default: the input's, 1)",
     )
     p.add_argument("--env", nargs="*", default=[], help="K=V for the codes' environment")
     p.add_argument("--label", default=None, help="the run's directory: <code>_<label>")
