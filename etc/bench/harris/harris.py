@@ -6,7 +6,7 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                             [--threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                             [--threads N] [--pool-threads N] [--no-timers] [--plamn DIR] [--work-mode M]
                              [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
@@ -253,6 +253,7 @@ def parent(args):
     args.np = args.np or 1
     # this invocation's timelines apart from earlier ones' (whose ranks may have been more)
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    cores = args.threads * args.pool_threads  # a rank's threads, a core each
     for code in codes:
         name = f"{code}_{args.label}" if args.label else code
         cwd = out / name
@@ -262,17 +263,18 @@ def parent(args):
             env.pop("PHARE_SCOPE_TIMING", None)
         else:
             env["PHARE_SCOPE_TIMING"] = "1"
-        # a pool per thread (a patch each), set for 1 too: the environment's would win
-        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL="1")
+        # --threads pools of --pool-threads threads each (a pool works a patch), set for 1 too:
+        #  the environment's would win
+        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL=str(args.pool_threads))
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         if args.exec:
             names = ["PYTHONPATH", "PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL", *counters, *extra]
             names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
-            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, args.threads)
+            mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, cores)
         else:
-            # a rank's cores: one per thread pool (else its pools share the one core it is bound
+            # a rank's cores: one per thread (else its threads share the one core it is bound
             #  to); --bind: none, or an mpirun --map-by spec, instead
-            pe = ["--map-by", f"slot:PE={args.threads}"] if args.threads > 1 else []
+            pe = ["--map-by", f"slot:PE={cores}"] if cores > 1 else []
             if args.bind == "none":
                 how = ["--bind-to", "none"]
             elif args.bind in (None, "core"):
@@ -367,7 +369,13 @@ def main(argv):
         "--tiling-gpu", default=str(TILING_GPU), help="checkout holding the harris tests"
     )
     p.add_argument(
-        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS), a thread each"
+        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS)"
+    )
+    p.add_argument(
+        "--pool-threads",
+        type=positive_int,
+        default=1,
+        help="threads per pool (PHARE_THREADS_PER_POOL): a rank's threads are --threads times it",
     )
     p.add_argument(
         "--no-timers",

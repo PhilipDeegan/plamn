@@ -9,7 +9,7 @@ setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMIN
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                            [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                            [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                           [--threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                           [--threads N] [--pool-threads N] [--no-timers] [--plamn DIR] [--work-mode M]
                            [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 ```
 
@@ -28,8 +28,10 @@ threading on PHARE master) are dropped, and said so.
 One process per code: each has its own pyphare on PYTHONPATH (a PHARE checkout's `build/` and
 `pyphare/`; plamn: its root (the plamn package) and PHARE master's pyphare, patched).
 
-`--threads N`: N thread pools per rank (`PHARE_THREAD_POOLS`), a thread each: a level's patches
-a pool each. `--no-timers`: no scope timers, as plamn runs a level's patches serially while they
+`--threads N`: N thread pools per rank (`PHARE_THREAD_POOLS`): a level's patches a pool each.
+`--pool-threads M`: M threads per pool (`PHARE_THREADS_PER_POOL`, default 1): a pool's patch over
+its threads (a tiled layout's tiles), and N x M graph workers (a level's patches at once); a rank
+gets N x M cores. `--no-timers`: no scope timers, as plamn runs a level's patches serially while they
 time (threads against ranks need it). `--plamn DIR`: the plamn checkout run (its `plamn` package),
 to compare branches.
 
@@ -45,8 +47,8 @@ etc/bench/harris/harris.py --codes plamn --np 4 --threads 3 --steps 20 --no-time
 ```
 
 `--env K=V ...` sets the codes' environment, `--label` names the run's directory
-(`<code>_<label>`), `--bind` is mpirun's binding: `core` (a rank per `--threads` cores, the
-default), `none`, or an Open MPI map-by spec (`slot:PE=4`: 4 cores a rank).
+(`<code>_<label>`), `--bind` is mpirun's binding: `core` (a rank per `--threads` x `--pool-threads`
+cores, the default), `none`, or an Open MPI map-by spec (`slot:PE=4`: 4 cores a rank).
 
 ## Over several hosts
 
