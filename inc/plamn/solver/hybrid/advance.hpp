@@ -31,7 +31,6 @@
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "damn/mpi/outbox.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/env.hpp"
@@ -51,6 +50,11 @@
 #include <tuple>
 #include <type_traits>
 #include <vector>
+
+namespace damn::mpi
+{
+enum class Lane : std::uint8_t;
+} // namespace damn::mpi
 
 namespace plamn::solver::hybrid
 {

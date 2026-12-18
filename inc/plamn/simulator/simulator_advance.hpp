@@ -19,7 +19,9 @@
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
+#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/rebalance.hpp"

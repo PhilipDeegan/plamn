@@ -30,7 +30,6 @@
 #include "damn/amr/level_map.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
-#include "damn/mpi/outbox.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -47,6 +46,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace damn::mpi
+{
+enum class Lane : std::uint8_t;
+} // namespace damn::mpi
 
 namespace plamn::solver::hybrid
 {

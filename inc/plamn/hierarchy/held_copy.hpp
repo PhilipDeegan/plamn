@@ -9,27 +9,36 @@
 
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/particle_access.hpp"
+#include "plamn/amr/untiled.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
-#include "damn/amr/copy.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/neighbours.hpp"
+#include "damn/comm/comm.hpp"
 #include "damn/mpi/copy.hpp"
-#include "damn/mpi/outbox.hpp"
+#include "damn/mpi/copy_dao.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+namespace damn::mpi
+{
+enum class Lane : std::uint8_t;
+} // namespace damn::mpi
 
 namespace plamn::hierarchy
 {
@@ -61,14 +70,12 @@ std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t
 
 namespace plamn::hierarchy::detail
 {
+// the Copy that held_copy's arguments make
 template<typename How, typename Access, typename LD>
-struct mpi_copy;
-template<damn::amr::Region region, damn::amr::Arrival arrival, typename Access, std::size_t dim,
-         typename PatchData>
-struct mpi_copy<damn::amr::CopyOp<region, arrival>, Access, damn::amr::LevelData<dim, PatchData>>
-{
-    using type = damn::mpi::Copy<damn::mpi::CopyDAO<region, arrival, dim, Access, PatchData>>;
-};
+using mpi_copy_t = decltype(damn::mpi::Copy{
+    std::declval<How>(), std::declval<damn::amr::Neighbours<LD::dimension>&>(),
+    std::declval<std::vector<damn::amr::ResourcePair> const&>(), std::declval<LD&>(),
+    std::declval<Access const&>(), damn::comm::world(), damn::mpi::Lane::level});
 
 // the pairs, access and level outlive it (the model's, a particle route's)
 template<typename How, typename Access, typename LD>
@@ -92,7 +99,7 @@ private:
     LD& ld_;
     std::vector<std::string> dst_{}, src_{};
     std::vector<std::uint8_t> done_{}, written_{};
-    std::optional<typename mpi_copy<How, Access, LD>::type> copy_{};
+    std::optional<mpi_copy_t<How, Access, LD>> copy_{};
 };
 
 } // namespace plamn::hierarchy::detail
@@ -149,7 +156,7 @@ Held<How, Access, LD>::Held(How const how, damn::amr::Neighbours<LD::dimension>&
         amr::Leases plan;
         plan.add(ld, dst_, amr::Lease::read);
         plan.add(ld, src_, amr::Lease::read);
-        copy_.emplace(how, n, pairs, access, ld, damn::comm::world(), lane);
+        copy_.emplace(how, n, pairs, ld, access, damn::comm::world(), lane);
     }
     copy_->release_at_done();
 }
