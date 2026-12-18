@@ -6,7 +6,9 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
-                             [--threads N] [--pool-threads N] [--no-timers] [--plamn DIR] [--work-mode M]
+                             [--threads N] [--pool-threads N] [--lb-every N] [--warmup N]
+                             [--no-timers]
+                             [--plamn DIR] [--work-mode M]
                              [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
@@ -118,7 +120,7 @@ def child(args):
     module = load_config(
         Path(args.tiling_gpu) / "tests/simulator/layouts" / f"test_harris_{args.ndim}d_layouts.py"
     )
-    module.final_time = module.time_step * args.steps
+    module.final_time = module.time_step * (args.warmup + args.steps)
     if args.ppc:
         module.ppc = args.ppc
     if args.cells:
@@ -132,6 +134,8 @@ def child(args):
     if args.largest_patch_size:
         overrides["largest_patch_size"] = args.largest_patch_size
     proxy.Simulation = simulation_without_unknown_keywords(ph, overrides, dropped)
+    if args.lb_every:  # the input's load balancer, rebalancing every --lb-every steps instead
+        proxy.LoadBalancer = lambda **kw: ph.LoadBalancer(**{**kw, "every": args.lb_every})
     module.ph = proxy
     ph.global_vars.sim = None
     layout = args.code.split("_", 1)[1] if is_plamn(args.code) else "AoSMapped"
@@ -153,6 +157,8 @@ def child(args):
     rank = int(os.environ.get("OMPI_COMM_WORLD_RANK", "0"))
     n_ranks = int(os.environ.get("OMPI_COMM_WORLD_SIZE", "1"))
     initial = particles_per_level(simulator) if n_ranks == 1 else None  # outside the timed regions
+    for _ in range(args.warmup):  # untimed: the first step's load balance and plans
+        simulator.advance()
     t0 = time.perf_counter()
     for _ in range(args.steps):
         simulator.advance()
@@ -289,6 +295,8 @@ def parent(args):
             ["--ppc", str(args.ppc)] if args.ppc else []
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
+        cmd += ["--lb-every", str(args.lb_every)] if args.lb_every else []
+        cmd += ["--warmup", str(args.warmup)]
         cmd += ["--cells", *map(str, args.cells)] if args.cells else []
         cmd += (
             ["--largest-patch-size", str(args.largest_patch_size)]
@@ -409,6 +417,18 @@ def main(argv):
         default=None,
         help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline/<time>, "
         "etc/experiments/work_timeline/analyse.py",
+    )
+    p.add_argument(
+        "--warmup",
+        type=int,
+        default=0,
+        help="coarse steps run before the timed ones (the first one's load balance and plans)",
+    )
+    p.add_argument(
+        "--lb-every",
+        type=positive_int,
+        default=None,
+        help="the input's load balancer every N coarse steps (default: the input's, 1)",
     )
     p.add_argument("--env", nargs="*", default=[], help="K=V for the codes' environment")
     p.add_argument("--label", default=None, help="the run's directory: <code>_<label>")
