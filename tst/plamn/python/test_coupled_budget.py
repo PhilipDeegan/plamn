@@ -79,8 +79,8 @@ class CoupledBudgetTest(unittest.TestCase):
 
     def test_spec_refusals(self):
         for coupling in ({"area": "band"}, {"area": "everywhere"}, {"band_cells": 0},
-                         {"feedback": "reflux", "reflux": "band_correction"},
-                         {"feedback": "reflux", "area": "level", "timing": "substep_average"}):
+                         {"mode": "reflux", "reflux": "band_correction"},
+                         {"mode": "reflux", "area": "level", "timing": "substep_average"}):
             with self.subTest(coupling=coupling):
                 sim = simulator(coupling)
                 with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
@@ -89,20 +89,20 @@ class CoupledBudgetTest(unittest.TestCase):
 
     def test_feedback_periodic_only(self):
         open_x = {"xlower": {"type": "open"}, "xupper": {"type": "open"}}
-        sim = simulator({"feedback": "sync"}, domain_boundaries=open_x)
+        sim = simulator({"mode": "sync"}, domain_boundaries=open_x)
         with self.assertRaises(ValueError):  # pyphare's, from the RuntimeError
             sim.setup()
         sim.reset()
 
     def test_spec_accepted(self):
-        sim = simulator({"feedback": "none", "area": "level", "band_cells": 2,
+        sim = simulator({"mode": "none", "area": "level", "band_cells": 2,
                          "momentum": "without_pe", "timing": "end_of_substep"})
         sim.setup().initialize()
         sim.reset()
 
 
     def synced(self, pressure):
-        sim = simulator({"feedback": "sync", "pressure": pressure}).setup().initialize()
+        sim = simulator({"mode": "sync", "pressure": pressure}).setup().initialize()
         try:
             sim.advance()
             cpp = sim.cpp_sim
@@ -154,7 +154,7 @@ class CoupledBudgetTest(unittest.TestCase):
     def reflux(self, area):
         """the MHD step redone from its old state with the hybrid's flux sums under it (area
         boundary: on the level's border faces only, its own elsewhere)"""
-        sim = simulator({"feedback": "reflux", "area": area}).setup().initialize()
+        sim = simulator({"mode": "reflux", "area": area}).setup().initialize()
         try:
             sim.advance()
             cpp = sim.cpp_sim

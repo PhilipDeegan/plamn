@@ -16,13 +16,16 @@
 
 #include "plamn/models/level_transform.hpp"
 
+#include "plamn/hierarchy/held_copy.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
+#include "plamn/solver/hybrid/stages.hpp"
 
 #include "plamn/simulator/level_accessor.hpp"
 
-#include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/work_graph.hpp"
@@ -34,18 +37,41 @@
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <future>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <vector>
+
+namespace damn::mpi
+{
+enum class Lane : std::uint8_t;
+} // namespace damn::mpi
 
 namespace plamn::solver::hybrid
 {
+// fn(level) on each of its clusters (HybridLevel::clusters, cluster_of) in turn, else on the level:
+//  a step's work between its copies, the copies the level's
+void each_cluster(auto& level, auto&& fn)
+{
+    if (!level.clusters)
+        return fn(level);
+    for (auto const& patches : *level.clusters)
+    {
+        auto part = level.cluster_of(patches);
+        fn(part);
+    }
+}
+
 void fill_ion_borders(auto&& level)
 {
     // the first exchange after the push: waits here are other ranks' longer pushes
@@ -143,7 +169,7 @@ void deposit_level(auto& level, auto const... args)
     using Patch_t       = HybridModel<opts>::Patch_t;
     using LevelData_t   = HybridModel<opts>::LevelData_t;
     auto constexpr spec = Patch_t::depositor_spec;
-    simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::em> accessor{level.data()};
+    simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::em> accessor{level.data(), level.only};
     auto const deposit = [&]<core::DepositorSpec spec_>() {
         core::ParticlesDepositor<spec_, decltype(accessor)> depositor{accessor};
         depositor.template operator()<type>(args...).join();
@@ -159,18 +185,25 @@ void deposit_level(auto& level, auto const... args)
 // the level ghost particles split from the coarser level at both ends of its step, weighted
 // linearly in time: each held by one patch, deposited once,
 // before the border sums complete every patch's copy
+// the level ghosts' time weight at t
+inline double level_ghost_alpha(auto& level, double const t)
+{
+    auto const alpha = level.alpha(t);
+    if (alpha < -1e-10 or alpha > 1 + 1e-10)
+        throw std::runtime_error("plamn Simulator: level ghost time interpolation coefficient "
+                                 + std::to_string(alpha));
+    return std::clamp(alpha, 0., 1.);
+}
+
 template<auto opts>
 void deposit_level_ghosts(auto& level, double const t)
 {
     if (level.number() == 0)
         return;
-    auto alpha = level.alpha(t);
-    if (alpha < -1e-10 or alpha > 1 + 1e-10)
-        throw std::runtime_error("plamn Simulator: level ghost time interpolation coefficient "
-                                 + std::to_string(alpha));
-    alpha = std::clamp(alpha, 0., 1.);
+    auto const alpha = level_ghost_alpha(level, t);
     level.per_patch_threaded(
-        [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); });
+        [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); },
+        "deposit_level_ghosts");
 }
 
 namespace detail
@@ -195,14 +228,6 @@ namespace detail
     }
 } // namespace detail
 
-template<auto opts>
-void average(auto& level, double const t, double const dt)
-{
-    DAMN_LOG_SCOPE(1, "Simulator::average_");
-    detail::average_electromag<opts>(level);
-    level.fill_electric_ghosts("EMAvg_E", t + dt / 2);
-}
-
 namespace detail
 {
     // every patch's domain particles deposited (after the exchange), their patch ghosts dropped:
@@ -214,22 +239,45 @@ namespace detail
     {
         using Patch_t = HybridModel<opts>::Patch_t;
         if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
-            level.per_patch_threaded([](auto& patch) {
-                for (auto& pop : patch.ions)
-                    pop.patchGhostParticles().clear();
-                hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-            });
+            level.per_patch_threaded(
+                [](auto& patch) {
+                    for (auto& pop : patch.ions)
+                        pop.patchGhostParticles().clear();
+                    hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+                },
+                "deposit_domains");
         else
         {
-            for (auto& patch : level.data().data)
-                for (auto& pop : patch->ions)
+            level.per_patch([](auto& patch) {
+                for (auto& pop : patch.ions)
                     if constexpr (core::is_tiled(opts.layout_mode)
                                   and requires { pop.patchGhostParticles().empty_in_place(); })
                         pop.patchGhostParticles().empty_in_place(); // the next sync's room
                     else
                         pop.patchGhostParticles().clear();
+            });
             deposit_level<opts, core::ParticleType::Domain>(level);
         }
+    }
+
+    // host memory, per patch movers: a patch's deposits (its domain particles' if domains, their
+    //  patch ghosts dropped first; its level ghosts' at t) in one task, per patch the same
+    //  deposits in the same order whatever runs them
+    template<auto opts>
+    auto deposit_patch_fn(auto& level, double const t, bool const domains)
+    {
+        bool const ghosts  = level.number() != 0;
+        double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
+        return [=](auto& patch) {
+            if (domains)
+            {
+                for (auto& pop : patch.ions)
+                    pop.patchGhostParticles().clear();
+                hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
+            }
+            if (ghosts)
+                hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha);
+        };
     }
 } // namespace detail
 
@@ -275,127 +323,467 @@ namespace detail
     }
 } // namespace detail
 
+// a level's (cluster's) particles pushed by dt with emAvg on the mover: mode domain_only its
+//  predictor's copies (deposited by the updater), all the particles themselves
 template<auto opts>
-void move_ions(HybridModel<opts>& model, auto& level, double const t, double const dt,
-               core::UpdaterMode const mode)
+void move_with(auto& accessor, auto const& boxings, core::UpdaterMode const mode, double const dt)
+{
+    using Patch_t    = HybridModel<opts>::Patch_t;
+    using Accessor_t = std::remove_cvref_t<decltype(accessor)>;
+    core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t> mover{accessor};
+    if (mode == core::UpdaterMode::domain_only)
+        mover.move_copy(boxings, dt);
+    else
+        mover.move(boxings, dt);
+}
+
+// a patch's push, per patch movers
+template<auto opts>
+auto push_patch(core::UpdaterMode const mode, double const dt)
 {
     using Patch_t = HybridModel<opts>::Patch_t;
-    DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+    return [=](auto& patch) {
+        simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
+        move_with<opts>(accessor, core::OnePatchBoxings{*patch.boxing}, mode, dt);
+    };
+}
+
+// the level's (cluster's) push: per patch movers a patch a task, the others the patches at once,
+//  each with its boxing by patch id (the level's, kept per decomposition)
+template<auto opts>
+void push(HybridModel<opts>& model, auto& level, double const dt, core::UpdaterMode const mode)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    DAMN_LOG_SCOPE(1, "Simulator::move_ions::push"); // and deposit
+    if constexpr (Patch_t::per_patch_mover)
+        level.per_patch_threaded(push_patch<opts>(mode, dt), "push");
+    else
     {
-        DAMN_LOG_SCOPE(1, "Simulator::move_ions::push"); // and deposit
-        auto const move = [&](auto& accessor, auto const& boxings) {
-            using Accessor_t = std::remove_cvref_t<decltype(accessor)>;
-            core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t> mover{accessor};
-            if (mode == core::UpdaterMode::domain_only)
-                mover.move_copy(boxings, dt);
-            else
-                mover.move(boxings, dt);
-        };
-        if constexpr (Patch_t::per_patch_mover)
-            level.per_patch_threaded([&](auto& patch) {
-                simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
-                move(accessor, core::OnePatchBoxings{*patch.boxing});
-            });
-        else
-        { // the level's patches at once, each with its boxing by patch id
-            auto& data        = level.data();
-            using LevelData_t = HybridModel<opts>::LevelData_t;
-            simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg> accessor{data};
-            // the patches' boxings (and their device box lists), kept per decomposition
-            auto& boxings = model.level_boxings[static_cast<int>(level.number())];
-            if (boxings.generation != level.generation())
-                boxings.rebuild(level.generation(), accessor, data);
-            move(accessor, boxings);
-        }
-    }
-    std::future<void> settled;                    // the settle on its own thread, if it is
-    std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
-    if (mode != core::UpdaterMode::domain_only)
-    {
-        // every particle deposited once, by the patch owning its cell (the domain_only
-        //  predictor deposits its pushed copies in the updater)
+        auto& data        = level.data();
+        using LevelData_t = HybridModel<opts>::LevelData_t;
+        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+        auto& boxings     = model.level_boxings[static_cast<int>(level.number())];
+        if (boxings.generation != level.generation())
         {
-            DAMN_LOG_SCOPE(2, "Simulator::move_ions::gather_leaving");
-            level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
+            Accessor_t all{data};
+            boxings.rebuild(level.generation(), all, data);
         }
+        if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+            if (level.only) // the device box lists are in the level's order
+                throw std::runtime_error("plamn push: no clusters on the device yet");
+        Accessor_t accessor{data, level.only};
+        move_with<opts>(accessor, boxings, mode, dt);
+    }
+}
+
+// the level's (cluster's) deposits after a push at t: domains (after the particles leaving
+//  their patches arrived) and the level ghosts; every particle deposited once, by the patch
+//  owning its cell (the domain_only predictor's in the updater)
+template<auto opts>
+void deposits(auto& level, double const t, bool const domains)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    if constexpr (Patch_t::per_patch_mover and opts.alloc_mode == damn::AllocatorMode::CPU)
+        level.per_patch_threaded(detail::deposit_patch_fn<opts>(level, t, domains),
+                                 "deposit_and_sum");
+    else
+    {
+        if (domains)
         {
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_domain");
             detail::deposit_domains<opts>(level);
         }
-    }
-    {
         DAMN_LOG_SCOPE(2, "Simulator::move_ions::deposit_level_ghosts");
-        deposit_level_ghosts<opts>(level, t + dt);
+        deposit_level_ghosts<opts>(level, t);
     }
-    // the deposits done (they read the halos), the settle beside the border sums
-    if constexpr (!Patch_t::per_patch_mover)
-        if (mode != core::UpdaterMode::domain_only)
-            settled = detail::settle<opts>(level, rest);
+}
 
-    // then the border sums: every patch's copy of a node the same
+// the border sums after the deposits, every patch's copy of a node the same; after a push
+//  (settles) the particles left in other tiles' cells settled beside them (SoAChunkedWinTS)
+template<auto opts>
+void sum_borders(auto& level, bool const settles)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    std::future<void> settled;                    // the settle on its own thread, if it is
+    std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
+    if constexpr (!Patch_t::per_patch_mover)
+        if (settles)
+            settled = detail::settle<opts>(level, rest);
     fill_ion_borders(level);
     if (settled.valid()) // every particle in its tile before anything reads them
     {
         DAMN_LOG_SCOPE(2, "Simulator::move_ions::settled");
         settled.get();
     }
-    rest.reset();
-    compute_moments<opts>(level);
 }
 
-// B predicted (into emPred) or corrected (into em) from E by Faraday, then its ghosts,
-//  J, the electrons and E
-template<auto B_to, auto opts>
-void faraday_ampere_ohm(HybridModel<opts> const& model, auto& level, auto&& E_of,
-                        std::string const& key, double const t, double const dt,
-                        ClosureStage::Kind const stage)
+// stage k's work on level, a cluster of it or all of it (HybridLevel::only): stages.hpp
+template<auto opts>
+void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
+                   double const dt)
 {
+    using Patch_t      = HybridModel<opts>::Patch_t;
+    using Kind         = ClosureStage::Kind;
+    auto const E       = [](auto& patch) -> auto& { return patch.em.E; };
+    auto const Eavg    = [](auto& patch) -> auto& { return patch.emAvg.E; };
+    auto const average = [&] {
+        DAMN_LOG_SCOPE(1, "Simulator::average_");
+        detail::average_electromag<opts>(level);
+    };
+    switch (k)
     {
-        DAMN_LOG_SCOPE(1, "Simulator::faraday");
-        faraday_level<B_to, opts>(level, E_of, dt);
+        case StepStage::faraday1: {
+            DAMN_LOG_SCOPE(1, "Simulator::predictor1_");
+            DAMN_LOG_SCOPE(1, "Simulator::faraday");
+            faraday_level<&Patch_t::emPred, opts>(level, E, dt);
+            return;
+        }
+        case StepStage::ohm_average1: {
+            {
+                DAMN_LOG_SCOPE(1, "Simulator::predictor1_");
+                ampere_ohm<&Patch_t::emPred>(model, level, {Kind::first, t, dt});
+            }
+            average();
+            return;
+        }
+        case StepStage::push1: {
+            DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+            push<opts>(model, level, dt, core::UpdaterMode::domain_only);
+            deposits<opts>(level, t + dt, false);
+            return;
+        }
+        case StepStage::faraday2: {
+            compute_moments<opts>(level);
+            DAMN_LOG_SCOPE(1, "Simulator::predictor2_");
+            DAMN_LOG_SCOPE(1, "Simulator::faraday");
+            faraday_level<&Patch_t::emPred, opts>(level, Eavg, dt);
+            return;
+        }
+        case StepStage::ohm_average2: {
+            {
+                DAMN_LOG_SCOPE(1, "Simulator::predictor2_");
+                ampere_ohm<&Patch_t::emPred>(model, level, {Kind::middle, t, dt});
+            }
+            average();
+            return;
+        }
+        case StepStage::push2: {
+            DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+            push<opts>(model, level, dt, core::UpdaterMode::all);
+            return;
+        }
+        case StepStage::deposit2: {
+            DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+            deposits<opts>(level, t + dt, true);
+            return;
+        }
+        case StepStage::corrector: {
+            compute_moments<opts>(level);
+            DAMN_LOG_SCOPE(1, "Simulator::corrector_");
+            DAMN_LOG_SCOPE(1, "Simulator::faraday");
+            faraday_level<&Patch_t::em, opts>(level, Eavg, dt);
+            return;
+        }
+        case StepStage::ohm3: {
+            DAMN_LOG_SCOPE(1, "Simulator::corrector_");
+            ampere_ohm<&Patch_t::em>(model, level, {Kind::last, t, dt});
+            return;
+        }
     }
-    level.fill_magnetic_ghosts(key, t + dt);
-    ampere_ohm<B_to>(model, level, {stage, t, dt});
+}
+
+// stage k's copy, on the level
+template<auto opts>
+void exchange_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
+                    double const dt)
+{
+    switch (k)
+    {
+        case StepStage::faraday1:
+        case StepStage::faraday2: return level.fill_magnetic_ghosts("EMPred_B", t + dt);
+        case StepStage::ohm_average1:
+        case StepStage::ohm_average2: return level.fill_electric_ghosts("EMAvg_E", t + dt / 2);
+        case StepStage::push1: return sum_borders<opts>(level, false);
+        case StepStage::push2: {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::gather_leaving");
+            return level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
+        }
+        case StepStage::deposit2: return sum_borders<opts>(level, true);
+        case StepStage::corrector: return level.fill_magnetic_ghosts("EM_B", t + dt);
+        case StepStage::ohm3: return level.fill_electric_ghosts("EM_E", t + dt);
+    }
+}
+
+// stage k on the whole level: per patch movers on the host, a copy in flight while the patches
+//  run in the level's work mode (per_patch_then_copy), else the work then the copy
+template<auto opts>
+void level_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
+                 double const dt)
+{
+    using Patch_t      = HybridModel<opts>::Patch_t;
+    auto constexpr cpu = opts.alloc_mode == damn::AllocatorMode::CPU;
+    if constexpr (Patch_t::per_patch_mover)
+    {
+        if (k == StepStage::push2) // a patch's leavers sent once it is pushed
+        {
+            DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+            DAMN_LOG_SCOPE(1, "Simulator::move_ions::push");
+            return level.per_patch_then_copy(push_patch<opts>(core::UpdaterMode::all, dt),
+                                             damn::amr::gather_leaving,
+                                             model.particle_routes->gather_leaving, "push");
+        }
+        if constexpr (cpu)
+            if (k == StepStage::push1 or k == StepStage::deposit2)
+            {
+                DAMN_LOG_SCOPE(1, "Simulator::move_ions");
+                if (k == StepStage::push1)
+                    push<opts>(model, level, dt, core::UpdaterMode::domain_only);
+                DAMN_LOG_SCOPE(1, "Simulator::fill_ion_borders_"); // with the deposits
+                return level.per_patch_then_copy(
+                    detail::deposit_patch_fn<opts>(level, t + dt, k == StepStage::deposit2),
+                    damn::amr::sum_borders, "IonPopBorderSum", "deposit_and_sum");
+            }
+    }
+    compute_stage<opts>(model, level, k, t, dt);
+    exchange_stage<opts>(model, level, k, t, dt);
+}
+
+// stage k's copy held over the step's stages (hierarchy/held_copy.hpp), on a lane of its own
+template<auto opts>
+std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+                                                     StepStage k);
+
+// stage k's copy: held by a level step's stages, a cluster at a time. The level's coarsest (no
+//  level ghosts refined from a coarser one), on the host, its particles moved by the push alone
+//  (no settle after: SoAChunkedWinTS)
+template<auto opts>
+MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
+
+// the push leaves particles in other tiles' cells, settled after the deposit on the push's
+//  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
+//  cluster's push would leave its own graph, the level's settle only the last's)
+template<auto opts>
+MKN_KUL_FN_SIG_RET consteval bool settles_after_push();
+
+// a level step's stages for a driver (StageTable): level's clusters (HybridLevel::clusters),
+//  else one, the level
+template<auto opts, typename Level>
+struct LevelStages final : StageTable
+{
+    LevelStages(HybridModel<opts>& model_, Level& level_, double const t_, double const dt_)
+        : model{model_}
+        , level{level_}
+        , t{t_}
+        , dt{dt_}
+        , n{level_.clusters ? level_.clusters->size() : 1}
+        , held_{level_.clusters and holds_stage_copies<opts>(level_)}
+    {
+        for (auto& c : computed)
+            c.assign(n, false);
+        waited.fill(0);
+    }
+
+    std::size_t clusters() const override { return n; }
+    bool held() const override { return held_; }
+    bool coupled(std::size_t const c) const override
+    {
+        return level.coupled and c < level.coupled->size() and (*level.coupled)[c];
+    }
+    void compute(std::size_t k, std::size_t c) override;
+    void exchange(std::size_t k) override;
+    bool ready(std::size_t k, std::size_t c) override;
+    // every stage's copy done (held: finished now, once every cluster computed it), else throws
+    void check_done();
+
+    HybridModel<opts>& model;
+    Level& level;
+    double t, dt;
+    std::size_t n;
+    std::array<std::vector<bool>, n_step_stages> computed{};
+    std::array<bool, n_step_stages> exchanged{};
+
+private:
+    std::string name_(std::size_t k, std::size_t c) const;
+    // held: stage k's copy finished
+    void finish_(std::size_t k);
+
+    bool held_ = false;
+    std::array<std::unique_ptr<hierarchy::HeldCopy>, n_step_stages> copies_{};
+    std::array<std::size_t, n_step_stages> waited{}; // clusters written by stage k's copy
+};
+
+template<auto opts, typename Level>
+std::string LevelStages<opts, Level>::name_(std::size_t const k, std::size_t const c) const
+{
+    return std::string{k < n_step_stages ? step_stage_names[k] : "?"} + " of cluster "
+           + std::to_string(c);
+}
+
+template<auto opts, typename Level>
+void LevelStages<opts, Level>::compute(std::size_t const k, std::size_t const c)
+{
+    if (k >= n_step_stages or c >= n)
+        throw std::runtime_error("plamn step stages: no stage " + name_(k, c));
+    if (computed[k][c])
+        throw std::runtime_error("plamn step stages: " + name_(k, c) + " twice");
+    if (k > 0 and !exchanged[k - 1])
+    {
+        if (!held_)
+            throw std::runtime_error("plamn step stages: " + name_(k, c) + " before "
+                                     + std::string{step_stage_names[k - 1]} + "'s copy");
+        if (!computed[k - 1][c])
+            throw std::runtime_error("plamn step stages: " + name_(k, c) + " before its "
+                                     + std::string{step_stage_names[k - 1]});
+        // its patches written by k - 1's copy: their sources (its neighbours') done, else throws
+        copies_[k - 1]->wait((*level.clusters)[c]);
+        if (++waited[k - 1] == n)
+            finish_(k - 1);
+    }
+    auto const stage = static_cast<StepStage>(k);
+    if (!level.clusters)
+        compute_stage<opts>(model, level, stage, t, dt);
+    else
+    {
+        auto part = level.cluster_of((*level.clusters)[c]);
+        compute_stage<opts>(model, part, stage, t, dt);
+    }
+    computed[k][c] = true;
+    if (held_)
+    {
+        if (!copies_[k])
+            copies_[k] = held_stage_copy<opts>(model, level, stage);
+        copies_[k]->done((*level.clusters)[c]);
+    }
+}
+
+template<auto opts, typename Level>
+bool LevelStages<opts, Level>::ready(std::size_t const k, std::size_t const c)
+{
+    if (k >= n_step_stages or c >= n or computed[k][c])
+        return false;
+    if (k == 0 or exchanged[k - 1])
+        return true;
+    return held_ and computed[k - 1][c] and copies_[k - 1]->ready((*level.clusters)[c]);
+}
+
+template<auto opts, typename Level>
+void LevelStages<opts, Level>::finish_(std::size_t const k)
+{
+    if (!copies_[k]) // no cluster here: the copy still posts and receives this rank's part
+        copies_[k] = held_stage_copy<opts>(model, level, static_cast<StepStage>(k));
+    copies_[k]->finish();
+    copies_[k].reset();
+    exchanged[k] = true;
+}
+
+template<auto opts, typename Level>
+void LevelStages<opts, Level>::exchange(std::size_t const k)
+{
+    if (k >= n_step_stages)
+        throw std::runtime_error("plamn step stages: no stage " + std::to_string(k));
+    std::string const name{step_stage_names[k]};
+    if (exchanged[k])
+        throw std::runtime_error("plamn step stages: " + name + "'s copy twice");
+    if (std::ranges::find(computed[k], false) != computed[k].end())
+        throw std::runtime_error("plamn step stages: " + name + "'s copy before every cluster's "
+                                 + name);
+    if (held_)
+        return finish_(k);
+    exchange_stage<opts>(model, level, static_cast<StepStage>(k), t, dt);
+    exchanged[k] = true;
+}
+
+template<auto opts, typename Level>
+void LevelStages<opts, Level>::check_done()
+{
+    for (std::size_t k = 0; k < n_step_stages; ++k)
+    {
+        if (exchanged[k])
+            continue;
+        if (held_ and std::ranges::find(computed[k], false) == computed[k].end())
+            finish_(k);
+        else
+            throw std::runtime_error("plamn step stages: the step ended before "
+                                     + std::string{step_stage_names[k]} + "'s copy");
+    }
+}
+
+template<auto opts>
+bool holds_stage_copies(auto const& level)
+{
+    return opts.alloc_mode == damn::AllocatorMode::CPU and !settles_after_push<opts>()
+           and level.number() == 0;
+}
+
+template<auto opts>
+consteval bool settles_after_push()
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    using LevelData_t = HybridModel<opts>::LevelData_t;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    return requires { requires Mover_t::settles; };
+}
+
+template<auto opts>
+std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+                                                     StepStage const k)
+{
+    // lane 0 is the level's other copies'
+    auto const lane = static_cast<damn::mpi::Lane>(1 + static_cast<std::size_t>(k));
+    switch (k)
+    {
+        case StepStage::faraday1:
+        case StepStage::faraday2:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EMPred_B"}, lane);
+        case StepStage::ohm_average1:
+        case StepStage::ohm_average2:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EMAvg_E"}, lane);
+        case StepStage::push1:
+        case StepStage::deposit2:
+            return level.held_copy(damn::amr::sum_borders, std::string{"IonPopBorderSum"}, lane);
+        case StepStage::push2:
+            return level.held_copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving,
+                                   lane);
+        case StepStage::corrector:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EM_B"}, lane);
+        case StepStage::ohm3:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EM_E"}, lane);
+    }
+    throw std::logic_error("plamn held_stage_copy: no stage");
 }
 
 } // namespace plamn::solver::hybrid::detail
 
 namespace plamn::solver
 {
+// a hybrid level's step: its stages (hybrid/stages.hpp) in order, each per cluster then its copy
+//  (HybridLevel::clusters), else on the level; level.driver: run by it
 template<auto opts>
 void advance(HybridModel<opts>& model, auto&& level, double const t, double const dt)
 {
-    using Patch_t   = HybridModel<opts>::Patch_t;
-    namespace d     = hybrid::detail;
-    auto const E    = [](auto& patch) -> auto& { return patch.em.E; };
-    auto const Eavg = [](auto& patch) -> auto& { return patch.emAvg.E; };
+    namespace h = hybrid;
+    namespace d = hybrid::detail;
+    if (level.driver)
     {
-        DAMN_LOG_SCOPE(1, "Simulator::predictor1_");
-        d::faraday_ampere_ohm<&Patch_t::emPred>(model, level, E, "EMPred_B", t, dt,
-                                                hybrid::ClosureStage::first);
+        d::LevelStages<opts, std::remove_cvref_t<decltype(level)>> stages{model, level, t, dt};
+        level.driver->drive(stages);
+        stages.check_done();
+        return;
     }
-    DAMN_SUPER_DEBUG_DO(level.sums("predictor1", t);)
-    d::average<opts>(level, t, dt);
-    DAMN_SUPER_DEBUG_DO(level.sums("average1", t);)
-    d::move_ions(model, level, t, dt, core::UpdaterMode::domain_only);
-    DAMN_SUPER_DEBUG_DO(level.sums("moments1", t);)
+    for (std::size_t k = 0; k < h::n_step_stages; ++k)
     {
-        DAMN_LOG_SCOPE(1, "Simulator::predictor2_");
-        d::faraday_ampere_ohm<&Patch_t::emPred>(model, level, Eavg, "EMPred_B", t, dt,
-                                                hybrid::ClosureStage::middle);
+        auto const stage = static_cast<h::StepStage>(k);
+        if (!level.clusters)
+            d::level_stage<opts>(model, level, stage, t, dt);
+        else
+        {
+            h::each_cluster(level,
+                            [&](auto& part) { d::compute_stage<opts>(model, part, stage, t, dt); });
+            d::exchange_stage<opts>(model, level, stage, t, dt);
+        }
+        DAMN_SUPER_DEBUG_DO(level.sums(h::step_stage_names[k].data(), t);)
     }
-    DAMN_SUPER_DEBUG_DO(level.sums("predictor2", t);)
-    d::average<opts>(level, t, dt);
-    DAMN_SUPER_DEBUG_DO(level.sums("average2", t);)
-    d::move_ions(model, level, t, dt, core::UpdaterMode::all);
-    DAMN_SUPER_DEBUG_DO(level.sums("moments2", t);)
-    {
-        DAMN_LOG_SCOPE(1, "Simulator::corrector_");
-        d::faraday_ampere_ohm<&Patch_t::em>(model, level, Eavg, "EM_B", t, dt,
-                                            hybrid::ClosureStage::last);
-        level.fill_electric_ghosts("EM_E", t + dt);
-    }
-    DAMN_SUPER_DEBUG_DO(level.sums("corrector", t);)
 }
 
 } // namespace plamn::solver

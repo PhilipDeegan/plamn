@@ -17,6 +17,7 @@
 #include "plamn/solver/coupling_names.hpp"
 
 #include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
@@ -46,6 +47,11 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, std::string
 // a hybrid model's particle arrays, by the route's pairs (the plan) and accessors
 template<std::size_t dim, amr::ParticleRoute Copies>
 void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, Copies const& copies);
+// body(pairs, access, ld) for key's resources (or the route's particle arrays) on level ln, leased
+//  while it runs: a copy made by the caller (copy's, or a damn::mpi::Copy in flight)
+void with_copy(auto& models, std::size_t ln, auto how, std::string const& key, auto&& body);
+template<amr::ParticleRoute Copies>
+void with_copy(auto& models, std::size_t ln, auto how, Copies const& copies, auto&& body);
 // from level ln - 1 into level ln
 template<std::size_t dim>
 void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
@@ -146,11 +152,9 @@ namespace plamn::hierarchy
 
 
 
-template<std::size_t dim>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          std::string const& key)
+void with_copy(auto& models, std::size_t const ln, auto const how, std::string const& key,
+               auto&& body)
 {
-    auto& l = h.levels[ln];
     models.visit(ln, [&](auto& model) {
         auto const& resources = model.resources.at(key);
         auto& ld              = model.levels[static_cast<int>(ln)];
@@ -161,19 +165,14 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
         amr::Leases leases;
         leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
         leases.add(ld, src, amr::Lease::read);
-        auto const& access = detail::copy_access(model, ld, key, how);
-        if (h.mpi())
-            damn::mpi::copy(how, l.neighbours, resources, access, ld);
-        else
-            damn::amr::copy(how, l.neighbours, resources, access, ld);
+        body(resources, detail::copy_access(model, ld, key, how), ld);
     });
 }
 
-template<std::size_t dim, amr::ParticleRoute Copies>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          Copies const& copies)
+template<amr::ParticleRoute Copies>
+void with_copy(auto& models, std::size_t const ln, auto const how, Copies const& copies,
+               auto&& body)
 {
-    auto& l  = h.levels[ln];
     auto& ld = models.hybrid.levels[static_cast<int>(ln)];
     static thread_local std::vector<std::string> dst, src; // read by the leases only
     dst.clear(), src.clear();
@@ -182,10 +181,37 @@ void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
     amr::Leases leases;
     leases.add(ld, dst, amr::lease_of<std::decay_t<decltype(how)>>()); // first: dst wins
     leases.add(ld, src, amr::Lease::read);
-    if (h.mpi())
-        damn::mpi::copy(how, l.neighbours, copies.pairs, copies.access, ld);
-    else
-        damn::amr::copy(how, l.neighbours, copies.pairs, copies.access, ld);
+    body(copies.pairs, copies.access, ld);
+}
+
+namespace detail
+{
+    // level ln's copy: damn::mpi's over ranks, damn::amr's on one
+    template<std::size_t dim>
+    auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
+    {
+        return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
+            auto& n = h.levels[ln].links.neighbours;
+            if (h.mpi())
+                damn::mpi::copy(how, n, pairs, ld, access);
+            else
+                damn::amr::copy(how, n, pairs, ld, access);
+        };
+    }
+} // namespace detail
+
+template<std::size_t dim>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          std::string const& key)
+{
+    with_copy(models, ln, how, key, detail::copy_on(h, ln, how));
+}
+
+template<std::size_t dim, amr::ParticleRoute Copies>
+void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
+          Copies const& copies)
+{
+    with_copy(models, ln, how, copies, detail::copy_on(h, ln, how));
 }
 
 template<std::size_t dim>
@@ -200,9 +226,11 @@ void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& o
         detail::lease_level_pairs(leases, ld, coarse, pairs, /*refine=*/true);
         auto const by = [&](auto const& access) {
             if (h.mpi())
-                damn::mpi::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
+                damn::mpi::refine(op, region, *l.links.to_coarser, pairs, access, coarse, ld,
+                                  alpha);
             else
-                damn::amr::refine(op, region, *l.to_coarser, pairs, access, coarse, ld, alpha);
+                damn::amr::refine(op, region, *l.links.to_coarser, pairs, access, coarse, ld,
+                                  alpha);
         };
         detail::with_level_access(h, ld, coarse, pairs, by);
     });
@@ -218,9 +246,9 @@ void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& o
         detail::lease_level_pairs(leases, ld, coarse, refines.pairs, /*refine=*/true);
         auto const& access = detail::particle_access(ld, coarse, refines);
         if (h.mpi())
-            damn::mpi::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
+            damn::mpi::refine(op, region, *l.links.to_coarser, refines.pairs, access, coarse, ld);
         else
-            damn::amr::refine(op, region, *l.to_coarser, refines.pairs, access, coarse, ld);
+            damn::amr::refine(op, region, *l.links.to_coarser, refines.pairs, access, coarse, ld);
     });
 }
 
@@ -234,9 +262,9 @@ void coarsen(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& 
         detail::lease_level_pairs(leases, ld, coarse, pairs, /*refine=*/false);
         auto const by = [&](auto const& access) {
             if (h.mpi())
-                damn::mpi::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
+                damn::mpi::coarsen(op, *l.links.to_coarser, pairs, access, ld, coarse);
             else
-                damn::amr::coarsen(op, *l.to_coarser, pairs, access, ld, coarse);
+                damn::amr::coarsen(op, *l.links.to_coarser, pairs, access, ld, coarse);
         };
         detail::with_level_access(h, ld, coarse, pairs, by);
     });

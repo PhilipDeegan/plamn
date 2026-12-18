@@ -42,6 +42,11 @@ As at the level initialization:
 4. the border sums complete every patch's copy of a shared node (`IonPopBorderSum`);
 5. the ions' totals from the populations' moments.
 
+Per patch movers push a patch at a time with `gather_leaving` after (`per_patch_then_copy`), and
+on host memory deposit a patch's domain and level ghost particles in one task, the border sums
+after: in the work mode `distance_first_overlaps` each copy is in flight while the patches run
+([work_mode.md](../../simulator/work_mode.md)).
+
 The border sums are the first exchange after the push: time waiting there is mostly other ranks'
 longer pushes.
 
@@ -57,6 +62,7 @@ moments and closure state again.
 | `number()` | the level number |
 | `data()` | its patch data (`LevelData` of `HybridPatch`) |
 | `per_patch_threaded(fn)` | `fn(patch)` for every local patch, on the pool's threads (`fn` touches its patch only, never python) |
+| `per_patch_then_copy(fn, how, what)` | `per_patch_threaded(fn)`, then `copy(how, what)`, in the level's work mode ([work_mode.md](../../simulator/work_mode.md)) |
 | `copy(how, key)` | damn's copy of a resource key between its patches |
 | `fill_magnetic_ghosts(key, t)`, `fill_electric_ghosts(key, t)` | patch ghosts, then level ghosts from the coarser level at `t` |
 | `alpha(t)` | `t` within the coarser level's step, in `[0, 1]` |

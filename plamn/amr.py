@@ -64,14 +64,20 @@ class NoDataHierarchy:
     levels: list = field(default_factory=list)  # [[(lower, upper, rank)]]
     weights: list = field(default_factory=list)  # [[weight per patch]]
     numa_of_rank: list = None  # each rank's memory domain on its node (None: one a node)
+    reach: int = None  # the model's field ghost width (a log's), None: interp_order's
 
     @property
     def ranks(self):
         return len(self.node_of_rank)
 
+    @property
+    def field_ghosts(self):
+        """the model's field ghost width: reach, else the hybrid one of interp_order"""
+        return _ghosts[self.interp_order] if self.reach is None else self.reach
+
     def metrics(self, reach=None):
         """damn::amr::metrics per level (a list of dicts)"""
-        reach = _ghosts[self.interp_order] if reach is None else reach
+        reach = self.field_ghosts if reach is None else reach
         fn = getattr(plamn_etc, f"metrics_{self.ndim}")
         return fn(
             *self.domain,
@@ -83,6 +89,14 @@ class NoDataHierarchy:
             self.weights,
             self.numa_of_rank or [],
         )
+
+    def coupling(self, band=None, edge=0):
+        """each level's patches by what the finer level reads within a step: "coupled" (within
+        band cells of the finer level's boxes, coarsened; None: the ghost width + 1), "edge"
+        (edge cells around those) or "decoupled" (the finest level: all), per level a list"""
+        band = self.field_ghosts + 1 if band is None else band
+        fn = getattr(plamn_etc, f"coupling_{self.ndim}")
+        return fn(*self.domain, self.periodic, self.ratio, self.levels, band, edge)
 
     def total_work_imbalance(self):
         """the busiest rank's work over all levels (each level's weight times r^l) over the mean:
@@ -170,8 +184,10 @@ class NoDataHierarchy:
             )
         return "\n".join(lines)
 
-    def hierarchy(self):
-        """the patches as a pharesee PatchHierarchy (time 0), a cell centred "rank" field"""
+    def hierarchy(self, coupling=None):
+        """the patches as a pharesee PatchHierarchy (time 0), a cell centred "rank" field;
+        coupling (self.coupling's): a "coupling" field too, 2 coupled, 1 edge, 0 decoupled"""
+        classes = {"coupled": 2.0, "edge": 1.0, "decoupled": 0.0}
         from pyphare.core.box import Box
         from pyphare.core.gridlayout import GridLayout
         from pyphare.pharesee.hierarchy.hierarchy import PatchHierarchy
@@ -194,7 +210,16 @@ class NoDataHierarchy:
                     centering=["dual"] * self.ndim,
                     ghosts_nbr=[0] * self.ndim,
                 )
-                out.append(Patch({"rank": data}, patch_id=f"p{ln}#{i}"))
+                fields = {"rank": data}
+                if coupling is not None:
+                    fields["coupling"] = FieldData(
+                        layout,
+                        "coupling",
+                        np.full(box.shape, classes[coupling[ln][i]]),
+                        centering=["dual"] * self.ndim,
+                        ghosts_nbr=[0] * self.ndim,
+                    )
+                out.append(Patch(fields, patch_id=f"p{ln}#{i}"))
             levels[ln] = PatchLevel(ln, out)
         lower, upper = self.domain
         return PatchHierarchy({0.0: levels}, Box(np.asarray(lower), np.asarray(upper)))
@@ -546,7 +571,7 @@ def remote_ranks(h, reach=None):
     """per level, (max, mean) over ranks of the other ranks whose patches lie within reach of
     the rank's patches (same level ghosts, periodic images included): how many ranks each rank
     exchanges ghosts with"""
-    reach = _ghosts[h.interp_order] if reach is None else reach
+    reach = h.field_ghosts if reach is None else reach
     lower, upper = (np.asarray(b) for b in h.domain)
     extent = upper - lower + 1
     out = []
@@ -599,6 +624,7 @@ def read_decomposition(path, costs=None):
             rec["nodes"],
             [[(lo, up, r) for lo, up, r in lvl["patches"]] for lvl in rec["levels"]],
             [lvl["weights"] for lvl in rec["levels"]],
+            reach=rec["reach"],
         )
         levels = []
         for lvl in rec["levels"]:
@@ -664,7 +690,7 @@ def cost_fit(records, ratio=None, terms=("particles", "cells"), reduce=None):
             steps = rec["busy_steps"]
             if steps <= 0:
                 continue
-            reach = rec.get("reach", _ghosts[h.interp_order])
+            reach = rec.get("reach", h.field_ghosts)
             line = []
             for ln, m in enumerate(rec["levels"]):
                 busy = m.get("busy", [])

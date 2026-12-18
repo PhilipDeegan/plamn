@@ -92,12 +92,13 @@ struct PatchStorage
         storage.setData(binding.sets->slice(field, binding.index).data);
     }
 
-    // a level's patches after a regrid (patches: its unique_ptrs): the slots of its sets no
-    //  patch is at any more freed (the dropped patches', their slices read by the regrid until
-    //  now), the patches made apart (their sets did not fit) taken in, their values and
-    //  particles with them (packed if they do not fit the free space), every patch then bound
-    //  where its slices are (doc/models/level_sets.md)
-    static void settle(auto& patches, std::shared_ptr<Sets_t> const& sets)
+    // a level's patches after a regrid (patches: its unique_ptrs), for one of its sets (a
+    //  cluster's): the slots of sets no patch is at any more freed (the dropped patches', their
+    //  slices read by the regrid until now), the patches made in apart (they did not fit) taken
+    //  in, their values and particles with them (packed if they do not fit the free space), its
+    //  patches then bound where their slices are (doc/models/level_sets.md)
+    static void settle(auto& patches, std::shared_ptr<Sets_t> const& sets,
+                       std::shared_ptr<Sets_t> const& apart)
     {
         if (!sets)
             return;
@@ -109,25 +110,21 @@ struct PatchStorage
             if (sets->used(slot) and !kept[slot])
                 sets->free(slot);
 
-        bool moved = false;
-        for (auto const& first : patches)
-            if (auto const apart = first->binding_.sets; apart != sets)
+        if (!apart)
+            return;
+        std::vector<std::size_t> from;
+        std::vector<Binding*> bound;
+        for (auto& patch : patches)
+            if (patch->binding_.sets == apart)
             {
-                std::vector<std::size_t> from;
-                std::vector<Binding*> bound;
-                for (auto& patch : patches)
-                    if (patch->binding_.sets == apart)
-                    {
-                        from.push_back(patch->binding_.index);
-                        bound.push_back(&patch->binding_);
-                    }
-                auto const slots = sets->take(*apart, from);
-                for (std::size_t i = 0; i < slots.size(); ++i)
-                    *bound[i] = Binding{sets, slots[i]};
-                moved = true;
+                from.push_back(patch->binding_.index);
+                bound.push_back(&patch->binding_);
             }
-        if (moved)
-            for (auto& patch : patches)
+        auto const slots = sets->take(*apart, from);
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            *bound[i] = Binding{sets, slots[i]};
+        for (auto& patch : patches)
+            if (patch->binding_.sets == sets)
                 patch->bind();
     }
 };

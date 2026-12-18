@@ -5,6 +5,7 @@
 #include "plamn_dict.hpp"
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
+#include "plamn_step_hooks.hpp"
 
 #include "plamn/reset.hpp"
 
@@ -102,7 +103,16 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
 
     auto simulator = nb::class_<Simulator>(m, "Simulator");
     simulator.def("initialize", &Simulator::initialize)
-        .def("advance", &Simulator::advance)
+        .def("advance", [](Simulator& self) { return self.advance(); })
+        // the step's ops through python's hooks: doc/simulator/step_hooks.md
+        .def(
+            "advance_with",
+            [](Simulator& self, nb::object const& hooks) {
+                return plamn::python3::advance_with(self, hooks);
+            },
+            nb::arg("hooks"))
+        .def("clusters", &Simulator::clusters, nb::arg("level"))
+        .def("coupled", &Simulator::coupled, nb::arg("level"))
         .def("startTime", &Simulator::startTime)
         .def("currentTime", &Simulator::currentTime)
         .def("endTime", &Simulator::endTime)
