@@ -63,8 +63,10 @@ damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
   `c`'s values taken by the stage's copy for every patch they feed (`c` free to go on).
 - `s.exchange(stage)` optional: a stage's copy finishes once every cluster went past it, the
   step's end finishes the rest.
-- Clusters run apart as far as their neighbours let them: the same bits as `advance()` (each
-  value taken at its source's stage, sums folded in their order, particles in their order).
+- Clusters run apart as far as their neighbours let them: the same bits as `advance()` over the
+  same clusters (each value taken at its source's stage, sums folded in their order, particles in
+  their order). Against a level without clusters (one sets object), within rounding: the loops
+  over the sets differ, and so may a CPU's or compiler's rounding of them (~1e-16 relative).
 - Tiled fields (AoSCMTS): a patch leased while the copy reads it (its stage done) or writes it
   (its next stage), nothing held between.
 - `s.ready(stage, c)`: `s.compute(stage, c)` would neither raise nor wait, other ranks' messages

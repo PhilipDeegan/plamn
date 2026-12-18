@@ -200,24 +200,30 @@ class StepHooksTest(unittest.TestCase):
             plain, run_cs(lambda cpp: cpp.advance_with(Staged()), None), "level"
         )
         by_cluster = dict(work_mode=ph.work_mode(clusters=True))
+        blocks = ph.clusters(mode="blocks", side=1)
+        cs.assert_close(self, plain, run_cs(lambda cpp: cpp.advance(), blocks), "sets")
+        plain = run_cs(
+            lambda cpp: cpp.advance(), blocks, **by_cluster
+        )  # their storage too
         for reverse in (False, True):
             hooks = Staged(reverse)
             staged = run_cs(
                 lambda cpp, hooks=hooks: cpp.advance_with(hooks),
-                ph.clusters(mode="blocks", side=1),
+                blocks,
                 **by_cluster,
             )
             self.assertSame(plain, staged, f"clusters reverse={reverse}")
 
     def test_held_stages_are_advance(self):
         ph.startMPI()
-        plain = run_cs(lambda cpp: cpp.advance(), None)
         by_cluster = dict(work_mode=ph.work_mode(clusters=True))
+        blocks = ph.clusters(mode="blocks", side=1)
+        plain = run_cs(lambda cpp: cpp.advance(), blocks, **by_cluster)
         for g in (False, True):
             hooks = Held(greedy=g)
             held = run_cs(
                 lambda cpp, hooks=hooks: cpp.advance_with(hooks),
-                ph.clusters(mode="blocks", side=1),
+                blocks,
                 **by_cluster,
             )
             self.assertSame(plain, held, f"held greedy={g}")

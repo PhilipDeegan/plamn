@@ -92,11 +92,21 @@ CLUSTERS = {
 }
 
 
+def assert_close(test, a, b, name):
+    """states a and b of runs over other storage (sets per cluster or not): the loops over the
+    sets differ, so their rounding may (a CPU's, a compiler's), by far less than the values"""
+    test.assertEqual(sorted(a), sorted(b), name)
+    for k in a:
+        scale = max(1.0, float(np.max(np.abs(a[k]), initial=0)))
+        diff = float(np.max(np.abs(a[k] - b[k]), initial=0))
+        if diff:
+            print(f"{name} {k}: max diff {diff:.3e}", flush=True)
+        test.assertLessEqual(diff, 1e-13 * scale, f"{name} {k}")
+
+
 class ClusterSetsTest(unittest.TestCase):
     def assertSame(self, a, b, name):
-        self.assertEqual(sorted(a), sorted(b), name)
-        for k in a:
-            np.testing.assert_array_equal(a[k], b[k], err_msg=f"{name} {k}")
+        assert_close(self, a, b, name)
 
     def check(self, steps=False, **kwargs):
         """steps: each level's step per cluster too"""
