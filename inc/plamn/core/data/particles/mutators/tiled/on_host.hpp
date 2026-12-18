@@ -8,6 +8,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/data/tiles/tile_set.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/def/detail/thrust.hpp" // IWYU pragma: keep
@@ -167,7 +168,7 @@ struct CrossTileCopyDAO
     DAMN_ALL
     {
         auto& src = ps.tiles_[tidx]();
-        src.copy_out([&](auto const& cell) DAMN_ALL -> std::decay_t<decltype(src)>* {
+        src.copy_out([&] DAMN_ALL(auto const& cell) -> std::decay_t<decltype(src)>* {
             auto const dst = ps.template dst_tile<type>(cell, static_cast<std::uint32_t>(tidx));
             return dst != ps.none() ? &ps.tiles_[dst]() : nullptr;
         });
@@ -288,8 +289,10 @@ void TileSetSpan<Inner_t>::sync(Args&&... args) DAMN_ALL
 
 
 template<typename Inner_t>
-TileSetVector<Inner_t>::TileSetVector(box_t const& box, auto const ghost_cells)
-    : tiles_{box, static_cast<std::size_t>(ghost_cells), static_cast<std::size_t>(ghost_cells)}
+TileSetVector<Inner_t>::TileSetVector(box_t const& box, auto const ghost_cells,
+                                      damn::core::TilingSpec const& tiling)
+    : tiles_{box, static_cast<std::size_t>(ghost_cells), tiling,
+             static_cast<std::size_t>(ghost_cells)}
     , gaps_v_(tiles_.size())
     , gap_spans_(tiles_.size())
     , gap_idx_v_(tiles_.size())
@@ -316,6 +319,7 @@ TileSetVector<Inner_t>::TileSetVector(TileSetVector const& that)
     , add_into_v_(tiles_.size())
     , left_v_(tiles_.size())
 {
+    clusters = that.clusters;
     damn::core::TileSet<Tile_t, alloc_mode>::build_links(tiles_);
     zero_counters();
     on_appended();
@@ -331,6 +335,7 @@ TileSetVector<Inner_t>::TileSetVector(TileSetVector&& that) noexcept
     , add_into_v_{std::move(that.add_into_v_)}
     , left_v_{std::move(that.left_v_)}
 {
+    clusters      = that.clusters;
     device_items_ = std::move(that.device_items_);
     on_appended();
 }
@@ -740,6 +745,19 @@ void TileSetVector<Inner_t>::clear()
 {
     for (auto& tile : tiles_)
         tile().clear();
+    zero_counters();
+    size_ = 0;
+    reset_views();
+}
+
+template<typename Inner_t>
+void TileSetVector<Inner_t>::empty_in_place()
+{
+    for (auto& tile : tiles_)
+        if constexpr (requires { tile().empty_in_place(); })
+            tile().empty_in_place();
+        else
+            tile().clear();
     zero_counters();
     size_ = 0;
     reset_views();

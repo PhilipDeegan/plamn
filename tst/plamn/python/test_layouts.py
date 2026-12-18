@@ -7,7 +7,7 @@ tagging), on level 0 only, 1 and 2 levels:
   advance_L2                four steps
   advance_L2_warp_cells     advance_L2, GPU: the warp per cell deposit at any density
   advance_L1_tiles          one step, 12 cells per dimension, tiles of at most 6
-                            (DAMN_TILING_MAX_TILE_SIZE): level 0 6 + 6, level 1 (10 fine
+                            (ph.tiling(max_tile_size=6)): level 0 6 + 6, level 1 (10 fine
                             cells) 6 + 4, uneven tiles
 
 tiling_gpu's model (a periodic gaussian density bump, B and the bulk velocity cos products), its
@@ -89,7 +89,7 @@ CASES = {
         steps=1,
         cells=12,
         boxes=[(3, 7)],  # 5 coarse cells: 10 fine
-        env=dict(DAMN_TILING_MAX_TILE_SIZE="6"),
+        tiling=dict(max_tile_size=6),  # ph.tiling's
         atol=dict(b=1e-15, e=1e-14, moments=1e-14, particles=1e-15),
     ),
 }
@@ -247,6 +247,7 @@ def run(case, ndim, layout, allocator, out):
     c = CASES[case]
     ph.global_vars.sim = None
     ph.clearDict()
+    extra = {"tiling": ph.tiling(**c["tiling"])} if "tiling" in c else {}
     sim = ph.Simulation(
         time_step_nbr=max(c["steps"], 1),
         time_step=TIME_STEP,
@@ -259,6 +260,7 @@ def run(case, ndim, layout, allocator, out):
         model_layout=layout,
         allocator=allocator,
         hyper_resistivity=0.001,
+        **extra,
     )
     setup_model(ph, sim)
     simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()

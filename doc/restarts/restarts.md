@@ -1,7 +1,18 @@
 # Restarts
 
-`inc/plamn/simulator/simulator_restarts.hpp` writes and loads restarts, as pyphare's
-`restart_options` declare them (`simulation/restarts` in the dict).
+Restarts are written and loaded as pyphare's `restart_options` declare them
+(`simulation/restarts` in the dict). `inc/plamn/restarts/`:
+
+| Header | |
+|---|---|
+| `restarts.hpp` | `Restarts` (where they go, when, the one to load): `setup`, `due` |
+| `paths.hpp` | `<dir>/<time>/restart.h5` |
+| `header.hpp` | `Header`: the `/restart` attributes, `write`, `read` |
+| `levels.hpp` | `write_levels`, `read_levels`: each level by its model, the clustered boxes |
+
+The Simulator conducts them (`simulator_restarts.hpp`): it gathers the header from its parts
+(the stepping, the load balancer's check), allocates each level as it is read, then rebuilds what
+it holds between steps.
 
 ## When
 
@@ -38,7 +49,7 @@ A patch's particles are stored as the patch's, whatever holds them. Tiles of chu
 cells copied whole, column by column, before writing (counts per cell with the columns, as
 SoAChunked), and taken back by the tiles owning their cells after loading
 (`models::with_restart_data`). The tiles are not in the file, so the tile size may change across
-a restart (`DAMN_TILING_MAX_TILE_SIZE`); the patches may not.
+a restart (the simulation's `tiling`: doc/simulator/tiling.md); the patches may not.
 
 The total moments, J, the old copies and the level ghost particles are rebuilt after loading.
 

@@ -3,7 +3,7 @@ name: Slow
 # tests too long for every pull request: on merges to master and on demand, as gpu.yml
 #   test_plamn_core_slow   particle partitioning over ~17M particles (>10 min unoptimised)
 #   phare                  PHARE master and plamn on the same long runs: how far they differ
-# damn is private: checked out where mkn looks for it (tpp/damn) with a read-only deploy key
+# damn: cloned by mkn at tpp/damn (.github/actions/damn: its branch of the same name, else master)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,10 +34,8 @@ jobs:
 
     - run: apt update && apt install -y curl git openssh-client ccache
 
-    - uses: ./.github/actions/damn
-      with:
-        key: ${{ secrets.DAMN_DEPLOY_KEY }}
     - uses: ./.github/actions/mkn
+    - uses: ./.github/actions/damn
 
     - name: test_plamn_core_slow
       run: |
@@ -76,7 +74,7 @@ jobs:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
       with:
-        damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
+        damn: "true"
         mkn: "true"
     # --optimise 3: no -march=native (built on one runner, run on another: SIGILL otherwise)
     # -g 0: NDEBUG, no DAMN_DEBUG checks (drop it here to compare a debug build)

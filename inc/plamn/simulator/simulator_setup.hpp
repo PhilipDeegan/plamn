@@ -10,20 +10,25 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/core/utilities/variants.hpp"
 
-#include "plamn/amr/load_balancing.hpp"
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/solver/hybrid/computed.hpp"
-#include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/patches.hpp"
+#include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
+#include "plamn/load_balancer/load_balancer.hpp"
+#include "plamn/load_balancer/record.hpp"
+#include "plamn/restarts/restarts.hpp"
+#include "plamn/timestepper/timestepper.hpp"
+
+#include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/simulator/timestepper.hpp"
+#include "plamn/simulator/tiling.hpp"
 
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/comm/comm.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -31,8 +36,6 @@
 #include "damn/mpi/topology.hpp"
 
 #include "dict.hpp"
-#include "mkn/kul/env.hpp"
-#include "mpi.h"
 
 #include <algorithm>
 #include <array>
@@ -43,7 +46,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -57,18 +59,15 @@ void Simulator<opts>::setup_()
     auto const& sim = dict_["simulation"];
 
     // the ranks, if MPI is running (plamn starts it with pyphare's startMPI)
-    int mpi_on = 0, mpi_done = 0;
-    MPI_Initialized(&mpi_on);
-    MPI_Finalized(&mpi_done);
-    if (mpi_on and !mpi_done)
+    bool const mpi_on = damn::comm::initialized() and !damn::comm::finalized();
+    if (mpi_on)
     {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank_);
-        MPI_Comm_size(MPI_COMM_WORLD, &n_ranks_);
+        hierarchy_.rank    = damn::comm::rank();
+        hierarchy_.n_ranks = damn::comm::size();
     }
-    topology_ = n_ranks_ > 1 ? damn::mpi::topology() : damn::amr::single_node();
+    hierarchy_.topology = hierarchy_.n_ranks > 1 ? damn::mpi::topology() : damn::amr::single_node();
 
-    if (mpi_on and !mpi_done and damn::mpi::env_flag("PHARE_SCOPE_TIMING")
-        and !damn::mpi::scope_timing_active())
+    if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
@@ -96,27 +95,29 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    timestepper_ = Timestepper::FROM(dict_);
+    time_.timestepper = timestepper::Timestepper::FROM(dict_);
     if (core::has_external_field(sim))
         external_field_.emplace(sim);
-    dt_          = timestepper_.dt();
-    timeStepNbr_ = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
-    finalTime_   = timestepper_.final_time();
+    time_.dt         = time_.timestepper.dt();
+    time_.step_count = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
+    time_.final_time = time_.timestepper.final_time();
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
     std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
     std::array<int, dimension> cells{};
     for (std::size_t i = 0; i < dimension; ++i)
     {
-        cells[i]                   = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
-        hierarchy_.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
-        hierarchy_.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
-        patch_size_[i]             = cells[i];
-        hierarchy_.domain.lower[i] = 0;
-        hierarchy_.domain.upper[i] = cells[i] - 1;
+        cells[i]                         = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
+        hierarchy_.boxes.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
+        hierarchy_.boxes.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
+        patch_size_[i]                   = cells[i];
+        hierarchy_.boxes.domain.lower[i] = 0;
+        hierarchy_.boxes.domain.upper[i] = cells[i] - 1;
         domainBox_.push_back(cells[i] - 1);
-        cellWidth_.push_back(hierarchy_.dx[i]);
+        cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
+    tiling_         = tiling_from(sim);
+    clusters_       = clusters_from(sim);
     auto const& amr = sim["AMR"];
     {
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
@@ -126,19 +127,6 @@ void Simulator<opts>::setup_()
             throw std::runtime_error("plamn Simulator: regrid_mode normal or high, not " + mode);
         regrid_mode_ = mode == "high" ? RegridMode::high : RegridMode::normal;
     }
-    lb_.partition = cppdict::get_value(dict_, "simulation/AMR/loadbalancing/partition",
-                                       std::string{"levels"});
-    if (auto const* env = std::getenv("PLAMN_PARTITION"); env and *env)
-        lb_.partition = env;
-    if (lb_.partition != "levels" and lb_.partition != "keep" and lb_.partition != "finest"
-        and lb_.partition != "aligned")
-        throw std::runtime_error("plamn Simulator: partition levels, keep, finest or aligned, not "
-                                 + lb_.partition);
-    lb_.spill = cppdict::get_value(dict_, "simulation/AMR/loadbalancing/spill", -1.);
-    if (auto const* env = std::getenv("PLAMN_SPILL"); env and *env)
-        lb_.spill = std::stod(env);
-    lb_.near_band = mkn::kul::env::get_as<int>(
-        "PLAMN_NEAR_BAND", cppdict::get_value(dict_, "simulation/AMR/loadbalancing/near_band", -1));
 
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
@@ -158,17 +146,18 @@ void Simulator<opts>::setup_()
     }
 
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
-    hierarchy_.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
+    hierarchy_.boxes.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
     if (!amr.contains("largest_patch_size"))
-        for (auto [ln, box] = std::pair{0, hierarchy_.domain}; ln < hierarchy_.max_levels;
-             ++ln, box = damn::core::refine(box, hierarchy_.ratio))
+        for (auto [ln, box] = std::pair{0, hierarchy_.boxes.domain};
+             ln < hierarchy_.boxes.max_levels;
+             ++ln, box = damn::core::refine(box, hierarchy_.boxes.ratio))
             level_size_.push_back(box.shape().toArray());
-    models_.set_levels(sim, hierarchy_.max_levels);
+    models_.set_levels(sim, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
         for (std::size_t d = 0; d < dimension; ++d)
-            if (!hierarchy_.periodic[d])
+            if (!hierarchy_.boxes.periodic[d])
                 throw std::runtime_error("plamn: AMR/coupling/feedback: periodic domains only "
                                          "for now (#238)");
     if constexpr (Models_t::mhd_on)
@@ -177,7 +166,7 @@ void Simulator<opts>::setup_()
             models_.mhd = solver::MHDModel<opts>::from(sim);
             register_mhd_resources_();
         }
-    if (hierarchy_.max_levels > 1 and amr.contains("refinement")
+    if (hierarchy_.boxes.max_levels > 1 and amr.contains("refinement")
         and amr["refinement"].contains("tagging")
         and amr["refinement"]["tagging"].contains("threshold"))
     {
@@ -193,12 +182,12 @@ void Simulator<opts>::setup_()
         if (amr.contains("clustering") and amr["clustering"].template to<std::string>() != "tile")
             throw std::runtime_error("plamn Simulator: tile clustering only");
     }
-    else if (hierarchy_.max_levels > 1)
+    else if (hierarchy_.boxes.max_levels > 1)
     {
         if (!amr.contains("refinement") or !amr["refinement"].contains("boxes"))
             throw std::runtime_error("plamn Simulator: refinement boxes or tagging");
         auto const& boxes = amr["refinement"]["boxes"];
-        for (int ln = 0; ln + 1 < hierarchy_.max_levels; ++ln)
+        for (int ln = 0; ln + 1 < hierarchy_.boxes.max_levels; ++ln)
         {
             auto const key = "L" + std::to_string(ln);
             if (!boxes.contains(key))
@@ -215,7 +204,7 @@ void Simulator<opts>::setup_()
                     coarse.lower[i] = box["lower"][xyz[i]].template to<int>();
                     coarse.upper[i] = box["upper"][xyz[i]].template to<int>();
                 }
-                fine.push_back(damn::core::refine(coarse, hierarchy_.ratio));
+                fine.push_back(damn::core::refine(coarse, hierarchy_.boxes.ratio));
             }
         }
     }
@@ -226,7 +215,7 @@ void Simulator<opts>::setup_()
     if (tagging_ and amr["refinement"]["tagging"].contains("tag_boxes"))
     {
         auto const& levels = amr["refinement"]["tagging"]["tag_boxes"];
-        for (int ln = 1; ln < hierarchy_.max_levels; ++ln)
+        for (int ln = 1; ln < hierarchy_.boxes.max_levels; ++ln)
         {
             auto const key = "L" + std::to_string(ln);
             if (!levels.contains(key))
@@ -243,11 +232,11 @@ void Simulator<opts>::setup_()
                     fine.upper[i] = box["upper"][xyz[i]].template to<int>();
                 }
             }
-            auto const& coarser
-                = ln == 1 ? std::vector<Box_t>{hierarchy_.domain} : supplied_tag_boxes_[ln - 2];
+            auto const& coarser = ln == 1 ? std::vector<Box_t>{hierarchy_.boxes.domain}
+                                          : supplied_tag_boxes_[ln - 2];
             for (auto const& fine : boxes)
             {
-                std::vector<Box_t> outside{damn::core::coarsen(fine, hierarchy_.ratio)};
+                std::vector<Box_t> outside{damn::core::coarsen(fine, hierarchy_.boxes.ratio)};
                 for (auto const& c : coarser)
                 {
                     std::vector<Box_t> rest;
@@ -264,34 +253,13 @@ void Simulator<opts>::setup_()
         }
     }
 
-    if (tagging_ and amr.contains("loadbalancing"))
-    {
-        auto const& lb = amr["loadbalancing"];
-        auto const get = [&](std::string const& key, auto const fallback) {
-            return lb.contains(key) ? lb[key].template to<std::decay_t<decltype(fallback)>>()
-                                    : fallback;
-        };
-        lb_.active             = get("active", false);
-        lb_.automatic          = get("auto", false);
-        lb_.on_init            = get("on_init", false);
-        lb_.every              = get("every", std::size_t{0});
-        lb_.mode               = get("mode", std::string{"nppc"});
-        lb_.tolerance          = get("tolerance", 0.05);
-        lb_.next_rebalance     = get("next_rebalance", std::size_t{200});
-        lb_.backoff            = get("next_rebalance_backoff_multiplier", std::size_t{2});
-        lb_.max_next_rebalance = get("max_next_rebalance", std::size_t{1000});
-        amr::CoarsestRebalanceCheck check{lb_.next_rebalance, lb_.backoff, lb_.max_next_rebalance,
-                                          lb_.tolerance};
-        check.steps_to_next_check = lb_.on_init ? 0 : check.interval;
-        rebalance_check_.emplace(check);
-    }
+    lb_ = load_balancer::LoadBalancer<dimension>::from(dict_["simulation"], tagging_.has_value());
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
-    setup_restarts_();
-    setup_diagnostics_();
-    setup_decomposition_log_();
+    restarts::setup(restarts_, dict_);
+    load_balancer::open_log(lb_.log, hierarchy_.rank);
 }
 
 template<auto opts>
@@ -302,7 +270,7 @@ void Simulator<opts>::setup_hybrid_()
         core::hybrid::make_electron_closure(dict_["simulation"]["electrons"]["pressure_closure"]));
     register_resources_();
     solver::hybrid::setup_computed(models_.hybrid, [&](std::string const& key, auto const& names) {
-        resources_[key] = damn::amr::same_names(names);
+        models_.hybrid.resources[key] = damn::amr::same_names(names);
     });
 }
 
@@ -317,10 +285,10 @@ void Simulator<opts>::register_mhd_resources_()
         for (auto const* v : {"rhoV", "B"})
             for (auto const* c : {"_x", "_y", "_z"})
                 names.push_back(Patch_t::state_name(v, s) + c);
-        resources_[mhd_state_key(s)] = damn::amr::same_names(names);
+        models_.mhd.resources[solver::mhd::state_key(s)] = damn::amr::same_names(names);
     }
-    resources_["MHD_E"] = damn::amr::same_names({"E_x", "E_y", "E_z"});
-    resources_["MHD_B"] = damn::amr::same_names(
+    models_.mhd.resources["MHD_E"] = damn::amr::same_names({"E_x", "E_y", "E_z"});
+    models_.mhd.resources["MHD_B"] = damn::amr::same_names(
         {Patch_t::state_name("B", 0) + "_x", Patch_t::state_name("B", 0) + "_y",
          Patch_t::state_name("B", 0) + "_z"}); // the advanced state's B (the root's max)
     // a reflux's step fluxes and E, their patch ghosts refilled after
@@ -333,7 +301,7 @@ void Simulator<opts>::register_mhd_resources_()
         for (auto const* c : {"_x", "_y", "_z"})
             reflux.push_back("F_rhoV_butcher_" + x + c);
     }
-    resources_["MHDReflux"] = damn::amr::same_names(reflux);
+    models_.mhd.resources["MHDReflux"] = damn::amr::same_names(reflux);
 }
 
 // what moves between patches, named as for_each_resource(HybridPatch) names it
@@ -344,7 +312,7 @@ void Simulator<opts>::register_resources_()
         return damn::amr::same_names({name + "_x", name + "_y", name + "_z"});
     };
     auto const add = [&](std::string const& key, std::vector<damn::amr::ResourcePair> const& r) {
-        auto& resources = resources_[key];
+        auto& resources = models_.hybrid.resources[key];
         resources.insert(resources.end(), r.begin(), r.end());
     };
 
@@ -391,32 +359,6 @@ void Simulator<opts>::register_resources_()
 }
 
 
-template<auto opts>
-std::vector<double> Simulator<opts>::box_weights_(int const ln, std::vector<Box_t> const& boxes)
-{
-    auto const count
-        = solver::hybrid::initial_particle_counter(models_.hybrid, dict_["simulation"]);
-    std::vector<double> weights(boxes.size(), 0.);
-    for (std::size_t k = static_cast<std::size_t>(rank_); k < boxes.size();
-         k += static_cast<std::size_t>(n_ranks_))
-    {
-        double w = static_cast<double>(boxes[k].size()); // field work, a particle's worth a cell
-        // a refined level's particles are split from the coarser level's: the box (whole coarser
-        //  cells) holds the children of the coarse cells under it, as many leaving a fine cell
-        //  for a neighbour as entering it (exact but at the level's edges): the coarse box's
-        //  particles (populated cells: density above each population's cutoff) times the
-        //  children per particle
-        auto const count_ln = ln > 0 ? ln - 1 : ln;
-        auto const box      = ln > 0 ? damn::core::coarsen(boxes[k], hierarchy_.ratio) : boxes[k];
-        double const per    = ln > 0 ? static_cast<double>(opts.nbRefinedPart) : 1.;
-        using Layout_t      = solver::HybridModel<opts>::Patch_t::Layout_t;
-        weights[k]          = w + per * count(layout_of_<Layout_t>(count_ln, box));
-    }
-    if (n_ranks_ > 1)
-        MPI_Allreduce(MPI_IN_PLACE, weights.data(), static_cast<int>(weights.size()), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
-    return weights;
-}
 
 } // namespace plamn
 

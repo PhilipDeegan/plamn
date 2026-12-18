@@ -2,8 +2,9 @@
 #define PLAMN_AMR_DEVICE_SPLIT_HPP
 
 // a refine's particle split on the device (ParticleSplitter): a piece's coarse particles, packed
-//  by damn (DeviceItemBlock), split a thread per parent, their children in the fine box staged
-//  for the array (device_items_appended), which items_appended places: doc/amr/device_items.md
+//  by damn (DeviceItemBlock), split a thread per parent, their children in the fine box written
+//  straight into a chunked array's chunks (append_generated_on_device), staged for a tile set
+//  (device_items_appended, placed by items_appended): doc/amr/device_items.md
 
 #include "damn/core/def/damn_config.hpp"
 
@@ -20,6 +21,8 @@
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
+#include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/scratch.hpp"
 
 #include "mkn/gpu/scan.hpp"
 
@@ -50,6 +53,8 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
                      damn::core::Box<int, Particles::dimension> const& box,
                      damn::amr::DeviceItemBlock<Particles::dimension> const& block)
 {
+    // the kernels' scratch: device memory, counted (damn::AllocatedBytes), not constructed
+    static constexpr damn::AllocationSpec scratch_spec{damn::Allocators::device, false};
     auto constexpr dim = Particles::dimension;
     static_assert(damn::amr::DeviceItemDestination<ParticleResource<Particles, gw>, dim>,
                   "core::splits_on_device: a layout split on the device has device item hooks");
@@ -59,13 +64,8 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
     if (items == 0)
         return;
 
-    // per parent its children in box, their scan: the thread's, grown only
-    static thread_local damn::core::gpu::Vec_t<std::uint32_t> counts, scan;
-    if (counts.size() < items)
-    {
-        counts.resize(items);
-        scan.resize(items);
-    }
+    // per parent its children in box, their scan: the thread's scratch
+    damn::core::Scratch<std::uint32_t, scratch_spec> counts{items}, scan{items};
     auto* const counts_ = counts.data();
     auto* const scan_   = scan.data();
     damn::kernel::launch(items, [=] DAMN_ALL() {
@@ -78,24 +78,45 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
     if (n == 0)
         return;
 
-    auto const out = device_items_appended(dst, n);
-    damn::kernel::launch(items, [=] DAMN_ALL() {
-        auto const j = damn::kernel::idx();
-        auto at      = scan_[j];
-        for_each_child<Splitter>(block, box, j, [&](auto const& child) {
-            auto const put = [&](std::size_t const c, double const v) {
-                __builtin_memcpy(out.columns[c] + at * sizeof(double), &v, sizeof(double));
-            };
-            put(0, child.weight());
-            for (std::size_t d = 0; d < dim; ++d)
-                put(1 + d, child.delta()[d]);
-            for (std::size_t k = 0; k < 3; ++k)
-                put(1 + dim + k, child.v()[k]);
-            for (std::size_t d = 0; d < dim; ++d)
-                out.cell[d][at] = child.iCell()[d];
-            ++at;
+    if constexpr (detail::is_device_chunked<Particles>)
+    { // straight into their chunks: none staged
+        auto const shell = dst.particles->shell();
+        damn::core::Scratch<core::chunk_offset_t, scratch_spec> ranks{n};
+        core::chunked::append_generated_on_device(
+            *dst.particles, items, n,
+            [=] DAMN_ALL(std::size_t const j, auto&& fn) {
+                for_each_child<Splitter>(block, box, j, [&](auto const& child) {
+                    fn(core::Chunks<dim>::flat(shell, child.iCell()),
+                       [&](auto const& to, std::size_t const slot) {
+                           to.weight[slot] = child.weight();
+                           to.store_motion(slot, child);
+                       });
+                });
+            },
+            scan_, ranks.data());
+    }
+    else
+    { // staged for the tile set (device_items_appended), placed by items_appended
+        auto const out = device_items_appended(dst, n);
+        damn::kernel::launch(items, [=] DAMN_ALL() {
+            auto const j = damn::kernel::idx();
+            auto at      = scan_[j];
+            for_each_child<Splitter>(block, box, j, [&](auto const& child) {
+                auto const put = [&](std::size_t const c, double const v) {
+                    __builtin_memcpy(out.columns[c] + at * sizeof(double), &v, sizeof(double));
+                };
+                put(0, child.weight());
+                for (std::size_t d = 0; d < dim; ++d)
+                    put(1 + d, child.delta()[d]);
+                for (std::size_t k = 0; k < 3; ++k)
+                    put(1 + dim + k, child.v()[k]);
+                for (std::size_t d = 0; d < dim; ++d)
+                    out.cell[d][at] = child.iCell()[d];
+                ++at;
+            });
         });
-    });
+    }
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync()); // the scratch read: done before it goes
 }
 
 template<typename Splitter, std::size_t dim>

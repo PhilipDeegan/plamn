@@ -5,6 +5,7 @@
 #include "plamn/core/data/particles/particles_layout.hpp" // IWYU pragma: export
 #include "plamn/core/def.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -216,13 +217,17 @@ MKN_KUL_FN_SIG_RET int constexpr particleMapMargin(int const particleGhostWidth)
     return std::max(2, 4 - particleGhostWidth);
 }
 
+// tiling: a tiled layout's tile sets', null: damn's default_tiling()
 template<typename Particles_t, typename T, std::size_t D>
-Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const ghost_cells)
+Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const ghost_cells,
+                           damn::core::TilingSpec const* const tiling = nullptr)
 {
     static_assert(Particles_t::storage_mode == StorageMode::VECTOR);
 
     using enum LayoutMode;
-    if constexpr (is_tiled(Particles_t::layout_mode) or is_per_cell(Particles_t::layout_mode))
+    if constexpr (is_tiled(Particles_t::layout_mode))
+        return Particles_t{box, ghost_cells, tiling ? *tiling : damn::core::default_tiling()};
+    else if constexpr (is_per_cell(Particles_t::layout_mode))
         return Particles_t{box, ghost_cells};
     else if constexpr (is_mapped(Particles_t::layout_mode) or is_chunked(Particles_t::layout_mode))
     {
@@ -234,10 +239,15 @@ Particles_t make_particles(damn::core::Box<T, D> const& box, std::size_t const g
         return Particles_t{};
 }
 
+// tile sets also take the layout's clusters
 template<typename Particles_t, typename Layout_t>
 Particles_t make_particles(Layout_t const& layout)
 {
-    return make_particles<Particles_t>(layout.cells, Layout_t::options.particle_ghost_width);
+    auto particles = make_particles<Particles_t>(
+        layout.cells, Layout_t::options.particle_ghost_width, layout.tiling);
+    if constexpr (requires { particles.clusters; })
+        particles.clusters = layout.clusters;
+    return particles;
 }
 
 

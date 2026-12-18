@@ -19,6 +19,9 @@ synchronization is the reflux only.
 
 ## Level services
 
-`level` is the simulator's MHD level (`Simulator::MHDLevel`): `per_patch`, `fill_state_ghosts`,
-`fill_electric_ghosts`, `number`, `coarser`, `coarsen`, `copy`, `old_time`, `time_ratio`, and
-`substep_weight` (its last step's share of its coarser level's step).
+`level` is an MHD level (`solver::mhd::MHDLevel`, `solver/mhd/level.hpp`: the hierarchy, the
+models, the level number): `per_patch`, `fill_state_ghosts`, `fill_electric_ghosts`, `number`,
+`data`, `mesh_size`, `coarser`, `refine`, `coarsen`, `copy`, `old_time`, `time_ratio`, and
+`substep_weight` (its last step's share of its coarser level's step). After a regrid moved its
+data, `solver::mhd::regridded` (`solver/mhd/regrid.hpp`) refines its new cells and fills its
+ghosts.

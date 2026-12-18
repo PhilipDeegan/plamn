@@ -15,7 +15,8 @@ whatever `from` is: split from a hybrid level's particles, or spawned from an MH
 Its moments include them.
 
 A level is made once the level under it has its moments: refining, tagging and the level ghosts
-read that level. The phases throw out of order. `finish_init()` follows the last level: the totals
+read that level. The phases throw out of order. `reset_init()` drops a failed attempt's levels and
+phases, to begin again from level 0. `finish_init()` follows the last level: the totals
 under each finer level coarsened from it (`rebuild_moments_`), every level's old fields at the
 start, the steps and the first dt, the external field.
 

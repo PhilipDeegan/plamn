@@ -3,8 +3,8 @@
 `inc/plamn/core/data/grid/grid_tiles.hpp`: a `GridTileSet` is a tiled field and its memory. Its
 tiles are `FieldTile`s (`field_tiles.hpp`): a tile's box, its sub layout and a field view; the
 values are in one buffer, a tile's after the previous one's, each tile's first value aligned
-(`align`, the vectorised loops'). The tiles are the tiler's (`damn::core::TileSet`, the
-`DAMN_TILING_*` options), in its order.
+(`align`, the vectorised loops'). The tiles are the tiler's (`damn::core::TileSet`, cut as the
+layout's tiling: doc/simulator/tiling.md), in its order.
 
 | Constructor | Memory |
 |---|---|

@@ -38,16 +38,14 @@ def state(simulator):
     particles; and the levels"""
     import numpy as np
 
+    from plamn.amr import level_points_values
+
     cpp = simulator.cpp_sim
     out = {"levels": np.array([cpp.n_levels()])}
     for ln in range(cpp.n_levels()):
         for q in QUANTITIES:
-            points, values, _ = cpp.level_field(q, ln)
-            rows = np.column_stack(
-                [np.asarray(points, dtype=float).reshape(-1, NDIM), np.asarray(values)]
-            )
-            _, first = np.unique(rows[:, :NDIM], axis=0, return_index=True)  # sorted by index
-            out[f"{q}@{ln}"] = rows[first]
+            points, values = level_points_values(cpp.level_field(q, ln))
+            out[f"{q}@{ln}"] = np.column_stack([points.astype(float), values])
         out[f"particles@{ln}"] = np.array([cpp.total_particle_count(ln)])
     return out
 

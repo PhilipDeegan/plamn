@@ -13,8 +13,10 @@
 
 #include "plamn/core/data/grid/layout_defs.hpp"
 
+#include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
+#include "damn/comm/comm.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -33,7 +35,6 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <mpi.h>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -65,9 +66,7 @@ std::string out_dir;
 
 int rank()
 {
-    int r = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &r);
-    return r;
+    return damn::comm::rank();
 }
 
 // a quantity's grids on a patch, components in file order, straight from the patch's storage
@@ -292,9 +291,12 @@ void check_file(Simulator& sim, std::string const& quantity)
 TEST(SimulatorDiagnosticsTest, allFromPython)
 {
     Simulator sim{*dict};
+    plamn::simulator::Diagnostics diagnostics;
+    plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
-    EXPECT_TRUE(sim.dump_diagnostics(/*timestamp=*/0, sim.timeStep()));
-    MPI_Barrier(MPI_COMM_WORLD); // every rank's rows written (the files closed: flush_every 1)
+    EXPECT_TRUE(
+        plamn::simulator::dump_diagnostics(sim, diagnostics, /*timestamp=*/0, sim.timeStep()));
+    damn::comm::barrier(); // every rank's rows written (the files closed: flush_every 1)
 
     ASSERT_EQ(sim.n_levels(), 2u);
     for (auto const& quantity : quantities())
@@ -331,18 +333,19 @@ TEST(SimulatorDiagnosticsTest, unsupportedQuantityThrows)
     auto copy = *dict;
     cppdict::add("simulation/diagnostics/fluid/fluid0/quantity",
                  std::string{"/ions/pressure_tensor"}, copy);
-    EXPECT_THROW(Simulator{copy}, std::runtime_error);
+    Simulator sim{copy};
+    plamn::simulator::Diagnostics diagnostics;
+    EXPECT_THROW(plamn::simulator::setup_diagnostics(sim, diagnostics), std::runtime_error);
 }
 
 
 int main(int argc, char** argv)
 {
-    MPI_Init(&argc, &argv);
+    damn::comm::init(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
-    int size = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    out_dir = "phare_outputs/plamn_test_diagnostics_" + std::to_string(dim) + "d/"
-              + std::to_string(size); // concurrent runs on other rank counts
+    int const size = damn::comm::size();
+    out_dir        = "phare_outputs/plamn_test_diagnostics_" + std::to_string(dim) + "d/"
+                     + std::to_string(size); // concurrent runs on other rank counts
     setenv("PLAMN_TEST_DIM", std::to_string(dim).c_str(), 1);
     setenv("PLAMN_DIAGS_TEST_DIR", out_dir.c_str(), 1);
 
@@ -373,13 +376,13 @@ plamn_dict = plamn.current_dict().address()
     Py_Finalize();
 
     // a failed run's files kept to look at
-    MPI_Barrier(MPI_COMM_WORLD);
+    damn::comm::barrier();
     if (result == 0 and rank() == 0)
     {
         std::filesystem::remove_all(out_dir);
         std::error_code ec; // the binary's directory too, once no other rank count uses it
         std::filesystem::remove(std::filesystem::path{out_dir}.parent_path(), ec);
     }
-    MPI_Finalize();
+    damn::comm::finalize();
     return result;
 }

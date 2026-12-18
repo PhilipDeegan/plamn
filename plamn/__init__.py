@@ -280,6 +280,32 @@ def _patch_tag_boxes():
                 dp.add_int(f"simulation/AMR/coupling/{k}", int(v))
             else:
                 dp.add_string(f"simulation/AMR/coupling/{k}", str(v))
+        if getattr(sim, "tiling", None) is not None:  # ph.tiling(...): a spec writes itself
+            from plamn.tiling import Tiling
+
+            if not isinstance(sim.tiling, Tiling):
+                raise ValueError(f"Simulation tiling: ph.tiling(...), not {sim.tiling!r}")
+            sim.tiling(dp)
+        if getattr(sim, "clusters", None) is not None:  # ph.clusters(...): writes itself
+            from plamn.clusters import Clusters
+
+            if not isinstance(sim.clusters, Clusters):
+                raise ValueError(f"Simulation clusters: ph.clusters(...), not {sim.clusters!r}")
+            sim.clusters(dp)
+        if getattr(sim, "partition", None) is not None:  # ph.partition(...): writes itself
+            from plamn.load_balancing import Partition
+
+            if not isinstance(sim.partition, Partition):
+                raise ValueError(f"Simulation partition: ph.partition(...), not {sim.partition!r}")
+            sim.partition(dp)
+        if getattr(sim, "decomposition", None) is not None:  # ph.decomposition(...)
+            from plamn.load_balancing import Decomposition
+
+            if not isinstance(sim.decomposition, Decomposition):
+                raise ValueError(
+                    f"Simulation decomposition: ph.decomposition(...), not {sim.decomposition!r}"
+                )
+            sim.decomposition(dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -385,7 +411,15 @@ def _patch_live_simulators():
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout and allocator (cpp_lib reads them; default AoSMapped, CPU)
-PLAMN_KEYWORDS = ("model_layout", "allocator", "coupling")
+PLAMN_KEYWORDS = (
+    "model_layout",
+    "allocator",
+    "coupling",
+    "tiling",
+    "clusters",
+    "partition",
+    "decomposition",
+)
 
 
 def _patch_keywords():
@@ -458,6 +492,37 @@ def _patch_coupled_input():
     MHDModel.nbr_populations = lambda self: len(getattr(self, "populations", []))
 
 
+def _patch_levels():
+    """Simulation.add_level(level) (plamn.hier: a level of the initial hierarchy and how it is
+    made), the Simulator initializing those levels through their own init"""
+    from pyphare.pharein.simulation import Simulation
+    from pyphare.simulator.simulator import Simulator
+
+    if hasattr(Simulation, "add_level"):
+        return
+
+    def add_level(self, level):
+        from plamn import hier
+
+        return hier.add_level(self, level)
+
+    Simulation.add_level = add_level
+    original = Simulator.cpp_initialize
+
+    def cpp_initialize(self):
+        from pyphare.pharein.restarts import restart_time
+
+        restarting = restart_time(self.simulation.restart_options or {}) is not None
+        if self.initialized or restarting or not getattr(self.simulation, "plamn_levels", None):
+            return original(self)  # a restart: every level from its file
+        from plamn import hier
+
+        self._check_setup()
+        return hier.initialize(self)
+
+    Simulator.cpp_initialize = cpp_initialize
+
+
 def patch():
     """idempotent (nothing runs at import)"""
     global _patched  # noqa: PLW0603
@@ -485,6 +550,7 @@ def patch():
     _patch_tag_boxes()
     _patch_time_step_keys()
     _patch_coupled_input()
+    _patch_levels()
 
     # restart directories: 10 digits each side of the point, as the C++ restart_path_for_time
     #  (pyphare's 5 decimals cannot tell small steps apart); keep_last deletes by this name

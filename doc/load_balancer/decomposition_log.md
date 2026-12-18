@@ -1,10 +1,11 @@
 # Decomposition log
 
-`inc/plamn/simulator/simulator_decomposition.hpp` records what the running hierarchy's
+`load_balancer::record` (`inc/plamn/load_balancer/record.hpp`) records what the running hierarchy's
 decomposition costs, for load balancing work.
 
-`simulation/AMR/decomposition/log` (or `PLAMN_DECOMPOSITION`) names a file, truncated at setup,
-to which rank 0 writes one JSON line per event.
+`Simulation(decomposition=ph.decomposition(path, every=0))` (`plamn/load_balancing.py`, written
+to `simulation/AMR/decomposition/{log,every}`) names a file, truncated at setup, to which rank 0
+writes one JSON line per event.
 
 Writing a line is collective: the weights are summed over the ranks, so every rank calls it at
 the same points.
@@ -16,7 +17,7 @@ the same points.
 | `init` | after initialize (regrids while initializing make no line of their own) |
 | `regrid` | after a regrid that changed some level's boxes or owners |
 | `rebalance` | after a rebalance that changed them |
-| `sample` | every `simulation/AMR/decomposition/every` (`PLAMN_DECOMPOSITION_EVERY`) steps, changed or not, since the particles move |
+| `sample` | every `every` steps (0: none), changed or not, since the particles move |
 
 ## A line
 
@@ -44,7 +45,7 @@ width):
 
 ### busy
 
-Seconds of work in the level's advance since the last line, timed in `per_patch_`, so outside
+Seconds of work in the level's advance since the last line, timed in `HybridLevel::per_patch` (`load_balancer::DecompositionLog`), so outside
 the exchanges; the particle push is included only with a per patch mover (`busy_push`). The time
 is attributed to the patches of the previous line's level, the decomposition that did the work;
 there is none if the level is new.

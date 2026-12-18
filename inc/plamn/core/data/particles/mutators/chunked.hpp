@@ -441,7 +441,21 @@ public:
 
     // every chunk empty and the array sorted, without a sort: an emptied array's (clear)
     void empty_chunks();
+    // emptied keeping its layout: on the device, laid out in regions, every chunk empty where it
+    //  was (its region all room for the next arrivals), every slot a gap; a kernel, not waited
+    //  for: the device work after it is ordered after it, a host reader syncs first. Else clear()
+    void empty_in_place();
+    // reserve_arrivals, an array without particles on the device laid out from its arrivals
+    //  instead (no sort): each chunk's region its arrivals, a quarter more and one. For a first
+    //  fill (loading): a sync's per patch arrays are laid out across the level
+    bool lay_out_arrivals();
 
+private:
+    // GPU_UNIFIED, no particles: each chunk's region its expected arrivals, a quarter more and one
+    //  (a kernel, the total read back), the columns grown when short, every slot a gap
+    void relay_empty_();
+
+public:
     // the chunks' sizes as read (a restart's counts, the slots in cell order without gaps): their
     //  starts from them, the array laid out as it is
     void adopt_counts()
@@ -883,6 +897,82 @@ bool ChunkedOps<Derived, dim, alloc_mode>::reserve_arrivals()
 
 
 template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::relay_empty_()
+{
+    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED and !Derived::cells_in_slots)
+    {
+        DAMN_WITH_MKN_GPU({
+            using Launcher   = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+            auto& s          = self();
+            auto const shell = this->shell();
+            std::size_t const cells   = shell.size();
+            auto const state          = s.layout_.state();
+            auto const v              = state.view;
+            auto* const regions       = state.regions;
+            auto const* const arrived = state.arrivals;
+            s.counts_.resize(1, /*copy=*/false);
+            auto* const total = s.counts_.data();
+            Launcher{1}([=] DAMN_ALL() { // its cells in order
+                if (damn::kernel::idx() != 0)
+                    return;
+                std::size_t pos = 0;
+                for (std::size_t c = 0; c < cells; ++c)
+                {
+                    std::size_t const in = arrived[c];
+                    regions[c] = v.starts[c] = static_cast<chunk_offset_t>(pos);
+                    v.sizes[c] = v.head[c] = v.tail[c] = 0;
+                    pos += in + in / 4 + (in > 0);
+                }
+                total[0] = static_cast<chunk_offset_t>(pos);
+            });
+            chunk_offset_t need = 0;
+            mkn::gpu::take(total, &need, 1);
+            if (s.slots() < need) // a first fill: exactly what it needs
+                std::apply([&](auto&... c) { (c.resize(need, /*copy=*/false), ...); },
+                           s.as_tuple());
+            std::size_t const slots = s.slots();
+            auto const fill         = s.slot_fillers_();
+            auto const first        = Chunks<dim>::cell(shell, 0);
+            Launcher{slots}([=] DAMN_ALL() { // every slot a gap, the last region to the end
+                auto const i = damn::kernel::idx();
+                if (i < slots)
+                    fill(i, first);
+                if (i == 0)
+                    regions[cells] = static_cast<chunk_offset_t>(slots);
+            });
+            *state.capacity     = slots;
+            *state.regions_laid = true;
+            s.crossers_.clear();
+            s.crossers_valid_ = false;
+            s.sorted_         = true;
+            s.sorted_size_    = slots;
+        });
+    }
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+bool ChunkedOps<Derived, dim, alloc_mode>::lay_out_arrivals()
+{
+    auto& s = self();
+    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED and !Derived::cells_in_slots)
+        if (s.total_size_ == 0 and chunk_count_() == this->shell().size()
+            and *s.layout_.state().expected)
+        {
+            relay_empty_();
+            auto& slides = s.moves_;
+            slides.clear();
+            bool const fits = s.layout_.reserve(slides);
+            DAMN_ASSERT(slides.empty());
+            if (!fits)
+                sort();
+            return true;
+        }
+    return reserve_arrivals();
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
 void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
 {
     auto& s = self();
@@ -894,6 +984,47 @@ void ChunkedOps<Derived, dim, alloc_mode>::empty_chunks()
     s.sorted_size_    = 0;
     s.total_size_     = 0;
     s.size_valid_     = true;
+}
+
+
+template<typename Derived, std::size_t dim, auto alloc_mode>
+void ChunkedOps<Derived, dim, alloc_mode>::empty_in_place()
+{
+    auto& s = self();
+    if constexpr (alloc_mode == damn::AllocatorMode::GPU_UNIFIED and !Derived::cells_in_slots)
+    {
+        auto const shell        = this->shell();
+        std::size_t const cells = shell.size();
+        auto const state        = s.layout_.state();
+        if (s.sorted() and chunk_count_() == cells and state.regions_laid and *state.regions_laid)
+        {
+            DAMN_WITH_MKN_GPU({
+                using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
+                auto const v   = state.view;
+                auto const* const regions = state.regions;
+                auto const fill           = s.slot_fillers_();
+                std::size_t const total   = v.capacity;
+                Launcher{cells}([=] DAMN_ALL() {
+                    auto const c = damn::kernel::idx();
+                    if (c >= cells)
+                        return;
+                    std::size_t const end = c + 1 < cells ? regions[c + 1] : total;
+                    auto const cell       = Chunks<dim>::cell(shell, c);
+                    for (std::size_t j = v.starts[c]; j < std::size_t{v.starts[c]} + v.sizes[c];
+                         ++j)
+                        fill(j, cell);
+                    v.starts[c] = static_cast<chunk_offset_t>(regions[c] + (end - regions[c]) / 2);
+                    v.sizes[c] = v.head[c] = v.tail[c] = 0;
+                });
+            });
+            s.crossers_.clear();
+            s.crossers_valid_ = false;
+            s.total_size_     = 0;
+            s.size_valid_     = true;
+            return;
+        }
+    }
+    s.clear();
 }
 
 

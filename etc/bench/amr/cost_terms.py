@@ -12,16 +12,16 @@ Time only -g 0 builds (./mkn.py --dim 2 -- -g 0: NDEBUG). One rank: no exchange 
 """
 
 import argparse
-import os
 from pathlib import Path
 
 
-def config(ph, patch, steps, ndim, cells, ppc):
+def config(ph, patch, steps, ndim, cells, ppc, decomposition):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(time_step_nbr=steps, time_step=0.001, cells=(cells,) * ndim,
                         dl=(0.2,) * ndim, largest_patch_size=(patch,) * ndim,
-                        hyper_resistivity=0.001, resistivity=0.001, strict=True)
+                        hyper_resistivity=0.001, resistivity=0.001,
+                        decomposition=decomposition, strict=True)
     ly = cells * 0.2
 
     def const(v):
@@ -51,16 +51,11 @@ def run(patch, steps, out, ndim, cells, ppc):
 
     plamn.patch()
     path = Path(out) / f"patch_{patch}.jsonl"
-    os.environ.update(PLAMN_DECOMPOSITION=str(path), PLAMN_DECOMPOSITION_EVERY="1")
-    try:
-        sim = config(ph, patch, steps, ndim, cells, ppc)
-        simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
-        for _ in range(steps):
-            simulator.advance()
-        simulator.reset()
-    finally:
-        for key in ("PLAMN_DECOMPOSITION", "PLAMN_DECOMPOSITION_EVERY"):
-            os.environ.pop(key)
+    sim = config(ph, patch, steps, ndim, cells, ppc, ph.decomposition(path, every=1))
+    simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
+    for _ in range(steps):
+        simulator.advance()
+    simulator.reset()
     return path
 
 

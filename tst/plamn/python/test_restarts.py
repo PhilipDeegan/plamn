@@ -10,7 +10,6 @@ the same ranks. Run with any number of ranks (the same for both), e.g.
     mpirun -n 3 python3 -m unittest tst.plamn.python.test_restarts   (phlop: --tags mpi)
 """
 
-import os
 import shutil
 import unittest
 from datetime import timedelta
@@ -94,10 +93,12 @@ def simulation(
     restart_options=None,
     setup=True,
     polytropic=False,
+    levels=(),
     **kwargs,
 ):
     """a Simulator, set up and initialized; restart_options: as is, else a restart at
-    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation
+    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation;
+    levels: plamn.hier levels added to it (Simulation.add_level)
     """
     ph.global_vars.sim = None
     ph.clearDict()
@@ -118,6 +119,8 @@ def simulation(
     args.update(kwargs)
     sim = ph.Simulation(**args)
     setup_model(polytropic=polytropic)
+    for level in levels:
+        sim.add_level(level)
     if not setup:
         return sim
     return ph.Simulator(sim, log_to_file=False).setup().initialize()
@@ -203,8 +206,8 @@ class RestartsTest(unittest.TestCase):
             else:
                 self.assertEqual(a[key], b[key], f"{key} {when}")
 
-    def run_both(self, steps, restarted_env=None, **kwargs):
-        """restarted_env: the environment the restarted run is set up in (the tile size)"""
+    def run_both(self, steps, restarted=None, **kwargs):
+        """restarted: the restarted run's simulation keywords over kwargs (its tiling)"""
         first = simulation(self.dir, **kwargs)
         self.simulators.append(first)
         for _ in range(restart_step):
@@ -213,16 +216,9 @@ class RestartsTest(unittest.TestCase):
         written = Path(plamn.etc.restart_path_for_time(self.dir, restart_time))
         self.assertTrue((written / "restart.h5").exists(), written)
 
-        was = {k: os.environ.get(k) for k in restarted_env or {}}
-        os.environ.update(restarted_env or {})
-        try:
-            second = simulation(self.dir, restart_time=restart_time, **kwargs)
-        finally:
-            for k, v in was.items():
-                if v is None:
-                    os.environ.pop(k)
-                else:
-                    os.environ[k] = v
+        second = simulation(
+            self.dir, restart_time=restart_time, **{**kwargs, **(restarted or {})}
+        )
         self.simulators.append(second)
         self.restarted = second
         self.assertEqual(second.cpp_sim.currentTime(), first.cpp_sim.currentTime())
@@ -237,6 +233,15 @@ class RestartsTest(unittest.TestCase):
 
     def test_one_level(self):
         self.run_both(steps=8, refinement_boxes={})
+
+    def test_declared_levels(self):
+        """levels added to the simulation: the restart loads them from its file (not their
+        declarations, a maxwell level 1 here)"""
+        from plamn import hier
+
+        levels = [hier.HybridLevel(), hier.HybridLevel([([10], [19])], initialize="maxwell")]
+        first = self.run_both(steps=5, levels=levels)
+        self.assertEqual(first.cpp_sim.n_levels(), 2)
 
     def test_refinement_boxes(self):
         first = self.run_both(steps=5, refinement_boxes={"L0": {"B0": [[10], [19]]}})
@@ -306,7 +311,7 @@ class RestartsTest(unittest.TestCase):
         first = self.run_both(
             steps=8,
             refinement_boxes={},
-            restarted_env={"DAMN_TILING_MAX_TILE_SIZE": "6"},
+            restarted={"tiling": ph.tiling(max_tile_size=6)},
             **self.chunked("SoAChunkedWinTS"),
         )
 

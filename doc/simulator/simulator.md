@@ -96,11 +96,8 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 | `keep` | where the data is (`damn::amr::keep`): the old level's owners, else the coarser patch's under it, else the curve |
 | `finest` / `aligned` | every level together (`damn::amr::decompose`) where all are known: initialization with pretag or tag_boxes, a rebalance. A level alone goes to the owners of the coarser cells under it |
 
-| Setting | Input | Environment |
-|---|---|---|
-| partition | `simulation/AMR/loadbalancing/partition` | `PLAMN_PARTITION` |
-| spill | `simulation/AMR/loadbalancing/spill` | `PLAMN_SPILL` |
-| near band | `simulation/AMR/loadbalancing/near_band` | `PLAMN_NEAR_BAND` |
+`Simulation(partition=ph.partition(mode, spill=-1, near_band=-1))` (`plamn/load_balancing.py`)
+writes them to `simulation/AMR/loadbalancing/{partition,spill,near_band}`; without it, `levels`.
 
 - `spill >= 0`: after partitioning, no rank holds more than `(1 + spill)` of its share
   (`damn::amr::spill`).
@@ -110,7 +107,7 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 
 ## Threading over patches
 
-`per_patch_threaded_` hands patches to damn's thread pools:
+`HybridLevel::per_patch_threaded` hands patches to damn's thread pools:
 
 - untiled layouts: a patch to the next idle pool, round robin; a pool works one patch at a time;
 - tiled layouts: the threads work over tiles inside the kernels.
@@ -124,23 +121,6 @@ threads a pool, the calling thread one of them): the host SoAChunked domain depo
 (`doc/core/numerics/particles_depositor/particles_depositor.md`). Its pieces' time goes to their
 patches' busy time in the decomposition log (`busy`). Under scope timing it deposits patch by
 patch as above.
-
-## Tiled fields and leases
-
-On tiled fields, damn's schedules (copies, refine, coarsen, regrid) work on untiled temporaries
-(`amr/untiled.hpp`), leased on every patch of a level for the names an operation touches:
-
-| Lease | For |
-|---|---|
-| `read` | names an operation reads |
-| `fill` | names it writes |
-| `sum` | names it sums borders into |
-
-`fill` and `sum` leases are written back into every tile's ghost box when released, inner tile
-ghosts included.
-
-A `Leases` releases its leases when the operation ends, an exception included. The destination
-lease is taken first, so where a name is both read and written, the write wins.
 
 ## Rank logs and timing
 

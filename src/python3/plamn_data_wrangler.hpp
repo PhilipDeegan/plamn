@@ -8,14 +8,16 @@
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
+#include "plamn_layout.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
-#include "damn/mpi/damn_mpi.hpp"
+#include "damn/comm/gather.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -226,6 +228,40 @@ public:
         return out;
     }
 
+    // every local patch's layout, by patch id: Python's own (PyLayout, its tiling and clusters
+    //  copied), valid after the simulator
+    auto getLayouts()
+    {
+        std::map<std::string, PyLayout<typename Patch_t::Layout_t>> out;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            out.emplace(id_(patch), PyLayout<typename Patch_t::Layout_t>{data.layout});
+        });
+        return out;
+    }
+
+    // a population's domain particles on these patches (patch id: array, each made on that
+    //  patch's layout: getLayouts) copied in, between the level's init_particles and
+    //  init_moments: the moments are the copies'
+    void setParticles(std::string const& pop, nb::dict const& arrays)
+    {
+        if (sim_.initialized() or sim_.init_phase(lvl_) != 3)
+            throw std::runtime_error("plamn DataWrangler: particles set between level "
+                                     + std::to_string(lvl_)
+                                     + "'s init_particles and init_moments only");
+        std::size_t found = 0;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            auto const id = id_(patch);
+            if (!arrays.contains(id.c_str()))
+                return;
+            population_(data, pop).domainParticles()
+                = nb::cast<Particles_t const&>(arrays[id.c_str()]);
+            ++found;
+        });
+        if (found != arrays.size())
+            throw std::runtime_error("plamn DataWrangler: a patch id not of this rank's level "
+                                     + std::to_string(lvl_));
+    }
+
 private:
     static auto& population_(Patch_t& patch, std::string const& name)
     {
@@ -366,18 +402,7 @@ DataWrangler<Simulator>::sync(std::vector<typename Level_t::FieldData> const& in
         put(mine, pd.data.data(), n * sizeof(double));
     }
 
-    int const bytes = static_cast<int>(mine.size());
-    std::vector<int> counts(sim_.ranks()), displs(sim_.ranks());
-    MPI_Gather(&bytes, 1, MPI_INT, counts.data(), 1, MPI_INT, 0, MPI_COMM_WORLD);
-    std::vector<std::byte> all;
-    if (sim_.rank() == 0)
-    {
-        for (std::size_t r = 1; r < counts.size(); ++r)
-            displs[r] = displs[r - 1] + counts[r - 1];
-        all.resize(static_cast<std::size_t>(displs.back() + counts.back()));
-    }
-    MPI_Gatherv(mine.data(), bytes, MPI_BYTE, all.data(), counts.data(), displs.data(), MPI_BYTE, 0,
-                MPI_COMM_WORLD);
+    auto const all = damn::comm::gather_flat_to(0, std::span<std::byte const>{mine});
     if (sim_.rank() != 0)
         return {};
 
@@ -587,7 +612,9 @@ void declare_data_wrangler(nb::module_& m)
         .def("getDensity", &Level::getDensity)
         .def("getMomentumTensor", &Level::getMomentumTensor, nb::arg("c"), nb::arg("pop") = "")
         .def("getParticles", // per patch, or per tile (tiled layouts): one of two overloads
-             [](Level& level, std::string const& pop) { return level.getParticles(pop); });
+             [](Level& level, std::string const& pop) { return level.getParticles(pop); })
+        .def("getLayouts", &Level::getLayouts)
+        .def("setParticles", &Level::setParticles, nb::arg("pop"), nb::arg("arrays"));
 
     nb::class_<DW>(m, "DataWrangler")
         .def(nb::init<Simulator&, nb::handle>(), nb::keep_alive<1, 2>())

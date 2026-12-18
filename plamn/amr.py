@@ -25,6 +25,28 @@ def _box(b):
     ]
 
 
+def level_points(boxes):
+    """the points of level_field's boxes, a row each (ndim ints), in the order of its values: each
+    box's in C order, box after box"""
+    rows = [
+        np.stack(
+            np.meshgrid(*[np.arange(lo, up + 1) for lo, up in zip(lower, upper)], indexing="ij"),
+            axis=-1,
+        ).reshape(-1, len(lower))
+        for lower, upper in boxes
+    ]
+    return np.concatenate(rows) if rows else np.empty((0, 0), dtype=int)
+
+
+def level_points_values(level_field):
+    """a level_field's (points, values), one per point, in point order (the same for any
+    decomposition)"""
+    boxes, values, _ = level_field
+    points = level_points(boxes)
+    order = np.lexsort(points.T[::-1]) if points.size else np.arange(0)
+    return points[order], np.asarray(values)[order]
+
+
 def _per_dim(v, ndim):
     return [int(x) for x in np.broadcast_to(np.asarray(v), (ndim,))]
 
@@ -549,7 +571,7 @@ def remote_ranks(h, reach=None):
 
 
 def read_decomposition(path, costs=None):
-    """the simulator's decomposition log (simulation/AMR/decomposition/log, PLAMN_DECOMPOSITION):
+    """the simulator's decomposition log (ph.decomposition):
     per line its event, t, step, the NoDataHierarchy ("hierarchy": critical_path(),
     total_work_imbalance(), comm_cost(), metrics()...), the simulator's own counts per level
     ("levels": metrics, with level_ghost_cells = ghost_box_cells less the same level ghost

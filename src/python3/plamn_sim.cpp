@@ -6,11 +6,12 @@
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
 
+#include "plamn/reset.hpp"
+
+#include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/session.hpp"
-
-#include "plamn/reset.hpp"
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/pair.h>
@@ -28,7 +29,16 @@ namespace
 auto constexpr opts = plamn::python3::sim_opts;
 static_assert(opts.mhd_axes_consistent(),
               "plamn: MHD reconstruction, limiter, riemann: all or none");
-using Simulator = plamn::Simulator<opts>;
+// pyphare's simulator: the diagnostics with it (pyphare dumps through it)
+struct Simulator : plamn::Simulator<opts>
+{
+    explicit Simulator(plamn::initializer::Dict const& dict)
+        : plamn::Simulator<opts>{dict}
+    {
+        plamn::simulator::attach_diagnostics(*this, diagnostics);
+    }
+    plamn::simulator::Diagnostics diagnostics;
+};
 
 // particles, the hybrid levels' data: a template, so a build without hybrid never instantiates
 //  them
@@ -47,6 +57,32 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
                     return damn::amr::size(self.level(level));
                 },
                 nb::arg("level") = 0);
+
+        // the initialization in phases (doc/simulator/initialization.md): setup() without
+        //  initialize(), then per level make_level, init_fields, init_particles, init_moments,
+        //  then finish_init
+        using InitFrom = Sim::InitFrom;
+        using Ints     = std::array<int, Sim::dimension>;
+        nb::enum_<InitFrom>(m, "InitFrom")
+            .value("functions", InitFrom::functions)
+            .value("coarser", InitFrom::coarser);
+        simulator
+            .def(
+                "make_level",
+                [](Sim& self, std::size_t const level,
+                   std::vector<std::pair<Ints, Ints>> const& in) {
+                    std::vector<typename Sim::Box_t> boxes;
+                    for (auto const& [lower, upper] : in)
+                        boxes.emplace_back(lower, upper);
+                    self.make_level(level, boxes);
+                },
+                nb::arg("level"), nb::arg("boxes"))
+            .def("init_fields", &Sim::init_fields, nb::arg("level"), nb::arg("source"))
+            .def("init_particles", &Sim::init_particles, nb::arg("level"), nb::arg("source"))
+            .def("init_moments", &Sim::init_moments, nb::arg("level"))
+            .def("finish_init", &Sim::finish_init)
+            .def("reset_init", &Sim::reset_init)
+            .def("init_phase", &Sim::init_phase, nb::arg("level"));
         plamn::python3::declare_data_wrangler<Sim>(m);
         plamn::python3::declare_particles<
             typename plamn::solver::HybridModel<Sim::options>::Patch_t>(m);
@@ -75,9 +111,15 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("to_str", &Simulator::to_str)
         .def("domain_box", &Simulator::domainBox)
         .def("cell_width", &Simulator::cellWidth)
-        .def("flush_diagnostics", &Simulator::flush_diagnostics)
-        .def("dump_diagnostics", &Simulator::dump_diagnostics, nb::arg("timestamp"),
-             nb::arg("timestep"))
+        .def("flush_diagnostics",
+             [](Simulator& self) { plamn::simulator::flush_diagnostics(self.diagnostics); })
+        .def(
+            "dump_diagnostics",
+            [](Simulator& self, double const timestamp, double const timestep) {
+                return plamn::simulator::dump_diagnostics(self, self.diagnostics, timestamp,
+                                                          timestep);
+            },
+            nb::arg("timestamp"), nb::arg("timestep"))
         .def("dump_restarts", &Simulator::dump_restarts, nb::arg("timestamp"), nb::arg("timestep"))
         // read back, for tests
         .def("domain_values", &Simulator::domain_values, nb::arg("name"), nb::arg("level") = 0)
@@ -90,10 +132,15 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("level_values", &Simulator::level_values, nb::arg("name"), nb::arg("level") = 0)
         .def("composite_totals", &Simulator::composite_totals)
         .def(
-            "level_field", // (points: dimension ints per point, values, dual per direction)
+            "level_field", // (boxes: (lower, upper) per box, their values in C order, dual per
+                           //  direction): plamn.amr.level_points derives the points
             [](Simulator& self, std::string const& name, std::size_t const level) {
                 auto f = self.level_field(name, level);
-                return std::make_tuple(std::move(f.points), std::move(f.values),
+                std::vector<std::pair<std::vector<int>, std::vector<int>>> boxes;
+                for (auto const& box : f.boxes)
+                    boxes.emplace_back(std::vector<int>(box.lower.begin(), box.lower.end()),
+                                       std::vector<int>(box.upper.begin(), box.upper.end()));
+                return std::make_tuple(std::move(boxes), std::move(f.values),
                                        std::vector<bool>(f.dual.begin(), f.dual.end()));
             },
             nb::arg("name"), nb::arg("level") = 0)

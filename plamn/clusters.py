@@ -1,0 +1,63 @@
+"""how a level's patches are grouped into clusters, worked on together (a copy's receiving tile
+sets): Simulation(clusters=ph.clusters(...)), one of the modes below (doc/simulator/clusters.md).
+Without one, each patch its own.
+
+    ph.Simulation(..., clusters=ph.clusters(mode="all"))
+    ph.Simulation(..., clusters=ph.clusters(mode="blocks", side=2))  # 2^dim patches a cluster
+
+A spec called with a dict populator writes itself: spec(dp), under path (default
+"simulation/clusters")."""
+
+from dataclasses import dataclass
+
+PATH = "simulation/clusters"
+
+
+@dataclass
+class Clusters:
+    mode = None
+
+    def __call__(self, dp, path=PATH):
+        dp.add_string(f"{path}/mode", self.mode)
+        return dp
+
+
+@dataclass
+class Patch(Clusters):
+    """each patch its own cluster"""
+
+    mode = "patch"
+
+
+@dataclass
+class All(Clusters):
+    """every patch of the level in one cluster"""
+
+    mode = "all"
+
+
+@dataclass
+class Blocks(Clusters):
+    """blocks of side^dim patches, by a patch's lower corner over side of its extents"""
+
+    mode = "blocks"
+    side: int = 2
+
+    def __post_init__(self):
+        if int(self.side) < 1:
+            raise ValueError(f"clusters blocks side: above 0, not {self.side!r}")
+
+    def __call__(self, dp, path=PATH):
+        super().__call__(dp, path)
+        dp.add_int(f"{path}/blocks/side", int(self.side))
+        return dp
+
+
+MODES = {cls.mode: cls for cls in (Patch, All, Blocks)}
+
+
+def clusters(mode="patch", **params):
+    """the spec of mode (patch, all or blocks) from its params, checked here"""
+    if mode not in MODES:
+        raise ValueError(f"clusters: mode one of {list(MODES)}, not {mode!r}")
+    return MODES[mode](**params)

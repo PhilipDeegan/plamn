@@ -157,11 +157,13 @@ DAMN_ALL;
 template<typename Sink, typename Entries, typename K, typename J, std::size_t n, typename... T>
 void line_of(K const k, J const j, auto const& f, std::size_t const at, double const base,
              std::array<double, n> const& weights, T* __restrict... nodes) DAMN_ALL;
+#if PLAMN_MESH_PAIR_FMA
 template<typename Sink, typename Entries, typename K, typename J, typename... T>
 void line_of(K const k, J const j, auto const& f, std::size_t const at, double const base,
              std::array<double, 2> const& weights, T* __restrict... nodes)
     requires(pair_fma
              and std::is_same_v<Sink, FieldSink<false>> and (std::is_same_v<T, double> and ...));
+#endif
 
 // the fields of a walk are distinct: they are written through restrict pointers
 template<std::size_t n>
@@ -409,7 +411,6 @@ DAMN_ALWAYS_INLINE void pair_write(std::index_sequence<K...>, std::index_sequenc
     (pair_add<std::tuple_element_t<K, Entries>::has_factor>(nodes + at, factors[J], w2, last2),
      ...);
 }
-#endif
 
 template<typename Sink, typename Entries, typename K, typename J, typename... T>
 DAMN_ALWAYS_INLINE void line_of(K const k, J const j, auto const& f, std::size_t const at,
@@ -418,10 +419,9 @@ DAMN_ALWAYS_INLINE void line_of(K const k, J const j, auto const& f, std::size_t
     requires(pair_fma
              and std::is_same_v<Sink, FieldSink<false>> and (std::is_same_v<T, double> and ...))
 {
-#if PLAMN_MESH_PAIR_FMA
     pair_write<Entries>(k, j, f, at, base, weights, nodes...);
-#endif
 }
+#endif
 
 constexpr bool same_shape(auto const& a, auto const& b) DAMN_ALL
 {

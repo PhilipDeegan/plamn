@@ -4,12 +4,14 @@
 // one patch's mesh, and free functions over it. Quantity centerings come from the model's
 // quantity tables (hybrid::quantities, mhd::quantities)
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -43,7 +45,18 @@ struct PatchLayout
     std::array<double, dimension> dx{};
     damn::core::Point<double, dimension> origin{}; // the first cell's lower corner
     int level = 0;
+    // the simulation's tiling (doc/simulator/tiling.md), null: damn's default_tiling()
+    damn::core::TilingSpec const* tiling = nullptr;
+    // the simulation's clusters (doc/simulator/clusters.md), null: a patch each
+    ClustersSpec const* clusters = nullptr;
 };
+
+// the tiling of a layout's tile sets
+template<typename Layout_t>
+damn::core::TilingSpec tiling_of(Layout_t const& layout)
+{
+    return layout.tiling ? *layout.tiling : damn::core::default_tiling();
+}
 
 template<typename T>
 concept IsPatchLayout
@@ -264,8 +277,10 @@ template<auto o>
 MKN_KUL_FN_SIG_RET PatchLayout<o>
 sub_layout(PatchLayout<o> const& L, damn::core::Box<int, PatchLayout<o>::dimension> const& box)
 {
-    return {box, L.dx, damn::core::Point<double, PatchLayout<o>::dimension>{L.dx} * box.lower,
-            L.level};
+    PatchLayout<o> sub = L;
+    sub.cells          = box;
+    sub.origin         = damn::core::Point<double, PatchLayout<o>::dimension>{L.dx} * box.lower;
+    return sub;
 }
 
 } // namespace plamn::core

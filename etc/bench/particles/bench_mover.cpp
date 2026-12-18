@@ -11,8 +11,7 @@
 //  threads), PLAMN_REPEATS (3: the fastest and the median printed), PLAMN_SEED, PLAMN_TIMESTEP,
 //  PLAMN_WARM (1: each step once untimed first, on the same patches: without the first touches),
 //  PLAMN_ONLY (the layouts whose name has it, e.g. GPU);
-//  tiles as a run: DAMN_TILING_MAX_TILE_SIZE / DAMN_TILING_MIN_TILE_SIZE, the device deposit
-//  PLAMN_GPU_TILE_DEPOSIT
+//  the device deposit PLAMN_GPU_TILE_DEPOSIT; tiles: damn's default tiling
 
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles.hpp"

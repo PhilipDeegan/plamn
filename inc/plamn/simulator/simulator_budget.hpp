@@ -10,6 +10,7 @@
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/simulator/coupling.hpp"
@@ -18,6 +19,8 @@
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
@@ -26,7 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <mpi.h>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -36,18 +39,18 @@ namespace plamn
 template<auto opts>
 std::vector<std::array<double, 5>> Simulator<opts>::composite_totals()
 {
-    std::vector<std::array<double, 5>> out(levels_.size());
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    std::vector<std::array<double, 5>> out(hierarchy_.levels.size());
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
     {
         std::vector<Box_t> covered;
-        if (ln + 1 < levels_.size())
-            for (auto const& patch : hierarchy_.levels[ln + 1].patches)
-                covered.push_back(damn::core::coarsen(patch.box, hierarchy_.ratio));
+        if (ln + 1 < hierarchy_.levels.size())
+            for (auto const& patch : hierarchy_.boxes.levels[ln + 1].patches)
+                covered.push_back(damn::core::coarsen(patch.box, hierarchy_.boxes.ratio));
         auto const uncovered = [&](auto const& p) {
             return std::none_of(covered.begin(), covered.end(),
                                 [&](auto const& b) { return damn::core::isIn(p, b); });
         };
-        auto const dx = damn::amr::mesh_size(hierarchy_, static_cast<int>(ln));
+        auto const dx = damn::amr::mesh_size(hierarchy_.boxes, static_cast<int>(ln));
         double dV     = 1;
         for (auto const d : dx)
             dV *= d;
@@ -55,9 +58,8 @@ std::vector<std::array<double, 5>> Simulator<opts>::composite_totals()
             composite_totals_(model.levels[static_cast<int>(ln)], uncovered, dV, out[ln]);
         });
     }
-    if (n_ranks_ > 1)
-        MPI_Allreduce(MPI_IN_PLACE, out.data(), static_cast<int>(out.size() * 5), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
+    if (hierarchy_.n_ranks > 1 and !out.empty()) // no levels yet: nothing to reduce
+        damn::comm::all_reduce(std::span{out.data()->data(), out.size() * 5}, damn::comm::Op::sum);
     return out;
 }
 
@@ -65,7 +67,7 @@ template<auto opts>
 double Simulator<opts>::field_total_(auto& ld, std::string const& name, auto const& uncovered,
                                      auto&& of)
 {
-    Leases leases; // tiled fields: read on untiled temporaries
+    amr::Leases leases; // tiled fields: read on untiled temporaries
     leases.add(ld, {name}, amr::Lease::read);
     double sum = 0;
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
@@ -125,7 +127,7 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
     for (std::size_t c = 0; c < 3; ++c)
     {
         std::string const name = std::string{"EM_B_"} + "xyz"[c];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {

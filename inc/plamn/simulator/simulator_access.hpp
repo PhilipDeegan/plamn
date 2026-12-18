@@ -8,14 +8,20 @@
 #include "plamn/core/data/particles/particles_memory.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
+#include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/gather.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -34,12 +40,14 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <initializer_list>
-#include <map>
+#include <iterator>
 #include <numeric>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -110,7 +118,7 @@ std::vector<double> Simulator<opts>::domain_values(std::string const& name, std:
     std::vector<double> values;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -133,14 +141,14 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
                                                        std::size_t const ln)
 {
     auto const mine = domain_values(name, ln);
-    if (n_ranks_ == 1)
+    if (hierarchy_.n_ranks == 1)
         return mine;
 
     // every rank's values and per patch sizes (a rank may have no patch)
     std::vector<int> sizes; // of my patches, in my level order
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
             damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
@@ -149,30 +157,27 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
             });
     });
 
-    auto const gather = [&]<typename T>(std::vector<T> const& v, MPI_Datatype const type) {
-        int const n = static_cast<int>(v.size());
-        std::vector<int> counts(n_ranks_), displs(n_ranks_);
-        MPI_Allgather(&n, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-        std::partial_sum(counts.begin(), counts.end() - 1, displs.begin() + 1);
-        std::vector<T> all(static_cast<std::size_t>(displs.back() + counts.back()));
-        MPI_Allgatherv(v.data(), n, type, all.data(), counts.data(), displs.data(), type,
-                       MPI_COMM_WORLD);
-        return std::make_pair(all, displs);
+    // every rank's values, and where each rank's start
+    auto const gather = [&]<typename T>(std::vector<T> const& v) {
+        auto const counts = damn::comm::all_gather(static_cast<int>(v.size()));
+        std::vector<int> displs(counts.size());
+        std::exclusive_scan(counts.begin(), counts.end(), displs.begin(), 0);
+        return std::make_pair(damn::comm::all_gather_flat(std::span<T const>{v}), displs);
     };
-    auto const [values, value_at]   = gather(mine, MPI_DOUBLE);
-    auto const [all_sizes, size_at] = gather(sizes, MPI_INT);
+    auto const [values, value_at]   = gather(mine);
+    auto const [all_sizes, size_at] = gather(sizes);
 
     // a rank's patches come in level order: walk the level, taking each patch's values from its
     //  rank's next ones
-    std::vector<std::size_t> next_value(n_ranks_), next_size(n_ranks_);
-    for (int r = 0; r < n_ranks_; ++r)
+    std::vector<std::size_t> next_value(hierarchy_.n_ranks), next_size(hierarchy_.n_ranks);
+    for (int r = 0; r < hierarchy_.n_ranks; ++r)
     {
         next_value[r] = static_cast<std::size_t>(value_at[r]);
         next_size[r]  = static_cast<std::size_t>(size_at[r]);
     }
     std::vector<double> ordered;
     ordered.reserve(values.size());
-    for (auto const& patch : hierarchy_.levels[ln].patches)
+    for (auto const& patch : hierarchy_.boxes.levels[ln].patches)
     {
         auto const size = static_cast<std::size_t>(all_sizes[next_size[patch.rank]++]);
         auto const from = values.begin() + static_cast<std::ptrdiff_t>(next_value[patch.rank]);
@@ -185,19 +190,28 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
 template<auto opts>
 std::vector<double> Simulator<opts>::level_values(std::string const& name, std::size_t const ln)
 {
-    return level_field(name, ln).values;
+    // one per point, in point order: the same for any decomposition (the boxes' order is not)
+    auto const field = level_field(name, ln);
+    std::vector<std::pair<std::array<int, dimension>, double>> rows;
+    rows.reserve(field.values.size());
+    std::size_t k = 0;
+    for (auto const& box : field.boxes)
+        damn::core::for_each_point(
+            box, [&](auto const& p) { rows.emplace_back(p.toArray(), field.values[k++]); });
+    std::ranges::sort(rows);
+    std::vector<double> values(rows.size());
+    std::ranges::transform(rows, values.begin(), [](auto const& row) { return row.second; });
+    return values;
 }
 
 template<auto opts>
 typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string const& name,
                                                                   std::size_t const ln)
 {
-    std::vector<int> points; // dimension per point
-    std::vector<double> values;
-    std::array<int, dimension> dual{}; // 1: dual along that direction (0 on a rank without patch)
+    simulator::LevelFieldBuilder<dimension> builder;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        Leases leases; // tiled fields: read on untiled temporaries
+        amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -207,55 +221,18 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
                 {
                     auto const centering = core::centering<dimension>(*r.field);
                     for (std::size_t d = 0; d < dimension; ++d)
-                        dual[d] = centering[d] == core::QtyCentering::dual;
-                    damn::core::for_each_point(domain_box(r, cells), [&](auto const& p) {
-                        for (std::size_t d = 0; d < dimension; ++d)
-                            points.push_back(p[d]);
-                        values.push_back(value(r, cells, p));
-                    });
+                        builder.dual(d, centering[d] == core::QtyCentering::dual);
+                    builder.add(domain_box(r, cells),
+                                [&](auto const& p) { return value(r, cells, p); });
                 }
             });
             if (!found)
                 throw std::runtime_error("plamn Simulator: no resource " + name);
         }
     });
-    if (n_ranks_ > 1)
-    {
-        MPI_Allreduce(MPI_IN_PLACE, dual.data(), static_cast<int>(dimension), MPI_INT, MPI_MAX,
-                      MPI_COMM_WORLD);
-        auto const gather = [&]<typename T>(std::vector<T> const& v, MPI_Datatype const type) {
-            int const n = static_cast<int>(v.size());
-            std::vector<int> counts(n_ranks_), displs(n_ranks_);
-            MPI_Allgather(&n, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-            std::partial_sum(counts.begin(), counts.end() - 1, displs.begin() + 1);
-            std::vector<T> all(static_cast<std::size_t>(displs.back() + counts.back()));
-            MPI_Allgatherv(v.data(), n, type, all.data(), counts.data(), displs.data(), type,
-                           MPI_COMM_WORLD);
-            return all;
-        };
-        points = gather(points, MPI_INT);
-        values = gather(values, MPI_DOUBLE);
-    }
-
-    std::map<std::array<int, dimension>, double> by_point;
-    for (std::size_t k = 0; k < values.size(); ++k)
-    {
-        std::array<int, dimension> p{};
-        for (std::size_t d = 0; d < dimension; ++d)
-            p[d] = points[k * dimension + d];
-        by_point.emplace(p, values[k]); // the first patch's
-    }
-    LevelField out;
-    out.values.reserve(by_point.size());
-    out.points.reserve(by_point.size() * dimension);
-    for (auto const& [p, v] : by_point)
-    {
-        out.points.insert(out.points.end(), p.begin(), p.end());
-        out.values.push_back(v);
-    }
-    for (std::size_t d = 0; d < dimension; ++d)
-        out.dual[d] = dual[d] != 0;
-    return out;
+    if (hierarchy_.n_ranks > 1) // without MPI (one rank): no communicator to ask
+        builder.gather();
+    return builder.build();
 }
 
 template<auto opts>
@@ -263,10 +240,7 @@ Simulator<opts>::~Simulator()
 {
     if (!timing_)
         return;
-    int mpi_on = 0, mpi_done = 0;
-    MPI_Initialized(&mpi_on);
-    MPI_Finalized(&mpi_done);
-    if (!mpi_on or mpi_done)
+    if (!damn::comm::initialized() or damn::comm::finalized())
         return;         // too late to write
     std::error_code ec; // pyphare makes it on rank 0, maybe not yet
     std::filesystem::create_directories(std::filesystem::path{timings_prefix}.parent_path(), ec);
@@ -280,19 +254,19 @@ std::string Simulator<opts>::summary()
     auto constexpr gw = Patch_t::field_ghost_width;
 
     std::stringstream ss;
-    unsigned long long total = 0;
-    for (std::size_t ln = 0; ln < levels_.size(); ++ln)
+    std::uint64_t total = 0;
+    for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)
     {
-        auto& l  = levels_[ln];
+        auto& l  = hierarchy_.levels[ln];
         auto& ld = data_(ln);
         // patches, cells, patch ghost cells, level ghost cells, particles
-        std::array<unsigned long long, 5> mine{}, all{};
+        std::array<std::uint64_t, 5> mine{}, all{};
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& box   = ld.patches[i].box;
             auto const& links = l.neighbours.of[i];
             ++mine[0];
-            mine[1] += static_cast<unsigned long long>(box.size());
+            mine[1] += static_cast<std::uint64_t>(box.size());
             damn::core::for_each_point(damn::core::grow(box, gw), [&](auto const& p) {
                 if (damn::core::isIn(p, box))
                     return;
@@ -305,14 +279,17 @@ std::string Simulator<opts>::summary()
         mine[4] = particle_count(ln);
 
         all = mine;
-        if (n_ranks_ > 1)
-            MPI_Reduce(mine.data(), all.data(), static_cast<int>(mine.size()),
-                       MPI_UNSIGNED_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+        if (hierarchy_.n_ranks > 1) // the sum on rank 0, none elsewhere
+        {
+            auto const sum = damn::comm::reduce_to(0, std::span<std::uint64_t const>{mine},
+                                                   damn::comm::Op::sum);
+            std::copy(sum.begin(), sum.end(), all.begin());
+        }
         ss << "lvl:" << ln << " (" << all[0] << "," << all[1] << "," << all[2] << "," << all[3]
            << ") parts(" << all[4] << "), \n";
         total += all[4];
     }
-    if (rank_ != 0)
+    if (hierarchy_.rank != 0)
         return "";
     ss << "tot:" << total;
     return ss.str();
@@ -326,9 +303,9 @@ std::string Simulator<opts>::to_str() const
     ss << "------------------------------------\n";
     ss << "interpolation order  : " << interp_order << "\n";
     ss << "dimension            : " << dimension << "\n";
-    ss << "time step            : " << dt_ << "\n";
-    ss << "number of time steps : " << timeStepNbr_ << "\n";
-    ss << "levels               : " << levels_.size() << "\n";
+    ss << "time step            : " << time_.dt << "\n";
+    ss << "number of time steps : " << time_.step_count << "\n";
+    ss << "levels               : " << hierarchy_.levels.size() << "\n";
     return ss.str();
 }
 

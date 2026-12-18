@@ -13,7 +13,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/span.hpp"
 
 #include "gtest/gtest.h"
@@ -32,9 +31,6 @@ namespace plamn::models
 {
 namespace
 {
-    // damn's tiler: at most 10 cells a side (tiled sets)
-    mkn::kul::env::PushEnv const tile_size{"DAMN_TILING_MAX_TILE_SIZE", "10"};
-
     auto constexpr opts = SimOpts{2, 1};
     using Layout_t      = core::PLAMN_Types<opts>::Hybrid::Layout_t;
     using Scalar        = core::HybridQuantity::Scalar;

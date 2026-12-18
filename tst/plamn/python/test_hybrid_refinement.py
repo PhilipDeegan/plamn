@@ -100,6 +100,8 @@ def harris(
     patch=(25, 25),
     tag_boxes=None,
     by_node=False,  # out["final"]: b_by_node at the end
+    partition=None,  # ph.partition(...)
+    decomposition=None,  # ph.decomposition(...)
 ):
     ph.global_vars.sim = None
     ph.clearDict()
@@ -121,6 +123,7 @@ def harris(
         hyper_resistivity=0.002,
         resistivity=0.001,
         **refinement,  # boxes: around the lower sheet
+        **{k: v for k, v in dict(partition=partition, decomposition=decomposition).items() if v},
         strict=True,
     )
     Lx, Ly = sim.simulation_domain()
@@ -545,7 +548,7 @@ class HybridRefinementTest(unittest.TestCase):
             self.assertLess(np.abs(b_lb - b_no).max(), 1e-12)
 
     def test_load_balancing_finest(self):
-        """PLAMN_PARTITION=finest with rebalances (every 2 steps): each rebalance decomposes every
+        """partition finest with rebalances (every 2 steps): each rebalance decomposes every
         level together (their boxes known), the regrids between them level by level (a level to
         the owners of the coarser cells under it). Three levels throughout, B as without load
         balancing"""
@@ -555,14 +558,9 @@ class HybridRefinementTest(unittest.TestCase):
         steps = 4
 
         def run(lb):
-            os.environ.update(PLAMN_PARTITION="finest", PLAMN_SPILL="0.2")
-            try:
-                return harris(steps, tagging=True, measure=lambda sim: sim.cpp_sim.n_levels(),
-                              load_balancer=lb, levels=3, cells=(40, 100), patch=(10, 10),
-                              by_node=True)
-            finally:
-                for key in ("PLAMN_PARTITION", "PLAMN_SPILL"):
-                    os.environ.pop(key)
+            return harris(steps, tagging=True, measure=lambda sim: sim.cpp_sim.n_levels(),
+                          load_balancer=lb, levels=3, cells=(40, 100), patch=(10, 10),
+                          by_node=True, partition=ph.partition("finest", spill=0.2))
 
         no, lb = run(None), run(dict(every=2, tol=0.05))
         self.assertEqual(no["measured"], [3] * (steps + 1))
@@ -576,7 +574,7 @@ class HybridRefinementTest(unittest.TestCase):
         self.assertLess(max(abs(a[k] - b[k]) for k in a), 1e-12)
 
     def test_keep_partition(self):
-        """PLAMN_PARTITION=keep (with PLAMN_SPILL): a regridded level's patches stay with their
+        """partition keep (with a spill): a regridded level's patches stay with their
         data's owner, a new one with the coarser patch's under it, then spilled to within the
         tolerance. The same physics as the curve ("levels"); on more than one rank, fewer of the
         coarse cells under a fine patch on another rank, every level within its tolerance"""
@@ -590,15 +588,10 @@ class HybridRefinementTest(unittest.TestCase):
             path = Path("phare_outputs") / f"partition_{mode}_n{size}.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
             logs[mode] = path
-            os.environ.update(PLAMN_PARTITION=mode, PLAMN_SPILL=str(spill),
-                              PLAMN_DECOMPOSITION=str(path))
-            try:
-                out[mode] = harris(steps, tagging=True, levels=3, cells=(40, 100),
-                                   patch=(10, 10), by_node=True)
-                out[mode]["nodes"] = out[mode]["final"]
-            finally:
-                for key in ("PLAMN_PARTITION", "PLAMN_SPILL", "PLAMN_DECOMPOSITION"):
-                    os.environ.pop(key)
+            out[mode] = harris(steps, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
+                               by_node=True, partition=ph.partition(mode, spill=spill),
+                               decomposition=ph.decomposition(path))
+            out[mode]["nodes"] = out[mode]["final"]
         self.assertEqual(out["keep"]["levels"], out["levels"]["levels"])
         plamn.etc.mpi_barrier()
         if rank != 0:
@@ -621,7 +614,7 @@ class HybridRefinementTest(unittest.TestCase):
             self.assertLessEqual(max(m["weight"]), (1 + spill) * share + heaviest)
 
     def test_finest_partition(self):
-        """PLAMN_PARTITION=finest with pretag (every level's boxes known at initialization):
+        """partition finest with pretag (every level's boxes known at initialization):
         every level decomposed together, the finest along the curve, each coarser patch with the
         owner of the fine cells above it, then spilled. The same levels and physics as "levels";
         on more than one rank fewer of the coarse cells under a fine patch on another rank at
@@ -635,15 +628,13 @@ class HybridRefinementTest(unittest.TestCase):
             path = Path("phare_outputs") / f"partition_pretag_{mode}_n{size}.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
             logs[mode] = path
-            os.environ.update(PLAMN_PARTITION=mode, PLAMN_SPILL="0.2", PLAMN_PRETAG="1",
-                              PLAMN_DECOMPOSITION=str(path))
+            os.environ["PLAMN_PRETAG"] = "1"
             try:
-                out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100),
-                                   patch=(10, 10), by_node=True)
+                out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
+                                   by_node=True, partition=ph.partition(mode, spill=0.2),
+                                   decomposition=ph.decomposition(path))
             finally:
-                for key in ("PLAMN_PARTITION", "PLAMN_SPILL", "PLAMN_PRETAG",
-                            "PLAMN_DECOMPOSITION"):
-                    os.environ.pop(key)
+                os.environ.pop("PLAMN_PRETAG")
         self.assertEqual(out["finest"]["levels"], 3)
         self.assertEqual(out["finest"]["levels"], out["levels"]["levels"])
         plamn.etc.mpi_barrier()
@@ -663,8 +654,8 @@ class HybridRefinementTest(unittest.TestCase):
         self.assertLess(crossing(first["finest"]), crossing(first["levels"]))
 
     def test_decomposition_log(self):
-        """PLAMN_DECOMPOSITION: a line at initialization, after each regrid or rebalance that
-        changes the decomposition, and every PLAMN_DECOMPOSITION_EVERY steps; each level's
+        """ph.decomposition: a line at initialization, after each regrid or rebalance that
+        changes the decomposition, and every `every` steps; each level's
         weights are its particles (every rank's), the metrics consistent with its patches"""
         from plamn.amr import read_decomposition
 
@@ -673,19 +664,15 @@ class HybridRefinementTest(unittest.TestCase):
         path = Path("phare_outputs") / f"decomposition_n{size}.jsonl"  # one per rank count:
         path.parent.mkdir(parents=True, exist_ok=True)  #  1 and 3 ranks run at once
         steps = 4
-        os.environ.update(PLAMN_DECOMPOSITION=str(path), PLAMN_DECOMPOSITION_EVERY="2")
-        try:
-            out = harris(
-                steps,
-                tagging=True,
-                levels=3,
-                cells=(40, 100),
-                patch=(10, 10),
-                load_balancer=dict(every=2, tol=0.05) if size > 1 else None,
-            )
-        finally:
-            for key in ("PLAMN_DECOMPOSITION", "PLAMN_DECOMPOSITION_EVERY"):
-                os.environ.pop(key)
+        out = harris(
+            steps,
+            tagging=True,
+            levels=3,
+            cells=(40, 100),
+            patch=(10, 10),
+            load_balancer=dict(every=2, tol=0.05) if size > 1 else None,
+            decomposition=ph.decomposition(path, every=2),
+        )
         plamn.etc.mpi_barrier()
         if rank != 0:
             return

@@ -1,10 +1,9 @@
-#ifndef PLAMN_SIMULATOR_SIMULATOR_DIAGNOSTICS_HPP
-#define PLAMN_SIMULATOR_SIMULATOR_DIAGNOSTICS_HPP
+#ifndef PLAMN_SIMULATOR_DIAGNOSTICS_HPP
+#define PLAMN_SIMULATOR_DIAGNOSTICS_HPP
 
-// plamn::Simulator: diagnostics, phareh5 or pharevtkhdf, a file per quantity; the formats, the
-// ranks' order of writes, coupled hierarchies: doc/simulator/simulator_diagnostics.md
+// a Simulator's diagnostics, opt in: phareh5 or pharevtkhdf, a file per quantity; the formats, the
+// ranks' order of writes, coupled hierarchies: doc/simulator/diagnostics.md
 // phareh5: every rank creates every patch's datasets (collective), a rank with fewer passes empty
-// IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
@@ -17,29 +16,31 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
-#include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/simulator.hpp"
 
 #include "damn/amr/hierarchy.hpp"
+#include "damn/comm/comm.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
+#include "damn/core/vector.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
-#include "damn/mpi/mpi_utils.hpp"
 
 #include "dict.hpp"
-#include "mpi.h"
 #include "phlop/timing/scope.hpp"
 
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/vtkhdf.hpp"
 #endif
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -48,8 +49,76 @@
 #include <variant>
 #include <vector>
 
-namespace plamn
+#ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision (PHARE_DIAG_DOUBLES)
+#define PLAMN_DIAG_DOUBLES 0
+#endif
+
+namespace plamn::simulator
 {
+// the simulation's diagnostics (its dict's simulation/diagnostics) and their open files
+struct Diagnostics
+{
+    using Float = std::conditional_t<PLAMN_DIAG_DOUBLES, double, float>;
+    std::string dir;
+    bool phareh5          = false; // else pharevtkhdf
+    bool overwrite        = false; // pyphare's mode "overwrite": truncated at the first dump only
+    int fine_dump_lvl_max = 0;     // levels 1 to it dumped at their substeps, 0: none
+    std::vector<diagnostic::Diagnostic> list;
+#if DAMN_HAS_HIGHFIVE
+    std::map<std::string, std::unique_ptr<damn::hdf5::h5::HighFiveFile>> files; // open ones
+#endif
+    std::set<std::string> created;        // the files made (or truncated) so far
+    damn::MinimizingVector<Float> buffer; // a level's rows on this rank
+};
+
+// before initialize: unknown quantities refused, the hybrid computed ones requested (their scratch
+//  grids on every patch)
+template<auto opts>
+void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags);
+// the diagnostics due at timestamp; whether any was
+template<auto opts>
+bool dump_diagnostics(Simulator<opts>& sim, Diagnostics& diags, double timestamp, double timestep);
+// fine_dump_lvl_max: level ln alone at its substep's end (Simulator::on_substep_end)
+template<auto opts>
+void fine_dump(Simulator<opts>& sim, Diagnostics& diags, std::size_t ln, double time);
+// the files flush_every left open, closed; the next dump reopens them
+void flush_diagnostics(Diagnostics& diags);
+// setup_diagnostics, fine dumps on sim's substeps: diags outlives sim's advances
+template<auto opts>
+void attach_diagnostics(Simulator<opts>& sim, Diagnostics& diags);
+
+namespace detail
+{
+    template<auto opts>
+    void dump(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag, double time,
+              int only = -1); // the format's
+    // only >= 0: that level only, the others written empty
+    template<auto opts>
+    void dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                     double time, int only = -1);
+    // only >= 0: that level only (the time holds that level)
+    template<auto opts>
+    void dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                      double time, int only = -1);
+} // namespace detail
+
+
+
+inline void flush_diagnostics([[maybe_unused]] Diagnostics& diags)
+{
+#if DAMN_HAS_HIGHFIVE
+    diags.files.clear();
+#endif
+}
+
+template<auto opts>
+void attach_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
+{
+    setup_diagnostics(sim, diags);
+    sim.on_substep_end
+        = [&sim, &diags](std::size_t const ln, double const t) { fine_dump(sim, diags, ln, t); };
+}
+
 namespace detail
 {
     // whether the model's levels have the field quantity
@@ -95,43 +164,44 @@ namespace detail
 } // namespace detail
 
 template<auto opts>
-void Simulator<opts>::setup_diagnostics_()
+void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
 {
-    diagnostics_.list
-        = ::plamn::diagnostic::diagnostics_from(dict_); // a member is named diagnostic
-    if (diagnostics_.list.empty())
+    using Models_t = Simulator<opts>::Models_t;
+    diags.list = ::plamn::diagnostic::diagnostics_from(sim.dict()); // a member is named diagnostic
+    if (diags.list.empty())
         return;
     auto const get = [&](std::string const& key, auto const fallback) {
-        return cppdict::get_value(dict_, "simulation/diagnostics/" + key, fallback);
+        return cppdict::get_value(sim.dict(), "simulation/diagnostics/" + key, fallback);
     };
     auto const format = get("format", std::string{"phareh5"});
     if (format != "pharevtkhdf" and format != "phareh5")
         throw std::runtime_error("plamn diagnostics: format " + format
                                  + " not supported (phareh5, pharevtkhdf)");
-    diagnostics_.phareh5 = format == "phareh5";
-    if (!diagnostics_.phareh5) // pharevtkhdf has no particles
-        std::erase_if(diagnostics_.list, [](auto const& d) { return d.type == "particle"; });
-    diagnostics_.dir               = get("filePath", std::string{"phare_output"});
-    diagnostics_.overwrite         = get("mode", std::string{}) == "overwrite";
-    diagnostics_.fine_dump_lvl_max = get("fine_dump_lvl_max", 0);
+    diags.phareh5 = format == "phareh5";
+    if (!diags.phareh5) // pharevtkhdf has no particles
+        std::erase_if(diags.list, [](auto const& d) { return d.type == "particle"; });
+    diags.dir               = get("filePath", std::string{"phare_output"});
+    diags.overwrite         = get("mode", std::string{}) == "overwrite";
+    diags.fine_dump_lvl_max = get("fine_dump_lvl_max", 0);
     if constexpr (Models_t::mhd_on)
-        models_.mhd.quantities
+        sim.models().mhd.quantities
             = diagnostic::mhd_quantities<typename solver::MHDModel<opts>::Patch_t>();
     if constexpr (Models_t::hybrid_on)
-        models_.hybrid.quantities = solver::hybrid::diagnostic_quantities(models_.hybrid);
+        sim.models().hybrid.quantities = solver::hybrid::diagnostic_quantities(sim.models().hybrid);
     // unknown quantities: at setup, not at a dump. A field on the levels of any model owning
     //  levels that provides it (none: quantity_for's error), particles on the hybrid levels
     bool constexpr mhd_on = Models_t::mhd_on, hybrid_on = Models_t::hybrid_on;
-    bool const mhd_levels    = mhd_on and models_.mhd_levels > 0;
-    bool const hybrid_levels = hybrid_on and models_.mhd_levels < hierarchy_.max_levels;
-    for (auto const& d : diagnostics_.list)
+    bool const mhd_levels    = mhd_on and sim.models().mhd_levels > 0;
+    bool const hybrid_levels = hybrid_on and sim.models().mhd_levels < sim.hierarchy().max_levels;
+    for (auto const& d : diags.list)
     {
         if (d.type == "particle")
         {
             if constexpr (hybrid_on)
                 if (hybrid_levels)
                 {
-                    std::ignore = solver::hybrid::particle_population(models_.hybrid, d.quantity);
+                    std::ignore
+                        = solver::hybrid::particle_population(sim.models().hybrid, d.quantity);
                     continue;
                 }
             throw std::runtime_error("plamn diagnostics: particles without hybrid levels: "
@@ -139,95 +209,101 @@ void Simulator<opts>::setup_diagnostics_()
         }
         bool provided = false;
         if constexpr (mhd_on)
-            provided = provided or (mhd_levels and detail::provides(models_.mhd, d.quantity));
+            provided = provided or (mhd_levels and detail::provides(sim.models().mhd, d.quantity));
         if constexpr (hybrid_on)
-            if (hybrid_levels and detail::provides(models_.hybrid, d.quantity))
+            if (hybrid_levels and detail::provides(sim.models().hybrid, d.quantity))
             {
                 provided = true;
-                if (is_computed(d.quantity)) // its scratch grids on every patch
-                    models_.hybrid.requested.insert(d.quantity);
+                if (sim.is_computed(d.quantity)) // its scratch grids on every patch
+                    sim.models().hybrid.requested.insert(d.quantity);
             }
         if (provided)
             continue;
         if constexpr (hybrid_on)
             if (hybrid_levels)
-                std::ignore = diagnostic::quantity_for(models_.hybrid.quantities, d.quantity);
+                std::ignore = diagnostic::quantity_for(sim.models().hybrid.quantities, d.quantity);
         if constexpr (mhd_on)
-            std::ignore = diagnostic::quantity_for(models_.mhd.quantities, d.quantity);
+            std::ignore = diagnostic::quantity_for(sim.models().mhd.quantities, d.quantity);
     }
 }
 
 template<auto opts>
-bool Simulator<opts>::dump_diagnostics(double const timestamp, double const timestep)
+bool dump_diagnostics(Simulator<opts>& sim, Diagnostics& diags, double const timestamp,
+                      double const timestep)
 {
     bool dumped = false;
-    for (auto& diag : diagnostics_.list)
+    for (auto& diag : diags.list)
         if (diagnostic::due(diag, timestamp, timestep))
         {
-            dump_(diag, timestamp);
+            detail::dump(sim, diags, diag, timestamp);
             dumped = true;
         }
     return dumped;
 }
 
 template<auto opts>
-void Simulator<opts>::fine_dump_(std::size_t const ln, double const time)
+void fine_dump(Simulator<opts>& sim, Diagnostics& diags, std::size_t const ln, double const time)
 {
-    auto const level0_end = currentTime_ + dt_; // advance() adds dt_ after the levels
-    if (ln == 0 or static_cast<int>(ln) > diagnostics_.fine_dump_lvl_max
-        or std::abs(time - level0_end) <= 1e-12 * std::max(1., std::abs(level0_end)))
+    if (static_cast<int>(ln) > diags.fine_dump_lvl_max)
         return;
-    for (auto& diag : diagnostics_.list)
-        dump_(diag, time, static_cast<int>(ln));
+    for (auto& diag : diags.list)
+        detail::dump(sim, diags, diag, time, static_cast<int>(ln));
 }
 
 template<auto opts>
-void Simulator<opts>::dump_(diagnostic::Diagnostic& diag, double const time, int const only)
+void detail::dump(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                  double const time, int const only)
 {
-    if (diagnostics_.phareh5)
-        dump_phareh5_(diag, time, only);
+    if (diags.phareh5)
+        detail::dump_phareh5(sim, diags, diag, time, only);
     else
-        dump_vtkhdf_(diag, time, only);
+        detail::dump_vtkhdf(sim, diags, diag, time, only);
 }
 
 template<auto opts>
-void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const time, int const only)
+void detail::dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                         double const time, int const only)
 {
-    DAMN_LOG_SCOPE(1, "Simulator::dump_vtkhdf_");
+    using Sim_t                               = Simulator<opts>;
+    using Models_t                            = Sim_t::Models_t;
+    std::size_t static constexpr dimension    = Sim_t::dimension;
+    std::size_t static constexpr interp_order = Sim_t::interp_order;
+    DAMN_LOG_SCOPE(1, "simulator::dump_vtkhdf");
 #if DAMN_HAS_HIGHFIVE
     using namespace damn::hdf5;
     using Float = Diagnostics::Float;
 
     // fn(the quantity's fields on a patch of the model's)
-    auto const computed_   = [&](auto& patch, std::string const& q) { return computed(patch, q); };
+    auto const computed_
+        = [&](auto& patch, std::string const& q) { return sim.computed(patch, q); };
     auto const with_fields = [&](auto& model, auto& patch, auto&& fn) {
         detail::quantity_fields(model, patch, diag.quantity, computed_, fn);
     };
-    auto const path        = diagnostics_.dir + "/" + diagnostic::file_name(diag.quantity);
-    auto const max_levels  = hierarchy_.max_levels;
+    auto const path        = diags.dir + "/" + diagnostic::file_name(diag.quantity);
+    auto const max_levels  = sim.hierarchy().max_levels;
     std::size_t components = 0;
     {
         // the number of components, from any patch of a level providing it (a rank may have none)
         std::size_t local = 0;
-        for (std::size_t ln = 0; ln < levels_.size() and local == 0; ++ln)
-            models_.visit(ln, [&](auto& model) {
+        for (std::size_t ln = 0; ln < sim.n_levels() and local == 0; ++ln)
+            sim.models().visit(ln, [&](auto& model) {
                 auto const& ld = model.levels[static_cast<int>(ln)];
                 if (!ld.data.empty() and detail::provides(model, diag.quantity))
                     with_fields(model, *ld.data[0], [&](auto const& f) { local = f.size(); });
             });
-        components = damn::mpi::max(local);
+        components = damn::comm::max(local);
     }
 
-    auto& file = diagnostics_.files[path];
+    auto& file = diags.files[path];
     if (!file)
     {
-        bool const truncate = diagnostics_.overwrite and !diagnostics_.created.count(path);
-        if (rank_ == 0)
-            std::filesystem::create_directories(diagnostics_.dir);
-        MPI_Barrier(MPI_COMM_WORLD);
+        bool const truncate = diags.overwrite and !diags.created.count(path);
+        if (sim.rank() == 0)
+            std::filesystem::create_directories(diags.dir);
+        damn::comm::barrier();
         file = std::make_unique<h5::HighFiveFile>(
             path, truncate ? h5::HiFile::Create | h5::HiFile::Truncate : h5::HiFile::OpenOrCreate);
-        diagnostics_.created.insert(path);
+        diags.created.insert(path);
 
         // the root attributes pyphare reads
         file->write_attribute("/", "dimension", static_cast<std::uint64_t>(dimension));
@@ -235,16 +311,16 @@ void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const ti
         std::vector<int> upper, periodic;
         for (std::size_t i = 0; i < dimension; ++i)
         {
-            upper.push_back(hierarchy_.domain.upper[i]);
-            periodic.push_back(hierarchy_.periodic[i]);
+            upper.push_back(sim.hierarchy().domain.upper[i]);
+            periodic.push_back(sim.hierarchy().periodic[i]);
         }
         file->write_attribute("/", "domain_box", upper);
         file->write_attribute("/", "periodicities", periodic);
         if constexpr (Models_t::hybrid_on)
         {
-            auto const& ions = dict_["simulation"]["ions"];
-            for (std::size_t i = 0; i < models_.hybrid.population_names.size(); ++i)
-                if (diag.quantity.starts_with("/ions/pop/" + models_.hybrid.population_names[i]
+            auto const& ions = sim.dict()["simulation"]["ions"];
+            for (std::size_t i = 0; i < sim.models().hybrid.population_names.size(); ++i)
+                if (diag.quantity.starts_with("/ions/pop/" + sim.models().hybrid.population_names[i]
                                               + "/"))
                 {
                     auto const& pop = ions["pop" + std::to_string(i)];
@@ -257,29 +333,30 @@ void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const ti
 
         std::array<double, dimension> spacing{};
         for (std::size_t i = 0; i < dimension; ++i)
-            spacing[i] = hierarchy_.dx[i];
+            spacing[i] = sim.hierarchy().dx[i];
         vtkhdf::init<Float>(*file, components, max_levels, spacing);
     }
 
     vtkhdf::append_step<Float>(*file, time);
     auto const empty_level = [&](int const ln) {
         damn::amr::Level<dimension> const none{ln, {}};
-        vtkhdf::append_level<Float>(*file, ln, none, rank_, components, std::span<Float const>());
+        vtkhdf::append_level<Float>(*file, ln, none, sim.rank(), components,
+                                    std::span<Float const>());
     };
     for (int ln = 0; ln < max_levels; ++ln)
     {
-        if (static_cast<std::size_t>(ln) >= levels_.size() or (only >= 0 and ln != only))
+        if (static_cast<std::size_t>(ln) >= sim.n_levels() or (only >= 0 and ln != only))
         {
             empty_level(ln);
             continue;
         }
-        models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
+        sim.models().visit(static_cast<std::size_t>(ln), [&](auto& model) {
             using Model_t = std::remove_cvref_t<decltype(model)>;
             if (!detail::provides(model, diag.quantity))
                 return empty_level(ln); // not on this model's levels: as a level not there
             if constexpr (solver::is_hybrid_model_v<Model_t>)
-                if (is_computed(diag.quantity))
-                    compute(static_cast<std::size_t>(ln), diag.quantity);
+                if (sim.is_computed(diag.quantity))
+                    sim.compute(static_cast<std::size_t>(ln), diag.quantity);
             auto constexpr gw = Model_t::Patch_t::field_ghost_width;
             auto& ld          = model.levels[ln];
 
@@ -287,9 +364,9 @@ void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const ti
             std::vector<std::size_t> first{0};
             for (auto const& p : ld.patches)
                 first.push_back(first.back() + vtkhdf::rows_of(p.box) * components);
-            auto& buffer = diagnostics_.buffer.get(first.back());
+            auto& buffer = diags.buffer.get(first.back());
             {
-                DAMN_LOG_SCOPE(1, "Simulator::dump_vtkhdf_::convert");
+                DAMN_LOG_SCOPE(1, "simulator::dump_vtkhdf::convert");
                 damn::core::ThreadPool::INSTANCE().patch_exec(
                     ld.data.size(), [&](auto const i) { return i; },
                     [&](auto const i) {
@@ -301,15 +378,16 @@ void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const ti
                         });
                     });
             }
-            DAMN_LOG_SCOPE(1, "Simulator::dump_vtkhdf_::write");
-            vtkhdf::append_level<Float>(*file, ln, hierarchy_.levels[ln], rank_, components,
+            DAMN_LOG_SCOPE(1, "simulator::dump_vtkhdf::write");
+            vtkhdf::append_level<Float>(*file, ln, sim.hierarchy().levels[ln], sim.rank(),
+                                        components,
                                         std::span<Float const>{buffer.data(), first.back()});
         });
     }
 
     // flush_every: closed every flush_every dumps (0: never), reopened at the next
     if (++diag.dumps; diag.flush_every != 0 and diag.dumps % diag.flush_every == 0)
-        diagnostics_.files.erase(path);
+        diags.files.erase(path);
 #else
     throw std::runtime_error("plamn diagnostics: pharevtkhdf needs HDF5 (damn_hdf5): "
                              + diag.quantity + " at " + std::to_string(time));
@@ -317,9 +395,14 @@ void Simulator<opts>::dump_vtkhdf_(diagnostic::Diagnostic& diag, double const ti
 }
 
 template<auto opts>
-void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const time, int const only)
+void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                          double const time, int const only)
 {
-    DAMN_LOG_SCOPE(1, "Simulator::dump_phareh5_");
+    using Sim_t                               = Simulator<opts>;
+    using Models_t                            = Sim_t::Models_t;
+    std::size_t static constexpr dimension    = Sim_t::dimension;
+    std::size_t static constexpr interp_order = Sim_t::interp_order;
+    DAMN_LOG_SCOPE(1, "simulator::dump_phareh5");
 #if DAMN_HAS_HIGHFIVE
     using namespace damn::hdf5;
     namespace ph5 = diagnostic::phareh5;
@@ -327,7 +410,8 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
 
     bool const particles = diag.type == "particle";
     // fn(the quantity's fields on a patch of the model's)
-    auto const computed_   = [&](auto& patch, std::string const& q) { return computed(patch, q); };
+    auto const computed_
+        = [&](auto& patch, std::string const& q) { return sim.computed(patch, q); };
     auto const with_fields = [&](auto& model, auto& patch, auto&& fn) {
         detail::quantity_fields(model, patch, diag.quantity, computed_, fn);
     };
@@ -339,25 +423,25 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
         return n == 1 ? name : name + (n == 3 ? vec.at(c) : tensor.at(c));
     };
 
-    auto const path = diagnostics_.dir + "/" + ph5::file_name(diag.quantity);
-    auto& file      = diagnostics_.files[path];
+    auto const path = diags.dir + "/" + ph5::file_name(diag.quantity);
+    auto& file      = diags.files[path];
     if (!file)
     {
-        bool const truncate = diagnostics_.overwrite and !diagnostics_.created.count(path);
-        if (rank_ == 0)
-            std::filesystem::create_directories(diagnostics_.dir);
-        MPI_Barrier(MPI_COMM_WORLD);
+        bool const truncate = diags.overwrite and !diags.created.count(path);
+        if (sim.rank() == 0)
+            std::filesystem::create_directories(diags.dir);
+        damn::comm::barrier();
         file = std::make_unique<h5::HighFiveFile>(
             path, truncate ? h5::HiFile::Create | h5::HiFile::Truncate : h5::HiFile::OpenOrCreate);
-        diagnostics_.created.insert(path);
+        diags.created.insert(path);
     }
 
     auto const time_key = ph5::time_key(time);
     int const first     = only >= 0 ? only : 0;
-    int const last      = only >= 0 ? only : static_cast<int>(levels_.size()) - 1;
-    for (int ln = first; ln <= last and static_cast<std::size_t>(ln) < levels_.size(); ++ln)
+    int const last      = only >= 0 ? only : static_cast<int>(sim.n_levels()) - 1;
+    for (int ln = first; ln <= last and static_cast<std::size_t>(ln) < sim.n_levels(); ++ln)
     {
-        models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
+        sim.models().visit(static_cast<std::size_t>(ln), [&](auto& model) {
             using Model_t = std::remove_cvref_t<decltype(model)>;
             using Patch_t = Model_t::Patch_t;
             if (!particles and !detail::provides(model, diag.quantity))
@@ -372,11 +456,11 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
                     return ph5::field_ghosts<interp_order>;
             }();
             if constexpr (solver::is_hybrid_model_v<Model_t>)
-                if (!particles and is_computed(diag.quantity))
-                    compute(static_cast<std::size_t>(ln), diag.quantity);
+                if (!particles and sim.is_computed(diag.quantity))
+                    sim.compute(static_cast<std::size_t>(ln), diag.quantity);
             auto& ld            = model.levels[ln];
             auto const n_local  = ld.data.size();
-            auto const n_slots  = damn::mpi::max(n_local);
+            auto const n_slots  = damn::comm::max(n_local);
             auto const patch_at = [&](std::size_t const i) {
                 auto const& p = ld.patches[i];
                 return ph5::patch_path(time_key, ln, p.rank, p.id);
@@ -431,7 +515,7 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
                 std::size_t components = 0;
                 for (std::size_t i = 0; i < n_local and components == 0; ++i)
                     with_fields(model, *ld.data[i], [&](auto const& f) { components = f.size(); });
-                components = damn::mpi::max(components);
+                components = damn::comm::max(components);
                 std::vector<std::vector<std::vector<std::size_t>>> shapes(n_local);
                 std::vector<std::vector<std::vector<Float>>> values(n_local);
                 for (std::size_t i = 0; i < n_local; ++i)
@@ -481,7 +565,8 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
                 file->write_attributes_per_mpi(at, "nbrCells", cells);
                 file->write_attributes_per_mpi(at, "lower", lower);
                 file->write_attributes_per_mpi(at, "upper", upper);
-                file->write_attributes_per_mpi(at, "mpi_rank", static_cast<std::size_t>(rank_));
+                file->write_attributes_per_mpi(at, "mpi_rank",
+                                               static_cast<std::size_t>(sim.rank()));
             }
         });
     }
@@ -491,9 +576,9 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
     std::vector<double> cell_width, origin(dimension, 0.);
     for (std::size_t i = 0; i < dimension; ++i)
     {
-        domain_upper.push_back(hierarchy_.domain.upper[i]);
-        periodic.push_back(hierarchy_.periodic[i]);
-        cell_width.push_back(hierarchy_.dx[i]);
+        domain_upper.push_back(sim.hierarchy().domain.upper[i]);
+        periodic.push_back(sim.hierarchy().periodic[i]);
+        cell_width.push_back(sim.hierarchy().dx[i]);
     }
     file->write_attribute("/", "dimension", static_cast<std::size_t>(dimension));
     file->write_attribute("/", "interpOrder", static_cast<std::size_t>(interp_order));
@@ -504,9 +589,10 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
     file->write_attribute("/", "periodicities", periodic);
     if constexpr (Models_t::hybrid_on)
     {
-        auto const& ions = dict_["simulation"]["ions"];
-        for (std::size_t i = 0; i < models_.hybrid.population_names.size(); ++i)
-            if (diag.quantity.starts_with("/ions/pop/" + models_.hybrid.population_names[i] + "/"))
+        auto const& ions = sim.dict()["simulation"]["ions"];
+        for (std::size_t i = 0; i < sim.models().hybrid.population_names.size(); ++i)
+            if (diag.quantity.starts_with("/ions/pop/" + sim.models().hybrid.population_names[i]
+                                          + "/"))
             {
                 auto const& pop = ions["pop" + std::to_string(i)];
                 file->write_attribute("/", "pop_mass", pop["mass"].template to<double>());
@@ -519,13 +605,13 @@ void Simulator<opts>::dump_phareh5_(diagnostic::Diagnostic& diag, double const t
 
     // flush_every: closed every flush_every dumps (0: never), reopened at the next
     if (++diag.dumps; diag.flush_every != 0 and diag.dumps % diag.flush_every == 0)
-        diagnostics_.files.erase(path);
+        diags.files.erase(path);
 #else
     throw std::runtime_error("plamn diagnostics: phareh5 needs HDF5 (damn_hdf5): " + diag.quantity
                              + " at " + std::to_string(time));
 #endif
 }
 
-} // namespace plamn
+} // namespace plamn::simulator
 
-#endif // PLAMN_SIMULATOR_SIMULATOR_DIAGNOSTICS_HPP
+#endif // PLAMN_SIMULATOR_DIAGNOSTICS_HPP

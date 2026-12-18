@@ -11,6 +11,7 @@
 #include "tst/plamn/core/data/field/test_field_reduce.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -26,10 +27,9 @@
 namespace plamn::core
 {
 
-bool static const premain = [] {
-    setenv("DAMN_TILING_MAX_TILE_SIZE", "5", 1); // 12 cells: tiles of 5, 5, 2
-    return true;
-}();
+// 12 cells: tiles of 5, 5, 2
+damn::core::TilingSpec const tiles_of_5
+    = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>({.max_tile_size = 5});
 
 template<std::size_t _dim, auto _layout_mode, auto _alloc_mode>
 struct TestParam
@@ -74,7 +74,11 @@ struct BoxCopiesTest : public ::testing::Test
 
     double const sum_rel = Param::alloc_mode == damn::AllocatorMode::CPU ? 0 : 1e-14;
 
-    TestLayout<Layout_t> const layout{12u};
+    TestLayout<Layout_t> const layout = [] {
+        TestLayout<Layout_t> layout{12u};
+        layout.tiling = &tiles_of_5;
+        return layout;
+    }();
     Tiles_t tiles{"rho", layout, pq};
 };
 

@@ -47,6 +47,10 @@ _forward = {
     "pharesee": ("pyphare.pharesee", None),
     "simulator": ("pyphare.simulator", None),
     "cpp": ("pyphare.cpp", None),
+    "tiling": ("plamn.tiling", "tiling"),  # plamn's own: Simulation(tiling=ph.tiling(...))
+    "clusters": ("plamn.clusters", "clusters"),  # Simulation(clusters=ph.clusters(...))
+    "partition": ("plamn.load_balancing", "partition"),  # Simulation(partition=ph.partition(...))
+    "decomposition": ("plamn.load_balancing", "decomposition"),  # Simulation(decomposition=...)
 }
 
 
