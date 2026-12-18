@@ -9,8 +9,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -19,6 +19,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace plamn::solver
 {
@@ -37,6 +38,7 @@ struct WorkTimeline
     int rank            = 0;
     std::size_t threads = 0; // the pools' threads, the calling thread not counted
 
+    // off once a write failed (said on stderr): the rest of the run records nothing
     MKN_KUL_FN_SIG_RET bool on() const { return !dir.empty(); }
 
     // ln's call at stage: its patches' spans and cells (by patch index), the work from begin to
@@ -53,6 +55,7 @@ struct WorkTimeline
 
 private:
     MKN_KUL_FN_SIG_RET double since_(Clock::time_point t) const;
+    void stop_(std::string_view why);
 
     Clock::time_point start_ = Clock::now();
     std::string buffer_{};
@@ -84,6 +87,8 @@ inline void WorkTimeline::record(std::size_t const ln, std::string_view const st
                                  std::span<Span const> const spans,
                                  std::span<std::size_t const> const cells)
 {
+    if (!on())
+        return;
     auto out = std::back_inserter(buffer_);
     std::format_to(
         out,
@@ -104,12 +109,26 @@ inline void WorkTimeline::flush()
         return;
     if (!file_)
     {
-        std::filesystem::create_directories(dir);
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec)
+            return stop_(ec.message());
         file_ = std::make_unique<std::ofstream>(dir + "/rank." + std::to_string(rank) + ".jsonl");
+        if (!*file_)
+            return stop_("not opened");
     }
-    *file_ << buffer_;
-    file_->flush();
+    if (!(*file_ << buffer_ and file_->flush()))
+        return stop_("not written");
     buffer_.clear();
+}
+
+inline void WorkTimeline::stop_(std::string_view const why)
+{
+    std::fprintf(stderr, "plamn: work timeline %s/rank.%d.jsonl: %.*s, recording stopped\n",
+                 dir.c_str(), rank, static_cast<int>(why.size()), why.data());
+    dir.clear();
+    buffer_ = std::string{};
+    file_.reset();
 }
 
 inline double WorkTimeline::since_(Clock::time_point const t) const

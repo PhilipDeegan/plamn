@@ -187,10 +187,11 @@ RESULT = "harris result: "
 
 def result_of(log):
     """the result rank 0 printed into this run's log"""
-    lines = [ln for ln in log.read_text().splitlines() if ln.startswith(RESULT)]
+    # anywhere in a line: mpirun may prefix it (--tag-output, --timestamp-output)
+    lines = [ln for ln in log.read_text().splitlines() if RESULT in ln]
     if not lines:
         raise RuntimeError(f"{log}: no result")
-    return json.loads(lines[-1][len(RESULT) :])
+    return json.loads(lines[-1].split(RESULT, 1)[1])
 
 
 def plot_fields(simulator, out, code):
@@ -250,6 +251,8 @@ def parent(args):
         spec = exec_file.load(args.exec)
         args.np = args.np or exec_file.total_ranks(spec)
     args.np = args.np or 1
+    # this invocation's timelines apart from earlier ones' (whose ranks may have been more)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
     for code in codes:
         name = f"{code}_{args.label}" if args.label else code
         cwd = out / name
@@ -290,9 +293,12 @@ def parent(args):
             if args.largest_patch_size
             else []
         )
-        cmd += ["--timeline", str(cwd.resolve() / "timeline")] if args.timeline else []
+        timeline = cwd.resolve() / "timeline" / stamp
+        cmd += ["--timeline", str(timeline)] if args.timeline else []
         log = cwd / "run.log"
         print(f"{code}: running in {cwd}", flush=True)
+        if args.timeline:
+            print(f"{code}: timeline in {timeline}", flush=True)
         with open(log, "w") as f:
             if subprocess.call(cmd, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT):
                 print(f"{code}: failed, see {log}")
@@ -393,7 +399,7 @@ def main(argv):
         nargs="?",
         const=True,
         default=None,
-        help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline, "
+        help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline/<time>, "
         "etc/experiments/work_timeline/analyse.py",
     )
     p.add_argument("--env", nargs="*", default=[], help="K=V for the codes' environment")
