@@ -22,7 +22,7 @@
 
 #include "plamn/simulator/level_accessor.hpp"
 
-#include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/work_graph.hpp"
