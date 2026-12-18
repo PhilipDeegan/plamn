@@ -144,8 +144,8 @@ TEST(DeviceItems, leavingParticlesOnTheDeviceAreTheHosts)
         auto run = [&]<bool device>() { // plans of their own: a plan keeps its device table
             auto n = damn::amr::make_neighbours(h, 0, 0, damn::amr::single_node(), 3);
             damn::amr::copy(damn::amr::gather_leaving, n,
-                            std::vector<damn::amr::ResourcePair>{{"patch_ghost", "domain"}},
-                            std::array{Leaving<device>{}}, ld);
+                            std::vector<damn::amr::ResourcePair>{{"patch_ghost", "domain"}}, ld,
+                            std::array{Leaving<device>{}});
             for (auto const& [_, plan] : n.plans)
                 EXPECT_EQ(static_cast<damn::amr::detail::ItemTable<2>*>(plan.device.get())->usable,
                           device);
@@ -227,8 +227,8 @@ TEST(DeviceItems, leavingTileSetsOnTheDeviceAreTheHosts)
         auto run = [&]<bool device>() {
             auto n = damn::amr::make_neighbours(h, 0, 0, damn::amr::single_node(), 3);
             damn::amr::copy(damn::amr::gather_leaving, n,
-                            std::vector<damn::amr::ResourcePair>{{"patch_ghost", "domain"}},
-                            std::array{Leaving<device, Tiles_t>{}}, ld);
+                            std::vector<damn::amr::ResourcePair>{{"patch_ghost", "domain"}}, ld,
+                            std::array{Leaving<device, Tiles_t>{}});
         };
         run.template operator()<true>();
         run.template operator()<false>();
@@ -263,7 +263,7 @@ TEST(DeviceItems, unsortedSourcesThrow)
     auto n = damn::amr::make_neighbours(h, 0, 0, damn::amr::single_node(), 3);
     EXPECT_THROW(damn::amr::copy(damn::amr::gather_leaving, n,
                                  std::vector<damn::amr::ResourcePair>{{"patch_ghost", "domain"}},
-                                 std::array{Leaving<true>{}}, ld),
+                                 ld, std::array{Leaving<true>{}}),
                  std::runtime_error);
 }
 
