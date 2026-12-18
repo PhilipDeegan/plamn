@@ -25,6 +25,13 @@ core::ClustersSpec clusters_from(Dict const& sim)
     auto const& clusters = sim["clusters"];
     spec.set<all>();
     spec.set<coupling>();
+    if (clusters.contains("coupling"))
+    {
+        int const margin = clusters["coupling"]["margin"];
+        if (margin < -1)
+            throw std::runtime_error("plamn clusters: coupling/margin -1 (a phase's) or above");
+        spec.set<coupling>({.margin = margin});
+    }
     if (clusters.contains("blocks"))
     {
         int const side = clusters["blocks"]["side"];

@@ -348,29 +348,35 @@ class StepHooksTest(unittest.TestCase):
             self.assertGreater(hooks.behind, 0, "the others never left behind")
 
     def test_coupling_clusters_split_by_the_finer_level(self):
-        """mode coupling: L0's patches level 1 reads (the central 4 under its box), then the
-        rest; the finest level one cluster at most (none finer)"""
+        """mode coupling: L0's patches level 1 reads (the central 4 under its box, margin 0), then
+        the rest; the default margin (a phase: 6 stages, 6 or 12 cells) takes every patch of this
+        40x40 level; the finest level one cluster at most (none finer)"""
         ph.startMPI()
         boxes = {"L0": {"B0": [(15, 15), (19, 19)]}}
-        simulator = (
-            ph.Simulator(
-                cs.config(ph.clusters(mode="coupling"), refinement_boxes=boxes),
-                log_to_file=False,
+        for margin, first in ((0, [5, 6, 9, 10]), (None, list(range(16)))):
+            simulator = (
+                ph.Simulator(
+                    cs.config(
+                        ph.clusters(mode="coupling", margin=margin), refinement_boxes=boxes
+                    ),
+                    log_to_file=False,
+                )
+                .setup()
+                .initialize()
             )
-            .setup()
-            .initialize()
-        )
-        try:
-            cpp = simulator.cpp_sim
-            clusters, coupled = cpp.clusters(0), list(cpp.coupled(0))
-            self.assertEqual(sorted(i for c in clusters for i in c), list(range(sum(map(len, clusters)))))
-            self.assertLessEqual(len(clusters), 2)
-            self.assertEqual(coupled, [1, 0][: len(clusters)] if coupled[0] else [0])
-            self.assertLessEqual(len(cpp.clusters(1)), 1)  # none on a rank without L1 patches
-            if plamn.etc.mpi_size() == 1:
-                self.assertEqual(sorted(clusters[0]), [5, 6, 9, 10])
-        finally:
-            simulator.reset()
+            try:
+                cpp = simulator.cpp_sim
+                clusters, coupled = cpp.clusters(0), list(cpp.coupled(0))
+                n = sum(map(len, clusters))
+                self.assertEqual(sorted(i for c in clusters for i in c), list(range(n)))
+                self.assertLessEqual(len(clusters), 2)
+                # none on a rank without L1 patches
+                self.assertLessEqual(len(cpp.clusters(1)), 1)
+                if plamn.etc.mpi_size() == 1:
+                    self.assertEqual(sorted(clusters[0]), first, f"margin {margin}")
+                    self.assertEqual(coupled, [1, 0][: len(clusters)], f"margin {margin}")
+            finally:
+                simulator.reset()
 
     def test_stages_out_of_order_raise(self):
         ph.startMPI()

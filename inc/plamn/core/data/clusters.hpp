@@ -60,11 +60,19 @@ struct ClustersBlocks
 };
 
 // two clusters: the patches the finer level reads (its boxes coarsened, grown by the coupling
-//  band), then the rest, decoupled from it for the coarser step (Simulator::clusters); their
-//  storage one, the level's: the split moves with the finer level
+//  band and margin more cells), then the rest, decoupled from it for the coarser step
+//  (Simulator::clusters); their storage one, the level's: the split moves with the finer level.
+//  margin: how far the rest's lag may spoil the first cluster's values, kept from what the finer
+//  level reads; < 0: a phase of the step's stages (Simulator::coupling_margin_)
 struct ClustersCoupling
 {
-    void validate() const {}
+    int margin = -1;
+
+    void validate() const
+    {
+        if (margin < -1)
+            throw std::runtime_error("ClustersCoupling: margin -1 (a phase's) or above");
+    }
 };
 
 // a spec per clusters mode (damn's one_of.hpp), in ClustersMode's order

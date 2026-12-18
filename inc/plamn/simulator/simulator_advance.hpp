@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
@@ -189,7 +190,7 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
     -> std::vector<std::uint8_t>
 {
     std::vector<std::uint8_t> out(clusters.size(), 0);
-    auto const region = coupled_region_(ln);
+    auto const region = coupled_region_(ln, 0);
     if (region.empty())
         return out;
     models_.visit(ln, [&](auto& model) {
@@ -207,8 +208,22 @@ bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& reg
     return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
 }
 
+// a phase of lag (predictor 2 and the corrector: 6 stages) times the cells a stage reaches: a
+//  particle's jump, or the interpolation stencil's reach
 template<auto opts>
-auto Simulator<opts>::coupled_region_(std::size_t const ln) -> std::vector<Box_t>
+int Simulator<opts>::coupling_margin_() const
+{
+    auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
+    if (spec.margin >= 0)
+        return spec.margin;
+    auto constexpr phase = 6;
+    auto constexpr reach = std::max(core::particle_allowed_cell_jump,
+                                    core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
+    return phase * static_cast<int>(reach);
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) -> std::vector<Box_t>
 {
     auto const& levels = hierarchy_.boxes.levels;
     if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
@@ -224,7 +239,7 @@ auto Simulator<opts>::coupled_region_(std::size_t const ln) -> std::vector<Box_t
         else
             band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
     }
-    return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
+    return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band + margin);
 }
 
 template<auto opts>
@@ -234,7 +249,7 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
     std::vector<std::vector<std::size_t>> out;
     if (shape_.clusters.mode == core::ClustersMode::coupling)
     {
-        auto const region = coupled_region_(ln);
+        auto const region = coupled_region_(ln, coupling_margin_());
         std::array<std::vector<std::size_t>, 2> split; // coupled, decoupled
         models_.visit(ln, [&](auto& model) {
             auto const& patches = model.levels[static_cast<int>(ln)].patches;
