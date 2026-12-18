@@ -4,6 +4,9 @@ rank.<rank>.jsonl per rank): doc/simulator/work_mode.md#timeline
 
     python3 etc/experiments/work_timeline/analyse.py <dir> [--rank R] [--calls N]
 
+<dir> without rank files: its latest subdirectory by name (harris.py --timeline writes
+<run dir>/timeline/<time>, a directory per invocation).
+
 Per rank, level, stage and mode, summed over the calls, in thread seconds (a call's threads times its
 time):
     work      the threads over the work (begin to work_end)
@@ -50,10 +53,21 @@ def split(call):
     return work, busy, dispatch, tail, copy, tail_cells, sum(p[4] for p in patches)
 
 
+def rank_files_dir(dir):
+    """dir if it has rank files, else its latest subdirectory (by name) that has"""
+    dir = Path(dir)
+    if any(dir.glob("rank.*.jsonl")):
+        return dir
+    runs = sorted(d for d in dir.iterdir() if d.is_dir() and any(d.glob("rank.*.jsonl")))
+    if not runs:
+        raise SystemExit(f"{dir}: no rank.*.jsonl files")
+    return runs[-1]
+
+
 def table(dir, rank=None, n_calls=0):
     rows = defaultdict(lambda: dict.fromkeys(COLUMNS, 0))
     sizes = defaultdict(list)
-    files = sorted(Path(dir).glob("rank.*.jsonl"), key=lambda p: int(p.suffixes[0][1:]))
+    files = sorted(rank_files_dir(dir).glob("rank.*.jsonl"), key=lambda p: int(p.suffixes[0][1:]))
     for path in files:
         r = int(path.suffixes[0][1:])
         if rank is not None and r != rank:
@@ -98,11 +112,15 @@ def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    p.add_argument("dir", help="the timeline's directory (rank.<rank>.jsonl)")
+    p.add_argument(
+        "dir", help="the timeline's directory (rank.<rank>.jsonl), or one of them per run"
+    )
     p.add_argument("--rank", type=int, default=None, help="one rank only")
     p.add_argument("--calls", type=int, default=0, help="the first N calls a rank only")
     args = p.parse_args()
-    rows, sizes = table(args.dir, args.rank, args.calls)
+    dir = rank_files_dir(args.dir)
+    print(f"timeline {dir}")
+    rows, sizes = table(dir, args.rank, args.calls)
     if not rows:
         raise SystemExit(f"{args.dir}: no rank.<rank>.jsonl")
     show(rows, sizes)

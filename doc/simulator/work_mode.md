@@ -36,10 +36,15 @@ the level, the stage (the call site's name: `push`, `deposit_and_sum`, a compute
 key...), the mode (`work` without a copy), the pools' threads, the times the work began, the
 patch work ended and the copy after ended, and per patch its thread, start, end and cells. Each
 patch's task writes its own span, as the busy time's; the lines are buffered and written a MiB at
-a time.
+a time. A file that cannot be written stops the recording, said on stderr; the run goes on.
+
+Only threaded calls are recorded: more than one pool, more than one patch on the rank, and no scope
+timing (which runs the patches one by one). harris.py writes each invocation's timeline apart,
+`<run dir>/timeline/<time>`; `analyse.py` given `<run dir>/timeline` reads the latest:
 
 ```sh
-python3 etc/bench/harris/harris.py --codes plamn --work-mode distance_first_overlaps --timeline ...
+python3 etc/bench/harris/harris.py --codes plamn --np 2 --threads 4 --no-timers \
+    --work-mode distance_first_overlaps --timeline
 python3 etc/experiments/work_timeline/analyse.py <run dir>/timeline
 ```
 
