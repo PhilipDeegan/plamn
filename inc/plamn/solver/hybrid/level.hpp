@@ -201,8 +201,8 @@ void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto cons
             Clock::time_point work_end;
             hierarchy::with_copy(
                 models, ln, how, what, [&](auto const& pairs, auto const& access, auto& ld) {
-                    damn::mpi::Copy c{how, hierarchy.levels[ln].links.neighbours, pairs, access,
-                                      ld};
+                    damn::mpi::Copy c{how, hierarchy.levels[ln].links.neighbours, pairs, ld,
+                                      access};
                     timed_patches_(fn, [&](auto const& task) {
                         Pool::INSTANCE().patch_exec(
                             n, [](std::size_t const i) { return i; }, task,

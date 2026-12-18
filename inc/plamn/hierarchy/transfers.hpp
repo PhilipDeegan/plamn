@@ -192,9 +192,9 @@ namespace detail
         return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
             auto& n = h.levels[ln].links.neighbours;
             if (h.mpi())
-                damn::mpi::copy(how, n, pairs, access, ld);
+                damn::mpi::copy(how, n, pairs, ld, access);
             else
-                damn::amr::copy(how, n, pairs, access, ld);
+                damn::amr::copy(how, n, pairs, ld, access);
         };
     }
 } // namespace detail
