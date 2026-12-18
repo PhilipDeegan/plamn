@@ -17,6 +17,7 @@
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -119,6 +120,8 @@ void Simulator<opts>::setup_()
     shape_.tiling   = tiling_from(sim);
     shape_.clusters = clusters_from(sim);
     work_mode_      = work_mode_from(sim);
+    timeline_.dir   = work_timeline_from(sim);
+    timeline_.rank  = hierarchy_.rank;
     auto const& amr = sim["AMR"];
     decoupling_     = decoupling_from(amr);
     {

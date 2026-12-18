@@ -1,0 +1,129 @@
+#ifndef PLAMN_SOLVER_WORK_TIMELINE_HPP
+#define PLAMN_SOLVER_WORK_TIMELINE_HPP
+
+// when each patch of a level's threaded work ran, on which thread, and when the work and the copy
+//  after it ended: a line per call into <dir>/rank.<rank>.jsonl, for
+//  etc/experiments/work_timeline/analyse.py. doc/simulator/work_mode.md#timeline
+
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace plamn::solver
+{
+struct WorkTimeline
+{
+    using Clock = std::chrono::steady_clock;
+
+    // a patch's task: written by the thread that ran it, a cache line each
+    struct alignas(64) Span
+    {
+        Clock::time_point t0{}, t1{};
+        std::uint32_t thread = 0;
+    };
+
+    std::string dir{}; // empty: off
+    int rank            = 0;
+    std::size_t threads = 0; // the pools' threads, the calling thread not counted
+
+    MKN_KUL_FN_SIG_RET bool on() const { return !dir.empty(); }
+
+    // ln's call at stage: its patches' spans and cells (by patch index), the work from begin to
+    //  work_end, the copy after to end (work_end: none)
+    void record(std::size_t ln, std::string_view stage, std::string_view mode,
+                Clock::time_point begin, Clock::time_point work_end, Clock::time_point end,
+                std::span<Span const> spans, std::span<std::size_t const> cells);
+    void flush();
+
+    WorkTimeline() = default;
+    WorkTimeline(WorkTimeline&&) noexcept;
+    WorkTimeline& operator=(WorkTimeline&&) noexcept;
+    ~WorkTimeline();
+
+private:
+    MKN_KUL_FN_SIG_RET double since_(Clock::time_point t) const;
+
+    Clock::time_point start_ = Clock::now();
+    std::string buffer_{};
+    std::unique_ptr<std::ofstream> file_{};
+};
+
+// the calling thread's number in the timeline, the same for its lifetime
+MKN_KUL_FN_SIG_RET std::uint32_t timeline_thread();
+
+
+
+inline WorkTimeline::WorkTimeline(WorkTimeline&&) noexcept            = default;
+inline WorkTimeline& WorkTimeline::operator=(WorkTimeline&&) noexcept = default;
+
+inline WorkTimeline::~WorkTimeline()
+{
+    try
+    {
+        flush();
+    }
+    catch (...)
+    { // a timeline is a measurement: losing its tail must not end the run
+    }
+}
+
+inline void WorkTimeline::record(std::size_t const ln, std::string_view const stage,
+                                 std::string_view const mode, Clock::time_point const begin,
+                                 Clock::time_point const work_end, Clock::time_point const end,
+                                 std::span<Span const> const spans,
+                                 std::span<std::size_t const> const cells)
+{
+    auto out = std::back_inserter(buffer_);
+    std::format_to(
+        out,
+        R"({{"ln":{},"stage":"{}","mode":"{}","threads":{},"begin":{:.9f},"work_end":{:.9f},)"
+        R"("end":{:.9f},"patches":[)",
+        ln, stage, mode, threads, since_(begin), since_(work_end), since_(end));
+    for (std::size_t i = 0; i < spans.size(); ++i)
+        std::format_to(out, "{}[{},{},{:.9f},{:.9f},{}]", i ? "," : "", i, spans[i].thread,
+                       since_(spans[i].t0), since_(spans[i].t1), cells[i]);
+    buffer_ += "]}\n";
+    if (buffer_.size() > (std::size_t{1} << 20))
+        flush();
+}
+
+inline void WorkTimeline::flush()
+{
+    if (buffer_.empty() or !on())
+        return;
+    if (!file_)
+    {
+        std::filesystem::create_directories(dir);
+        file_ = std::make_unique<std::ofstream>(dir + "/rank." + std::to_string(rank) + ".jsonl");
+    }
+    *file_ << buffer_;
+    file_->flush();
+    buffer_.clear();
+}
+
+inline double WorkTimeline::since_(Clock::time_point const t) const
+{
+    return std::chrono::duration<double>(t - start_).count();
+}
+
+inline std::uint32_t timeline_thread()
+{
+    static std::atomic<std::uint32_t> next{0};
+    thread_local std::uint32_t const mine = next.fetch_add(1, std::memory_order_relaxed);
+    return mine;
+}
+
+} // namespace plamn::solver
+
+#endif /*PLAMN_SOLVER_WORK_TIMELINE_HPP*/
