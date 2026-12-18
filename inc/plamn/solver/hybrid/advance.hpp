@@ -683,10 +683,10 @@ void LevelStages<opts, Level>::check_done()
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
-    using Patch_t     = HybridModel<opts>::Patch_t;
-    using LevelData_t = HybridModel<opts>::LevelData_t;
-    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    using Patch_t          = HybridModel<opts>::Patch_t;
+    using LevelData_t      = HybridModel<opts>::LevelData_t;
+    using Accessor_t       = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t          = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
     constexpr bool settles = requires { requires Mover_t::settles; };
     return opts.alloc_mode == damn::AllocatorMode::CPU and !settles and level.number() == 0;
 }
