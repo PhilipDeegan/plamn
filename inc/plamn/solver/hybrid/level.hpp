@@ -19,7 +19,6 @@
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/hybrid/stages.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_mode.hpp"
 #include "plamn/solver/work_timeline.hpp"
@@ -48,6 +47,8 @@
 
 namespace plamn::solver::hybrid
 {
+struct StageDriver;
+
 template<auto opts>
 struct HybridLevel
 {

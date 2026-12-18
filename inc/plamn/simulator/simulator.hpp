@@ -78,6 +78,10 @@ namespace damn::amr
 {
 struct Coupling;
 } // namespace damn::amr
+namespace plamn::solver::hybrid
+{
+struct StageDriver;
+} // namespace plamn::solver::hybrid
 namespace plamn::timestepper
 {
 struct CFL;
