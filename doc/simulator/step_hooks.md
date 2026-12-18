@@ -67,20 +67,19 @@ damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
   value taken at its source's stage, sums folded in their order, particles in their order).
 - Tiled fields (AoSCMTS): a patch leased while the copy reads it (its stage done) or writes it
   (its next stage), nothing held between.
-- Clusters are per rank (`s.clusters`: the local ones); a cluster waits for its remote neighbours'
-  messages, so ranks must run orders that let each other go on (stage after stage always does).
-  For now a cluster running ahead is tested on one rank.
+- `s.ready(stage, c)`: `s.compute(stage, c)` would neither raise nor wait, other ranks' messages
+  polled for. Clusters are per rank (`s.clusters`: the local ones) and wait for their remote
+  neighbours' messages: a schedule computing ready clusters only (and polling when none is) never
+  blocks a rank, so ranks always let each other go on. Below, with blocks of one patch on 3 and 4
+  ranks, clusters get up to 2 stages apart (`tst/plamn/python/test_step_hooks.py`).
 
 ```python
 def stages(s):  # the lowest cluster that can go on, one stage at a time
     at = [0] * s.clusters
-    while min(at) < len(s.stages):
+    while min(at, default=len(s.stages)) < len(s.stages):
         for c in range(s.clusters):
-            if at[c] < len(s.stages):
-                try:
-                    s.compute(s.stages[at[c]], c)
-                except RuntimeError:  # a neighbour behind
-                    continue
+            if at[c] < len(s.stages) and s.ready(s.stages[at[c]], c):
+                s.compute(s.stages[at[c]], c)
                 at[c] += 1
                 break
 ```

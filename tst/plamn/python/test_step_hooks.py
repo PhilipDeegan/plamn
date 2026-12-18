@@ -7,6 +7,7 @@ order, or left undone, they raise
     mpirun -n 3 python3 -m tst.plamn.python.test_step_hooks   (phlop: --tags mpi)
 """
 
+import time
 import unittest
 
 import numpy as np
@@ -80,21 +81,21 @@ class Held:
                         s.compute(k, c)
                 return
             at = [0] * s.clusters
-            while min(at) < len(s.stages):
+            limit = (
+                time.monotonic() + 600
+            )  # a schedule that never goes on: fails, not hangs
+            while min(at, default=len(s.stages)) < len(s.stages):
                 for c in range(
                     s.clusters
                 ):  # the lowest cluster that can go on, one stage
-                    if at[c] == len(s.stages):
-                        continue
-                    try:  # a neighbour behind: raises, nothing run
+                    if at[c] < len(s.stages) and s.ready(s.stages[at[c]], c):
                         s.compute(s.stages[at[c]], c)
-                    except RuntimeError:
-                        continue
-                    at[c] += 1
-                    self.skew = max(self.skew, max(at) - min(at))
-                    break
-                else:
-                    raise RuntimeError("held stages: no cluster can go on")
+                        at[c] += 1
+                        self.skew = max(self.skew, max(at) - min(at))
+                        break
+                else:  # other ranks' messages to come: ready polls for them
+                    if time.monotonic() > limit:
+                        raise RuntimeError("held stages: no cluster can go on")
 
         run(stages=stages)
 
@@ -212,10 +213,7 @@ class StepHooksTest(unittest.TestCase):
         ph.startMPI()
         plain = run_cs(lambda cpp: cpp.advance(), None)
         by_cluster = dict(work_mode=ph.work_mode(clusters=True))
-        greedy = (
-            (False, True) if plamn.etc.mpi_size() == 1 else (False,)
-        )  # one rank: no remote waits
-        for g in greedy:
+        for g in (False, True):
             hooks = Held(greedy=g)
             held = run_cs(
                 lambda cpp, hooks=hooks: cpp.advance_with(hooks),
@@ -223,7 +221,8 @@ class StepHooksTest(unittest.TestCase):
                 **by_cluster,
             )
             self.assertSame(plain, held, f"held greedy={g}")
-            if g:
+            # over ranks the skew depends on how each rank's clusters lie
+            if g and plamn.etc.mpi_size() == 1:
                 self.assertGreater(hooks.skew, 1, "greedy: the clusters never apart")
 
     def test_stages_out_of_order_raise(self):

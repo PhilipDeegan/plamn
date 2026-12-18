@@ -18,6 +18,9 @@
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/outbox.hpp"
 
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -40,6 +43,8 @@ public:
     // the patches written by the copy (throws if one of them, or a local source of one, is not
     //  done)
     virtual void wait(std::span<std::size_t const> patches) = 0;
+    // wait(patches) would not wait: their sources done here, their messages in (polled for)
+    MKN_KUL_FN_SIG_RET virtual bool ready(std::span<std::size_t const> patches) = 0;
     // every patch done (now, if not yet), every destination written
     virtual void finish() = 0;
 };
@@ -76,6 +81,7 @@ public:
 
     void done(std::span<std::size_t const> patches) override;
     void wait(std::span<std::size_t const> patches) override;
+    bool ready(std::span<std::size_t const> patches) override;
     void finish() override;
 
 private:
@@ -180,6 +186,15 @@ void Held<How, Access, LD>::wait(std::span<std::size_t const> const patches)
             throw std::runtime_error("plamn held copy: patch " + std::to_string(d)
                                      + (done_[d] ? " has a source not done" : " is not done"));
     write_(patches, false);
+}
+
+template<typename How, typename Access, typename LD>
+bool Held<How, Access, LD>::ready(std::span<std::size_t const> const patches)
+{
+    copy_->poll();
+    return std::ranges::all_of(patches, [&](auto const d) {
+        return written_[d] or (copy_->can_wait(d) and copy_->ready(d));
+    });
 }
 
 template<typename How, typename Access, typename LD>

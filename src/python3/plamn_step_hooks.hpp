@@ -132,6 +132,12 @@ inline void PyStageDriver::drive(solver::hybrid::StageTable& stages)
                 stages.compute(index(k), c);
             },
             nb::arg("stage"), nb::arg("cluster")),
+        nb::arg("ready") = nb::cpp_function(
+            [&stages, index, live](nb::handle const k, std::size_t const c) {
+                live();
+                return stages.ready(index(k), c);
+            },
+            nb::arg("stage"), nb::arg("cluster")),
         nb::arg("exchange") = nb::cpp_function(
             [&stages, index, live](nb::handle const k) {
                 live();

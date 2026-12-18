@@ -41,6 +41,8 @@ struct StageTable
     virtual bool held() const                          = 0;
     virtual void compute(std::size_t k, std::size_t c) = 0;
     virtual void exchange(std::size_t k)               = 0;
+    // compute(k, c) would neither raise nor wait (held: on other ranks' messages, polled for)
+    virtual bool ready(std::size_t k, std::size_t c) = 0;
 };
 
 // what runs a step's stages (drive), instead of the step's own order

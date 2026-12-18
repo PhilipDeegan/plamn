@@ -576,6 +576,7 @@ struct LevelStages final : StageTable
     bool held() const override { return held_; }
     void compute(std::size_t k, std::size_t c) override;
     void exchange(std::size_t k) override;
+    bool ready(std::size_t k, std::size_t c) override;
     // every stage's copy done (held: finished now, once every cluster computed it), else throws
     void check_done();
 
@@ -641,8 +642,20 @@ void LevelStages<opts, Level>::compute(std::size_t const k, std::size_t const c)
 }
 
 template<auto opts, typename Level>
+bool LevelStages<opts, Level>::ready(std::size_t const k, std::size_t const c)
+{
+    if (k >= n_step_stages or c >= n or computed[k][c])
+        return false;
+    if (k == 0 or exchanged[k - 1])
+        return true;
+    return held_ and computed[k - 1][c] and copies_[k - 1]->ready((*level.clusters)[c]);
+}
+
+template<auto opts, typename Level>
 void LevelStages<opts, Level>::finish_(std::size_t const k)
 {
+    if (!copies_[k]) // no cluster here: the copy still posts and receives this rank's part
+        copies_[k] = held_stage_copy<opts>(model, level, static_cast<StepStage>(k));
     copies_[k]->finish();
     copies_[k].reset();
     exchanged[k] = true;
