@@ -30,12 +30,15 @@ inline constexpr std::array<std::string_view, n_step_stages> step_stage_names{
 
 // one level step's stages: compute(k, c) stage k's work on cluster c, exchange(k) its copy on the
 //  level. In order: a cluster's stage k after exchange(k - 1), exchange(k) after every cluster's
-//  stage k; each once, else throws
+//  stage k; each once, else throws. Held (held()): a cluster's stage k after its own and its
+//  neighbours' stage k - 1 (its patches written by k - 1's copy first), exchange(k) optional:
+//  doc/simulator/step_hooks.md#exchanges-per-cluster
 struct StageTable
 {
     virtual ~StageTable() = default;
 
     virtual std::size_t clusters() const               = 0;
+    virtual bool held() const                          = 0;
     virtual void compute(std::size_t k, std::size_t c) = 0;
     virtual void exchange(std::size_t k)               = 0;
 };

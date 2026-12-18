@@ -16,6 +16,8 @@
 
 #include "plamn/models/level_transform.hpp"
 
+#include "plamn/hierarchy/held_copy.hpp"
+
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
@@ -29,6 +31,7 @@
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/mpi/outbox.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/env.hpp"
@@ -540,6 +543,17 @@ void level_stage(HybridModel<opts>& model, auto& level, StepStage const k, doubl
     exchange_stage<opts>(model, level, k, t, dt);
 }
 
+// stage k's copy held over the step's stages (hierarchy/held_copy.hpp), on a lane of its own
+template<auto opts>
+std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+                                                     StepStage k);
+
+// stage k's copy: held by a level step's stages, a cluster at a time. The level's coarsest (no
+//  level ghosts refined from a coarser one), on the host, its particles moved by the push alone
+//  (no settle after: SoAChunkedWinTS)
+template<auto opts>
+MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
+
 // a level step's stages for a driver (StageTable): level's clusters (HybridLevel::clusters),
 //  else one, the level
 template<auto opts, typename Level>
@@ -551,16 +565,19 @@ struct LevelStages final : StageTable
         , t{t_}
         , dt{dt_}
         , n{level_.clusters ? level_.clusters->size() : 1}
+        , held_{level_.clusters and holds_stage_copies<opts>(level_)}
     {
         for (auto& c : computed)
             c.assign(n, false);
+        waited.fill(0);
     }
 
     std::size_t clusters() const override { return n; }
+    bool held() const override { return held_; }
     void compute(std::size_t k, std::size_t c) override;
     void exchange(std::size_t k) override;
-    // every stage's copy done, else throws
-    void check_done() const;
+    // every stage's copy done (held: finished now, once every cluster computed it), else throws
+    void check_done();
 
     HybridModel<opts>& model;
     Level& level;
@@ -568,22 +585,44 @@ struct LevelStages final : StageTable
     std::size_t n;
     std::array<std::vector<bool>, n_step_stages> computed{};
     std::array<bool, n_step_stages> exchanged{};
+
+private:
+    std::string name_(std::size_t k, std::size_t c) const;
+    // held: stage k's copy finished
+    void finish_(std::size_t k);
+
+    bool held_ = false;
+    std::array<std::unique_ptr<hierarchy::HeldCopy>, n_step_stages> copies_{};
+    std::array<std::size_t, n_step_stages> waited{}; // clusters written by stage k's copy
 };
+
+template<auto opts, typename Level>
+std::string LevelStages<opts, Level>::name_(std::size_t const k, std::size_t const c) const
+{
+    return std::string{k < n_step_stages ? step_stage_names[k] : "?"} + " of cluster "
+           + std::to_string(c);
+}
 
 template<auto opts, typename Level>
 void LevelStages<opts, Level>::compute(std::size_t const k, std::size_t const c)
 {
-    auto const name = [&] {
-        return std::string{k < n_step_stages ? step_stage_names[k] : "?"} + " of cluster "
-               + std::to_string(c);
-    };
     if (k >= n_step_stages or c >= n)
-        throw std::runtime_error("plamn step stages: no stage " + name());
-    if (k > 0 and !exchanged[k - 1])
-        throw std::runtime_error("plamn step stages: " + name() + " before "
-                                 + std::string{step_stage_names[k - 1]} + "'s copy");
+        throw std::runtime_error("plamn step stages: no stage " + name_(k, c));
     if (computed[k][c])
-        throw std::runtime_error("plamn step stages: " + name() + " twice");
+        throw std::runtime_error("plamn step stages: " + name_(k, c) + " twice");
+    if (k > 0 and !exchanged[k - 1])
+    {
+        if (!held_)
+            throw std::runtime_error("plamn step stages: " + name_(k, c) + " before "
+                                     + std::string{step_stage_names[k - 1]} + "'s copy");
+        if (!computed[k - 1][c])
+            throw std::runtime_error("plamn step stages: " + name_(k, c) + " before its "
+                                     + std::string{step_stage_names[k - 1]});
+        // its patches written by k - 1's copy: their sources (its neighbours') done, else throws
+        copies_[k - 1]->wait((*level.clusters)[c]);
+        if (++waited[k - 1] == n)
+            finish_(k - 1);
+    }
     auto const stage = static_cast<StepStage>(k);
     if (!level.clusters)
         compute_stage<opts>(model, level, stage, t, dt);
@@ -593,6 +632,20 @@ void LevelStages<opts, Level>::compute(std::size_t const k, std::size_t const c)
         compute_stage<opts>(model, part, stage, t, dt);
     }
     computed[k][c] = true;
+    if (held_)
+    {
+        if (!copies_[k])
+            copies_[k] = held_stage_copy<opts>(model, level, stage);
+        copies_[k]->done((*level.clusters)[c]);
+    }
+}
+
+template<auto opts, typename Level>
+void LevelStages<opts, Level>::finish_(std::size_t const k)
+{
+    copies_[k]->finish();
+    copies_[k].reset();
+    exchanged[k] = true;
 }
 
 template<auto opts, typename Level>
@@ -606,17 +659,64 @@ void LevelStages<opts, Level>::exchange(std::size_t const k)
     if (std::ranges::find(computed[k], false) != computed[k].end())
         throw std::runtime_error("plamn step stages: " + name + "'s copy before every cluster's "
                                  + name);
+    if (held_)
+        return finish_(k);
     exchange_stage<opts>(model, level, static_cast<StepStage>(k), t, dt);
     exchanged[k] = true;
 }
 
 template<auto opts, typename Level>
-void LevelStages<opts, Level>::check_done() const
+void LevelStages<opts, Level>::check_done()
 {
     for (std::size_t k = 0; k < n_step_stages; ++k)
-        if (!exchanged[k])
+    {
+        if (exchanged[k])
+            continue;
+        if (held_ and std::ranges::find(computed[k], false) == computed[k].end())
+            finish_(k);
+        else
             throw std::runtime_error("plamn step stages: the step ended before "
                                      + std::string{step_stage_names[k]} + "'s copy");
+    }
+}
+
+template<auto opts>
+bool holds_stage_copies(auto const& level)
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    using LevelData_t = HybridModel<opts>::LevelData_t;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    constexpr bool settles = requires { requires Mover_t::settles; };
+    return opts.alloc_mode == damn::AllocatorMode::CPU and !settles and level.number() == 0;
+}
+
+template<auto opts>
+std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+                                                     StepStage const k)
+{
+    // lane 0 is the level's other copies'
+    auto const lane = static_cast<damn::mpi::Lane>(1 + static_cast<std::size_t>(k));
+    switch (k)
+    {
+        case StepStage::faraday1:
+        case StepStage::faraday2:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EMPred_B"}, lane);
+        case StepStage::ohm_average1:
+        case StepStage::ohm_average2:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EMAvg_E"}, lane);
+        case StepStage::push1:
+        case StepStage::deposit2:
+            return level.held_copy(damn::amr::sum_borders, std::string{"IonPopBorderSum"}, lane);
+        case StepStage::push2:
+            return level.held_copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving,
+                                   lane);
+        case StepStage::corrector:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EM_B"}, lane);
+        case StepStage::ohm3:
+            return level.held_copy(damn::amr::fill_ghosts, std::string{"EM_E"}, lane);
+    }
+    throw std::logic_error("plamn held_stage_copy: no stage");
 }
 
 } // namespace plamn::solver::hybrid::detail

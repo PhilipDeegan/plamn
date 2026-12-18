@@ -32,9 +32,10 @@ sim.cpp_sim.advance_with(Hooks())
   (`inc/plamn/solver/hybrid/stages.hpp`), `fn(s)` running them: `s.stages` their names in order,
   `s.clusters` the level's clusters (a count: `ph.work_mode(clusters=True)`'s, else 1, the level),
   `s.compute(stage, cluster)` a stage's work on a cluster, `s.exchange(stage)` its copy on the
-  level (a stage by its name or index). For now in lockstep: a cluster's stage after the previous
-  stage's copy, a copy after every cluster's stage, each once; out of order, again, or a stage left
-  undone at the step's end raises, as does `stages` on an MHD level.
+  level (a stage by its name or index), `s.held` whether its copies are held (below). Lockstep: a
+  cluster's stage after the previous stage's copy, a copy after every cluster's stage, each once;
+  out of order, again, or a stage left undone at the step's end raises, as does `stages` on an
+  MHD level.
 
 ```python
 class Hooks:
@@ -50,3 +51,36 @@ class Hooks:
 
 - `sim.cpp_sim.clusters(ln)`: level `ln`'s local patches grouped by `simulation/clusters`
   ([clusters.md](clusters.md)), per cluster its patch indices.
+
+## Exchanges per cluster
+
+`s.held`: the level's copies held over its step's stages (level 0, clusters, host, no settle after
+the push: not SoAChunkedWinTS), each stage's on a lane of its own (damn `Copy::release_at_done`:
+damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
+
+- `s.compute(stage, c)` after cluster `c`'s previous stage and its neighbours' (else raises, nothing
+  run): `c`'s patches first written by the previous stage's copy, then the stage's work, then
+  `c`'s values taken by the stage's copy for every patch they feed (`c` free to go on).
+- `s.exchange(stage)` optional: a stage's copy finishes once every cluster went past it, the
+  step's end finishes the rest.
+- Clusters run apart as far as their neighbours let them: the same bits as `advance()` (each
+  value taken at its source's stage, sums folded in their order, particles in their order).
+- Tiled fields (AoSCMTS): a patch leased while the copy reads it (its stage done) or writes it
+  (its next stage), nothing held between.
+- Clusters are per rank (`s.clusters`: the local ones); a cluster waits for its remote neighbours'
+  messages, so ranks must run orders that let each other go on (stage after stage always does).
+  For now a cluster running ahead is tested on one rank.
+
+```python
+def stages(s):  # the lowest cluster that can go on, one stage at a time
+    at = [0] * s.clusters
+    while min(at) < len(s.stages):
+        for c in range(s.clusters):
+            if at[c] < len(s.stages):
+                try:
+                    s.compute(s.stages[at[c]], c)
+                except RuntimeError:  # a neighbour behind
+                    continue
+                at[c] += 1
+                break
+```

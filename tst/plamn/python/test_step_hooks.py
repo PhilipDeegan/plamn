@@ -14,6 +14,7 @@ import test_cluster_sets as cs
 from test_work_modes import state
 
 import plamn.backend.phare as ph
+import plamn.etc
 
 
 class Immediate:
@@ -56,6 +57,44 @@ class Staged:
                 for c in reversed(clusters) if self.reverse else clusters:
                     s.compute(k, c)
                 s.exchange(k)
+
+        run(stages=stages)
+
+
+class Held:
+    """every level's advance by its stages without their copies (held: done as the clusters go):
+    stage after stage, or greedy: always the lowest cluster that can go on, so the first ones run
+    ahead as far as their neighbours let them (skew: how far apart the clusters got)"""
+
+    def __init__(self, greedy=False):
+        self.greedy = greedy
+        self.skew = 0
+
+    def advance(self, ln, step, run):
+        def stages(s):
+            if not s.held:
+                return Staged().advance(ln, step, lambda stages: stages(s))
+            if not self.greedy:
+                for k in s.stages:
+                    for c in range(s.clusters):
+                        s.compute(k, c)
+                return
+            at = [0] * s.clusters
+            while min(at) < len(s.stages):
+                for c in range(
+                    s.clusters
+                ):  # the lowest cluster that can go on, one stage
+                    if at[c] == len(s.stages):
+                        continue
+                    try:  # a neighbour behind: raises, nothing run
+                        s.compute(s.stages[at[c]], c)
+                    except RuntimeError:
+                        continue
+                    at[c] += 1
+                    self.skew = max(self.skew, max(at) - min(at))
+                    break
+                else:
+                    raise RuntimeError("held stages: no cluster can go on")
 
         run(stages=stages)
 
@@ -169,12 +208,30 @@ class StepHooksTest(unittest.TestCase):
             )
             self.assertSame(plain, staged, f"clusters reverse={reverse}")
 
+    def test_held_stages_are_advance(self):
+        ph.startMPI()
+        plain = run_cs(lambda cpp: cpp.advance(), None)
+        by_cluster = dict(work_mode=ph.work_mode(clusters=True))
+        greedy = (
+            (False, True) if plamn.etc.mpi_size() == 1 else (False,)
+        )  # one rank: no remote waits
+        for g in greedy:
+            hooks = Held(greedy=g)
+            held = run_cs(
+                lambda cpp, hooks=hooks: cpp.advance_with(hooks),
+                ph.clusters(mode="blocks", side=1),
+                **by_cluster,
+            )
+            self.assertSame(plain, held, f"held greedy={g}")
+            if g:
+                self.assertGreater(hooks.skew, 1, "greedy: the clusters never apart")
+
     def test_stages_out_of_order_raise(self):
         ph.startMPI()
 
-        def early(s):  # the second stage before the first's copy
+        def early(s):  # a cluster's second stage before its first
             s.compute(0, 0)
-            s.compute(1, 0)
+            s.compute(1, s.clusters - 1)
 
         def partial(s):  # a copy before every cluster's stage
             s.compute(0, 0)

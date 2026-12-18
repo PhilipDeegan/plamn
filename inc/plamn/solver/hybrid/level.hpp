@@ -14,6 +14,7 @@
 #include "plamn/amr/particle_access.hpp"
 
 #include "plamn/hierarchy/ghosts.hpp"
+#include "plamn/hierarchy/held_copy.hpp"
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
@@ -29,6 +30,7 @@
 #include "damn/amr/level_map.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
+#include "damn/mpi/outbox.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -38,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -100,6 +103,10 @@ struct HybridLevel
 
     void copy(auto how, std::string const& key);
     void copy(auto how, amr::ParticleRoute auto const& copies);
+    // the copy of a key's resources or of a particle route held over the step's stages
+    //  (hierarchy/held_copy.hpp), on lane
+    MKN_KUL_FN_SIG_RET std::unique_ptr<hierarchy::HeldCopy> held_copy(auto how, auto const& what,
+                                                                      damn::mpi::Lane lane);
     // patch ghosts, then level ghosts from the coarser level at t (B divergence free there)
     void fill_magnetic_ghosts(std::string const& key, double t);
     void fill_electric_ghosts(std::string const& key, double t);
@@ -356,6 +363,14 @@ void HybridLevel<opts>::copy(auto const how, amr::ParticleRoute auto const& copi
 {
     whole_("copy");
     hierarchy::copy(hierarchy, models, ln, how, copies);
+}
+
+template<auto opts>
+auto HybridLevel<opts>::held_copy(auto const how, auto const& what, damn::mpi::Lane const lane)
+    -> std::unique_ptr<hierarchy::HeldCopy>
+{
+    whole_("held_copy");
+    return hierarchy::held_copy(hierarchy, models, ln, how, what, lane);
 }
 
 template<auto opts>

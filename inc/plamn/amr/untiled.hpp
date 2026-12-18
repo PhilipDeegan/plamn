@@ -27,7 +27,8 @@
 
 namespace plamn::amr
 {
-enum class Lease : std::uint8_t { read, fill, sum };
+// read_summed: sum's values (its tiles summed), not written back
+enum class Lease : std::uint8_t { read, fill, sum, read_summed };
 
 template<typename Tiled>
 class Untiled
@@ -61,7 +62,7 @@ public:
             pool.push_back(std::make_unique<grid_type>(name, layout, pq));
         auto& tmp = **pool[used++]; // the grid's view, no reallocation
 
-        if (how == Lease::sum)
+        if (how == Lease::sum or how == Lease::read_summed)
             core::summed_into(copies, tmp, tiled);
         else
             core::owned_into(copies, tmp, tiled);
@@ -71,7 +72,7 @@ public:
         a.name       = name; // the kept string's storage
         a.tiled      = std::addressof(tiled);
         a.tmp        = std::addressof(tmp);
-        a.write_back = how != Lease::read;
+        a.write_back = how == Lease::fill or how == Lease::sum;
         return tmp;
     }
 

@@ -125,6 +125,7 @@ inline void PyStageDriver::drive(solver::hybrid::StageTable& stages)
         names.append(nb::str(name.data(), name.size()));
     auto const ns = nb::module_::import_("types").attr("SimpleNamespace")(
         nb::arg("stages") = names, nb::arg("clusters") = stages.clusters(),
+        nb::arg("held")    = stages.held(),
         nb::arg("compute") = nb::cpp_function(
             [&stages, index, live](nb::handle const k, std::size_t const c) {
                 live();
