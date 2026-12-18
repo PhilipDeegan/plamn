@@ -506,7 +506,7 @@ private:
                 step_coupled_.resize(hierarchy_.boxes.max_levels);
             if (cluster_steps_)
                 step_coupled_[ln] = coupled_of_(ln, *level.clusters);
-            else
+            else if constexpr (Models_t::hybrid_on)
             {
                 std::vector<std::vector<std::size_t>> whole(1);
                 for (std::size_t i = 0; i < level.size(); ++i)

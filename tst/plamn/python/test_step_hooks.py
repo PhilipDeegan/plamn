@@ -248,10 +248,11 @@ class StepHooksTest(unittest.TestCase):
             simulator = ph.Simulator(sim, log_to_file=False)
             try:
                 simulator.setup()
-            except ImportError:
-                self.skipTest("no SoAChunkedWinTS module built")
-            except (RuntimeError, ValueError) as e:  # pyphare's ValueError: the cause ours
-                self.assertIn("settle", str(e.__cause__ or e))
+            except (ImportError, RuntimeError, ValueError) as e:  # pyphare's: the cause ours
+                cause = e.__cause__ or e
+                if isinstance(cause, ImportError):
+                    self.skipTest("no SoAChunkedWinTS module built")
+                self.assertIn("settle", str(cause))
             else:
                 self.fail("clusters with SoAChunkedWinTS set up")
             finally:

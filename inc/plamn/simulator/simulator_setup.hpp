@@ -14,6 +14,7 @@
 
 #include "plamn/hierarchy/shape.hpp"
 
+#include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
