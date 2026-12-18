@@ -18,7 +18,7 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/mpi/copy.hpp"
-#include "damn/mpi/copy_dao.hpp"
+#include "damn/mpi/outbox.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -34,11 +34,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-namespace damn::mpi
-{
-enum class Lane : std::uint8_t;
-} // namespace damn::mpi
 
 namespace plamn::hierarchy
 {
