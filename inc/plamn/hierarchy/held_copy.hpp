@@ -67,7 +67,7 @@ template<damn::amr::Region region, damn::amr::Arrival arrival, typename Access, 
          typename PatchData>
 struct mpi_copy<damn::amr::CopyOp<region, arrival>, Access, damn::amr::LevelData<dim, PatchData>>
 {
-    using type = damn::mpi::Copy<region, arrival, dim, Access, PatchData>;
+    using type = damn::mpi::Copy<damn::mpi::CopyDAO<region, arrival, dim, Access, PatchData>>;
 };
 
 // the pairs, access and level outlive it (the model's, a particle route's)
