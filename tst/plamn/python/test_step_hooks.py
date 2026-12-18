@@ -7,6 +7,7 @@ order, or left undone, they raise
     mpirun -n 3 python3 -m tst.plamn.python.test_step_hooks   (phlop: --tags mpi)
 """
 
+import os
 import time
 import unittest
 
@@ -183,10 +184,84 @@ class StepHooksTest(unittest.TestCase):
                 .initialize()
             )
             try:
+                t0 = simulator.cpp_sim.currentTime()
                 with self.assertRaises(RuntimeError):
                     simulator.cpp_sim.advance_with(hooks)
+                # refused before the stepper moved its time on
+                self.assertEqual(simulator.cpp_sim.currentTime(), t0)
             finally:
                 simulator.reset()
+
+    def test_an_advance_within_a_step_raises(self):
+        """a hook's advance() on its own simulator raises (it would take the step's stages)"""
+        ph.startMPI()
+        simulator = (
+            ph.Simulator(cs.config(None, refinement_boxes=cs.FIXED), log_to_file=False)
+            .setup()
+            .initialize()
+        )
+        cpp = simulator.cpp_sim
+
+        class Nested:
+            def advance(self, ln, step, run):
+                if ln == 0:
+                    cpp.advance()
+                run()
+
+        try:
+            with self.assertRaises(RuntimeError):
+                cpp.advance_with(Nested())
+        finally:
+            simulator.reset()
+
+    def test_a_run_kept_past_a_failed_step_raises(self):
+        """a step ended by a throw: the runs its hooks kept refuse after it"""
+        ph.startMPI()
+        simulator = (
+            ph.Simulator(cs.config(None, refinement_boxes=cs.FIXED), log_to_file=False)
+            .setup()
+            .initialize()
+        )
+        kept = []
+
+        class Fails:
+            def prepare_step(self, ln, t, run):
+                kept.append(run)
+                raise KeyError("a hook's failure")
+
+        try:
+            with self.assertRaises(KeyError):
+                simulator.cpp_sim.advance_with(Fails())
+            with self.assertRaisesRegex(RuntimeError, "after its step"):
+                kept[0]()
+        finally:
+            simulator.reset()
+
+    def test_clusters_refused_where_the_push_settles(self):
+        """SoAChunkedWinTS on the host settles after its push on one tile graph: no clusters"""
+        ph.startMPI()
+        layout = os.environ.get("PLAMN_TEST_LAYOUT")
+        os.environ["PLAMN_TEST_LAYOUT"] = "SoAChunkedWinTS"
+        try:
+            sim = cs.config(cs.CLUSTERS["blocks1"](), refinement_boxes=cs.FIXED,
+                            work_mode=ph.work_mode(clusters=True))
+            simulator = ph.Simulator(sim, log_to_file=False)
+            try:
+                simulator.setup()
+            except (ImportError, RuntimeError, ValueError) as e:  # pyphare's: the cause ours
+                cause = e.__cause__ or e
+                if isinstance(cause, ImportError):
+                    self.skipTest("no SoAChunkedWinTS module built")
+                self.assertIn("settle", str(cause))
+            else:
+                self.fail("clusters with SoAChunkedWinTS set up")
+            finally:
+                simulator.reset()
+        finally:
+            if layout is None:
+                os.environ.pop("PLAMN_TEST_LAYOUT")
+            else:
+                os.environ["PLAMN_TEST_LAYOUT"] = layout
 
     def test_a_levels_clusters_hold_its_patches_once(self):
         ph.startMPI()

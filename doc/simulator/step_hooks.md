@@ -24,8 +24,9 @@ sim.cpp_sim.advance_with(Hooks())
 
 - A hook without a method: its op runs as it comes. `run()` does the op; a hook may keep it and
   call it from a later hook of the same step (the work it depends on and the work depending on
-  it are the caller's to order). An op never run by the step's end, a `run()` twice or after its
-  step, raises.
+  it are the caller's to order). An op never run by the end of level 0's `after_step` hook (the
+  step's last, before the stepper moves its time on), a `run()` twice or after its step (a throw
+  ending it too), raises. `advance()` or `advance_with()` from a hook raises: one step at a time.
 - Hooks running every op as it comes are `advance()`, the same bits, and so are stages run in
   order, a stage's clusters in any order (`tst/plamn/python/test_step_hooks.py`).
 - A hybrid level's `advance` hook: `run(stages=fn)` runs its step by its stages
@@ -71,7 +72,8 @@ damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
   (its next stage), nothing held between.
 - `s.coupled[c]`: cluster `c` read by the finer level (a patch of it within the coupling band of
   the finer level's boxes, coarsened: `simulation/AMR/decoupling`'s band, else the model's ghost
-  width + 1; `sim.cpp_sim.coupled(ln)` per `clusters(ln)`). A schedule running those first leaves
+  width + 1; `sim.cpp_sim.coupled(ln)` per `clusters(ln)`; without clusters, `s.coupled[0]` the
+  level's). A schedule running those first leaves
   the others as far behind as their neighbours let them (`test_coupled_clusters_first`).
 - `s.ready(stage, c)`: `s.compute(stage, c)` would neither raise nor wait, other ranks' messages
   polled for. Clusters are per rank (`s.clusters`: the local ones) and wait for their remote

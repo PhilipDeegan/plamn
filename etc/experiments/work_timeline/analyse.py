@@ -54,14 +54,15 @@ def split(call):
 
 
 def rank_files_dir(dir):
-    """dir if it has rank files, else its latest subdirectory (by name) that has"""
+    """dir's latest subdirectory (by name) with rank files, else dir if it has them (an older
+    layout's rank files beside newer runs' subdirectories do not hide them)"""
     dir = Path(dir)
+    runs = sorted(d for d in dir.iterdir() if d.is_dir() and any(d.glob("rank.*.jsonl")))
+    if runs:
+        return runs[-1]
     if any(dir.glob("rank.*.jsonl")):
         return dir
-    runs = sorted(d for d in dir.iterdir() if d.is_dir() and any(d.glob("rank.*.jsonl")))
-    if not runs:
-        raise SystemExit(f"{dir}: no rank.*.jsonl files")
-    return runs[-1]
+    raise SystemExit(f"{dir}: no rank.*.jsonl files")
 
 
 def table(dir, rank=None, n_calls=0):

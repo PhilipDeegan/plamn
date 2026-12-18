@@ -559,6 +559,12 @@ std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, a
 template<auto opts>
 MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
 
+// the push leaves particles in other tiles' cells, settled after the deposit on the push's
+//  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
+//  cluster's push would leave its own graph, the level's settle only the last's)
+template<auto opts>
+MKN_KUL_FN_SIG_RET consteval bool settles_after_push();
+
 // a level step's stages for a driver (StageTable): level's clusters (HybridLevel::clusters),
 //  else one, the level
 template<auto opts, typename Level>
@@ -705,12 +711,18 @@ void LevelStages<opts, Level>::check_done()
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
-    using Patch_t          = HybridModel<opts>::Patch_t;
-    using LevelData_t      = HybridModel<opts>::LevelData_t;
-    using Accessor_t       = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-    using Mover_t          = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
-    constexpr bool settles = requires { requires Mover_t::settles; };
-    return opts.alloc_mode == damn::AllocatorMode::CPU and !settles and level.number() == 0;
+    return opts.alloc_mode == damn::AllocatorMode::CPU and !settles_after_push<opts>()
+           and level.number() == 0;
+}
+
+template<auto opts>
+consteval bool settles_after_push()
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    using LevelData_t = HybridModel<opts>::LevelData_t;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    return requires { requires Mover_t::settles; };
 }
 
 template<auto opts>

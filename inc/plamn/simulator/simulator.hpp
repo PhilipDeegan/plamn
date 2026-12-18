@@ -500,12 +500,20 @@ private:
         if (cluster_steps_)
             level.clusters = &step_clusters_(ln);
         level.driver = stage_driver_;
-        if (cluster_steps_ and stage_driver_) // for the driver's schedule
+        if (stage_driver_) // for the driver's schedule: per cluster, else the level as one
         {
             if (step_coupled_.size() <= ln)
                 step_coupled_.resize(hierarchy_.boxes.max_levels);
-            step_coupled_[ln] = coupled_of_(ln, *level.clusters);
-            level.coupled     = &step_coupled_[ln];
+            if (cluster_steps_)
+                step_coupled_[ln] = coupled_of_(ln, *level.clusters);
+            else if constexpr (Models_t::hybrid_on)
+            {
+                std::vector<std::vector<std::size_t>> whole(1);
+                for (std::size_t i = 0; i < level.size(); ++i)
+                    whole[0].push_back(i);
+                step_coupled_[ln] = coupled_of_(ln, whole);
+            }
+            level.coupled = &step_coupled_[ln];
         }
         return level;
     }
@@ -556,6 +564,7 @@ private:
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
     bool cluster_steps_                        = false;   // work_mode/clusters
+    bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generation its clusters are of, and them
     std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
