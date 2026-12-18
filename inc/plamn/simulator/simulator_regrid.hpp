@@ -31,7 +31,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/clustering.hpp"
-#include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"

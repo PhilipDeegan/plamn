@@ -17,6 +17,7 @@
 #include "plamn/solver/coupling_names.hpp"
 
 #include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
