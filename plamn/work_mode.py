@@ -14,15 +14,20 @@ PATH = "simulation/work_mode"
 @dataclass
 class WorkMode:
     """timeline: a directory, each rank's threaded patch work and copies timed into it
-    (etc/experiments/work_timeline/analyse.py), in any mode"""
+    (etc/experiments/work_timeline/analyse.py), in any mode. clusters: a hybrid level's step a
+    cluster at a time between its copies (Simulation(clusters=) all or blocks: sets per
+    cluster), the same run"""
 
     mode = None
     timeline: str | None = None
+    clusters: bool = False
 
     def __call__(self, dp, path=PATH):
         dp.add_string(f"{path}/mode", self.mode)
         if self.timeline:
             dp.add_string(f"{path}/timeline", str(self.timeline))
+        if self.clusters:
+            dp.add_int(f"{path}/clusters", 1)
         return dp
 
 

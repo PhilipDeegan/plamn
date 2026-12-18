@@ -1,0 +1,134 @@
+"""a level's data in a sets object per cluster (simulation/clusters all, blocks) is the same run as
+in one for the level (no clusters): every rank's fields, ion density and particles after the
+steps the same bits, a tagging run's regrids putting its new patches in their cluster's sets.
+So is a hybrid level's step a cluster at a time between the level's copies
+(work_mode(clusters=True)). The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled)
+
+    mpirun -n 3 python3 -m tst.plamn.python.test_cluster_sets   (phlop: --tags mpi)
+"""
+
+import os
+import unittest
+
+import numpy as np
+
+import plamn.backend.phare as ph
+from tst.plamn.python.test_work_modes import state
+
+CELLS = (40, 40)
+DL = (0.2, 0.2)
+PATCH = (10, 10)
+STEPS = 6
+
+
+def config(clusters, **kwargs):
+    ph.global_vars.sim = None
+    ph.clearDict()
+    sim = ph.Simulation(
+        model_layout=os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped"),
+        time_step_nbr=STEPS,
+        time_step=0.005,
+        cells=CELLS,
+        dl=DL,
+        largest_patch_size=PATCH,
+        smallest_patch_size=PATCH,
+        hyper_resistivity=0.001,
+        resistivity=0.001,
+        clusters=clusters,
+        **kwargs,
+    )
+    L = [c * d for c, d in zip(CELLS, DL)]
+
+    def wave(x, y):
+        # a periodic bump at the centre, for the tagging
+        bump = (
+            (1 - np.cos(2 * np.pi * x / L[0])) * (1 - np.cos(2 * np.pi * y / L[1])) / 4
+        )
+        return 1.0 + 0.5 * bump**4
+
+    def const(v):
+        return lambda x, y: v + 0.0 * x
+
+    ph.MaxwellianFluidModel(
+        bx=const(1.0),
+        by=lambda x, y: 0.6 * (wave(x, y) - 1.0),
+        bz=const(0.0),
+        protons={
+            "charge": 1,
+            "density": wave,
+            "vbulkx": lambda x, y: 0.2 * wave(x, y),
+            "vbulky": const(0.1),
+            "vbulkz": const(0.0),
+            "vthx": const(0.5),
+            "vthy": const(0.5),
+            "vthz": const(0.5),
+            "nbr_part_per_cell": 20,
+            "init": {"seed": 1234},
+        },
+    )
+    ph.ElectronModel(closure="isothermal", Te=0.0)
+    return sim
+
+
+def run(clusters, **kwargs):
+    simulator = (
+        ph.Simulator(config(clusters, **kwargs), log_to_file=False).setup().initialize()
+    )
+    try:
+        for _ in range(STEPS):
+            simulator.advance()
+        return state(simulator)
+    finally:
+        simulator.reset()
+
+
+FIXED = {"L0": {"B0": [(10, 10), (25, 25)]}}
+TAGGING = dict(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
+
+CLUSTERS = {
+    "all": lambda: ph.clusters(mode="all"),
+    "blocks1": lambda: ph.clusters(mode="blocks", side=1),
+    "blocks2": lambda: ph.clusters(mode="blocks", side=2),
+}
+
+
+def assert_close(test, a, b, name):
+    """states a and b of runs over other storage (sets per cluster or not): the loops over the
+    sets differ, so their rounding may (a CPU's, a compiler's), by far less than the values"""
+    test.assertEqual(sorted(a), sorted(b), name)
+    for k in a:
+        scale = max(1.0, float(np.max(np.abs(a[k]), initial=0)))
+        diff = float(np.max(np.abs(a[k] - b[k]), initial=0))
+        if diff:
+            print(f"{name} {k}: max diff {diff:.3e}", flush=True)
+        test.assertLessEqual(diff, 1e-13 * scale, f"{name} {k}")
+
+
+class ClusterSetsTest(unittest.TestCase):
+    def assertSame(self, a, b, name):
+        assert_close(self, a, b, name)
+
+    def check(self, steps=False, **kwargs):
+        """steps: each level's step per cluster too"""
+        ph.startMPI()
+        one = run(None, **kwargs)
+        if steps:
+            kwargs["work_mode"] = ph.work_mode(clusters=True)
+        for name, clusters in CLUSTERS.items():
+            self.assertSame(one, run(clusters(), **kwargs), name)
+
+    def test_fixed_boxes(self):
+        self.check(refinement_boxes=FIXED)
+
+    def test_tagging_regrids(self):
+        self.check(**TAGGING)
+
+    def test_steps_per_cluster(self):
+        self.check(steps=True, refinement_boxes=FIXED)
+
+    def test_steps_per_cluster_tagging(self):
+        self.check(steps=True, **TAGGING)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -70,6 +70,8 @@ def state(simulator):
     dw = simulator.data_wrangler()
     for ln in range(simulator.cpp_sim.n_levels()):
         lvl = dw.getHybridPatchLevel(ln)
+        if not lvl.getNi():  # no patch of it here
+            continue
         for c in "xyz":
             for q, get in (("B", lvl.getB), ("E", lvl.getE)):
                 out[f"L{ln}_{q}{c}"] = np.concatenate([np.ravel(p.data) for p in get(c)])

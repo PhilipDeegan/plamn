@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -57,6 +58,10 @@ using resource_field_t = resource_field<Patch>::type;
 // a level data's patches' named fields leased, then released (no patch: nothing)
 void lease(auto& ld, std::vector<std::string> const& names, Lease how);
 void release(auto& ld);
+// those of some of its patches (local indices): a copy held over a step's stages
+void lease_patches(auto& ld, std::span<std::size_t const> patches,
+                   std::vector<std::string> const& names, Lease how);
+void release_patches(auto& ld, std::span<std::size_t const> patches);
 // every tiled field of a patch leased (a regrid moves them all)
 void lease_all(auto& patch, Lease how);
 
@@ -97,6 +102,12 @@ void lease_level(auto& ld, TiledFieldsPatch auto& first, std::vector<std::string
 void lease_level(auto& ld, auto& first, std::vector<std::string> const& names, Lease how);
 void release_level(auto& ld, TiledFieldsPatch auto& first);
 void release_level(auto& ld, auto& first);
+void lease_patches(auto& ld, TiledFieldsPatch auto& first, std::span<std::size_t const> patches,
+                   std::vector<std::string> const& names, Lease how);
+void lease_patches(auto& ld, auto& first, std::span<std::size_t const> patches,
+                   std::vector<std::string> const& names, Lease how);
+void release_patches(auto& ld, TiledFieldsPatch auto& first, std::span<std::size_t const> patches);
+void release_patches(auto& ld, auto& first, std::span<std::size_t const> patches);
 void lease_all(TiledFieldsPatch auto& patch, Lease how);
 void lease_all(auto& patch, Lease how);
 } // namespace plamn::amr::detail
@@ -118,6 +129,21 @@ void release(auto& ld)
     if (ld.data.empty())
         return;
     detail::release_level(ld, *ld.data[0]);
+}
+
+void lease_patches(auto& ld, std::span<std::size_t const> const patches,
+                   std::vector<std::string> const& names, Lease const how)
+{
+    if (ld.data.empty() or patches.empty())
+        return;
+    detail::lease_patches(ld, *ld.data[0], patches, names, how);
+}
+
+void release_patches(auto& ld, std::span<std::size_t const> const patches)
+{
+    if (ld.data.empty() or patches.empty())
+        return;
+    detail::release_patches(ld, *ld.data[0], patches);
 }
 
 void lease_all(auto& patch, Lease const how)
@@ -175,6 +201,38 @@ void release_level(auto& ld, TiledFieldsPatch auto& first)
 }
 
 void release_level(auto&, auto&) {}
+
+void lease_patches(auto& ld, TiledFieldsPatch auto& first,
+                   std::span<std::size_t const> const patches,
+                   std::vector<std::string> const& names, Lease const how)
+{
+    auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
+    for (auto const i : patches)
+    {
+        auto& patch = ld.data[i];
+        for_each_field_grid(*patch, [&](std::string const& name, auto& grid) {
+            if (std::find(names.begin(), names.end(), name) != names.end())
+                patch->untiled.lease(name, grid, patch->layout, how, copies);
+        });
+    }
+    copies.run();
+}
+
+void lease_patches(auto&, auto&, std::span<std::size_t const>, std::vector<std::string> const&,
+                   Lease)
+{
+}
+
+void release_patches(auto& ld, TiledFieldsPatch auto& first,
+                     std::span<std::size_t const> const patches)
+{
+    auto& copies = std::decay_t<decltype(first)>::Untiled_t::copies();
+    for (auto const i : patches)
+        ld.data[i]->untiled.release(copies);
+    copies.run();
+}
+
+void release_patches(auto&, auto&, std::span<std::size_t const>) {}
 
 void lease_all(TiledFieldsPatch auto& patch, Lease const how)
 {

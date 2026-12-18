@@ -4,6 +4,7 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
@@ -18,7 +19,9 @@
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
+#include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
+#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/rebalance.hpp"
@@ -28,6 +31,7 @@
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/core/def.hpp"
@@ -37,11 +41,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
@@ -107,6 +117,12 @@ void Simulator<opts>::start_stepping_()
 template<auto opts>
 double Simulator<opts>::advance()
 {
+    return advance([](StepOps& ops) -> StepOps& { return ops; });
+}
+
+template<auto opts>
+double Simulator<opts>::advance(auto&& wrap)
+{
     DAMN_LOG_SCOPE(1, "Simulator::advance");
     if (!isInitialized_)
         throw std::runtime_error("plamn Simulator: initialize() first");
@@ -118,15 +134,94 @@ double Simulator<opts>::advance()
             rebalance_(now.t);
 
     StepOps ops{*this};
+    decltype(auto) wrapped = wrap(ops);
     // the substeps' split: SAMRAI's, grow_dt 1e3
     auto const dt = stepper_.advance(
-        hierarchy_.boxes, ops,
+        hierarchy_.boxes, wrapped,
         {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)
         regrid_(now.t);
     if (lb_.log.every > 0 and now.steps % lb_.log.every == 0)
         record_decomposition_("sample", now.t, /*always=*/true);
     return dt;
+}
+
+template<auto opts>
+auto Simulator<opts>::step_clusters_(std::size_t const ln)
+    -> std::vector<std::vector<std::size_t>> const&
+{
+    if (step_clusters_of_.size() <= ln)
+        step_clusters_of_.resize(ln + 1, {std::numeric_limits<std::uint64_t>::max(), {}});
+    auto& [generation, of] = step_clusters_of_[ln];
+    if (generation != hierarchy_.levels[ln].generation)
+    {
+        of         = clusters(ln);
+        generation = hierarchy_.levels[ln].generation;
+    }
+    return of;
+}
+
+template<auto opts>
+std::vector<std::uint8_t> Simulator<opts>::coupled(std::size_t const ln)
+{
+    return coupled_of_(ln, clusters(ln));
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_of_(std::size_t const ln,
+                                  std::vector<std::vector<std::size_t>> const& clusters)
+    -> std::vector<std::uint8_t>
+{
+    std::vector<std::uint8_t> out(clusters.size(), 0);
+    auto const& levels = hierarchy_.boxes.levels;
+    if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
+        return out;
+    std::vector<Box_t> finer;
+    for (auto const& p : levels[ln + 1].patches)
+        finer.push_back(p.box);
+    auto band = coupling_().band; // none: what the model's refines read, its ghost width + 1
+    if (band < 0)
+    {
+        if constexpr (Models_t::hybrid_on)
+            band = solver::HybridModel<opts>::Patch_t::field_ghost_width + 1;
+        else
+            band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
+    }
+    auto const region
+        = damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t c = 0; c < clusters.size(); ++c)
+            out[c] = std::ranges::any_of(clusters[c], [&](auto const i) {
+                return std::ranges::any_of(
+                    region, [&](auto const& r) { return static_cast<bool>(patches[i].box * r); });
+            });
+    });
+    return out;
+}
+
+template<auto opts>
+std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t const ln)
+{
+    using Key = core::ClusterKey<dimension>;
+    std::vector<std::vector<std::size_t>> out;
+    std::vector<Key> keys;
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t i = 0; i < patches.size(); ++i)
+        {
+            auto const key = core::cluster_key(&shape_.clusters, patches[i].box, i);
+            auto const at  = std::ranges::find(keys, key);
+            if (at == keys.end())
+            {
+                keys.push_back(key);
+                out.push_back({i});
+            }
+            else
+                out[static_cast<std::size_t>(std::distance(keys.begin(), at))].push_back(i);
+        }
+    });
+    return out;
 }
 
 // SAMRAI's TimeRefinementIntegrator::atRegridPoint / coarserLevelRegridsToo: level ln regrids its
@@ -179,6 +274,9 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
     models_.visit(ln, [&](auto& model) {
         if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
         {
+            if (stage_driver_)
+                throw std::runtime_error("plamn step stages: a hybrid level's, not MHD level "
+                                         + std::to_string(ln) + "'s");
             auto level = mhd_level_(ln);
             solver::advance(model, level, t, t + dt);
         }

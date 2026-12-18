@@ -158,7 +158,7 @@ TEST(MHDPatch, patchesMadeApartSettledInTheLevelsSetsTheirViewsRebound)
     fill(*patches.back(), 9);
     auto const* moved = patches[1]->states[0].rho.data();
 
-    Patch_t::Storage::settle(patches, sets);
+    Patch_t::Storage::settle(patches, sets, apart);
     for (auto const& patch : patches)
         EXPECT_EQ(patch->binding_.sets, sets);
     EXPECT_NE(patches[1]->states[0].rho.data(), moved); // packed down

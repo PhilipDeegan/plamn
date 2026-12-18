@@ -70,6 +70,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -77,6 +78,10 @@ namespace damn::amr
 {
 struct Coupling;
 } // namespace damn::amr
+namespace plamn::solver::hybrid
+{
+struct StageDriver;
+} // namespace plamn::solver::hybrid
 namespace plamn::timestepper
 {
 struct CFL;
@@ -162,6 +167,16 @@ public:
     MKN_KUL_FN_SIG_RET bool initialized() const { return isInitialized_; }
 
     double advance();
+    // advance() with the stepper's ops wrapped: wrap(ops) gives the ops the stepper calls, which
+    //  run ops' own when and as they choose (python's step hooks: doc/simulator/step_hooks.md)
+    double advance(auto&& wrap);
+    // level ln's local patches in clusters (simulation/clusters): per cluster its patch indices,
+    //  in the order of their first patch
+    MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> clusters(std::size_t ln);
+    // per cluster of clusters(ln): 1 if a patch of it is in the cells level ln + 1 reads (its
+    //  boxes coarsened, grown by the coupling band: damn::amr::coupled_region), else 0 (none
+    //  finer: all 0)
+    MKN_KUL_FN_SIG_RET std::vector<std::uint8_t> coupled(std::size_t ln);
     bool dump_restarts(double timestamp, double timestep);
     // at the end of level ln's substeps (at their end time t) that are not a level 0 step's end:
     //  the finest after advancing, coarser ones after their synchronization (fine dumps:
@@ -280,6 +295,21 @@ private:
             return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
         }
         void advance(int ln, damn::amr::Step const& step) { self.advance_level_(ln, step); }
+        // a hybrid level's step with its stages run by driver (solver::hybrid::StageDriver)
+        void advance(int ln, damn::amr::Step const& step, solver::hybrid::StageDriver& driver)
+        {
+            self.stage_driver_ = &driver;
+            try
+            {
+                self.advance_level_(ln, step);
+            }
+            catch (...)
+            {
+                self.stage_driver_ = nullptr;
+                throw;
+            }
+            self.stage_driver_ = nullptr;
+        }
         void prepare_step(int ln, double t) { self.prepare_step_(ln, t); }
         void first_step(int ln, double t, double ct, double cdt)
         {
@@ -465,8 +495,24 @@ private:
     // what each model's solvers use of a level
     MKN_KUL_FN_SIG_RET solver::hybrid::HybridLevel<opts> hybrid_level_(std::size_t const ln)
     {
-        return {hierarchy_, models_, lb_.log, ln, &work_mode_, &timeline_};
+        solver::hybrid::HybridLevel<opts> level{hierarchy_, models_,     lb_.log,
+                                                ln,         &work_mode_, &timeline_};
+        if (cluster_steps_)
+            level.clusters = &step_clusters_(ln);
+        level.driver = stage_driver_;
+        if (cluster_steps_ and stage_driver_) // for the driver's schedule
+        {
+            if (step_coupled_.size() <= ln)
+                step_coupled_.resize(hierarchy_.boxes.max_levels);
+            step_coupled_[ln] = coupled_of_(ln, *level.clusters);
+            level.coupled     = &step_coupled_[ln];
+        }
+        return level;
     }
+    MKN_KUL_FN_SIG_RET std::vector<std::uint8_t>
+    coupled_of_(std::size_t ln, std::vector<std::vector<std::size_t>> const& clusters);
+    // level ln's clusters (clusters(ln)) for its step, kept per decomposition
+    MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -509,6 +555,12 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
+    bool cluster_steps_                        = false;   // work_mode/clusters
+    solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
+    // per level: the generation its clusters are of, and them
+    std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
+        step_clusters_of_{};
+    std::vector<std::vector<std::uint8_t>> step_coupled_{}; // per level, its step's clusters'
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

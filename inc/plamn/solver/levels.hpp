@@ -11,6 +11,8 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/data/clusters.hpp"
+
 #include "plamn/amr/split/splitter.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
@@ -31,8 +33,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -79,7 +83,7 @@ template<auto opts>
 MKN_KUL_FN_SIG_RET auto make_patch(LevelMaker<opts> const& m, auto const& model, int ln,
                                    damn::core::Box<int, opts.dimension> const& box,
                                    auto&&... binding);
-// a regrid's patches (hierarchy::regrid): the new ones in the level's sets' free space, else in
+// a regrid's patches (hierarchy::regrid): the new ones in their cluster's sets' free space, else in
 //  sets of their own
 template<auto opts>
 MKN_KUL_FN_SIG_RET auto regrid_make(LevelMaker<opts> const& m, auto const& model, int ln,
@@ -138,15 +142,34 @@ void allocate(LevelMaker<opts> const& m, int const ln)
         using Patch_t     = std::remove_cvref_t<decltype(model)>::Patch_t;
         using Binding     = Patch_t::Binding;
         using Layout_t    = Patch_t::Layout_t;
-        std::vector<Layout_t> layouts;
+        using Key         = core::ClusterKey<opts.dimension>;
+        // per storage key (a cluster's patches, core::storage_key) its layouts, then its sets
+        std::vector<Key> keys;
+        std::vector<std::vector<Layout_t>> layouts;
+        std::vector<std::pair<std::size_t, std::size_t>> place; // a local patch's (group, slot)
         for (auto const& p : damn::amr::local_patches(level, h.rank))
-            layouts.push_back(hierarchy::layout_of<Layout_t>(h, m.shape, ln, p.box));
-        auto const sets   = make_sets(m, model, ln, layouts);
+        {
+            auto const key = core::storage_key(&m.shape.clusters, p.box);
+            auto it        = std::ranges::find(keys, key);
+            if (it == keys.end())
+            {
+                it = keys.insert(keys.end(), key);
+                layouts.emplace_back();
+            }
+            auto const g = static_cast<std::size_t>(it - keys.begin());
+            place.emplace_back(g, layouts[g].size());
+            layouts[g].push_back(hierarchy::layout_of<Layout_t>(h, m.shape, ln, p.box));
+        }
+        std::vector<std::shared_ptr<typename Patch_t::Sets_t>> sets;
+        for (auto const& group : layouts)
+            sets.push_back(make_sets(m, model, ln, group));
         std::size_t index = 0;
         model.levels[ln]  = damn::amr::allocate(level, h.rank, [&](auto const& p) {
             // no local patch: allocate's prototype (Patch{}), with sets of its own
-            return make_patch(m, model, ln, p.box,
-                              layouts.empty() ? Binding{} : Binding{sets, index++});
+            if (place.empty())
+                return make_patch(m, model, ln, p.box, Binding{});
+            auto const [g, slot] = place[index++];
+            return make_patch(m, model, ln, p.box, Binding{sets[g], slot});
         });
     });
     link(h, m.models, ln);
@@ -221,35 +244,71 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
                 hierarchy::layout_of<Layout>(m.hierarchy, m.shape, ln, map.new_local[d].box));
         }
 
-    // the new patches in the level's sets' free space (the old patches' slices are read while
-    //  the regrid makes the new ones), else in sets of their own
-    std::shared_ptr<Sets_t> sets;
-    if (auto const it = model.levels.find(ln);
-        it != model.levels.end() and !it->second.data.empty())
-        sets = it->second.data[0]->binding_.sets;
-    std::vector<std::size_t> slots;
-    std::shared_ptr<Sets_t> apart;
-    if (!layouts.empty())
-    {
-        if (auto placed = sets ? sets->place(layouts) : std::nullopt)
-            slots = std::move(*placed);
-        else
+    // per storage key (core::storage_key: a cluster's): the new patches in its sets' free space
+    //  (the old patches' slices are read while the regrid makes the new ones), else in sets of
+    //  their own, taken in by the settle when the cluster had sets
+    using Key      = core::ClusterKey<opts.dimension>;
+    auto const& sc = m.shape.clusters;
+    using Settle   = hierarchy::RegridSettle<Sets_t>;
+    std::vector<Key> keys;
+    std::vector<Settle> settles; // per key
+    if (auto const it = model.levels.find(ln); it != model.levels.end())
+        for (std::size_t i = 0; i < it->second.data.size(); ++i)
+            if (auto const& s = it->second.data[i]->binding_.sets;
+                s and std::ranges::find(settles, s, &Settle::sets) == settles.end())
+            {
+                keys.push_back(core::storage_key(&sc, it->second.patches[i].box));
+                settles.push_back({s, nullptr});
+            }
+    std::vector<std::vector<std::size_t>> of(keys.size()); // per key its new patches (place)
+    for (std::size_t d = 0; d < map.new_local.size(); ++d)
+        if (place[d] != none)
         {
-            apart = make_sets(m, model, ln, layouts);
-            for (std::size_t i = 0; i < layouts.size(); ++i)
-                slots.push_back(i);
+            auto const key = core::storage_key(&sc, map.new_local[d].box);
+            auto it        = std::ranges::find(keys, key);
+            if (it == keys.end())
+            {
+                it = keys.insert(keys.end(), key);
+                settles.push_back({});
+                of.emplace_back();
+            }
+            of[static_cast<std::size_t>(it - keys.begin())].push_back(place[d]);
+        }
+    std::vector<std::shared_ptr<Sets_t>> into(layouts.size());
+    std::vector<std::size_t> slots(layouts.size());
+    for (std::size_t k = 0; k < keys.size(); ++k)
+    {
+        if (of[k].empty())
+            continue;
+        std::vector<Layout> group;
+        for (auto const n : of[k])
+            group.push_back(layouts[n]);
+        auto& s     = settles[k];
+        auto placed = s.sets ? s.sets->place(group) : std::nullopt;
+        if (!placed)
+        {
+            s.apart = make_sets(m, model, ln, group);
+            placed.emplace();
+            for (std::size_t i = 0; i < group.size(); ++i)
+                placed->push_back(i);
+        }
+        for (std::size_t i = 0; i < of[k].size(); ++i)
+        {
+            into[of[k][i]]  = s.apart ? s.apart : s.sets;
+            slots[of[k][i]] = (*placed)[i];
         }
     }
-    auto const into = apart ? apart : sets;
+    std::erase_if(settles, [](auto const& s) { return !s.sets; }); // a new cluster's: kept apart
     return hierarchy::RegridMake{[m, &model, ln, &map, place = std::move(place),
-                                  slots = std::move(slots), into](auto const& p) {
+                                  into = std::move(into), slots = std::move(slots)](auto const& p) {
                                      for (std::size_t d = 0; d < map.new_local.size(); ++d)
                                          if (place[d] != none and map.new_local[d].box == p.box)
-                                             return make_patch(m, model, ln, p.box,
-                                                               Binding{into, slots[place[d]]});
+                                             return make_patch(
+                                                 m, model, ln, p.box,
+                                                 Binding{into[place[d]], slots[place[d]]});
                                      return make_patch(m, model, ln, p.box, Binding{});
                                  },
-                                 sets};
+                                 std::move(settles)};
 }
 
 } // namespace plamn::solver

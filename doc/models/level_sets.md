@@ -36,9 +36,11 @@ in each centering's layout, the space between them free. On regrid, per rank:
    patches' are while it reads them)
 2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
-   of their own (`solver::regrid_make`)
+   of their own (`solver::regrid_make`). With clusters (all, blocks) a level has sets per
+   cluster (`core::storage_key`), and this is per cluster: a new patch goes into its cluster's
+   sets, a new cluster's patches into sets of their own, which it keeps
 3. after the regrid (`PatchStorage::settle`, from `hierarchy::regrid`): the dropped patches' slots
-   freed, their space free for the next regrid; the patches made apart taken in
+   freed, their space free for the next regrid; the patches made apart taken in (per sets)
    (`LevelSets::take`), every value and their particle arrays with them: into the free space if
    they fit, else the level packed (the layouts packed per centering, values moved with damn's
    `SpanMoves`, the memory grown if need be). The level is in one allocation per set again, and

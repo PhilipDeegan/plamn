@@ -29,6 +29,14 @@ solver::WorkModeSpec work_mode_from(Dict const& sim)
     return spec;
 }
 
+// sim: the dict's "simulation". Its "work_mode/clusters": a hybrid level's step a cluster at a time
+//  (solver::hybrid::each_cluster), none: the level at once
+template<typename Dict>
+bool work_mode_clusters_from(Dict const& sim)
+{
+    return cppdict::get_value(sim, "work_mode/clusters", 0) != 0;
+}
+
 // sim: the dict's "simulation". Its "work_mode/timeline": where the timeline goes, none: off
 template<typename Dict>
 std::string work_timeline_from(Dict const& sim)
