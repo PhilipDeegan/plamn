@@ -8,7 +8,7 @@ timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directo
                              [--plamn-layouts AoSMapped SoAChunked] [--np N]
                              [--threads N] [--pool-threads N] [--lb-every N] [--warmup N]
                              [--no-timers]
-                             [--plamn DIR] [--work-mode M] [--clusters C]
+                             [--plamn DIR] [--work-mode M] [--clusters C] [--interp N]
                              [--env K=V ...] [--label L] [--bind B] [--exec FILE]
 
 The runs, the input and reading the timers: doc/etc/bench/harris/harris.md
@@ -144,6 +144,8 @@ def child(args):
         # PHARE master's pyphare (plamn's) rejects model_layout, dropped above: plamn picks its
         #  module from the attribute
         sim.model_layout = layout
+        if args.interp:  # the module of that order (./mkn.py --interp N)
+            sim.interp_order = args.interp
         if args.clusters:  # sets per cluster, a hybrid level's step a cluster at a time
             from plamn.clusters import clusters
 
@@ -305,6 +307,7 @@ def parent(args):
         )
         cmd += ["--work-mode", args.work_mode] if args.work_mode else []
         cmd += ["--clusters", args.clusters] if args.clusters else []
+        cmd += ["--interp", str(args.interp)] if args.interp else []
         cmd += ["--lb-every", str(args.lb_every)] if args.lb_every else []
         cmd += ["--warmup", str(args.warmup)]
         cmd += ["--cells", *map(str, args.cells)] if args.cells else []
@@ -427,6 +430,13 @@ def main(argv):
         default=None,
         help="plamn's work timeline (ph.work_mode(timeline=)): <run dir>/timeline/<time>, "
         "etc/experiments/work_timeline/analyse.py",
+    )
+    p.add_argument(
+        "--interp",
+        type=int,
+        choices=[1, 2, 3],
+        default=None,
+        help="interpolation order (the input's: 1); wider ghosts, more overlap to copy",
     )
     p.add_argument(
         "--clusters",
