@@ -24,6 +24,7 @@ core::ClustersSpec clusters_from(Dict const& sim)
 
     auto const& clusters = sim["clusters"];
     spec.set<all>();
+    spec.set<coupling>();
     if (clusters.contains("blocks"))
     {
         int const side = clusters["blocks"]["side"];

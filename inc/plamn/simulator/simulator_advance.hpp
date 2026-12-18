@@ -40,6 +40,7 @@
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -158,13 +159,20 @@ template<auto opts>
 auto Simulator<opts>::step_clusters_(std::size_t const ln)
     -> std::vector<std::vector<std::size_t>> const&
 {
+    auto constexpr none = std::numeric_limits<std::uint64_t>::max();
     if (step_clusters_of_.size() <= ln)
-        step_clusters_of_.resize(ln + 1, {std::numeric_limits<std::uint64_t>::max(), {}});
-    auto& [generation, of] = step_clusters_of_[ln];
-    if (generation != hierarchy_.levels[ln].generation)
+        step_clusters_of_.resize(ln + 1, {none, none, {}});
+    auto& [generation, finer, of] = step_clusters_of_[ln];
+    // coupling: the finer level's too (its regrid moves the split)
+    auto const finer_now
+        = shape_.clusters.mode == core::ClustersMode::coupling and ln + 1 < hierarchy_.levels.size()
+              ? hierarchy_.levels[ln + 1].generation
+              : none;
+    if (generation != hierarchy_.levels[ln].generation or finer != finer_now)
     {
         of         = clusters(ln);
         generation = hierarchy_.levels[ln].generation;
+        finer      = finer_now;
     }
     return of;
 }
@@ -181,9 +189,30 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
     -> std::vector<std::uint8_t>
 {
     std::vector<std::uint8_t> out(clusters.size(), 0);
+    auto const region = coupled_region_(ln);
+    if (region.empty())
+        return out;
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t c = 0; c < clusters.size(); ++c)
+            out[c] = std::ranges::any_of(
+                clusters[c], [&](auto const i) { return in_region_(patches[i].box, region); });
+    });
+    return out;
+}
+
+template<auto opts>
+bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& region)
+{
+    return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_region_(std::size_t const ln) -> std::vector<Box_t>
+{
     auto const& levels = hierarchy_.boxes.levels;
     if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
-        return out;
+        return {};
     std::vector<Box_t> finer;
     for (auto const& p : levels[ln + 1].patches)
         finer.push_back(p.box);
@@ -195,17 +224,7 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
         else
             band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
     }
-    auto const region
-        = damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
-    models_.visit(ln, [&](auto& model) {
-        auto const& patches = model.levels[static_cast<int>(ln)].patches;
-        for (std::size_t c = 0; c < clusters.size(); ++c)
-            out[c] = std::ranges::any_of(clusters[c], [&](auto const i) {
-                return std::ranges::any_of(
-                    region, [&](auto const& r) { return static_cast<bool>(patches[i].box * r); });
-            });
-    });
-    return out;
+    return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
 }
 
 template<auto opts>
@@ -213,6 +232,20 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
 {
     using Key = core::ClusterKey<dimension>;
     std::vector<std::vector<std::size_t>> out;
+    if (shape_.clusters.mode == core::ClustersMode::coupling)
+    {
+        auto const region = coupled_region_(ln);
+        std::array<std::vector<std::size_t>, 2> split; // coupled, decoupled
+        models_.visit(ln, [&](auto& model) {
+            auto const& patches = model.levels[static_cast<int>(ln)].patches;
+            for (std::size_t i = 0; i < patches.size(); ++i)
+                split[in_region_(patches[i].box, region) ? 0 : 1].push_back(i);
+        });
+        for (auto& c : split)
+            if (!c.empty())
+                out.push_back(std::move(c));
+        return out;
+    }
     std::vector<Key> keys;
     models_.visit(ln, [&](auto& model) {
         auto const& patches = model.levels[static_cast<int>(ln)].patches;

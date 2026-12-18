@@ -9,6 +9,7 @@ moments, a level transform's launch) is per cluster. Step hooks: [step_hooks.md]
 ```python
 ph.Simulation(..., clusters=ph.clusters(mode="all"))
 ph.Simulation(..., clusters=ph.clusters(mode="blocks", side=2))  # 2^dim patches a cluster
+ph.Simulation(..., clusters=ph.clusters(mode="coupling"))  # read by the finer level, the rest
 ```
 
 `ph.clusters(mode="patch", **params)` (`plamn.clusters.clusters`) builds the mode's spec from
@@ -20,6 +21,12 @@ same arguments made into it ([knobs.md](knobs.md)).
 | patch: `Patch()` | `mode` patch | a patch |
 | all: `All()` | `mode` all | every patch of the level |
 | blocks: `Blocks(side=2)` | `mode` blocks, `blocks/side` | `side^dim` patches: a patch's lower corner over `side` of its extents |
+| coupling: `Coupling()` | `mode` coupling | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`), first, then the rest; one without a finer level |
+
+Mode coupling splits a level by its finer level, not by a patch's box: the split changes with
+the finer level's regrids (a step's clusters are rebuilt on either level's new generation), so
+its patches stay in the level's one sets object, as in mode patch. The decoupled cluster is the
+coarser step's work the finer level never waits for.
 
 - `clusters_from(sim)` (`inc/plamn/simulator/clusters.hpp`) reads it into a
   `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`): `mode` the active
@@ -28,7 +35,7 @@ same arguments made into it ([knobs.md](knobs.md)).
   (`make_particles(layout)`). `cluster_key(spec, box, i)`: patches with equal keys are one
   cluster.
 - `storage_key(spec, box)`: the sets a patch is in, its cluster's in modes all and blocks; in
-  mode patch, or without `clusters`, one for the level (sets per patch would multiply the
+  modes patch and coupling, or without `clusters`, one for the level (sets per patch would multiply the
   allocations and launches). The same run either way (`tst/plamn/python/test_cluster_sets.py`).
 - Without `clusters`: a patch each. Tile sets made outside a simulator (tests, tools) have none,
   a set each; a test sets a set's `clusters`.

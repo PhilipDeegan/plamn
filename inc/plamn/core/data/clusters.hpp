@@ -24,13 +24,13 @@ struct names;
 
 namespace plamn::core
 {
-enum class ClustersMode : std::uint8_t { patch, all, blocks };
+enum class ClustersMode : std::uint8_t { patch, all, blocks, coupling };
 } // namespace plamn::core
 
 template<>
 struct mkn::kul::dao::names<plamn::core::ClustersMode>
 {
-    static constexpr char const* of[] = {"patch", "all", "blocks"};
+    static constexpr char const* of[] = {"patch", "all", "blocks", "coupling"};
 };
 
 namespace plamn::core
@@ -59,8 +59,17 @@ struct ClustersBlocks
     }
 };
 
+// two clusters: the patches the finer level reads (its boxes coarsened, grown by the coupling
+//  band), then the rest, decoupled from it for the coarser step (Simulator::clusters); their
+//  storage one, the level's: the split moves with the finer level
+struct ClustersCoupling
+{
+    void validate() const {}
+};
+
 // a spec per clusters mode (damn's one_of.hpp), in ClustersMode's order
-using ClustersSpec = damn::core::OneOf<ClustersMode, ClustersPatch, ClustersAll, ClustersBlocks>;
+using ClustersSpec
+    = damn::core::OneOf<ClustersMode, ClustersPatch, ClustersAll, ClustersBlocks, ClustersCoupling>;
 
 // the cluster of patch i, its box box: equal keys, one cluster
 template<std::size_t dim>
@@ -95,6 +104,13 @@ ClusterKey<dim> cluster_key(ClustersBlocks const& blocks, damn::core::Box<int, d
     return key;
 }
 
+// coupling: by the finer level, not a patch's box (Simulator::clusters); here one, as all
+template<std::size_t dim>
+ClusterKey<dim> cluster_key(ClustersCoupling const&, damn::core::Box<int, dim> const&, std::size_t)
+{
+    return {};
+}
+
 // spec null: each patch its own (ClustersPatch)
 template<std::size_t dim>
 ClusterKey<dim> cluster_key(ClustersSpec const* const spec, damn::core::Box<int, dim> const& box,
@@ -106,11 +122,11 @@ ClusterKey<dim> cluster_key(ClustersSpec const* const spec, damn::core::Box<int,
 }
 
 // the sets object a patch's data is in: its cluster's (all, blocks); patch mode, or none, one for
-//  the level (sets a patch would multiply allocations and launches)
+//  the level (sets a patch would multiply allocations and launches); coupling: the level's
 template<std::size_t dim>
 ClusterKey<dim> storage_key(ClustersSpec const* const spec, damn::core::Box<int, dim> const& box)
 {
-    if (!spec or spec->mode == ClustersMode::patch)
+    if (!spec or spec->mode == ClustersMode::patch or spec->mode == ClustersMode::coupling)
         return {};
     return cluster_key(spec, box, 0);
 }

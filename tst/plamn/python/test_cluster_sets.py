@@ -89,6 +89,7 @@ CLUSTERS = {
     "all": lambda: ph.clusters(mode="all"),
     "blocks1": lambda: ph.clusters(mode="blocks", side=1),
     "blocks2": lambda: ph.clusters(mode="blocks", side=2),
+    "coupling": lambda: ph.clusters(mode="coupling"),
 }
 
 

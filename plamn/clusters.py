@@ -53,11 +53,19 @@ class Blocks(Clusters):
         return dp
 
 
-MODES = {cls.mode: cls for cls in (Patch, All, Blocks)}
+@dataclass
+class Coupling(Clusters):
+    """two clusters: the patches the finer level reads (its boxes coarsened, grown by the
+    coupling band), then the rest"""
+
+    mode = "coupling"
+
+
+MODES = {cls.mode: cls for cls in (Patch, All, Blocks, Coupling)}
 
 
 def clusters(mode="patch", **params):
-    """the spec of mode (patch, all or blocks) from its params, checked here"""
+    """the spec of mode (patch, all, blocks or coupling) from its params, checked here"""
     if mode not in MODES:
         raise ValueError(f"clusters: mode one of {list(MODES)}, not {mode!r}")
     from plamn.knobs import made

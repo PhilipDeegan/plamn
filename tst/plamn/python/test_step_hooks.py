@@ -347,6 +347,31 @@ class StepHooksTest(unittest.TestCase):
             self.assertEqual(coupled, [0] * 5 + [1, 1, 0, 0, 1, 1] + [0] * 5)
             self.assertGreater(hooks.behind, 0, "the others never left behind")
 
+    def test_coupling_clusters_split_by_the_finer_level(self):
+        """mode coupling: L0's patches level 1 reads (the central 4 under its box), then the
+        rest; the finest level one cluster at most (none finer)"""
+        ph.startMPI()
+        boxes = {"L0": {"B0": [(15, 15), (19, 19)]}}
+        simulator = (
+            ph.Simulator(
+                cs.config(ph.clusters(mode="coupling"), refinement_boxes=boxes),
+                log_to_file=False,
+            )
+            .setup()
+            .initialize()
+        )
+        try:
+            cpp = simulator.cpp_sim
+            clusters, coupled = cpp.clusters(0), list(cpp.coupled(0))
+            self.assertEqual(sorted(i for c in clusters for i in c), list(range(sum(map(len, clusters)))))
+            self.assertLessEqual(len(clusters), 2)
+            self.assertEqual(coupled, [1, 0][: len(clusters)] if coupled[0] else [0])
+            self.assertLessEqual(len(cpp.clusters(1)), 1)  # none on a rank without L1 patches
+            if plamn.etc.mpi_size() == 1:
+                self.assertEqual(sorted(clusters[0]), [5, 6, 9, 10])
+        finally:
+            simulator.reset()
+
     def test_stages_out_of_order_raise(self):
         ph.startMPI()
 

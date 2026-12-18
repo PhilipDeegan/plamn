@@ -171,7 +171,7 @@ public:
     //  run ops' own when and as they choose (python's step hooks: doc/simulator/step_hooks.md)
     double advance(auto&& wrap);
     // level ln's local patches in clusters (simulation/clusters): per cluster its patch indices,
-    //  in the order of their first patch
+    //  in the order of their first patch (coupling: the coupled one first)
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> clusters(std::size_t ln);
     // per cluster of clusters(ln): 1 if a patch of it is in the cells level ln + 1 reads (its
     //  boxes coarsened, grown by the coupling band: damn::amr::coupled_region), else 0 (none
@@ -519,6 +519,9 @@ private:
     }
     MKN_KUL_FN_SIG_RET std::vector<std::uint8_t>
     coupled_of_(std::size_t ln, std::vector<std::vector<std::size_t>> const& clusters);
+    // the cells of level ln the finer level reads (Simulator::coupled), none if no finer
+    MKN_KUL_FN_SIG_RET std::vector<Box_t> coupled_region_(std::size_t ln);
+    MKN_KUL_FN_SIG_RET static bool in_region_(Box_t const& box, std::vector<Box_t> const& region);
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
@@ -566,8 +569,8 @@ private:
     bool cluster_steps_                        = false;   // work_mode/clusters
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
-    // per level: the generation its clusters are of, and them
-    std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
+    // per level: the generations its clusters are of (its, the finer level's for coupling), them
+    std::vector<std::tuple<std::uint64_t, std::uint64_t, std::vector<std::vector<std::size_t>>>>
         step_clusters_of_{};
     std::vector<std::vector<std::uint8_t>> step_coupled_{}; // per level, its step's clusters'
     // refinement="tagging": every level's boxes found from B alone before any particle is made
