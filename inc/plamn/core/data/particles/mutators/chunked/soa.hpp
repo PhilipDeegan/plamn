@@ -44,10 +44,10 @@ template<std::size_t dim>
 using SoAChunks = Chunks<dim>;
 
 
-template<std::size_t dim, auto alloc_mode_, auto _const_ = 0>
-struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/false>
+template<std::size_t dim, auto alloc_mode_, auto _const_ = 0, ParticleSpec spec = {}>
+struct SoAChunkedSpan : public SoASpan<dim, alloc_mode_, _const_, /*cells=*/false, spec>
 {
-    using Super = SoASpan<dim, alloc_mode_, _const_, /*cells=*/false>;
+    using Super = SoASpan<dim, alloc_mode_, _const_, /*cells=*/false, spec>;
     using box_t = damn::core::Box<int, dim>;
 
     SoAChunkedSpan() = default;
@@ -99,13 +99,14 @@ struct Transient : T
     ~Transient()                      = default;
 };
 
-template<std::size_t dim, auto alloc_mode_>
+template<std::size_t dim, auto alloc_mode_, ParticleSpec spec = {}>
 struct SoAChunkedVector
-    : public SoAVector<dim, alloc_mode_, /*cells=*/false>,
-      public ChunkState<dim, SoAVector<dim, alloc_mode_, /*cells=*/false>::template container_t,
+    : public SoAVector<dim, alloc_mode_, /*cells=*/false, spec>,
+      public ChunkState<dim,
+                        SoAVector<dim, alloc_mode_, /*cells=*/false, spec>::template container_t,
                         alloc_mode_>
 {
-    using Super  = SoAVector<dim, alloc_mode_, /*cells=*/false>;
+    using Super  = SoAVector<dim, alloc_mode_, /*cells=*/false, spec>;
     using Chunks = ChunkState<dim, Super::template container_t, alloc_mode_>;
     using box_t  = damn::core::Box<int, dim>;
 

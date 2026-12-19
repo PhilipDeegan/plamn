@@ -41,6 +41,24 @@ static_assert(default_types_all_dims<LayoutMode::AoSMapped>());
 static_assert(default_types_all_dims<LayoutMode::SoA>());
 static_assert(default_types_all_dims<LayoutMode::SoAChunked>());
 
+// a spec reaches the SoA storage, and the views made from it (the storage alone: Particles takes
+//  only the default so far)
+template<LayoutMode layout_mode>
+bool constexpr storage_has_spec()
+{
+    auto constexpr spec = ParticleSpec{{Encoding::FixedPoint, 4}, {Encoding::Float, 4}};
+    static_assert(spec.valid() and !spec.is_default());
+    auto constexpr opts = ParticlesOptions{.dim = 2, .layout_mode = layout_mode, .particle = spec};
+    using Storage       = ParticlesResolver<opts>;
+    using SpanStorage   = ParticlesResolver<opts.with_storage(StorageMode::SPAN)>;
+    return Storage::value_type::spec == spec and SpanStorage::value_type::spec == spec;
+}
+
+static_assert(storage_has_spec<LayoutMode::SoA>());
+static_assert(storage_has_spec<LayoutMode::SoAChunked>());
+static_assert(ParticlesResolver<ParticlesOptions{2, LayoutMode::SoA}>::value_type::Span_t::spec
+              == ParticleSpec{});
+
 
 TEST(ParticleSpec, componentEncodings)
 {

@@ -28,6 +28,7 @@
 
 #include <cstdlib>
 #include <tuple>
+#include <type_traits>
 
 namespace plamn::core
 {
@@ -288,7 +289,8 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_gpu_c
         auto flux = untiled_view(pop.flux());
 
         auto const launch = [&]<auto type>(auto const& particles) {
-            using Span_t = SoAConstSpanParticles<dim, alloc_mode>;
+            using Span_t
+                = SoAConstSpanParticles<dim, alloc_mode, std::decay_t<decltype(particles)>::spec>;
             Span_t const ps{particles};
             if (ps.size() == 0)
                 return;

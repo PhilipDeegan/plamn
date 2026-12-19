@@ -97,8 +97,11 @@ struct PLAMN_Types
 
         // per species (SimOpts::species): electrons for fully kinetic electrons, unused until then
         template<ParticleSpec spec>
-        using SpeciesParticles_t = Particles<ParticlesOptions{
-            dimension, layout_mode, StorageMode::VECTOR, allocator_mode, false, spec}>;
+        using SpeciesParticles_t = Particles<ParticlesOptions{.dim          = dimension,
+                                                              .layout_mode  = layout_mode,
+                                                              .storage_mode = StorageMode::VECTOR,
+                                                              .alloc_mode   = allocator_mode,
+                                                              .particle     = spec}>;
 
         static_assert(opts.species.ions.valid() and opts.species.electrons.valid(),
                       "SimOpts::species: an encoding / byte count kul has not");

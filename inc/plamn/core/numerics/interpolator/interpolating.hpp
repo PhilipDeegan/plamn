@@ -370,9 +370,10 @@ public:
                 {
                     // a thread per particle, loaded from the columns, global atomics
                     // plain views (basic::, device copyable), written through per thread copies
-                    DAMN_WITH_MKN_GPU(                                                   //
-                        SoAConstSpanParticles<Particles::dimension, alloc_mode> const ps{//
-                                                                                         particles};
+                    DAMN_WITH_MKN_GPU( //
+                        SoAConstSpanParticles<Particles::dimension, alloc_mode,
+                                              Particles::spec> const ps{//
+                                                                        particles};
                         auto rho_v  = untiled_view(rhoP); //
                         auto flux_v = untiled_view(flux); //
                         damn::kernel::launch(stream..., ps.size(),
