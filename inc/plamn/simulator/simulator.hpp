@@ -296,7 +296,12 @@ private:
             auto const local = self.level_bound_(ln, cfl);
             return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
         }
-        void advance(int ln, damn::amr::Step const& step) { self.advance_level_(ln, step); }
+        void advance(int ln, damn::amr::Step const& step)
+        {
+            self.advance_level_(ln, step);
+            if (ln > 0) // the same point on every rank
+                self.progress_lagged_(static_cast<std::size_t>(ln - 1));
+        }
         // a hybrid level's step with its stages run by driver (solver::hybrid::StageDriver)
         void advance(int ln, damn::amr::Step const& step, solver::hybrid::StageDriver& driver)
         {
@@ -548,6 +553,8 @@ private:
     MKN_KUL_FN_SIG_RET solver::hybrid::LagSteps<dimension>* lag_steps_(std::size_t ln);
     // level ln's stages held back by its last step (clusters coupling lag), if any
     void finish_lagged_(std::size_t ln);
+    // work_mode groups: work_groups_.segments more of them
+    void progress_lagged_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};

@@ -48,6 +48,8 @@ struct WorkGroups
     std::size_t finer = 0, coarse = 0;
     bool steal          = true;
     std::size_t quantum = 4;
+    // level 0's held back stages' copies run after each finer step (Simulator::StepOps::advance)
+    std::size_t segments = 2;
 };
 
 template<typename Dict>
@@ -59,10 +61,11 @@ WorkGroups work_groups_from(Dict const& sim)
     auto const finer = get("finer", 0), coarse = get("coarse", 0), quantum = get("quantum", 4);
     if (finer < 0 or coarse < 0 or quantum < 1)
         throw std::runtime_error("plamn work_mode groups: finer, coarse >= 0, quantum >= 1");
-    return {.finer   = static_cast<std::size_t>(finer),
-            .coarse  = static_cast<std::size_t>(coarse),
-            .steal   = get("steal", 1) != 0,
-            .quantum = static_cast<std::size_t>(quantum)};
+    return {.finer    = static_cast<std::size_t>(finer),
+            .coarse   = static_cast<std::size_t>(coarse),
+            .steal    = get("steal", 1) != 0,
+            .quantum  = static_cast<std::size_t>(quantum),
+            .segments = static_cast<std::size_t>(std::max(get("segments", 2), 1))};
 }
 
 // sim: the dict's "simulation". Its "work_mode/timeline": where the timeline goes, none: off

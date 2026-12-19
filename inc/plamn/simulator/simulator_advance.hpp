@@ -272,6 +272,22 @@ bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& reg
 // the stages of lag (lag's, else a phase's: predictor 2 and the corrector, 6) times
 //  the cells a stage reaches: a particle's jump, or the interpolation stencil's reach
 template<auto opts>
+void Simulator<opts>::progress_lagged_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln >= lag_steps_of_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept or !kept->run)
+            return;
+        auto level = hybrid_level_(ln);
+        level.lag  = &*kept;
+        solver::hybrid::progress_lagged<opts>(level, work_groups_.segments);
+    }
+}
+
+template<auto opts>
 void Simulator<opts>::finish_lagged_(std::size_t const ln)
 {
     if constexpr (Models_t::hybrid_on)

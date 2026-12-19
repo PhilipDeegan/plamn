@@ -151,6 +151,9 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
 //  the finer level's steps
 template<auto opts>
 void finish_lagged(HybridModel<opts>& model, auto&& level);
+// with an executor, n more of them (the same points on every rank)
+template<auto opts>
+void progress_lagged(auto&& level, std::size_t n);
 
 } // namespace plamn::solver::hybrid
 
@@ -897,7 +900,9 @@ void advance_lagged(HybridModel<opts>& model, auto& level, double const t, doubl
         lag_chunks(lag);
         LagChain<std::remove_cvref_t<decltype(level)>> chain{level, level.executor};
         lagged_chain<opts>(model, level, chain);
-        lag.run = level.executor->submit(std::move(chain.graph));
+        lag.segments = std::move(chain.segments);
+        lag.next     = 0;
+        lag.run      = level.executor->submit(std::move(lag.segments[0].tasks));
         lag.pending.reset();
     }
 }
@@ -1011,18 +1016,22 @@ struct LagChain
 {
     Level level;
     damn::core::Executor* executor = nullptr;
-    damn::core::TaskGraph graph{};
-    std::optional<damn::core::TaskGraph::Id> last{};
+    std::vector<typename LagSteps<Level::dimension>::Segment> segments{};
+    std::optional<damn::core::TaskGraph::Id> last{}; // in the open segment
 
     std::vector<std::size_t> const& patches(std::size_t const list) const
     {
         auto const& lag = *level.lag;
         return list == 0 ? lag.patches[1] : list == 1 ? lag.border : lag.reached;
     }
-    void after_last(damn::core::TaskGraph::Id const id)
+    auto& open()
     {
-        if (last)
-            graph.after(id, *last);
+        if (segments.empty() or segments.back().copy)
+        {
+            segments.emplace_back();
+            last.reset();
+        }
+        return segments.back().tasks;
     }
     void work(std::size_t const list, auto fn)
     {
@@ -1035,10 +1044,9 @@ struct LagChain
             }
             return;
         }
+        auto& graph        = open();
         auto const join    = graph.add([] {}, {.group = level.group});
         auto const& chunks = level.lag->chunks[list];
-        if (chunks.empty())
-            after_last(join);
         for (auto const& chunk : chunks)
         {
             auto const id = graph.add(
@@ -1048,19 +1056,20 @@ struct LagChain
                     fn(part);
                 },
                 {.group = level.group});
-            after_last(id);
+            if (last)
+                graph.after(id, *last);
             graph.after(join, id);
         }
+        if (chunks.empty() and last)
+            graph.after(join, *last);
         last = join;
     }
     void main(auto fn)
     {
         if (!executor)
             return fn();
-        auto const id
-            = graph.add(std::function<void()>{std::move(fn)}, {.runs = damn::core::Runs::main});
-        after_last(id);
-        last = id;
+        std::ignore          = open();
+        segments.back().copy = std::function<void()>{std::move(fn)};
     }
 };
 
@@ -1086,7 +1095,31 @@ void lag_chunks(LagSteps<dim>& lag)
 
 namespace plamn::solver::hybrid
 {
-// the rest's lagged stages (advance_lagged): their run waited for (an executor), else run now
+// the rest's held back stages (advance_lagged), with an executor up to n more segments: each's
+//  tasks waited for, its copy, the next's tasks submitted. Called at the same points on every
+//  rank (the copies in order)
+template<auto opts>
+void progress_lagged(auto&& level, std::size_t n)
+{
+    if (!level.lag)
+        return;
+    auto& lag = *level.lag;
+    for (; n > 0 and lag.run; --n)
+    {
+        auto const run = std::move(*lag.run);
+        lag.run.reset();
+        level.executor->wait(run);
+        auto& segment = lag.segments[lag.next++];
+        if (segment.copy)
+            segment.copy();
+        if (lag.next < lag.segments.size())
+            lag.run = level.executor->submit(std::move(lag.segments[lag.next].tasks));
+    }
+    if (!lag.run)
+        lag.segments.clear();
+}
+
+// the rest's held back stages (advance_lagged): the segments left (an executor), else run now
 //  (detail::lagged_chain)
 template<auto opts>
 void finish_lagged(HybridModel<opts>& model, auto&& level)
@@ -1095,12 +1128,7 @@ void finish_lagged(HybridModel<opts>& model, auto&& level)
         return;
     auto& lag = *level.lag;
     if (lag.run)
-    {
-        auto const run = std::move(*lag.run);
-        lag.run.reset();
-        level.executor->wait(run);
-        return;
-    }
+        return progress_lagged<opts>(level, std::numeric_limits<std::size_t>::max());
     if (!lag.pending)
         return;
     detail::LagChain<std::remove_cvref_t<decltype(level)>> chain{level, nullptr};

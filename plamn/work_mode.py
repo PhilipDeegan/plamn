@@ -19,7 +19,8 @@ class WorkMode:
     cluster), the same run. groups: (finer, coarse) worker threads, the patch work of the finer
     levels' first, then of level 0 (the main thread drives them: copies, MPI); steal: a group's
     threads take the other's tasks when they have none; quantum: patches a task of level 0's
-    stages held back (clusters coupling lag)"""
+    stages held back (clusters coupling lag); segments: their copies run after each step of the
+    finer level (the same points on every rank)"""
 
     mode = None
     timeline: str | None = None
@@ -27,6 +28,7 @@ class WorkMode:
     groups: tuple | None = None
     steal: bool = True
     quantum: int = 4
+    segments: int = 2
 
     def __call__(self, dp, path=PATH):
         dp.add_string(f"{path}/mode", self.mode)
@@ -46,6 +48,7 @@ class WorkMode:
             dp.add_int(f"{path}/groups/coarse", coarse)
             dp.add_int(f"{path}/groups/steal", int(bool(self.steal)))
             dp.add_int(f"{path}/groups/quantum", int(self.quantum))
+            dp.add_int(f"{path}/groups/segments", int(self.segments))
         return dp
 
 

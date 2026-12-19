@@ -88,9 +88,18 @@ struct LagSteps
     // per border patch and summed field: its deposits before the sums, scratch
     std::vector<std::vector<double>> deposits{}, summed{}, redeposited{};
     std::optional<std::array<double, 2>> pending{}; // t, dt
-    // with an executor: the held back stages' run, and per patch list (the rest's, the border,
-    //  reached) its tasks' patches, quantum a task
+    // with an executor: the held back stages as segments (tasks, then a copy on the main thread),
+    //  the next's tasks running (run), its copy and the next's tasks at progress_lagged (the same
+    //  points on every rank: their copies in the same order as the others'); per patch list (the
+    //  rest's, the border, reached) its tasks' patches, quantum a task
+    struct Segment
+    {
+        damn::core::TaskGraph tasks{};
+        std::function<void()> copy{};
+    };
     std::size_t quantum = 4;
+    std::vector<Segment> segments{};
+    std::size_t next = 0;
     std::optional<damn::core::Executor::Run> run{};
     std::array<std::vector<std::vector<std::size_t>>, 3> chunks{};
 };
