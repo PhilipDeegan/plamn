@@ -307,6 +307,12 @@ class Layouts:
             self.runs[key] = dict(np.load(out))
         return self.runs[key]
 
+    def assert_shared_nodes_agree(self, case, layout, run):
+        """every patch's (and tile's) copy of a shared B node the same bits: nothing makes them
+        agree after a fill, they are computed alike from ghosts that agree"""
+        dups = {k: float(v[0]) for k, v in run.items() if "wrangler_dup_B_" in k and v[0] != 0}
+        self.assertFalse(dups, f"{case} {layout}: shared B nodes differ: {dups}")
+
     def compare(self, case):
         ndim = self.NDIM
         if not module_built(ndim, *REF):
@@ -321,9 +327,11 @@ class Layouts:
         for c in "xyz":
             kind[f"wrangler_B_{c}"] = kind[f"wrangler_dup_B_{c}"] = "b"
         ref = self.run_case(case, *REF)
+        self.assert_shared_nodes_agree(case, REF, ref)
         for layout in layouts:
             with self.subTest(layout=layout):
                 cmp = self.run_case(case, *layout)
+                self.assert_shared_nodes_agree(case, layout, cmp)
                 self.assertEqual(sorted(ref), sorted(cmp))
                 failures, worst = [], {}
                 for key in sorted(ref):
