@@ -34,7 +34,12 @@ core::ClustersSpec clusters_from(Dict const& sim)
         int const lag = c.contains("lag") ? int{c["lag"]} : 0;
         if (lag < 0 or lag > 9)
             throw std::runtime_error("plamn clusters: coupling/lag 0 to 9 stages");
-        spec.set<coupling>({.margin = margin, .lag = static_cast<std::size_t>(lag)});
+        int const retune = c.contains("retune") ? int{c["retune"]} : 0;
+        if (retune < 0 or retune == 1)
+            throw std::runtime_error("plamn clusters: coupling/retune 0 (off) or 2 and above");
+        spec.set<coupling>({.margin = margin,
+                            .lag    = static_cast<std::size_t>(lag),
+                            .retune = static_cast<std::size_t>(retune)});
     }
     if (clusters.contains("blocks"))
     {

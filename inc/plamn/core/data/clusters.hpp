@@ -71,9 +71,14 @@ struct ClustersCoupling
 {
     int margin      = -1;
     std::size_t lag = 0;
+    // every retune coarse steps: one in lockstep, one lagged, both timed; the faster for the
+    //  rest (0: always lagged)
+    std::size_t retune = 0;
 
     void validate() const
     {
+        if (retune == 1)
+            throw std::runtime_error("ClustersCoupling: retune 0 (off) or 2 and above");
         if (margin < -1)
             throw std::runtime_error("ClustersCoupling: margin -1 (a phase's) or above");
         if (lag > 9)

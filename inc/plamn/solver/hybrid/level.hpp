@@ -102,6 +102,17 @@ struct LagSteps
     std::size_t next = 0;
     std::optional<damn::core::Executor::Run> run{};
     std::array<std::vector<std::vector<std::size_t>>, 3> chunks{};
+    // clusters coupling retune (the Simulator's): whether this step is lagged, its coarse steps
+    //  since built, the last lockstep's and lagged one's seconds; the finer level's steps in this
+    //  and the last lagged step (segments spread over them)
+    struct Tuning
+    {
+        bool lagged       = true;
+        std::size_t steps = 0;
+        std::array<double, 2> seconds{-1, -1};
+        std::size_t finer = 0, finer_seen = 0;
+    };
+    Tuning tuning{};
 };
 
 template<auto opts>

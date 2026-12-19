@@ -58,11 +58,13 @@ class Coupling(Clusters):
     """two clusters: the patches the finer level reads (its boxes coarsened, grown by the
     coupling band and margin more cells), then the rest. margin: how far the rest's lag may
     spoil the first cluster's values; None: lag's stages (or a phase's). lag: the stages the rest
-    holds back until the finer level has stepped, the first's alone meanwhile"""
+    holds back until the finer level has stepped, the first's alone meanwhile. retune: every
+    retune coarse steps one in lockstep and one lagged, timed, the faster kept (0: always lagged)"""
 
     mode = "coupling"
     margin: int | None = None
     lag: int = 0
+    retune: int = 0
 
     def __post_init__(self):
         if self.margin is not None and int(self.margin) < 0:
@@ -78,6 +80,12 @@ class Coupling(Clusters):
             raise ValueError(f"clusters coupling lag: 0 to 9 stages, not {self.lag!r}")
         if self.lag:
             dp.add_int(f"{path}/coupling/lag", int(self.lag))
+        if int(self.retune) < 0 or int(self.retune) == 1:
+            raise ValueError(
+                f"clusters coupling retune: 0 (off) or 2 and above, not {self.retune!r}"
+            )
+        if self.retune:
+            dp.add_int(f"{path}/coupling/retune", int(self.retune))
         return dp
 
 

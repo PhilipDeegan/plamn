@@ -61,6 +61,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -298,6 +299,7 @@ private:
         }
         void advance(int ln, damn::amr::Step const& step)
         {
+            self.step_started_(static_cast<std::size_t>(ln));
             self.advance_level_(ln, step);
             if (ln > 0) // the same point on every rank
                 self.progress_lagged_(static_cast<std::size_t>(ln - 1));
@@ -332,6 +334,7 @@ private:
         void after_step(int ln, double t, bool last)
         {
             self.finish_lagged_(static_cast<std::size_t>(ln)); // no finer level stepped
+            self.retune_lag_(static_cast<std::size_t>(ln));
             self.after_step_(ln, t, last);
         }
     };
@@ -518,7 +521,8 @@ private:
         {
             level.clusters = &step_clusters_(ln);
             if (!stage_driver_)
-                level.lag = lag_steps_(ln);
+                if (auto* const lag = lag_steps_(ln); lag and lag->tuning.lagged)
+                    level.lag = lag;
         }
         level.driver = stage_driver_;
         if (stage_driver_) // for the driver's schedule: per cluster, else the level as one
@@ -553,8 +557,13 @@ private:
     MKN_KUL_FN_SIG_RET solver::hybrid::LagSteps<dimension>* lag_steps_(std::size_t ln);
     // level ln's stages held back by its last step (clusters coupling lag), if any
     void finish_lagged_(std::size_t ln);
-    // work_mode groups: work_groups_.segments more of them
+    // work_mode groups: work_groups_.segments more of them (0: as many as spread them evenly
+    //  over the finer steps)
     void progress_lagged_(std::size_t ln);
+    // clusters coupling retune: level ln's step timed (from step_started_, the slowest rank's),
+    //  whether its next is lagged
+    void step_started_(std::size_t ln);
+    void retune_lag_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -597,9 +606,10 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
-    bool cluster_steps_ = false;                          // work_mode/clusters
-    WorkGroups work_groups_{};                            // work_mode/groups
-    std::unique_ptr<damn::core::Executor> executor_{};    // with work_mode/groups
+    bool cluster_steps_ = false;                                           // work_mode/clusters
+    WorkGroups work_groups_{};                                             // work_mode/groups
+    std::vector<std::chrono::steady_clock::time_point> step_started_at_{}; // per level
+    std::unique_ptr<damn::core::Executor> executor_{};                     // with work_mode/groups
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generations its clusters are of (its, the finer level's for coupling), them

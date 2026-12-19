@@ -72,3 +72,18 @@ stages (`inc/plamn/solver/hybrid/stages.hpp`), which python can run itself:
 - Not yet: the polytropic closure (a ghost fill in its pressure), clusters on the device, layouts
   that settle after their push (SoAChunkedWinTS on the host: each cluster's push would leave its
   own tile graph, the level's settle reads one; refused at setup).
+
+## Worker groups
+
+`ph.work_mode(..., groups=(finer, coarse), steal=True, quantum=4, segments=0)`
+(`work_mode/groups/...`): the patch work on a damn `Executor` (`inc/damn/core/exec/executor.hpp`)
+of two worker groups, the main thread not in either: it drives them (copies, MPI). Group 0 takes
+the finer levels' patch work first, group 1 level 0's (coarse 0: none, level 0's in group 0);
+with `steal` a group's threads take the other's tasks when they have none. A level's patch work
+(`HybridLevel::per_patch_threaded`) is a task a patch, the main thread waiting; in a task, serial.
+
+With clusters coupling `lag` the rest's held back stages are tasks too (chunks of `quantum`
+patches in level 0's group), in segments each ending in a copy on the main thread. After each
+step of the finer level the main thread runs `segments` more (waits for their tasks, copies,
+submits the next's; 0: spread evenly over the finer steps), the rest before the finer level's
+synchronize: every rank's copies at the same points, in the same order.

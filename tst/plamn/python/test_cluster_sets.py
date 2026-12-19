@@ -177,6 +177,18 @@ class ClusterSetsTest(unittest.TestCase):
                 ref, run(ph.clusters(lag=lag, **clusters), **kwargs), f"lag {lag}"
             )
 
+    def test_coupling_retune_is_in_step(self):
+        """coupling lag 4 retuned every 2 coarse steps (a lockstep one, then a lagged one, timed,
+        then the faster), the lagged stages on an executor: in step all the same"""
+        ph.startMPI()
+        kwargs = lagged(steps=4, ppc=5)
+        clusters = dict(mode="coupling", margin=6)
+        ref = run(ph.clusters(**clusters), **kwargs)
+        kwargs["work_mode"] = ph.work_mode(clusters=True, groups=(2, 1), quantum=2)
+        self.assertSame(
+            ref, run(ph.clusters(lag=4, retune=2, **clusters), **kwargs), "retune"
+        )
+
     def test_coupling_lag_keeps_the_finer_level(self):
         """coupling lag 9: the first cluster's whole step alone before the finer level's: what the
         finer level reads unchanged a coarse step on (the margin keeps the rest's lag from it),

@@ -48,8 +48,9 @@ struct WorkGroups
     std::size_t finer = 0, coarse = 0;
     bool steal          = true;
     std::size_t quantum = 4;
-    // level 0's held back stages' copies run after each finer step (Simulator::StepOps::advance)
-    std::size_t segments = 2;
+    // level 0's held back stages' copies run after each finer step (Simulator::StepOps::advance),
+    //  0: spread evenly over the finer steps
+    std::size_t segments = 0;
 };
 
 template<typename Dict>
@@ -65,7 +66,7 @@ WorkGroups work_groups_from(Dict const& sim)
             .coarse   = static_cast<std::size_t>(coarse),
             .steal    = get("steal", 1) != 0,
             .quantum  = static_cast<std::size_t>(quantum),
-            .segments = static_cast<std::size_t>(std::max(get("segments", 2), 1))};
+            .segments = static_cast<std::size_t>(std::max(get("segments", 0), 0))};
 }
 
 // sim: the dict's "simulation". Its "work_mode/timeline": where the timeline goes, none: off

@@ -22,7 +22,7 @@ same arguments made into it ([knobs.md](knobs.md)).
 | patch: `Patch()` | `mode` patch | a patch |
 | all: `All()` | `mode` all | every patch of the level |
 | blocks: `Blocks(side=2)` | `mode` blocks, `blocks/side` | `side^dim` patches: a patch's lower corner over `side` of its extents |
-| coupling: `Coupling(margin=None, lag=0)` | `mode` coupling, `coupling/margin`, `coupling/lag` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
+| coupling: `Coupling(margin=None, lag=0, retune=0)` | `mode` coupling, `coupling/margin`, `coupling/lag`, `coupling/retune` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
 
 Mode coupling splits a level by its finer level, not by a patch's box: the split changes with
 the finer level's regrids (a step's clusters are rebuilt on either level's new generation), so
@@ -61,6 +61,11 @@ and averaged fields start as the em, so its ghosts only the rest fills are stale
   the same as in step a coarse step on, but the rest is not caught up (its values near the first,
   and the first's margin, wrong): a test of the margin, not a run. The default margin is then
   lag's stages.
+
+`retune=N` (0 off, else 2 and above): every N coarse steps one in lockstep and one lagged, each
+timed (the slowest rank's), then the faster for the rest; the first after a regrid in lockstep.
+Every rank decides alike. With `work_mode` groups the lagged stages run beside the finer level's
+([work_mode.md](work_mode.md)).
 
 - `clusters_from(sim)` (`inc/plamn/simulator/clusters.hpp`) reads it into a
   `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`): `mode` the active
