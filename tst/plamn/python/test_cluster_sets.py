@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import plamn.backend.phare as ph
+import plamn.etc
 from tst.plamn.python.test_work_modes import state
 
 CELLS = (40, 40)
@@ -21,14 +22,14 @@ PATCH = (10, 10)
 STEPS = 6
 
 
-def config(clusters, **kwargs):
+def config(clusters, cells=CELLS, steps=STEPS, **kwargs):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
         model_layout=os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped"),
-        time_step_nbr=STEPS,
+        time_step_nbr=steps,
         time_step=0.005,
-        cells=CELLS,
+        cells=cells,
         dl=DL,
         largest_patch_size=PATCH,
         smallest_patch_size=PATCH,
@@ -37,7 +38,7 @@ def config(clusters, **kwargs):
         clusters=clusters,
         **kwargs,
     )
-    L = [c * d for c, d in zip(CELLS, DL)]
+    L = [c * d for c, d in zip(cells, DL)]
 
     def wave(x, y):
         # a periodic bump at the centre, for the tagging
@@ -70,12 +71,14 @@ def config(clusters, **kwargs):
     return sim
 
 
-def run(clusters, **kwargs):
+def run(clusters, steps=STEPS, **kwargs):
     simulator = (
-        ph.Simulator(config(clusters, **kwargs), log_to_file=False).setup().initialize()
+        ph.Simulator(config(clusters, steps=steps, **kwargs), log_to_file=False)
+        .setup()
+        .initialize()
     )
     try:
-        for _ in range(STEPS):
+        for _ in range(steps):
             simulator.advance()
         return state(simulator)
     finally:
@@ -90,6 +93,8 @@ CLUSTERS = {
     "blocks1": lambda: ph.clusters(mode="blocks", side=1),
     "blocks2": lambda: ph.clusters(mode="blocks", side=2),
     "coupling": lambda: ph.clusters(mode="coupling"),
+    # two clusters on this small level (the default margin covers it), one sets object
+    "coupling0": lambda: ph.clusters(mode="coupling", margin=0),
 }
 
 
@@ -129,6 +134,34 @@ class ClusterSetsTest(unittest.TestCase):
 
     def test_steps_per_cluster_tagging(self):
         self.check(steps=True, **TAGGING)
+
+    def test_coupling_ahead_keeps_the_finer_level(self):
+        """coupling ahead: the first cluster's step first, its copies between its patches only:
+        what the finer level reads unchanged a coarse step on (the margin keeps the rest's lag
+        from it), the rest not caught up yet; margin 0: the lag reaches it"""
+        ph.startMPI()
+        kwargs = dict(
+            cells=(80, 80),
+            steps=1,
+            refinement_boxes={"L0": {"B0": [(35, 35), (44, 44)]}},
+            work_mode=ph.work_mode(clusters=True),
+        )
+        plain = run(ph.clusters(mode="coupling", margin=0), **kwargs)
+
+        def finer(clusters):
+            got = run(clusters, **kwargs)
+            return {k: v for k, v in got.items() if k.startswith("L1")}
+
+        ahead = finer(ph.clusters(mode="coupling", ahead=True))
+        expect = {k: v for k, v in plain.items() if k.startswith("L1")}
+        self.assertEqual(sorted(ahead), sorted(expect))
+        for k in expect:
+            np.testing.assert_array_equal(ahead[k], expect[k], k)
+        if plamn.etc.mpi_size() == 1:
+            lagged = finer(ph.clusters(mode="coupling", margin=0, ahead=True))
+            self.assertTrue(
+                any(not np.array_equal(lagged[k], expect[k]) for k in expect)
+            )
 
 
 if __name__ == "__main__":

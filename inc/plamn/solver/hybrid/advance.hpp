@@ -558,6 +558,10 @@ std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, a
 //  (no settle after: SoAChunkedWinTS)
 template<auto opts>
 MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
+template<auto opts>
+void advance_ahead(HybridModel<opts>& model, auto& level, double t, double dt);
+template<auto opts>
+void start_ahead(auto& level);
 
 // the push leaves particles in other tiles' cells, settled after the deposit on the push's
 //  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
@@ -708,6 +712,70 @@ void LevelStages<opts, Level>::check_done()
     }
 }
 
+// the step's predicted and averaged fields the em at its start, ghosts too: the first cluster's
+//  ghosts only the rest fills (not yet, ahead) stale but finite, as the margin assumes
+template<auto opts>
+void start_ahead(auto& level)
+{
+    auto const copy = [&](auto const get) {
+        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+            level, [&](auto& patch) { return std::tie(get(patch.emPred), get(patch.em)); },
+            [] DAMN_ALL(double& out, double const in) { out = in; });
+        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+            level, [&](auto& patch) { return std::tie(get(patch.emAvg), get(patch.em)); },
+            [] DAMN_ALL(double& out, double const in) { out = in; });
+    };
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        copy([i](auto& em) -> auto& { return em.B[i]; });
+        copy([i](auto& em) -> auto& { return em.E[i]; });
+    }
+}
+
+// the first cluster's whole step, then the rest's, each's copies over its own neighbours
+//  (HybridLevel::ahead) in the level's links meanwhile
+template<auto opts>
+void advance_ahead(HybridModel<opts>& model, auto& level, double const t, double const dt)
+{
+    if constexpr (settles_after_push<opts>())
+        throw std::runtime_error("plamn clusters coupling ahead: not with a layout settling its "
+                                 "particles (level wide)");
+    else
+    {
+        auto& slot  = level.hierarchy.levels[level.ln].links.neighbours;
+        auto& ahead = *level.ahead;
+        for (std::size_t c = 0; c < 2; ++c)
+        {
+            std::swap(slot, ahead.neighbours[c]);
+            try
+            {
+                auto const& patches = ahead.patches[c];
+                if (c == 0 and !patches.empty())
+                {
+                    auto part = level.cluster_of(patches);
+                    start_ahead<opts>(part);
+                }
+                for (std::size_t k = 0; k < n_step_stages; ++k)
+                {
+                    auto const stage = static_cast<StepStage>(k);
+                    if (!patches.empty())
+                    {
+                        auto part = level.cluster_of(patches);
+                        compute_stage<opts>(model, part, stage, t, dt);
+                    }
+                    exchange_stage<opts>(model, level, stage, t, dt);
+                }
+            }
+            catch (...)
+            {
+                std::swap(slot, ahead.neighbours[c]);
+                throw;
+            }
+            std::swap(slot, ahead.neighbours[c]);
+        }
+    }
+}
+
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
@@ -771,6 +839,8 @@ void advance(HybridModel<opts>& model, auto&& level, double const t, double cons
         stages.check_done();
         return;
     }
+    if (level.ahead)
+        return d::advance_ahead<opts>(model, level, t, dt);
     for (std::size_t k = 0; k < h::n_step_stages; ++k)
     {
         auto const stage = static_cast<h::StepStage>(k);

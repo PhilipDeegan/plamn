@@ -22,7 +22,7 @@ same arguments made into it ([knobs.md](knobs.md)).
 | patch: `Patch()` | `mode` patch | a patch |
 | all: `All()` | `mode` all | every patch of the level |
 | blocks: `Blocks(side=2)` | `mode` blocks, `blocks/side` | `side^dim` patches: a patch's lower corner over `side` of its extents |
-| coupling: `Coupling(margin=None)` | `mode` coupling, `coupling/margin` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
+| coupling: `Coupling(margin=None, ahead=False)` | `mode` coupling, `coupling/margin`, `coupling/ahead` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
 
 Mode coupling splits a level by its finer level, not by a patch's box: the split changes with
 the finer level's regrids (a step's clusters are rebuilt on either level's new generation), so
@@ -34,6 +34,14 @@ first runs on without it (each stage spreads them about a cell further), kept cl
 finer level reads. None: a phase (predictor 2 and the corrector, 6 stages) times the cells a
 stage reaches, a particle's jump or the interpolation stencil's reach, whichever is more: 6 at
 interp 1, cell jump 1. `Simulator::coupled` stays what the finer level reads, without it.
+
+`ahead=True` (with `work_mode(clusters=True)`, no step hooks): the first cluster's whole step
+first, its copies between its own patches only, then the rest's, its copies writing into the rest
+only. The first cluster's ghosts only the rest fills keep the step's start values (its predicted
+and averaged fields start as the em), so the values near the rest are wrong, by at most the
+margin: what the finer level reads is the same as stepping the level at once. The default margin
+is then a step's 9 stages. The rest is not caught up yet (its values near the first cluster, and
+the first's margin, wrong): a test of the margin, not a run.
 
 - `clusters_from(sim)` (`inc/plamn/simulator/clusters.hpp`) reads it into a
   `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`): `mode` the active

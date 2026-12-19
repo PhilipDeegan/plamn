@@ -161,8 +161,9 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
     -> std::vector<std::vector<std::size_t>> const&
 {
     auto constexpr none = std::numeric_limits<std::uint64_t>::max();
-    if (step_clusters_of_.size() <= ln)
-        step_clusters_of_.resize(ln + 1, {none, none, {}});
+    if (step_clusters_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        step_clusters_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels),
+                                 {none, none, {}});
     auto& [generation, finer, of] = step_clusters_of_[ln];
     // coupling: the finer level's too (its regrid moves the split)
     auto const finer_now
@@ -176,6 +177,37 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
         finer      = finer_now;
     }
     return of;
+}
+
+template<auto opts>
+auto Simulator<opts>::ahead_steps_(std::size_t const ln) -> solver::hybrid::AheadSteps<dimension>*
+{
+    if (shape_.clusters.mode != core::ClustersMode::coupling
+        or !shape_.clusters.template get<core::ClustersMode::coupling>().ahead)
+        return nullptr;
+    if (ahead_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        ahead_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
+    auto const& [generation, finer, _]        = step_clusters_of_.at(ln);
+    auto& [kept_generation, kept_finer, kept] = ahead_steps_of_[ln];
+    if (kept_generation == generation and kept_finer == finer and kept)
+        return &*kept;
+    kept_generation = generation;
+    kept_finer      = finer;
+    kept.reset();
+    // every rank's alike, whatever patches it holds: the subgraphs' keep is too
+    auto const region = coupled_region_(ln, coupling_margin_());
+    if (region.empty())
+        return nullptr;
+    auto const first    = [&](auto const& patch) { return in_region_(patch.box, region); };
+    auto const& n       = hierarchy_.levels[ln].links.neighbours;
+    auto& steps         = kept.emplace();
+    steps.neighbours[0] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
+    steps.neighbours[1]
+        = damn::amr::subgraph(n, [&](auto const& dst, auto const&) { return !first(dst); });
+    for (std::size_t i = 0; i < n.local.size(); ++i)
+        steps.patches[first(n.local[i]) ? 0 : 1].push_back(i);
+    return &steps;
 }
 
 template<auto opts>
@@ -208,18 +240,18 @@ bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& reg
     return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
 }
 
-// a phase of lag (predictor 2 and the corrector: 6 stages) times the cells a stage reaches: a
-//  particle's jump, or the interpolation stencil's reach
+// the stages of lag (ahead: a step's, else a phase's: predictor 2 and the corrector, 6) times
+//  the cells a stage reaches: a particle's jump, or the interpolation stencil's reach
 template<auto opts>
 int Simulator<opts>::coupling_margin_() const
 {
     auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
     if (spec.margin >= 0)
         return spec.margin;
-    auto constexpr phase = 6;
+    auto const stages    = spec.ahead ? solver::hybrid::n_step_stages : std::size_t{6};
     auto constexpr reach = std::max(core::particle_allowed_cell_jump,
                                     core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
-    return phase * static_cast<int>(reach);
+    return static_cast<int>(stages * reach);
 }
 
 template<auto opts>

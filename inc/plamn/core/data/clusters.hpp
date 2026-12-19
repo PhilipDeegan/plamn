@@ -63,10 +63,14 @@ struct ClustersBlocks
 //  band and margin more cells), then the rest, decoupled from it for the coarser step
 //  (Simulator::clusters); their storage one, the level's: the split moves with the finer level.
 //  margin: how far the rest's lag may spoil the first cluster's values, kept from what the finer
-//  level reads; < 0: a phase of the step's stages (Simulator::coupling_margin_)
+//  level reads; < 0: a phase of the step's stages (Simulator::coupling_margin_).
+//  ahead: the first cluster's step first, its copies between its patches only, then the rest's
+//  writing into the rest only (work_mode/clusters; the rest's values near the first wrong until
+//  it catches up)
 struct ClustersCoupling
 {
     int margin = -1;
+    bool ahead = false;
 
     void validate() const
     {

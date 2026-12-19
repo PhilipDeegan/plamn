@@ -498,7 +498,11 @@ private:
         solver::hybrid::HybridLevel<opts> level{hierarchy_, models_,     lb_.log,
                                                 ln,         &work_mode_, &timeline_};
         if (cluster_steps_)
+        {
             level.clusters = &step_clusters_(ln);
+            if (!stage_driver_)
+                level.ahead = ahead_steps_(ln);
+        }
         level.driver = stage_driver_;
         if (stage_driver_) // for the driver's schedule: per cluster, else the level as one
         {
@@ -527,6 +531,9 @@ private:
     MKN_KUL_FN_SIG_RET static bool in_region_(Box_t const& box, std::vector<Box_t> const& region);
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
+    // clusters coupling ahead with a finer level: level ln's passes (HybridLevel::ahead), kept
+    //  with step_clusters_ (after it); else none
+    MKN_KUL_FN_SIG_RET solver::hybrid::AheadSteps<dimension>* ahead_steps_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -576,6 +583,10 @@ private:
     std::vector<std::tuple<std::uint64_t, std::uint64_t, std::vector<std::vector<std::size_t>>>>
         step_clusters_of_{};
     std::vector<std::vector<std::uint8_t>> step_coupled_{}; // per level, its step's clusters'
+    // per level, ahead_steps_'s: the generations of step_clusters_of_ they are of, them
+    std::vector<std::tuple<std::uint64_t, std::uint64_t,
+                           std::optional<solver::hybrid::AheadSteps<dimension>>>>
+        ahead_steps_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

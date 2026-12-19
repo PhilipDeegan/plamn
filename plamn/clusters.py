@@ -57,19 +57,25 @@ class Blocks(Clusters):
 class Coupling(Clusters):
     """two clusters: the patches the finer level reads (its boxes coarsened, grown by the
     coupling band and margin more cells), then the rest. margin: how far the rest's lag may
-    spoil the first cluster's values; None: a phase of the step's stages"""
+    spoil the first cluster's values; None: a phase of the step's stages. ahead: the first
+    cluster's step first, copies between its patches only, then the rest's"""
 
     mode = "coupling"
     margin: int | None = None
+    ahead: bool = False
 
     def __post_init__(self):
         if self.margin is not None and int(self.margin) < 0:
-            raise ValueError(f"clusters coupling margin: 0 or above, not {self.margin!r}")
+            raise ValueError(
+                f"clusters coupling margin: 0 or above, not {self.margin!r}"
+            )
 
     def __call__(self, dp, path=PATH):
         super().__call__(dp, path)
         if self.margin is not None:
             dp.add_int(f"{path}/coupling/margin", int(self.margin))
+        if self.ahead:
+            dp.add_int(f"{path}/coupling/ahead", 1)
         return dp
 
 
