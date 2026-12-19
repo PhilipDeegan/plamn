@@ -42,7 +42,10 @@ synchronize), copying into the rest, the last copy over the level. The first clu
 and averaged fields start as the em, so its ghosts only the rest fills are stale but finite.
 
 - lag 1: the rest's ohm3 reads only what it would in step: every level as in step, bit equal.
-- lag 2 and more: the first cluster's lagged stages read the rest's ghosts before the rest has
+- lag 2: the first cluster's ohm3 reads the rest's corrector B ghosts before the rest makes them:
+  once the rest's corrector is copied over the level, the first's patches linked to the rest's
+  redo ohm3 (it overwrites E only, its B and moments still there): bit equal too.
+- lag 3 and more: the first cluster's lagged stages read the rest's ghosts before the rest has
   made them, so its values near the rest are wrong, by at most the margin: the finer level reads
   the same as in step a coarse step on, but the rest is not caught up (its values near the first,
   and the first's margin, wrong): a test of the margin, not a run. The default margin is then

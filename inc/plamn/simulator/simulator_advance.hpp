@@ -207,7 +207,12 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
     steps.neighbours[1]
         = damn::amr::subgraph(n, [&](auto const& dst, auto const&) { return !first(dst); });
     for (std::size_t i = 0; i < n.local.size(); ++i)
-        steps.patches[first(n.local[i]) ? 0 : 1].push_back(i);
+    {
+        bool const in = first(n.local[i]);
+        steps.patches[in ? 0 : 1].push_back(i);
+        if (in and std::ranges::any_of(n.of[i], [&](auto const& l) { return !first(l.patch); }))
+            steps.border.push_back(i);
+    }
     return &steps;
 }
 

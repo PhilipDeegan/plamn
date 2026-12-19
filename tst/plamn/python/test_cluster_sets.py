@@ -22,7 +22,9 @@ PATCH = (10, 10)
 STEPS = 6
 
 
-def config(clusters, cells=CELLS, steps=STEPS, **kwargs):
+def config(clusters, cells=CELLS, steps=STEPS, ppc=20, cold=False, **kwargs):
+    """cold: the protons at rest (no bulk or thermal velocity): few particles, little noise, so a
+    difference stands out"""
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
@@ -50,6 +52,9 @@ def config(clusters, cells=CELLS, steps=STEPS, **kwargs):
     def const(v):
         return lambda x, y: v + 0.0 * x
 
+    def speed(f):
+        return const(0.0) if cold else f
+
     ph.MaxwellianFluidModel(
         bx=const(1.0),
         by=lambda x, y: 0.6 * (wave(x, y) - 1.0),
@@ -57,13 +62,13 @@ def config(clusters, cells=CELLS, steps=STEPS, **kwargs):
         protons={
             "charge": 1,
             "density": wave,
-            "vbulkx": lambda x, y: 0.2 * wave(x, y),
-            "vbulky": const(0.1),
+            "vbulkx": speed(lambda x, y: 0.2 * wave(x, y)),
+            "vbulky": speed(const(0.1)),
             "vbulkz": const(0.0),
-            "vthx": const(0.5),
-            "vthy": const(0.5),
-            "vthz": const(0.5),
-            "nbr_part_per_cell": 20,
+            "vthx": speed(const(0.5)),
+            "vthy": speed(const(0.5)),
+            "vthz": speed(const(0.5)),
+            "nbr_part_per_cell": ppc,
             "init": {"seed": 1234},
         },
     )
@@ -151,16 +156,20 @@ class ClusterSetsTest(unittest.TestCase):
         for k in keys:
             np.testing.assert_array_equal(a[k], b[k], k)
 
-    def test_coupling_lag_one_is_in_step(self):
-        """coupling lag 1: the rest's last stage (ohm3) after the finer level's steps reads only
-        what it would in step, its copy then over the level: every level as in step"""
+    def test_coupling_lag_two_is_in_step(self):
+        """coupling lag 1 and 2: the rest's last stages after the finer level's steps read only what
+        they would in step (lag 2: the first's border redoes ohm3 once the rest's corrector is
+        copied), their last copy over the level: every level as in step. Cold, few particles: a
+        difference stands out"""
         ph.startMPI()
-        kwargs = lagged(steps=3)
+        kwargs = lagged(steps=3, ppc=5, cold=True)
         clusters = dict(mode="coupling", margin=6)
-        self.assertEqualState(
-            run(ph.clusters(**clusters), **kwargs),
-            run(ph.clusters(lag=1, **clusters), **kwargs),
-        )
+        ref = run(ph.clusters(**clusters), **kwargs)
+        for lag in (1, 2):
+            with self.subTest(lag=lag):
+                self.assertEqualState(
+                    ref, run(ph.clusters(lag=lag, **clusters), **kwargs)
+                )
 
     def test_coupling_lag_keeps_the_finer_level(self):
         """coupling lag 9: the first cluster's whole step alone before the finer level's: what the

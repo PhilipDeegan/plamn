@@ -820,8 +820,10 @@ void advance_lagged(HybridModel<opts>& model, auto& level, double const t, doubl
 
 namespace plamn::solver::hybrid
 {
-// the rest's lagged stages (advance_lagged), if held back: their copies into the rest, the last
-//  over the level (the first cluster's ghosts the rest's at last)
+// the rest's lagged stages (advance_lagged), if held back, their copies into the rest. Lag 2: the
+//  corrector's copy over the level, then the first's border redoes ohm3 (it read the rest's B
+//  ghosts before the rest made them; it overwrites E only, its B and moments still there). The
+//  last copy over the level (the first cluster's ghosts the rest's at last)
 template<auto opts>
 void finish_lagged(HybridModel<opts>& model, auto&& level)
 {
@@ -830,8 +832,16 @@ void finish_lagged(HybridModel<opts>& model, auto&& level)
     auto& lag          = *level.lag;
     auto const [t, dt] = *lag.pending;
     lag.pending.reset();
-    detail::lagged_stages<opts>(model, level, 1, n_step_stages - lag.lag, n_step_stages, t, dt,
-                                true);
+    auto const from = n_step_stages - lag.lag;
+    if (lag.lag != 2)
+        return detail::lagged_stages<opts>(model, level, 1, from, n_step_stages, t, dt, true);
+    detail::lagged_stages<opts>(model, level, 1, from, from + 1, t, dt, true); // corrector
+    if (!lag.border.empty())
+    {
+        auto part = level.cluster_of(lag.border);
+        detail::compute_stage<opts>(model, part, StepStage::ohm3, t, dt);
+    }
+    detail::lagged_stages<opts>(model, level, 1, from + 1, n_step_stages, t, dt, true); // ohm3
 }
 } // namespace plamn::solver::hybrid
 
