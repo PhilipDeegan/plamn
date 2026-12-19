@@ -20,11 +20,13 @@ needs the 2D MHD module: ./mkn.py --mhd --dim 2 --layout AoS --reconstruction WE
 """
 
 import importlib.util
-import tempfile
+import shutil
 import unittest
+from pathlib import Path
 
 import numpy as np
 
+import plamn
 import plamn.backend.phare as ph
 
 CELLS = (40, 40)
@@ -109,10 +111,17 @@ class MHDSharedFacesTest(unittest.TestCase):
     def setUp(self):
         if importlib.util.find_spec(MODULE) is None:
             self.skipTest(f"no {MODULE}: see the module docstring")
+        ph.startMPI()
+        # the same on every rank (diagnostics are written collectively), per rank count: phlop
+        #  runs the test on 1 and on 3 ranks at the same time
+        self.dir = Path("phare_outputs/plamn_test_mhd_shared_faces") / f"np{plamn.etc.mpi_size()}"
 
     def tearDown(self):
         ph.global_vars.sim = None
         ph.clearDict()
+        plamn.etc.mpi_barrier()
+        if plamn.etc.mpi_rank() == 0:
+            shutil.rmtree(self.dir, ignore_errors=True)
 
     def check(self, boxes, domain_boundaries=None):
         from pyphare.core import box as boxm
@@ -120,10 +129,11 @@ class MHDSharedFacesTest(unittest.TestCase):
         from pyphare.pharesee.hierarchy import hierarchy_from
 
         kwargs = {"domain_boundaries": domain_boundaries} if domain_boundaries else {}
-        with tempfile.TemporaryDirectory() as diag_dir:
-            sim = config(diag_dir, boxes, **kwargs)
-            ph.Simulator(sim, log_to_file=False).run().reset()
-            hier = hierarchy_from(h5_filename=diag_dir + "/EM_B.h5")
+        sim = config(str(self.dir), boxes, **kwargs)
+        ph.Simulator(sim, log_to_file=False).run().reset()
+        plamn.etc.mpi_barrier()
+        if plamn.etc.mpi_rank() == 0:  # every rank's patches are in the file
+            hier = hierarchy_from(h5_filename=str(self.dir / "EM_B.h5"))
             for time in TIME_STEP * np.arange(STEPS + 1):
                 overlaps = hierarchy_overlaps(hier, time)
                 self.assertEqual(sorted(overlaps), [0, 1, 2])
