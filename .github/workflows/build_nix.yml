@@ -60,6 +60,8 @@ jobs:
         - group: mhd # test_watch draws a hybrid run too
           modules: --dim 1
           more: --mhd
+          # test_mhd_shared_faces: 2D, three levels, WENOZ
+          extra: --mhd --dim 2 --layout AoS --reconstruction WENOZ --limiter None --riemann Rusanov
           regex: 'tst\.plamn\.python\.(test_mhd_|test_watch)'
         - group: coupled # MHD under hybrid levels
           modules: --dim 1
@@ -82,6 +84,8 @@ jobs:
     - run: KLOG=3 ./mkn.py ${{ matrix.modules }} --jobs 4 -- ${{ env.MKN_ARGS }}
     - if: matrix.more
       run: KLOG=3 ./mkn.py ${{ matrix.more }} --no-etc --jobs 4 -- ${{ env.MKN_ARGS }}
+    - if: matrix.extra
+      run: KLOG=3 ./mkn.py ${{ matrix.extra }} --no-etc --jobs 4 -- ${{ env.MKN_ARGS }}
     - uses: actions/checkout@v4
       with:
         repository: PhilipDeegan/PHARE
