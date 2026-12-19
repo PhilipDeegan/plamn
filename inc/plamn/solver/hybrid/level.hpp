@@ -56,6 +56,26 @@ namespace plamn::solver::hybrid
 {
 struct StageDriver;
 
+// clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
+//  stages copy over (between the first's patches, into the rest's) and its local patches (none on
+//  some ranks: their part in the copies still), then the links from the rest into the first
+//  (the rest's border sums and leavers added late) and from the first's border into the first
+//  (its late deposits' differences summed); the first's patches linked to the rest's (its border:
+//  the stages redone there once the rest's are made) with their deposits before the sums (the
+//  rest's sums' sources), and those linked to the border (reached: what a border difference
+//  reaches); the rest's stages held back, of the step at t, dt
+template<std::size_t dim>
+struct LagSteps
+{
+    std::size_t lag = 0;
+    std::array<damn::amr::Neighbours<dim>, 4> neighbours{};
+    std::array<std::vector<std::size_t>, 2> patches{};
+    std::vector<std::size_t> border{}, reached{};
+    // per border patch and summed field: its deposits before the sums, scratch
+    std::vector<std::vector<double>> deposits{}, summed{}, redeposited{};
+    std::optional<std::array<double, 2>> pending{}; // t, dt
+};
+
 template<auto opts>
 struct HybridLevel
 {
@@ -70,12 +90,21 @@ struct HybridLevel
     // a cluster's local patches (cluster_of): the patch work and level transforms on them only,
     //  no copies (a level's); none: the level
     std::vector<std::size_t> const* only = nullptr;
+    // a cluster whose sets hold other patches too (mode coupling: one sets object a level): a
+    //  set's regions are not the cluster's, per patch slices instead (level_transform::per_sets)
+    bool shares_sets = false;
+    // the deposits keep the particles that left the patches (patch ghosts), else dropped: a
+    //  cluster whose leavers into the rest are gathered after its deposits (clusters coupling
+    //  lag 4)
+    bool keep_leavers = false;
     // the level's step a cluster at a time, these its clusters (each's patches), the copies
     //  between the level's: work_mode/clusters (doc/simulator/work_mode.md); none: the level at
     //  once
     std::vector<std::vector<std::size_t>> const* clusters = nullptr;
     // its step's stages run by this (python's step hooks), none: in order (solver::advance)
     StageDriver* driver = nullptr;
+    // clusters coupling lag: its lagged stages (advance_lagged), none: the level's step as is
+    LagSteps<dimension>* lag = nullptr;
     // per cluster: 1 if the finer level reads it (Simulator::coupled), for the driver
     std::vector<std::uint8_t> const* coupled = nullptr;
 
@@ -185,12 +214,10 @@ auto HybridLevel<opts>::cluster_of(std::vector<std::size_t> const& patches) -> H
             std::ranges::find(sets, s) == sets.end())
             sets.push_back(s);
     }
+    auto level = *this;
     for (std::size_t i = 0; i < ld.data.size(); ++i)
         if (!in[i] and std::ranges::find(sets, ld.data[i]->binding_.sets.get()) != sets.end())
-            throw std::runtime_error(
-                "plamn HybridLevel::cluster_of: the patches share sets with "
-                "others (sets per cluster: simulation/clusters all or blocks)");
-    auto level = *this;
+            level.shares_sets = true;
     level.only = &patches;
     return level;
 }

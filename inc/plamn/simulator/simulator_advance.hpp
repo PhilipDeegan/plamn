@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
@@ -34,20 +35,25 @@
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -158,15 +164,78 @@ template<auto opts>
 auto Simulator<opts>::step_clusters_(std::size_t const ln)
     -> std::vector<std::vector<std::size_t>> const&
 {
-    if (step_clusters_of_.size() <= ln)
-        step_clusters_of_.resize(ln + 1, {std::numeric_limits<std::uint64_t>::max(), {}});
-    auto& [generation, of] = step_clusters_of_[ln];
-    if (generation != hierarchy_.levels[ln].generation)
+    auto constexpr none = std::numeric_limits<std::uint64_t>::max();
+    if (step_clusters_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        step_clusters_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels),
+                                 {none, none, {}});
+    auto& [generation, finer, of] = step_clusters_of_[ln];
+    // coupling: the finer level's too (its regrid moves the split)
+    auto const finer_now
+        = shape_.clusters.mode == core::ClustersMode::coupling and ln + 1 < hierarchy_.levels.size()
+              ? hierarchy_.levels[ln + 1].generation
+              : none;
+    if (generation != hierarchy_.levels[ln].generation or finer != finer_now)
     {
         of         = clusters(ln);
         generation = hierarchy_.levels[ln].generation;
+        finer      = finer_now;
     }
     return of;
+}
+
+template<auto opts>
+auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSteps<dimension>*
+{
+    if (shape_.clusters.mode != core::ClustersMode::coupling
+        or shape_.clusters.template get<core::ClustersMode::coupling>().lag == 0)
+        return nullptr;
+    if (lag_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        lag_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
+    auto const& [generation, finer, _]        = step_clusters_of_.at(ln);
+    auto& [kept_generation, kept_finer, kept] = lag_steps_of_[ln];
+    if (kept_generation == generation and kept_finer == finer and kept)
+        return &*kept;
+    kept_generation = generation;
+    kept_finer      = finer;
+    kept.reset();
+    // every rank's alike, whatever patches it holds: the subgraphs' keep is too
+    auto const region = coupled_region_(ln, coupling_margin_());
+    if (region.empty())
+        return nullptr;
+    auto const first    = [&](auto const& patch) { return in_region_(patch.box, region); };
+    auto const& n       = hierarchy_.levels[ln].links.neighbours;
+    auto& steps         = kept.emplace();
+    steps.lag           = shape_.clusters.template get<core::ClustersMode::coupling>().lag;
+    steps.neighbours[0] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
+    steps.neighbours[1]
+        = damn::amr::subgraph(n, [&](auto const& dst, auto const&) { return !first(dst); });
+    steps.neighbours[2] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and !first(src); });
+    // the border, every rank's: a flag per patch of the level
+    std::vector<int> border(n.built_on.size(), 0);
+    std::map<std::uint32_t, std::size_t> at;
+    for (std::size_t j = 0; j < n.built_on.size(); ++j)
+        at[n.built_on[j].id] = j;
+    for (std::size_t i = 0; i < n.local.size(); ++i)
+    {
+        bool const in = first(n.local[i]);
+        steps.patches[in ? 0 : 1].push_back(i);
+        if (in and std::ranges::any_of(n.of[i], [&](auto const& l) { return !first(l.patch); }))
+        {
+            steps.border.push_back(i);
+            border[at.at(n.local[i].id)] = 1;
+        }
+    }
+    damn::comm::all_reduce(std::span{border}, damn::comm::Op::max);
+    auto const on_border = [&](auto const& patch) { return border[at.at(patch.id)] != 0; };
+    for (auto const i : steps.patches[0])
+        if (on_border(n.local[i])
+            or std::ranges::any_of(n.of[i], [&](auto const& l) { return on_border(l.patch); }))
+            steps.reached.push_back(i);
+    steps.neighbours[3] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and on_border(src); });
+    return &steps;
 }
 
 template<auto opts>
@@ -181,9 +250,60 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
     -> std::vector<std::uint8_t>
 {
     std::vector<std::uint8_t> out(clusters.size(), 0);
+    auto const region = coupled_region_(ln, 0);
+    if (region.empty())
+        return out;
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t c = 0; c < clusters.size(); ++c)
+            out[c] = std::ranges::any_of(
+                clusters[c], [&](auto const i) { return in_region_(patches[i].box, region); });
+    });
+    return out;
+}
+
+template<auto opts>
+bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& region)
+{
+    return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
+}
+
+// the stages of lag (lag's, else a phase's: predictor 2 and the corrector, 6) times
+//  the cells a stage reaches: a particle's jump, or the interpolation stencil's reach
+template<auto opts>
+void Simulator<opts>::finish_lagged_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln >= lag_steps_of_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept or !kept->pending)
+            return;
+        auto level = hybrid_level_(ln);
+        level.lag  = &*kept;
+        solver::hybrid::finish_lagged<opts>(models_.hybrid, level);
+    }
+}
+
+template<auto opts>
+int Simulator<opts>::coupling_margin_() const
+{
+    auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
+    if (spec.margin >= 0)
+        return spec.margin;
+    auto const stages    = spec.lag ? spec.lag : std::size_t{6};
+    auto constexpr reach = std::max(core::particle_allowed_cell_jump,
+                                    core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
+    return static_cast<int>(stages * reach);
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) -> std::vector<Box_t>
+{
     auto const& levels = hierarchy_.boxes.levels;
     if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
-        return out;
+        return {};
     std::vector<Box_t> finer;
     for (auto const& p : levels[ln + 1].patches)
         finer.push_back(p.box);
@@ -195,17 +315,7 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
         else
             band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
     }
-    auto const region
-        = damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
-    models_.visit(ln, [&](auto& model) {
-        auto const& patches = model.levels[static_cast<int>(ln)].patches;
-        for (std::size_t c = 0; c < clusters.size(); ++c)
-            out[c] = std::ranges::any_of(clusters[c], [&](auto const i) {
-                return std::ranges::any_of(
-                    region, [&](auto const& r) { return static_cast<bool>(patches[i].box * r); });
-            });
-    });
-    return out;
+    return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band + margin);
 }
 
 template<auto opts>
@@ -213,6 +323,20 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
 {
     using Key = core::ClusterKey<dimension>;
     std::vector<std::vector<std::size_t>> out;
+    if (shape_.clusters.mode == core::ClustersMode::coupling)
+    {
+        auto const region = coupled_region_(ln, coupling_margin_());
+        std::array<std::vector<std::size_t>, 2> split; // coupled, decoupled
+        models_.visit(ln, [&](auto& model) {
+            auto const& patches = model.levels[static_cast<int>(ln)].patches;
+            for (std::size_t i = 0; i < patches.size(); ++i)
+                split[in_region_(patches[i].box, region) ? 0 : 1].push_back(i);
+        });
+        for (auto& c : split)
+            if (!c.empty())
+                out.push_back(std::move(c));
+        return out;
+    }
     std::vector<Key> keys;
     models_.visit(ln, [&](auto& model) {
         auto const& patches = model.levels[static_cast<int>(ln)].patches;
