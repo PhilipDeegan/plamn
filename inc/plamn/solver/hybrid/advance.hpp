@@ -145,6 +145,11 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
     detail::ohm_level<electromag, opts>(model, level);
 }
 
+// clusters coupling lag: the rest's stages its step held back (HybridLevel::lag), if any; after
+//  the finer level's steps
+template<auto opts>
+void finish_lagged(HybridModel<opts>& model, auto&& level);
+
 } // namespace plamn::solver::hybrid
 
 namespace plamn::solver::hybrid::detail
@@ -559,9 +564,12 @@ std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, a
 template<auto opts>
 MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
 template<auto opts>
-void advance_ahead(HybridModel<opts>& model, auto& level, double t, double dt);
+void advance_lagged(HybridModel<opts>& model, auto& level, double t, double dt);
 template<auto opts>
-void start_ahead(auto& level);
+void seed_lagged(auto& level);
+template<auto opts>
+void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t c, std::size_t from,
+                   std::size_t to, double t, double dt, bool whole_last);
 
 // the push leaves particles in other tiles' cells, settled after the deposit on the push's
 //  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
@@ -713,68 +721,122 @@ void LevelStages<opts, Level>::check_done()
 }
 
 // the step's predicted and averaged fields the em at its start, ghosts too: the first cluster's
-//  ghosts only the rest fills (not yet, ahead) stale but finite, as the margin assumes
+//  ghosts only the rest fills (not yet, lagging) stale but finite, as the margin assumes
 template<auto opts>
-void start_ahead(auto& level)
+void seed_lagged(auto& level)
 {
-    auto const copy = [&](auto const get) {
+    auto const copy = [&](auto const out, auto const get) {
         models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
-            level, [&](auto& patch) { return std::tie(get(patch.emPred), get(patch.em)); },
-            [] DAMN_ALL(double& out, double const in) { out = in; });
-        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
-            level, [&](auto& patch) { return std::tie(get(patch.emAvg), get(patch.em)); },
-            [] DAMN_ALL(double& out, double const in) { out = in; });
+            level, [&](auto& patch) { return std::tie(get(out(patch)), get(patch.em)); },
+            [] DAMN_ALL(double& o, double const in) { o = in; });
     };
     for (std::size_t i = 0; i < 3; ++i)
     {
-        copy([i](auto& em) -> auto& { return em.B[i]; });
-        copy([i](auto& em) -> auto& { return em.E[i]; });
+        auto const B    = [i](auto& em) -> auto& { return em.B[i]; };
+        auto const E    = [i](auto& em) -> auto& { return em.E[i]; };
+        auto const pred = [](auto& patch) -> auto& { return patch.emPred; };
+        auto const avg  = [](auto& patch) -> auto& { return patch.emAvg; };
+        copy(pred, B);
+        copy(pred, E);
+        copy(avg, B);
+        copy(avg, E);
     }
 }
 
-// the first cluster's whole step, then the rest's, each's copies over its own neighbours
-//  (HybridLevel::ahead) in the level's links meanwhile
+// stages [from, to) of cluster c (none here: the copies still), each's copy over the level's
+//  neighbours, or over lag.neighbours[c] (swapped into the level's links meanwhile) but the last
+//  if whole_last
 template<auto opts>
-void advance_ahead(HybridModel<opts>& model, auto& level, double const t, double const dt)
+void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t const c,
+                   std::size_t const from, std::size_t const to, double const t, double const dt,
+                   bool const whole_last)
+{
+    auto& slot          = level.hierarchy.levels[level.ln].links.neighbours;
+    auto& lag           = *level.lag;
+    auto const& patches = lag.patches[c];
+    for (std::size_t k = from; k < to; ++k)
+    {
+        auto const stage = static_cast<StepStage>(k);
+        if (!patches.empty())
+        {
+            auto part = level.cluster_of(patches);
+            compute_stage<opts>(model, part, stage, t, dt);
+        }
+        if (whole_last and k + 1 == to)
+        {
+            exchange_stage<opts>(model, level, stage, t, dt);
+            continue;
+        }
+        std::swap(slot, lag.neighbours[c]);
+        try
+        {
+            exchange_stage<opts>(model, level, stage, t, dt);
+        }
+        catch (...)
+        {
+            std::swap(slot, lag.neighbours[c]);
+            throw;
+        }
+        std::swap(slot, lag.neighbours[c]);
+    }
+}
+
+// the step's first stages in step (each cluster's, then the level's copy), the last lag ones the
+//  first cluster's alone (copies between its patches), the rest's held back (finish_lagged)
+template<auto opts>
+void advance_lagged(HybridModel<opts>& model, auto& level, double const t, double const dt)
 {
     if constexpr (settles_after_push<opts>())
-        throw std::runtime_error("plamn clusters coupling ahead: not with a layout settling its "
+        throw std::runtime_error("plamn clusters coupling lag: not with a layout settling its "
                                  "particles (level wide)");
     else
     {
-        auto& slot  = level.hierarchy.levels[level.ln].links.neighbours;
-        auto& ahead = *level.ahead;
-        for (std::size_t c = 0; c < 2; ++c)
+        auto& lag = *level.lag;
+        if (lag.pending)
+            throw std::logic_error("plamn advance_lagged: the last step's lagged stages not run");
+        if (!lag.patches[0].empty())
         {
-            std::swap(slot, ahead.neighbours[c]);
-            try
-            {
-                auto const& patches = ahead.patches[c];
-                if (c == 0 and !patches.empty())
+            auto part = level.cluster_of(lag.patches[0]);
+            seed_lagged<opts>(part);
+        }
+        auto const in_step = n_step_stages - lag.lag;
+        for (std::size_t k = 0; k < in_step; ++k)
+        {
+            auto const stage = static_cast<StepStage>(k);
+            for (auto const& patches : lag.patches)
+                if (!patches.empty())
                 {
                     auto part = level.cluster_of(patches);
-                    start_ahead<opts>(part);
+                    compute_stage<opts>(model, part, stage, t, dt);
                 }
-                for (std::size_t k = 0; k < n_step_stages; ++k)
-                {
-                    auto const stage = static_cast<StepStage>(k);
-                    if (!patches.empty())
-                    {
-                        auto part = level.cluster_of(patches);
-                        compute_stage<opts>(model, part, stage, t, dt);
-                    }
-                    exchange_stage<opts>(model, level, stage, t, dt);
-                }
-            }
-            catch (...)
-            {
-                std::swap(slot, ahead.neighbours[c]);
-                throw;
-            }
-            std::swap(slot, ahead.neighbours[c]);
+            exchange_stage<opts>(model, level, stage, t, dt);
         }
+        lagged_stages<opts>(model, level, 0, in_step, n_step_stages, t, dt, false);
+        lag.pending = std::array{t, dt};
     }
 }
+
+} // namespace plamn::solver::hybrid::detail
+
+namespace plamn::solver::hybrid
+{
+// the rest's lagged stages (advance_lagged), if held back: their copies into the rest, the last
+//  over the level (the first cluster's ghosts the rest's at last)
+template<auto opts>
+void finish_lagged(HybridModel<opts>& model, auto&& level)
+{
+    if (!level.lag or !level.lag->pending)
+        return;
+    auto& lag          = *level.lag;
+    auto const [t, dt] = *lag.pending;
+    lag.pending.reset();
+    detail::lagged_stages<opts>(model, level, 1, n_step_stages - lag.lag, n_step_stages, t, dt,
+                                true);
+}
+} // namespace plamn::solver::hybrid
+
+namespace plamn::solver::hybrid::detail
+{
 
 template<auto opts>
 bool holds_stage_copies(auto const& level)
@@ -839,8 +901,8 @@ void advance(HybridModel<opts>& model, auto&& level, double const t, double cons
         stages.check_done();
         return;
     }
-    if (level.ahead)
-        return d::advance_ahead<opts>(model, level, t, dt);
+    if (level.lag)
+        return d::advance_lagged<opts>(model, level, t, dt);
     for (std::size_t k = 0; k < h::n_step_stages; ++k)
     {
         auto const stage = static_cast<h::StepStage>(k);

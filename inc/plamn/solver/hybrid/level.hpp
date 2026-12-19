@@ -56,14 +56,17 @@ namespace plamn::solver::hybrid
 {
 struct StageDriver;
 
-// clusters coupling ahead: per pass (the first cluster's step, then the rest's) the level's
-//  neighbours it copies over (between the first's patches, then into the rest's) and its local
-//  patches (none on some ranks: their part in the copies still)
+// clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
+//  stages copy over (between the first's patches, into the rest's) and its local patches (none on
+//  some ranks: their part in the copies still); the rest's stages held back, from stage from, of
+//  the step at t, dt
 template<std::size_t dim>
-struct AheadSteps
+struct LagSteps
 {
+    std::size_t lag = 0;
     std::array<damn::amr::Neighbours<dim>, 2> neighbours{};
     std::array<std::vector<std::size_t>, 2> patches{};
+    std::optional<std::array<double, 2>> pending{}; // t, dt
 };
 
 template<auto opts>
@@ -89,8 +92,8 @@ struct HybridLevel
     std::vector<std::vector<std::size_t>> const* clusters = nullptr;
     // its step's stages run by this (python's step hooks), none: in order (solver::advance)
     StageDriver* driver = nullptr;
-    // clusters coupling ahead: its passes (advance_ahead), none: the level's step as it is
-    AheadSteps<dimension>* ahead = nullptr;
+    // clusters coupling lag: its lagged stages (advance_lagged), none: the level's step as is
+    LagSteps<dimension>* lag = nullptr;
     // per cluster: 1 if the finer level reads it (Simulator::coupled), for the driver
     std::vector<std::uint8_t> const* coupled = nullptr;
 

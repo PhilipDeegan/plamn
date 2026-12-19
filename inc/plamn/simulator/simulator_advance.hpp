@@ -180,15 +180,15 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
 }
 
 template<auto opts>
-auto Simulator<opts>::ahead_steps_(std::size_t const ln) -> solver::hybrid::AheadSteps<dimension>*
+auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSteps<dimension>*
 {
     if (shape_.clusters.mode != core::ClustersMode::coupling
-        or !shape_.clusters.template get<core::ClustersMode::coupling>().ahead)
+        or shape_.clusters.template get<core::ClustersMode::coupling>().lag == 0)
         return nullptr;
-    if (ahead_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
-        ahead_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
+    if (lag_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        lag_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
     auto const& [generation, finer, _]        = step_clusters_of_.at(ln);
-    auto& [kept_generation, kept_finer, kept] = ahead_steps_of_[ln];
+    auto& [kept_generation, kept_finer, kept] = lag_steps_of_[ln];
     if (kept_generation == generation and kept_finer == finer and kept)
         return &*kept;
     kept_generation = generation;
@@ -201,6 +201,7 @@ auto Simulator<opts>::ahead_steps_(std::size_t const ln) -> solver::hybrid::Ahea
     auto const first    = [&](auto const& patch) { return in_region_(patch.box, region); };
     auto const& n       = hierarchy_.levels[ln].links.neighbours;
     auto& steps         = kept.emplace();
+    steps.lag           = shape_.clusters.template get<core::ClustersMode::coupling>().lag;
     steps.neighbours[0] = damn::amr::subgraph(
         n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
     steps.neighbours[1]
@@ -240,15 +241,31 @@ bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& reg
     return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
 }
 
-// the stages of lag (ahead: a step's, else a phase's: predictor 2 and the corrector, 6) times
+// the stages of lag (lag's, else a phase's: predictor 2 and the corrector, 6) times
 //  the cells a stage reaches: a particle's jump, or the interpolation stencil's reach
+template<auto opts>
+void Simulator<opts>::finish_lagged_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln >= lag_steps_of_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept or !kept->pending)
+            return;
+        auto level = hybrid_level_(ln);
+        level.lag  = &*kept;
+        solver::hybrid::finish_lagged<opts>(models_.hybrid, level);
+    }
+}
+
 template<auto opts>
 int Simulator<opts>::coupling_margin_() const
 {
     auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
     if (spec.margin >= 0)
         return spec.margin;
-    auto const stages    = spec.ahead ? solver::hybrid::n_step_stages : std::size_t{6};
+    auto const stages    = spec.lag ? spec.lag : std::size_t{6};
     auto constexpr reach = std::max(core::particle_allowed_cell_jump,
                                     core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
     return static_cast<int>(stages * reach);

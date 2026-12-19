@@ -31,8 +31,10 @@ core::ClustersSpec clusters_from(Dict const& sim)
         int const margin = c.contains("margin") ? int{c["margin"]} : -1;
         if (margin < -1)
             throw std::runtime_error("plamn clusters: coupling/margin -1 (a phase's) or above");
-        bool const ahead = c.contains("ahead") and int{c["ahead"]} != 0;
-        spec.set<coupling>({.margin = margin, .ahead = ahead});
+        int const lag = c.contains("lag") ? int{c["lag"]} : 0;
+        if (lag < 0 or lag > 9)
+            throw std::runtime_error("plamn clusters: coupling/lag 0 to 9 stages");
+        spec.set<coupling>({.margin = margin, .lag = static_cast<std::size_t>(lag)});
     }
     if (clusters.contains("blocks"))
     {

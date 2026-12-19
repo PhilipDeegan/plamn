@@ -64,18 +64,20 @@ struct ClustersBlocks
 //  (Simulator::clusters); their storage one, the level's: the split moves with the finer level.
 //  margin: how far the rest's lag may spoil the first cluster's values, kept from what the finer
 //  level reads; < 0: a phase of the step's stages (Simulator::coupling_margin_).
-//  ahead: the first cluster's step first, its copies between its patches only, then the rest's
-//  writing into the rest only (work_mode/clusters; the rest's values near the first wrong until
-//  it catches up)
+//  lag: the stages the rest holds back until the finer level has stepped (work_mode/clusters),
+//  the first's alone meanwhile, its copies between its patches only (solver advance_lagged); 0:
+//  in step
 struct ClustersCoupling
 {
-    int margin = -1;
-    bool ahead = false;
+    int margin      = -1;
+    std::size_t lag = 0;
 
     void validate() const
     {
         if (margin < -1)
             throw std::runtime_error("ClustersCoupling: margin -1 (a phase's) or above");
+        if (lag > 9)
+            throw std::runtime_error("ClustersCoupling: lag 0 to 9 stages");
     }
 };
 

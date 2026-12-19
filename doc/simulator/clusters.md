@@ -22,7 +22,7 @@ same arguments made into it ([knobs.md](knobs.md)).
 | patch: `Patch()` | `mode` patch | a patch |
 | all: `All()` | `mode` all | every patch of the level |
 | blocks: `Blocks(side=2)` | `mode` blocks, `blocks/side` | `side^dim` patches: a patch's lower corner over `side` of its extents |
-| coupling: `Coupling(margin=None, ahead=False)` | `mode` coupling, `coupling/margin`, `coupling/ahead` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
+| coupling: `Coupling(margin=None, lag=0)` | `mode` coupling, `coupling/margin`, `coupling/lag` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
 
 Mode coupling splits a level by its finer level, not by a patch's box: the split changes with
 the finer level's regrids (a step's clusters are rebuilt on either level's new generation), so
@@ -35,13 +35,18 @@ finer level reads. None: a phase (predictor 2 and the corrector, 6 stages) times
 stage reaches, a particle's jump or the interpolation stencil's reach, whichever is more: 6 at
 interp 1, cell jump 1. `Simulator::coupled` stays what the finer level reads, without it.
 
-`ahead=True` (with `work_mode(clusters=True)`, no step hooks): the first cluster's whole step
-first, its copies between its own patches only, then the rest's, its copies writing into the rest
-only. The first cluster's ghosts only the rest fills keep the step's start values (its predicted
-and averaged fields start as the em), so the values near the rest are wrong, by at most the
-margin: what the finer level reads is the same as stepping the level at once. The default margin
-is then a step's 9 stages. The rest is not caught up yet (its values near the first cluster, and
-the first's margin, wrong): a test of the margin, not a run.
+`lag=N` (1 to 9, with `work_mode(clusters=True)`, no step hooks): the step's first 9 - N stages
+in step (each cluster's, then the level's copy), its last N the first cluster's alone (copies
+between its patches), the rest's held back until the finer level has stepped (before its
+synchronize), copying into the rest, the last copy over the level. The first cluster's predicted
+and averaged fields start as the em, so its ghosts only the rest fills are stale but finite.
+
+- lag 1: the rest's ohm3 reads only what it would in step: every level as in step, bit equal.
+- lag 2 and more: the first cluster's lagged stages read the rest's ghosts before the rest has
+  made them, so its values near the rest are wrong, by at most the margin: the finer level reads
+  the same as in step a coarse step on, but the rest is not caught up (its values near the first,
+  and the first's margin, wrong): a test of the margin, not a run. The default margin is then
+  lag's stages.
 
 - `clusters_from(sim)` (`inc/plamn/simulator/clusters.hpp`) reads it into a
   `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`): `mode` the active

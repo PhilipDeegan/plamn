@@ -110,6 +110,16 @@ def assert_close(test, a, b, name):
         test.assertLessEqual(diff, 1e-13 * scale, f"{name} {k}")
 
 
+def lagged(**kwargs):
+    """an 80x80 level 0, its level 1 central: room for the margin around it"""
+    return dict(
+        cells=(80, 80),
+        refinement_boxes={"L0": {"B0": [(35, 35), (44, 44)]}},
+        work_mode=ph.work_mode(clusters=True),
+        **kwargs,
+    )
+
+
 class ClusterSetsTest(unittest.TestCase):
     def assertSame(self, a, b, name):
         assert_close(self, a, b, name)
@@ -135,32 +145,40 @@ class ClusterSetsTest(unittest.TestCase):
     def test_steps_per_cluster_tagging(self):
         self.check(steps=True, **TAGGING)
 
-    def test_coupling_ahead_keeps_the_finer_level(self):
-        """coupling ahead: the first cluster's step first, its copies between its patches only:
-        what the finer level reads unchanged a coarse step on (the margin keeps the rest's lag
-        from it), the rest not caught up yet; margin 0: the lag reaches it"""
+    def assertEqualState(self, a, b, prefix=""):
+        keys = sorted(k for k in a if k.startswith(prefix))
+        self.assertEqual(keys, sorted(k for k in b if k.startswith(prefix)))
+        for k in keys:
+            np.testing.assert_array_equal(a[k], b[k], k)
+
+    def test_coupling_lag_one_is_in_step(self):
+        """coupling lag 1: the rest's last stage (ohm3) after the finer level's steps reads only
+        what it would in step, its copy then over the level: every level as in step"""
         ph.startMPI()
-        kwargs = dict(
-            cells=(80, 80),
-            steps=1,
-            refinement_boxes={"L0": {"B0": [(35, 35), (44, 44)]}},
-            work_mode=ph.work_mode(clusters=True),
+        kwargs = lagged(steps=3)
+        clusters = dict(mode="coupling", margin=6)
+        self.assertEqualState(
+            run(ph.clusters(**clusters), **kwargs),
+            run(ph.clusters(lag=1, **clusters), **kwargs),
         )
-        plain = run(ph.clusters(mode="coupling", margin=0), **kwargs)
 
-        def finer(clusters):
-            got = run(clusters, **kwargs)
-            return {k: v for k, v in got.items() if k.startswith("L1")}
-
-        ahead = finer(ph.clusters(mode="coupling", ahead=True))
-        expect = {k: v for k, v in plain.items() if k.startswith("L1")}
-        self.assertEqual(sorted(ahead), sorted(expect))
-        for k in expect:
-            np.testing.assert_array_equal(ahead[k], expect[k], k)
+    def test_coupling_lag_keeps_the_finer_level(self):
+        """coupling lag 9: the first cluster's whole step alone before the finer level's: what the
+        finer level reads unchanged a coarse step on (the margin keeps the rest's lag from it),
+        the rest not caught up; margin 0: the lag reaches it"""
+        ph.startMPI()
+        kwargs = lagged(steps=1)
+        ref = run(ph.clusters(mode="coupling", margin=0), **kwargs)
+        got = run(ph.clusters(mode="coupling", lag=9), **kwargs)
+        self.assertEqualState(ref, got, "L1")
         if plamn.etc.mpi_size() == 1:
-            lagged = finer(ph.clusters(mode="coupling", margin=0, ahead=True))
+            near = run(ph.clusters(mode="coupling", margin=0, lag=9), **kwargs)
             self.assertTrue(
-                any(not np.array_equal(lagged[k], expect[k]) for k in expect)
+                any(
+                    not np.array_equal(near[k], ref[k])
+                    for k in ref
+                    if k.startswith("L1")
+                )
             )
 
 
