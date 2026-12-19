@@ -41,6 +41,9 @@ struct SimOpts
     bool hybrid_enabled = interp_order > 0;
     bool mhd_enabled    = reconstruction_type != MHDOpts::ReconstructionType::MHDOff;
 
+    // each species' particle storage / compute precision (core/data/particles/particle_spec.hpp)
+    core::SpeciesSpecs species{};
+
     // all MHD axes must agree on off-ness; a member fn keeps SimOpts an aggregate
     constexpr bool mhd_axes_consistent() const
     {
