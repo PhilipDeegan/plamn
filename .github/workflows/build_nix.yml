@@ -60,7 +60,7 @@ jobs:
         - group: mhd # test_watch draws a hybrid run too
           modules: --dim 1
           more: --mhd
-          # test_mhd_shared_faces: 2D, three levels, PHARE's schemes
+          # test_mhd_shared_faces: 2D, three levels, WENOZ
           extra: --mhd --dim 2 --layout AoS --reconstruction WENOZ --limiter None --riemann Rusanov
           regex: 'tst\.plamn\.python\.(test_mhd_|test_watch)'
         - group: coupled # MHD under hybrid levels

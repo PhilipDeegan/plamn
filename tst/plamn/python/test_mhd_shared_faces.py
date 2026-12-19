@@ -1,5 +1,4 @@
-"""every patch holding a B face or ghost holds the same value for it (PHARE's
-tests/simulator/test_mhd_shared_faces.py, and the case of PHAREHUB/PHARE#1133)
+"""every patch holding a B face or ghost holds the same value for it
 
 MHD computes the faces and edges several patches share once per patch, from each patch's own
 ghosts: nothing makes the copies agree afterwards (no max schedule), so a ghost two patches fill
@@ -9,7 +8,7 @@ nested: level 2 one level-1 cell inside level 1, its ghosts reach past level 1 (
 level 0 through level 1's level ghosts); and the same with y closed (reflective, open), the
 level-0 patches on it sharing ghosts past the domain.
 
-face adjacent (PHARE#1133): level 1 is A and Q, with a hole right of A and below Q; level 2's
+face adjacent: level 1 is A and Q, with a hole right of A and below Q; level 2's
 D1 has ghosts cutting a level-0 cell whose far face only Q holds (Q's cells start past them).
 A ghost fill that takes sources by cell overlap misses Q, leaves that face refined from level 0,
 and the divergence free touch up spreads it into D1's ghosts: D1 and D2 then differ on their
@@ -38,7 +37,7 @@ MODULE = "plamn.plamn_cpp_2_AoS_CPU_WENOZ_None_Rusanov"
 # level 1 spans level-1 cells [20, 59], level 2 one cell less on each side
 NESTED = {"L0": {"B0": [(10, 10), (29, 29)]}, "L1": {"B0": [(21, 21), (58, 58)]}}
 
-# PHARE#1133: A = [8,4]-[15,19], Q = [16,13]-[23,19] (level-0 cells); D1, D2 (level-1 cells)
+# A = [8,4]-[15,19], Q = [16,13]-[23,19] (level-0 cells); D1, D2 (level-1 cells)
 FACE_ADJACENT = {
     "L0": {"B0": [(8, 4), (15, 19)], "B1": [(16, 13), (23, 19)]},
     "L1": {"B0": [(20, 12), (30, 21)], "B1": [(20, 22), (30, 31)]},
