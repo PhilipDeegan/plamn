@@ -206,6 +206,7 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
     auto const& n       = hierarchy_.levels[ln].links.neighbours;
     auto& steps         = kept.emplace();
     steps.lag           = shape_.clusters.template get<core::ClustersMode::coupling>().lag;
+    steps.quantum       = work_groups_.quantum;
     steps.neighbours[0] = damn::amr::subgraph(
         n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
     steps.neighbours[1]
@@ -278,7 +279,7 @@ void Simulator<opts>::finish_lagged_(std::size_t const ln)
         if (ln >= lag_steps_of_.size())
             return;
         auto& kept = std::get<2>(lag_steps_of_[ln]);
-        if (!kept or !kept->pending)
+        if (!kept or !(kept->pending or kept->run))
             return;
         auto level = hybrid_level_(ln);
         level.lag  = &*kept;

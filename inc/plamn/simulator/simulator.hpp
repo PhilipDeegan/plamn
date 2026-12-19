@@ -44,6 +44,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/hierarchy_stepper.hpp"
 #include "plamn/simulator/level_field.hpp"
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
@@ -54,6 +55,7 @@
 #include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
+#include "damn/core/exec/executor.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -502,6 +504,11 @@ private:
     {
         solver::hybrid::HybridLevel<opts> level{hierarchy_, models_,     lb_.log,
                                                 ln,         &work_mode_, &timeline_};
+        if (executor_)
+        {
+            level.executor = executor_.get();
+            level.group    = ln == 0 and work_groups_.coarse > 0 ? 1 : 0;
+        }
         if (cluster_steps_)
         {
             level.clusters = &step_clusters_(ln);
@@ -583,7 +590,9 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
-    bool cluster_steps_                        = false;   // work_mode/clusters
+    bool cluster_steps_ = false;                          // work_mode/clusters
+    WorkGroups work_groups_{};                            // work_mode/groups
+    std::unique_ptr<damn::core::Executor> executor_{};    // with work_mode/groups
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generations its clusters are of (its, the finer level's for coupling), them

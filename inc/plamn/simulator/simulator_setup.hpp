@@ -123,6 +123,24 @@ void Simulator<opts>::setup_()
     work_mode_      = work_mode_from(sim);
     timeline_.dir   = work_timeline_from(sim);
     cluster_steps_  = work_mode_clusters_from(sim);
+    work_groups_    = work_groups_from(sim);
+    if (work_groups_.finer > 0)
+    {
+        // group 0 the finer levels', 1 level 0's; this thread drives them
+        damn::core::WorkerGroup finer{.threads = work_groups_.finer, .nice = 0, .also = {}};
+        damn::core::WorkerGroup coarse{.threads = work_groups_.coarse, .nice = 0, .also = {}};
+        if (work_groups_.steal)
+        {
+            finer.also  = {1};
+            coarse.also = {0};
+        }
+        std::vector<damn::core::WorkerGroup> groups{finer};
+        if (work_groups_.coarse > 0)  // else level 0's in the finer's (a group without threads
+            groups.push_back(coarse); //  would run its tasks on this thread)
+        else
+            groups[0].also = {};
+        executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
+    }
     if constexpr (Models_t::hybrid_on)
         if (cluster_steps_ and solver::hybrid::detail::settles_after_push<opts>())
             throw std::runtime_error("plamn: work_mode clusters with a layout that settles after "

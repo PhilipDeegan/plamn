@@ -28,6 +28,7 @@
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/scope_timing.hpp"
@@ -56,6 +57,19 @@ namespace plamn::solver::hybrid
 {
 struct StageDriver;
 
+namespace detail
+{
+    // in a task of a level's executor: its patch work serial (a task does not wait on others)
+    inline thread_local bool in_task = false;
+    struct TaskScope
+    {
+        TaskScope() { in_task = true; }
+        ~TaskScope() { in_task = false; }
+        TaskScope(TaskScope const&)            = delete;
+        TaskScope& operator=(TaskScope const&) = delete;
+    };
+} // namespace detail
+
 // clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
 //  stages copy over (between the first's patches, into the rest's) and its local patches (none on
 //  some ranks: their part in the copies still), then the links from the rest into the first
@@ -74,6 +88,11 @@ struct LagSteps
     // per border patch and summed field: its deposits before the sums, scratch
     std::vector<std::vector<double>> deposits{}, summed{}, redeposited{};
     std::optional<std::array<double, 2>> pending{}; // t, dt
+    // with an executor: the held back stages' run, and per patch list (the rest's, the border,
+    //  reached) its tasks' patches, quantum a task
+    std::size_t quantum = 4;
+    std::optional<damn::core::Executor::Run> run{};
+    std::array<std::vector<std::vector<std::size_t>>, 3> chunks{};
 };
 
 template<auto opts>
@@ -97,6 +116,10 @@ struct HybridLevel
     //  cluster whose leavers into the rest are gathered after its deposits (clusters coupling
     //  lag 4)
     bool keep_leavers = false;
+    // the patch work as tasks of group (its threads' first) of executor, driven by this thread
+    //  (Simulator: work_mode groups); in a task: serial. None: the thread pools
+    damn::core::Executor* executor = nullptr;
+    std::size_t group              = 0;
     // the level's step a cluster at a time, these its clusters (each's patches), the copies
     //  between the level's: work_mode/clusters (doc/simulator/work_mode.md); none: the level at
     //  once
@@ -277,6 +300,26 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
     {
         per_patch(fn);
         return false;
+    }
+    if (executor)
+    {
+        if (detail::in_task or n < 2)
+        {
+            per_patch(fn);
+            return false;
+        }
+        timed_patches_(fn, [&](auto const& task) {
+            damn::core::TaskGraph graph;
+            for (std::size_t i = 0; i < n; ++i)
+                graph.add(
+                    [&task, i] {
+                        detail::TaskScope const in{};
+                        task(i);
+                    },
+                    {.group = group});
+            executor->wait(executor->submit(std::move(graph)));
+        });
+        return true;
     }
     if (Pool::n_pools < 2 or n < 2 or damn::mpi::scope_timing_active())
     {

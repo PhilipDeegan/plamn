@@ -16,11 +16,17 @@ class WorkMode:
     """timeline: a directory, each rank's threaded patch work and copies timed into it
     (etc/experiments/work_timeline/analyse.py), in any mode. clusters: a hybrid level's step a
     cluster at a time between its copies (Simulation(clusters=) all or blocks: sets per
-    cluster), the same run"""
+    cluster), the same run. groups: (finer, coarse) worker threads, the patch work of the finer
+    levels' first, then of level 0 (the main thread drives them: copies, MPI); steal: a group's
+    threads take the other's tasks when they have none; quantum: patches a task of level 0's
+    stages held back (clusters coupling lag)"""
 
     mode = None
     timeline: str | None = None
     clusters: bool = False
+    groups: tuple | None = None
+    steal: bool = True
+    quantum: int = 4
 
     def __call__(self, dp, path=PATH):
         dp.add_string(f"{path}/mode", self.mode)
@@ -28,6 +34,18 @@ class WorkMode:
             dp.add_string(f"{path}/timeline", str(self.timeline))
         if self.clusters:
             dp.add_int(f"{path}/clusters", 1)
+        if self.groups is not None:
+            finer, coarse = (int(n) for n in self.groups)
+            if finer < 1 or coarse < 0:
+                raise ValueError(
+                    f"work_mode groups: (finer >= 1, coarse >= 0), not {self.groups}"
+                )
+            if int(self.quantum) < 1:
+                raise ValueError(f"work_mode quantum: 1 or above, not {self.quantum}")
+            dp.add_int(f"{path}/groups/finer", finer)
+            dp.add_int(f"{path}/groups/coarse", coarse)
+            dp.add_int(f"{path}/groups/steal", int(bool(self.steal)))
+            dp.add_int(f"{path}/groups/quantum", int(self.quantum))
         return dp
 
 
