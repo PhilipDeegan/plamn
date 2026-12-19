@@ -93,7 +93,8 @@ constexpr bool operator==(SimOpts const& lhs, SimOpts const& rhs)
            and lhs.alloc_mode == rhs.alloc_mode                   //
            and lhs.reconstruction_type == rhs.reconstruction_type //
            and lhs.slope_limiter_type == rhs.slope_limiter_type   //
-           and lhs.riemann_solver_type == rhs.riemann_solver_type;
+           and lhs.riemann_solver_type == rhs.riemann_solver_type //
+           and lhs.species == rhs.species;
 }
 
 constexpr auto inline possibleSimulators()
