@@ -36,18 +36,28 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/range.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <memory>
+#include <numeric>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+namespace damn::amr
+{
+template<std::size_t dim>
+struct Neighbours;
+} // namespace damn::amr
 namespace damn::mpi
 {
 enum class Lane : std::uint8_t;
@@ -147,6 +157,9 @@ struct HybridLevel
     //  (Simulator: work_mode groups); in a task: serial. None: the thread pools
     damn::core::Executor* executor = nullptr;
     std::size_t group              = 0;
+    // tasks of executor a patch work (patches of about equal weight: particles and cells), 0: a
+    //  task a patch
+    std::size_t chunk_tasks = 0;
     // the level's step a cluster at a time, these its clusters (each's patches), the copies
     //  between the level's: work_mode/clusters (doc/simulator/work_mode.md); none: the level at
     //  once
@@ -225,6 +238,8 @@ private:
     // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
     //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
     void timed_patches_(auto&& fn, auto&& run);
+    // the first of each of chunk_tasks runs of the n patches (the last n), a patch a run if 0
+    MKN_KUL_FN_SIG_RET std::vector<std::size_t> chunk_bounds_(std::size_t n);
     // fn on the pools (true), else per_patch(fn) (false)
     bool threaded_(auto&& fn);
     // the last timed_patches_'s spans into the timeline, if on
@@ -337,13 +352,15 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
             per_patch(fn);
             return false;
         }
+        auto const bounds = chunk_bounds_(n);
         timed_patches_(fn, [&](auto const& task) {
             damn::core::TaskGraph graph;
-            for (std::size_t i = 0; i < n; ++i)
+            for (std::size_t c = 0; c + 1 < bounds.size(); ++c)
                 graph.add(
-                    [&task, i] {
+                    [&task, from = bounds[c], to = bounds[c + 1]] {
                         detail::TaskScope const in{};
-                        task(i);
+                        for (auto i = from; i < to; ++i)
+                            task(i);
                     },
                     {.group = group});
             executor->wait(executor->submit(std::move(graph)));
@@ -446,6 +463,38 @@ std::vector<WorkTimeline::Span>& HybridLevel<opts>::spans_()
 {
     static thread_local std::vector<WorkTimeline::Span> spans; // the calling thread's
     return spans;
+}
+
+template<auto opts>
+std::vector<std::size_t> HybridLevel<opts>::chunk_bounds_(std::size_t const n)
+{
+    std::vector<std::size_t> bounds{0};
+    if (chunk_tasks == 0 or chunk_tasks >= n)
+    {
+        for (std::size_t k = 1; k <= n; ++k)
+            bounds.push_back(k);
+        return bounds;
+    }
+    auto& ld = data();
+    std::vector<double> weight(n);
+    for (std::size_t k = 0; k < n; ++k)
+    {
+        auto const i = at(k);
+        weight[k]    = static_cast<double>(ld.patches[i].box.size());
+        for (auto const& pop : ld.data[i]->ions)
+            weight[k] += static_cast<double>(pop.domainParticles().size());
+    }
+    double const target
+        = std::accumulate(weight.begin(), weight.end(), 0.0) / static_cast<double>(chunk_tasks);
+    double w = 0;
+    for (std::size_t k = 0; k < n; ++k)
+    {
+        w += weight[k];
+        if (w >= target * static_cast<double>(bounds.size()) and k + 1 < n)
+            bounds.push_back(k + 1);
+    }
+    bounds.push_back(n);
+    return bounds;
 }
 
 template<auto opts>

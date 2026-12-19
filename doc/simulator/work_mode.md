@@ -92,6 +92,10 @@ copies, submits the next's); 0 (the default): those due by cost in even shares o
 steps, each segment's cost the slowest rank's. Every rank's copies come at the same points, in
 the same order.
 
+`chunks=(finer, coarse)`: tasks a worker of the finer levels' patch work and of level 0's
+(patches of about equal weight), 0 (the default): a task a patch; level 0's also sets the held
+back stages' tasks a worker (0: 4).
+
 `PLAMN_LAG_LOG=1`: rank 0 prints each coarse step of a lagged level (stderr): lockstep or lagged,
 its seconds (the slowest rank's), the finer steps and their average, the held back tasks'
 summed seconds.

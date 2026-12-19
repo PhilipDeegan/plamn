@@ -19,6 +19,7 @@
 #include "plamn/hierarchy/held_copy.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 #include "plamn/solver/hybrid/stages.hpp"

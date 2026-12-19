@@ -31,9 +31,11 @@
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/neighbours.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
@@ -45,7 +47,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -58,9 +59,16 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace plamn::solver::hybrid
+{
+template<std::size_t dim>
+struct LagSteps;
+} // namespace plamn::solver::hybrid
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 namespace plamn
@@ -211,7 +219,8 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
     // retune: the first step in lockstep, timed
     steps.tuning.lagged = shape_.clusters.template get<core::ClustersMode::coupling>().retune == 0;
     steps.quantum       = work_groups_.quantum;
-    steps.tasks         = 4 * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
+    steps.tasks         = (work_groups_.coarse_chunks ? work_groups_.coarse_chunks : 4)
+                          * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
     steps.neighbours[0] = damn::amr::subgraph(
         n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
     steps.neighbours[1]

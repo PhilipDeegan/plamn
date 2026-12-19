@@ -35,6 +35,7 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
+#include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -48,6 +49,7 @@
 #include <cstdlib>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>

@@ -55,7 +55,6 @@
 #include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/data/tiles/tile_set_overlaps.hpp"
-#include "damn/core/exec/executor.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -73,7 +72,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -81,6 +79,10 @@ namespace damn::amr
 {
 struct Coupling;
 } // namespace damn::amr
+namespace damn::core
+{
+class Executor;
+} // namespace damn::core
 namespace plamn::solver::hybrid
 {
 struct StageDriver;
@@ -517,6 +519,9 @@ private:
         {
             level.executor = executor_.get();
             level.group    = ln == 0 and work_groups_.coarse > 0 ? 1 : 0;
+            level.chunk_tasks
+                = (ln == 0 ? work_groups_.coarse_chunks : work_groups_.finer_chunks)
+                  * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
         }
         if (cluster_steps_)
         {

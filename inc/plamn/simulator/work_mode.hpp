@@ -7,6 +7,7 @@
 
 #include "dict.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -51,6 +52,8 @@ struct WorkGroups
     // level 0's held back stages' copies run after each finer step (Simulator::StepOps::advance),
     //  0: spread evenly over the finer steps
     std::size_t segments = 0;
+    // tasks a worker of the finer levels' patch work and of level 0's, 0: a task a patch
+    std::size_t finer_chunks = 0, coarse_chunks = 0;
 };
 
 template<typename Dict>
@@ -62,11 +65,13 @@ WorkGroups work_groups_from(Dict const& sim)
     auto const finer = get("finer", 0), coarse = get("coarse", 0), quantum = get("quantum", 0);
     if (finer < 0 or coarse < 0 or quantum < 0)
         throw std::runtime_error("plamn work_mode groups: finer, coarse, quantum >= 0");
-    return {.finer    = static_cast<std::size_t>(finer),
-            .coarse   = static_cast<std::size_t>(coarse),
-            .steal    = get("steal", 1) != 0,
-            .quantum  = static_cast<std::size_t>(quantum),
-            .segments = static_cast<std::size_t>(std::max(get("segments", 0), 0))};
+    return {.finer         = static_cast<std::size_t>(finer),
+            .coarse        = static_cast<std::size_t>(coarse),
+            .steal         = get("steal", 1) != 0,
+            .quantum       = static_cast<std::size_t>(quantum),
+            .segments      = static_cast<std::size_t>(std::max(get("segments", 0), 0)),
+            .finer_chunks  = static_cast<std::size_t>(std::max(get("chunks/finer", 0), 0)),
+            .coarse_chunks = static_cast<std::size_t>(std::max(get("chunks/coarse", 0), 0))};
 }
 
 // sim: the dict's "simulation". Its "work_mode/timeline": where the timeline goes, none: off
