@@ -35,6 +35,8 @@
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
@@ -47,9 +49,11 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -208,13 +212,29 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
         = damn::amr::subgraph(n, [&](auto const& dst, auto const&) { return !first(dst); });
     steps.neighbours[2] = damn::amr::subgraph(
         n, [&](auto const& dst, auto const& src) { return first(dst) and !first(src); });
+    // the border, every rank's: a flag per patch of the level
+    std::vector<int> border(n.built_on.size(), 0);
+    std::map<std::uint32_t, std::size_t> at;
+    for (std::size_t j = 0; j < n.built_on.size(); ++j)
+        at[n.built_on[j].id] = j;
     for (std::size_t i = 0; i < n.local.size(); ++i)
     {
         bool const in = first(n.local[i]);
         steps.patches[in ? 0 : 1].push_back(i);
         if (in and std::ranges::any_of(n.of[i], [&](auto const& l) { return !first(l.patch); }))
+        {
             steps.border.push_back(i);
+            border[at.at(n.local[i].id)] = 1;
+        }
     }
+    damn::comm::all_reduce(std::span{border}, damn::comm::Op::max);
+    auto const on_border = [&](auto const& patch) { return border[at.at(patch.id)] != 0; };
+    for (auto const i : steps.patches[0])
+        if (on_border(n.local[i])
+            or std::ranges::any_of(n.of[i], [&](auto const& l) { return on_border(l.patch); }))
+            steps.reached.push_back(i);
+    steps.neighbours[3] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and on_border(src); });
     return &steps;
 }
 

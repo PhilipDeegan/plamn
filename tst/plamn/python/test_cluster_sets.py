@@ -156,14 +156,15 @@ class ClusterSetsTest(unittest.TestCase):
         for k in keys:
             np.testing.assert_array_equal(a[k], b[k], k)
 
-    def test_coupling_lag_three_is_in_step(self):
-        """coupling lag 1 to 3: the rest's last stages after the finer level's steps, what the
+    def test_coupling_lag_four_is_in_step(self):
+        """coupling lag 1 to 4: the rest's last stages after the finer level's steps, what the
         first's border read of the rest's before the rest made it made good (lag 2: ohm3 redone;
-        lag 3: the rest's border sums added late, the moments redone): every level as in step,
-        bit equal to lag 2, lag 3's border sums added in another order. Cold, few particles:
-        fast"""
+        lag 3: the rest's border sums added late; lag 4: its push too, its leavers gathered late
+        and the first's border redeposited): every level as in step, bit equal to lag 2, lags 3
+        and 4 adding the border sums in another order. Few particles: fast; warm, so some cross
+        between the clusters"""
         ph.startMPI()
-        kwargs = lagged(steps=3, ppc=5, cold=True)
+        kwargs = lagged(steps=3, ppc=5)
         clusters = dict(mode="coupling", margin=6)
         ref = run(ph.clusters(**clusters), **kwargs)
         for lag in (1, 2):
@@ -171,7 +172,10 @@ class ClusterSetsTest(unittest.TestCase):
                 self.assertEqualState(
                     ref, run(ph.clusters(lag=lag, **clusters), **kwargs)
                 )
-        self.assertSame(ref, run(ph.clusters(lag=3, **clusters), **kwargs), "lag 3")
+        for lag in (3, 4):
+            self.assertSame(
+                ref, run(ph.clusters(lag=lag, **clusters), **kwargs), f"lag {lag}"
+            )
 
     def test_coupling_lag_keeps_the_finer_level(self):
         """coupling lag 9: the first cluster's whole step alone before the finer level's: what the

@@ -59,17 +59,20 @@ struct StageDriver;
 // clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
 //  stages copy over (between the first's patches, into the rest's) and its local patches (none on
 //  some ranks: their part in the copies still), then the links from the rest into the first
-//  (the rest's border sums added late), and the first's patches linked to the rest's (its border:
+//  (the rest's border sums and leavers added late) and from the first's border into the first
+//  (its late deposits' differences summed); the first's patches linked to the rest's (its border:
 //  the stages redone there once the rest's are made) with their deposits before the sums (the
-//  rest's sums' sources); the rest's stages held back, of the step at t, dt
+//  rest's sums' sources), and those linked to the border (reached: what a border difference
+//  reaches); the rest's stages held back, of the step at t, dt
 template<std::size_t dim>
 struct LagSteps
 {
     std::size_t lag = 0;
-    std::array<damn::amr::Neighbours<dim>, 3> neighbours{};
+    std::array<damn::amr::Neighbours<dim>, 4> neighbours{};
     std::array<std::vector<std::size_t>, 2> patches{};
-    std::vector<std::size_t> border{};
-    std::vector<std::vector<double>> deposits{};    // per border patch and summed field
+    std::vector<std::size_t> border{}, reached{};
+    // per border patch and summed field: its deposits before the sums, scratch
+    std::vector<std::vector<double>> deposits{}, summed{}, redeposited{};
     std::optional<std::array<double, 2>> pending{}; // t, dt
 };
 
@@ -90,6 +93,10 @@ struct HybridLevel
     // a cluster whose sets hold other patches too (mode coupling: one sets object a level): a
     //  set's regions are not the cluster's, per patch slices instead (level_transform::per_sets)
     bool shares_sets = false;
+    // the deposits keep the particles that left the patches (patch ghosts), else dropped: a
+    //  cluster whose leavers into the rest are gathered after its deposits (clusters coupling
+    //  lag 4)
+    bool keep_leavers = false;
     // the level's step a cluster at a time, these its clusters (each's patches), the copies
     //  between the level's: work_mode/clusters (doc/simulator/work_mode.md); none: the level at
     //  once

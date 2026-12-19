@@ -50,7 +50,13 @@ and averaged fields start as the em, so its ghosts only the rest fills are stale
   first adds the rest's (unsummed yet), then the rest's sum reads the first's kept deposits, the
   first's border redoes the moments, and the corrector and ohm3 go as lag 2: every level as in
   step, but for the order of the border sums' additions (~1e-16).
-- lag 4 and more: the first cluster's lagged stages read the rest's ghosts before the rest has
+- lag 4: the rest's push too. The first's deposits keep its leavers (patch ghosts) until the
+  rest's late gather; after the rest's push its leavers are gathered into the first, then into
+  the rest (the first's with them); the first's border redeposits, the differences from its
+  deposits before the sums summed into the first (moments and ohm3 then redone where they reach),
+  its redeposited values the rest's sums' sources, then as lag 3: every level as in step but for
+  the order of the border sums' additions (~1e-16).
+- lag 5 and more: the first cluster's lagged stages read the rest's ghosts before the rest has
   made them, so its values near the rest are wrong, by at most the margin: the finer level reads
   the same as in step a coarse step on, but the rest is not caught up (its values near the first,
   and the first's margin, wrong): a test of the margin, not a run. The default margin is then
