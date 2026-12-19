@@ -124,6 +124,7 @@ void Simulator<opts>::setup_()
     timeline_.dir   = work_timeline_from(sim);
     cluster_steps_  = work_mode_clusters_from(sim);
     work_groups_    = work_groups_from(sim);
+    lag_log_        = damn::mpi::env_flag("PLAMN_LAG_LOG");
     if (work_groups_.finer > 0)
     {
         // group 0 the finer levels', 1 level 0's; this thread drives them

@@ -47,7 +47,7 @@ struct WorkGroups
 {
     std::size_t finer = 0, coarse = 0;
     bool steal          = true;
-    std::size_t quantum = 4;
+    std::size_t quantum = 0; // 0: by particles, a few tasks a worker
     // level 0's held back stages' copies run after each finer step (Simulator::StepOps::advance),
     //  0: spread evenly over the finer steps
     std::size_t segments = 0;
@@ -59,9 +59,9 @@ WorkGroups work_groups_from(Dict const& sim)
     auto const get = [&](char const* key, int const otherwise) {
         return cppdict::get_value(sim, std::string{"work_mode/groups/"} + key, otherwise);
     };
-    auto const finer = get("finer", 0), coarse = get("coarse", 0), quantum = get("quantum", 4);
-    if (finer < 0 or coarse < 0 or quantum < 1)
-        throw std::runtime_error("plamn work_mode groups: finer, coarse >= 0, quantum >= 1");
+    auto const finer = get("finer", 0), coarse = get("coarse", 0), quantum = get("quantum", 0);
+    if (finer < 0 or coarse < 0 or quantum < 0)
+        throw std::runtime_error("plamn work_mode groups: finer, coarse, quantum >= 0");
     return {.finer    = static_cast<std::size_t>(finer),
             .coarse   = static_cast<std::size_t>(coarse),
             .steal    = get("steal", 1) != 0,

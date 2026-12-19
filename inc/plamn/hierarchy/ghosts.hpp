@@ -58,10 +58,11 @@ void fill_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string co
 template<std::size_t dim>
 void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string const& key);
 // DAMN_DEBUG: throws at a point of a vector field's ghost boxes nothing set (NaN) in ld, level
-//  ln's data (where: the caller, for the message)
+//  ln's data (where: the caller, for the message); only: those patches (a copy over a subgraph
+//  fills its destinations' only), none: all
 template<std::size_t dim>
 void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t ln, std::string const& key,
-               std::string const& where);
+               std::string const& where, std::vector<std::size_t> const* only = nullptr);
 // fn(patch, its physical boundary regions) for the patches of ld (level ln) that have any
 template<std::size_t dim>
 void physical_boundaries(Hierarchy<dim> const& h, auto& ld, std::size_t ln, auto&& fn);
@@ -129,15 +130,16 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
 
 template<std::size_t dim>
 void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, std::string const& key,
-               std::string const& where)
+               std::string const& where, std::vector<std::size_t> const* const only)
 {
     if constexpr (!DAMN_DEBUG)
         return;
     auto const domain = damn::amr::level_domain(h.boxes, static_cast<int>(ln));
     amr::Leases leases; // tiled fields: checked on untiled temporaries
     leases.add(ld, {key + "_x", key + "_y", key + "_z"}, amr::Lease::read);
-    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-        for (auto const* c : {"_x", "_y", "_z"})
+    auto const n = only ? only->size() : damn::amr::size(ld);
+    for (std::size_t k = 0; k < n; ++k)
+        for (auto const i = only ? (*only)[k] : k; auto const* c : {"_x", "_y", "_z"})
             damn::amr::with_resource(ld.data[i], key + c, [&](auto const& r) {
                 auto const& cells = ld.patches[i].box;
                 auto const at     = detail::first_unset(r, cells, domain, h.boxes.periodic);

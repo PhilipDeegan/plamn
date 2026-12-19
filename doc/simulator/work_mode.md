@@ -82,8 +82,16 @@ the finer levels' patch work first, group 1 level 0's (coarse 0: none, level 0's
 with `steal` a group's threads take the other's tasks when they have none. A level's patch work
 (`HybridLevel::per_patch_threaded`) is a task a patch, the main thread waiting; in a task, serial.
 
-With clusters coupling `lag` the rest's held back stages are tasks too (chunks of `quantum`
-patches in level 0's group), in segments each ending in a copy on the main thread. After each
-step of the finer level the main thread runs `segments` more (waits for their tasks, copies,
-submits the next's; 0: spread evenly over the finer steps), the rest before the finer level's
-synchronize: every rank's copies at the same points, in the same order.
+With clusters coupling `lag` the rest's held back stages are tasks too, in level 0's group, in
+segments each ending in a copy on the main thread. A task is a chunk of `quantum` patches, or with
+`quantum=0` (the default) of about equal weight (particles and cells), 4 tasks a worker. Its cost
+is its seconds in the last lagged step (the chain alike each step until a regrid), at first its
+weight: the Executor gives a group's threads the costliest first, other groups' the cheapest.
+After each step of the finer level the main thread runs `segments` more (waits for their tasks,
+copies, submits the next's); 0 (the default): those due by cost in even shares over the finer
+steps, each segment's cost the slowest rank's. Every rank's copies come at the same points, in
+the same order.
+
+`PLAMN_LAG_LOG=1`: rank 0 prints each coarse step of a lagged level (stderr): lockstep or lagged,
+its seconds (the slowest rank's), the finer steps and their average, the held back tasks'
+summed seconds.

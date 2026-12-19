@@ -26,6 +26,8 @@
 #include "plamn/simulator/level_accessor.hpp"
 
 #include "damn/amr/copy_dao.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/executor.hpp"
@@ -39,14 +41,17 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <future>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -582,8 +587,8 @@ template<auto opts>
 void lagged_chain(HybridModel<opts>& model, auto& level, auto& chain);
 template<typename Level>
 struct LagChain;
-template<std::size_t dim>
-void lag_chunks(LagSteps<dim>& lag);
+template<auto opts>
+void lag_chunks(auto& level);
 template<auto opts>
 void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t c, std::size_t from,
                    std::size_t to, double t, double dt, bool whole_last);
@@ -594,6 +599,9 @@ void swap_deposits(HybridModel<opts>& model, auto& level, bool store);
 template<auto opts>
 void sum_over(HybridModel<opts>& model, auto& level, std::size_t graph,
               StepStage stage = StepStage::deposit2);
+// fn with level's neighbours lag graph's (swapped in meanwhile) and its destinations the patches
+//  filled (HybridLevel::filled)
+void over_graph(auto& level, std::size_t graph, auto&& fn);
 
 // the push leaves particles in other tiles' cells, settled after the deposit on the push's
 //  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
@@ -807,19 +815,31 @@ void swap_deposits(HybridModel<opts>& model, auto& level, bool const store)
 template<auto opts>
 void sum_over(HybridModel<opts>& model, auto& level, std::size_t const graph, StepStage const stage)
 {
+    over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
+}
+
+void over_graph(auto& level, std::size_t const graph, auto&& fn)
+{
     auto& slot = level.hierarchy.levels[level.ln].links.neighbours;
     auto& n    = level.lag->neighbours[graph];
+    // graph 1's destinations the rest's, the others' the first cluster's
+    auto const* const filled = &level.lag->patches[graph == 1 ? 1 : 0];
+    auto const restore       = [&, was = level.filled] {
+        std::swap(slot, n);
+        level.filled = was;
+    };
     std::swap(slot, n);
+    level.filled = filled;
     try
     {
-        exchange_stage<opts>(model, level, stage, 0., 0.);
+        fn();
     }
     catch (...)
     {
-        std::swap(slot, n);
+        restore();
         throw;
     }
-    std::swap(slot, n);
+    restore();
 }
 
 // stages [from, to) of cluster c (none here: the copies still), each's copy over the level's
@@ -830,7 +850,6 @@ void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t const c,
                    std::size_t const from, std::size_t const to, double const t, double const dt,
                    bool const whole_last)
 {
-    auto& slot          = level.hierarchy.levels[level.ln].links.neighbours;
     auto& lag           = *level.lag;
     auto const& patches = lag.patches[c];
     for (std::size_t k = from; k < to; ++k)
@@ -849,17 +868,7 @@ void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t const c,
             exchange_stage<opts>(model, level, stage, t, dt);
             continue;
         }
-        std::swap(slot, lag.neighbours[c]);
-        try
-        {
-            exchange_stage<opts>(model, level, stage, t, dt);
-        }
-        catch (...)
-        {
-            std::swap(slot, lag.neighbours[c]);
-            throw;
-        }
-        std::swap(slot, lag.neighbours[c]);
+        over_graph(level, c, [&] { exchange_stage<opts>(model, level, stage, t, dt); });
     }
 }
 
@@ -897,9 +906,18 @@ void advance_lagged(HybridModel<opts>& model, auto& level, double const t, doubl
         lag.pending = std::array{t, dt};
         if (!level.executor) // held back until finish_lagged
             return;
-        lag_chunks(lag);
+        lag_chunks<opts>(level);
         LagChain<std::remove_cvref_t<decltype(level)>> chain{level, level.executor};
         lagged_chain<opts>(model, level, chain);
+        lag.seconds.resize(chain.tasks); // before any task runs
+        { // every rank's segment costs alike (the slowest's): their copies released alike
+            std::vector<double> costs;
+            for (auto const& segment : chain.segments)
+                costs.push_back(segment.cost);
+            damn::comm::all_reduce(std::span{costs}, damn::comm::Op::max);
+            for (std::size_t k = 0; k < costs.size(); ++k)
+                chain.segments[k].cost = costs[k];
+        }
         lag.segments = std::move(chain.segments);
         lag.next     = 0;
         lag.run      = level.executor->submit(std::move(lag.segments[0].tasks));
@@ -1018,6 +1036,7 @@ struct LagChain
     damn::core::Executor* executor = nullptr;
     std::vector<typename LagSteps<Level::dimension>::Segment> segments{};
     std::optional<damn::core::TaskGraph::Id> last{}; // in the open segment
+    std::size_t tasks = 0; // chunk tasks so far (LagSteps::seconds' index)
 
     std::vector<std::size_t> const& patches(std::size_t const list) const
     {
@@ -1045,17 +1064,30 @@ struct LagChain
             return;
         }
         auto& graph        = open();
+        auto& lag          = *level.lag;
         auto const join    = graph.add([] {}, {.group = level.group});
-        auto const& chunks = level.lag->chunks[list];
-        for (auto const& chunk : chunks)
+        auto const& chunks = lag.chunks[list];
+        for (std::size_t c = 0; c < chunks.size(); ++c)
         {
+            auto const& chunk = chunks[c];
+            auto const task   = tasks++;
+            // the last step's seconds, else particles at a guessed rate (one unit a graph: the
+            //  first lagged step all guessed, then all measured)
+            auto const cost = task < lag.seconds.size() and lag.seconds[task] > 0
+                                  ? lag.seconds[task]
+                                  : lag.chunk_weight[list][c] * 1e-7;
+            segments.back().cost += cost;
             auto const id = graph.add(
-                [fn, level = level, &chunk]() mutable {
+                [fn, level = level, &chunk, task]() mutable {
                     TaskScope const in{};
-                    auto part = level.cluster_of(chunk);
+                    auto const t0 = std::chrono::steady_clock::now();
+                    auto part     = level.cluster_of(chunk);
                     fn(part);
+                    level.lag->seconds[task]
+                        = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+                              .count();
                 },
-                {.group = level.group});
+                {.group = level.group, .cost = cost});
             if (last)
                 graph.after(id, *last);
             graph.after(join, id);
@@ -1073,20 +1105,42 @@ struct LagChain
     }
 };
 
-// lag's patch lists in chunks of quantum patches (LagChain), if not yet
-template<std::size_t dim>
-void lag_chunks(LagSteps<dim>& lag)
+// level.lag's patch lists in chunks (LagChain), if not yet: quantum patches each, else by weight
+//  (a patch's particles and cells) about lag.tasks chunks a list; each chunk's weight
+template<auto opts>
+void lag_chunks(auto& level)
 {
+    auto& lag = *level.lag;
+    auto& ld  = level.data();
     for (std::size_t l = 0; l < 3; ++l)
     {
         auto& chunks = lag.chunks[l];
         if (!chunks.empty())
             continue;
         auto const& all = l == 0 ? lag.patches[1] : l == 1 ? lag.border : lag.reached;
-        for (std::size_t i = 0; i < all.size(); i += lag.quantum)
-            chunks.emplace_back(
-                all.begin() + static_cast<std::ptrdiff_t>(i),
-                all.begin() + static_cast<std::ptrdiff_t>(std::min(i + lag.quantum, all.size())));
+        std::vector<double> weight(all.size());
+        for (std::size_t k = 0; k < all.size(); ++k)
+        {
+            auto const i = all[k];
+            weight[k]    = static_cast<double>(ld.patches[i].box.size());
+            for (auto const& pop : ld.data[i]->ions)
+                weight[k] += static_cast<double>(pop.domainParticles().size());
+        }
+        double const total  = std::accumulate(weight.begin(), weight.end(), 0.0);
+        double const target = total / static_cast<double>(std::max<std::size_t>(lag.tasks, 1));
+        auto& weights       = lag.chunk_weight[l];
+        weights.clear();
+        for (std::size_t k = 0; k < all.size();)
+        {
+            auto const from = k;
+            double w        = 0;
+            while (k < all.size()
+                   and (lag.quantum ? k - from < lag.quantum : (k == from or w < target)))
+                w += weight[k++];
+            chunks.emplace_back(all.begin() + static_cast<std::ptrdiff_t>(from),
+                                all.begin() + static_cast<std::ptrdiff_t>(k));
+            weights.push_back(w);
+        }
     }
 }
 

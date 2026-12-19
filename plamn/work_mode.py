@@ -27,7 +27,7 @@ class WorkMode:
     clusters: bool = False
     groups: tuple | None = None
     steal: bool = True
-    quantum: int = 4
+    quantum: int = 0
     segments: int = 0
 
     def __call__(self, dp, path=PATH):
@@ -44,8 +44,8 @@ class WorkMode:
                 )
             if int(self.segments) < 0:
                 raise ValueError(f"work_mode segments: 0 or above, not {self.segments}")
-            if int(self.quantum) < 1:
-                raise ValueError(f"work_mode quantum: 1 or above, not {self.quantum}")
+            if int(self.quantum) < 0:
+                raise ValueError(f"work_mode quantum: 0 or above, not {self.quantum}")
             dp.add_int(f"{path}/groups/finer", finer)
             dp.add_int(f"{path}/groups/coarse", coarse)
             dp.add_int(f"{path}/groups/steal", int(bool(self.steal)))

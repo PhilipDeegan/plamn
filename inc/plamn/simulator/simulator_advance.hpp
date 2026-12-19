@@ -47,6 +47,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -210,6 +211,7 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
     // retune: the first step in lockstep, timed
     steps.tuning.lagged = shape_.clusters.template get<core::ClustersMode::coupling>().retune == 0;
     steps.quantum       = work_groups_.quantum;
+    steps.tasks         = 4 * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
     steps.neighbours[0] = damn::amr::subgraph(
         n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
     steps.neighbours[1]
@@ -290,16 +292,42 @@ void Simulator<opts>::progress_lagged_(std::size_t const ln)
         if (!kept->run)
             return;
         auto n = work_groups_.segments;
-        if (n == 0) // the rest over the finer steps left (the last lagged step's count, else 2)
-        {
+        if (n == 0) // their cost in even shares over the finer steps (the last lagged step's
+        {           //  count, else 2): the segments whose copy is due by this one's share
             auto const finer = std::max<std::size_t>(tuning.finer_seen, 2);
-            auto const left  = finer > tuning.finer ? finer - tuning.finer + 1 : 1;
-            auto const rest  = kept->segments.size() - kept->next;
-            n                = (rest + left - 1) / left;
+            auto const& segs = kept->segments;
+            double total = 0, done = 0;
+            for (std::size_t k = 0; k < segs.size(); ++k)
+                (k < kept->next ? done : total) += segs[k].cost;
+            total += done;
+            double const due = total * static_cast<double>(std::min(tuning.finer, finer))
+                               / static_cast<double>(finer);
+            for (auto k = kept->next; k < segs.size() and done + segs[k].cost <= due * (1 + 1e-9);
+                 ++k, ++n)
+                done += segs[k].cost;
         }
         auto level = hybrid_level_(ln);
         level.lag  = &*kept;
         solver::hybrid::progress_lagged<opts>(level, n);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::finer_step_done_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln == 0 or ln - 1 >= lag_steps_of_.size() or ln >= step_started_at_.size())
+            return;
+        if (auto& kept = std::get<2>(lag_steps_of_[ln - 1]); kept)
+        {
+            if (!kept->tuning.lagged) // counted by progress_lagged_ when lagged
+                ++kept->tuning.finer;
+            kept->tuning.finer_seconds
+                += std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                                 - step_started_at_[ln])
+                       .count();
+        }
     }
 }
 
@@ -322,17 +350,34 @@ void Simulator<opts>::retune_lag_(std::size_t const ln)
         auto& kept = std::get<2>(lag_steps_of_[ln]);
         if (!kept) // every rank's alike (lag_steps_)
             return;
-        auto& tuning = kept->tuning;
+        auto& tuning     = kept->tuning;
+        auto const finer = tuning.finer;
         if (tuning.lagged)
-            tuning.finer_seen = std::exchange(tuning.finer, 0);
+            tuning.finer_seen = finer;
+        tuning.finer             = 0;
+        auto const finer_seconds = std::exchange(tuning.finer_seconds, 0);
         auto const every = shape_.clusters.template get<core::ClustersMode::coupling>().retune;
-        if (every == 0)
+        if (every == 0 and !lag_log_)
             return;
         double seconds
             = std::chrono::duration<double>(std::chrono::steady_clock::now() - step_started_at_[ln])
                   .count();
         if (hierarchy_.n_ranks > 1)
             seconds = damn::comm::max(seconds);
+        if (lag_log_ and hierarchy_.rank == 0)
+        {
+            double tasks = 0;
+            for (auto const s : kept->seconds)
+                tasks += s;
+            std::fprintf(stderr,
+                         "plamn lag L%zu: %s step %.4f s; finer steps %zu, %.4f s each; held back "
+                         "tasks %zu, %.4f s summed\n",
+                         ln, tuning.lagged ? "lagged" : "lockstep", seconds, finer,
+                         finer ? finer_seconds / static_cast<double>(finer) : 0.0,
+                         kept->seconds.size(), tasks);
+        }
+        if (every == 0)
+            return;
         tuning.seconds[tuning.lagged ? 1 : 0] = seconds;
         auto const phase                      = ++tuning.steps % every;
         tuning.lagged = phase == 0   ? false
@@ -364,8 +409,13 @@ int Simulator<opts>::coupling_margin_() const
     if (spec.margin >= 0)
         return spec.margin;
     auto const stages    = spec.lag ? spec.lag : std::size_t{6};
-    auto constexpr reach = std::max(core::particle_allowed_cell_jump,
-                                    core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
+    auto constexpr reach = [] { // no particles (MHD only): a cell a stage
+        if constexpr (interp_order > 0)
+            return std::max(core::particle_allowed_cell_jump,
+                            core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
+        else
+            return std::uint32_t{1};
+    }();
     return static_cast<int>(stages * reach);
 }
 

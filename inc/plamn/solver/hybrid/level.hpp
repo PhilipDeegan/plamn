@@ -96,8 +96,14 @@ struct LagSteps
     {
         damn::core::TaskGraph tasks{};
         std::function<void()> copy{};
+        double cost = 0; // its tasks' (seconds, estimated)
     };
-    std::size_t quantum = 4;
+    // patches a task, 0: by particles (each list's in about tasks chunks); chunk_weight per list
+    //  and chunk: its particles and cells; seconds: each task's of the last lagged step (the
+    //  chain alike each step: a task's cost the next)
+    std::size_t quantum = 0, tasks = 16;
+    std::array<std::vector<double>, 3> chunk_weight{};
+    std::vector<double> seconds{};
     std::vector<Segment> segments{};
     std::size_t next = 0;
     std::optional<damn::core::Executor::Run> run{};
@@ -111,6 +117,7 @@ struct LagSteps
         std::size_t steps = 0;
         std::array<double, 2> seconds{-1, -1};
         std::size_t finer = 0, finer_seen = 0;
+        double finer_seconds = 0; // the finer level's steps' in this coarse step
     };
     Tuning tuning{};
 };
@@ -190,6 +197,8 @@ struct HybridLevel
     void fill_electric_ghosts(std::string const& key, double t);
     MKN_KUL_FN_SIG_RET double alpha(double t) const;
     void check_set(std::string const& key, std::string const& where);
+    // the patches the copies fill (a subgraph's destinations: clusters coupling lag), none: all
+    std::vector<std::size_t> const* filled = nullptr;
     void sums(char const* stage, double t); // -DDAMN_SUPER_DEBUG only
 
     // with the coarser level (ln > 0)
@@ -500,7 +509,7 @@ double HybridLevel<opts>::alpha(double const t) const
 template<auto opts>
 void HybridLevel<opts>::check_set(std::string const& key, std::string const& where)
 {
-    hierarchy::check_set(hierarchy, data(), ln, key, where);
+    hierarchy::check_set(hierarchy, data(), ln, key, where, filled);
 }
 
 template<auto opts>

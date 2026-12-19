@@ -334,6 +334,7 @@ private:
         void after_step(int ln, double t, bool last)
         {
             self.finish_lagged_(static_cast<std::size_t>(ln)); // no finer level stepped
+            self.finer_step_done_(static_cast<std::size_t>(ln));
             self.retune_lag_(static_cast<std::size_t>(ln));
             self.after_step_(ln, t, last);
         }
@@ -564,6 +565,8 @@ private:
     //  whether its next is lagged
     void step_started_(std::size_t ln);
     void retune_lag_(std::size_t ln);
+    // level ln's step (ln > 0) timed into its coarser level's lag tuning
+    void finer_step_done_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -606,8 +609,9 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
-    bool cluster_steps_ = false;                                           // work_mode/clusters
-    WorkGroups work_groups_{};                                             // work_mode/groups
+    bool cluster_steps_ = false; // work_mode/clusters
+    WorkGroups work_groups_{};   // work_mode/groups
+    bool lag_log_ = false;       // PLAMN_LAG_LOG: rank 0 prints each lagged level's step (stderr)
     std::vector<std::chrono::steady_clock::time_point> step_started_at_{}; // per level
     std::unique_ptr<damn::core::Executor> executor_{};                     // with work_mode/groups
     bool advancing_                            = false;   // in advance(): no advance within
