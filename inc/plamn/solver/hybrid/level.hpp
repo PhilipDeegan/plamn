@@ -58,16 +58,18 @@ struct StageDriver;
 
 // clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
 //  stages copy over (between the first's patches, into the rest's) and its local patches (none on
-//  some ranks: their part in the copies still), and the first's linked to the rest's (its
-//  border: the stages redone there once the rest's are made); the rest's stages held back, of the
-//  step at t, dt
+//  some ranks: their part in the copies still), then the links from the rest into the first
+//  (the rest's border sums added late), and the first's patches linked to the rest's (its border:
+//  the stages redone there once the rest's are made) with their deposits before the sums (the
+//  rest's sums' sources); the rest's stages held back, of the step at t, dt
 template<std::size_t dim>
 struct LagSteps
 {
     std::size_t lag = 0;
-    std::array<damn::amr::Neighbours<dim>, 2> neighbours{};
+    std::array<damn::amr::Neighbours<dim>, 3> neighbours{};
     std::array<std::vector<std::size_t>, 2> patches{};
     std::vector<std::size_t> border{};
+    std::vector<std::vector<double>> deposits{};    // per border patch and summed field
     std::optional<std::array<double, 2>> pending{}; // t, dt
 };
 
