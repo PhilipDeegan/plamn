@@ -10,6 +10,7 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -121,7 +122,8 @@ namespace field_transform
                                    region_view(fields, ti)...));
     }
 
-    // every item's every component box: host loops, or one device launch
+    // every item's every component box: host loops (the items as damn::core::fan_out's tasks:
+    //  each writes its own region), or one device launch
     template<auto alloc, typename T>
     void run(T const& t, auto& items)
     {
@@ -131,10 +133,12 @@ namespace field_transform
                     items,
                     [=] DAMN_ALL(auto& item, auto const c, auto const& ijk) { k(item, c, ijk); });
             else
-                for (auto& item : items)
+                damn::core::fan_out(items.size(), [&](std::size_t const i) {
+                    auto& item = items[i];
                     for (std::size_t c = 0; c < item.boxes.size(); ++c)
                         damn::core::for_each_point(item.boxes[c],
                                                    [&](auto const& ijk) { k(item, c, ijk); });
+                });
         });
     }
     // run, each item's seconds added to seconds[slot_of[i]] (the decomposition log's busy time):
@@ -144,8 +148,10 @@ namespace field_transform
                    std::span<double> const seconds)
         requires(!on_device_v<alloc>)
     {
-        for (std::size_t i = 0; i < items.size(); ++i)
-        {
+        // per item first: items of a patch share its slot, and run as tasks
+        thread_local std::vector<double> item_seconds;
+        item_seconds.assign(items.size(), 0.);
+        damn::core::fan_out(items.size(), [&](std::size_t const i) {
             auto const t0 = std::chrono::steady_clock::now();
             t.kernel([&](auto const k) {
                 auto& item = items[i];
@@ -153,9 +159,11 @@ namespace field_transform
                     damn::core::for_each_point(item.boxes[c],
                                                [&](auto const& ijk) { k(item, c, ijk); });
             });
-            seconds[slot_of[i]]
-                += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        }
+            item_seconds[i]
+                = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        });
+        for (std::size_t i = 0; i < items.size(); ++i)
+            seconds[slot_of[i]] += item_seconds[i];
     }
     template<auto alloc, typename T>
     void run_timed(T const& t, auto& items, std::span<std::size_t const> const,

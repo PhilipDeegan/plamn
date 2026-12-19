@@ -444,6 +444,8 @@ template<auto opts>
 void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
                    double const dt)
 {
+    TimelinePhase const in{level.timeline, level.ln, "stage",
+                           step_stage_names[static_cast<std::size_t>(k)]};
     using Patch_t      = HybridModel<opts>::Patch_t;
     using Kind         = ClosureStage::Kind;
     auto const E       = [](auto& patch) -> auto& { return patch.em.E; };
@@ -519,6 +521,8 @@ template<auto opts>
 void exchange_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
                     double const dt)
 {
+    TimelinePhase const in{level.timeline, level.ln, "copy",
+                           step_stage_names[static_cast<std::size_t>(k)]};
     switch (k)
     {
         case StepStage::faraday1:

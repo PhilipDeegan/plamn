@@ -321,14 +321,26 @@ private:
             }
             self.stage_driver_ = nullptr;
         }
-        void prepare_step(int ln, double t) { self.prepare_step_(ln, t); }
+        void prepare_step(int ln, double t)
+        {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level",
+                                           "prepare_step"};
+            self.prepare_step_(ln, t);
+        }
         void first_step(int ln, double t, double ct, double cdt)
         {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "first_step"};
             self.first_step_(ln, t, ct, cdt);
         }
-        void last_step(int ln) { self.last_step_(ln); }
+        void last_step(int ln)
+        {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "last_step"};
+            self.last_step_(ln);
+        }
         void synchronize(int ln, double t)
         {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level",
+                                           "synchronize"};
             self.finish_lagged_(static_cast<std::size_t>(ln - 1));
             self.synchronize_(ln, t);
             DAMN_SUPER_DEBUG_DO(self.debug_regrid_(ln, t);)
@@ -338,6 +350,7 @@ private:
             self.finish_lagged_(static_cast<std::size_t>(ln)); // no finer level stepped
             self.finer_step_done_(static_cast<std::size_t>(ln));
             self.retune_lag_(static_cast<std::size_t>(ln));
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "after_step"};
             self.after_step_(ln, t, last);
         }
     };
@@ -618,7 +631,16 @@ private:
     WorkGroups work_groups_{};   // work_mode/groups
     bool lag_log_ = false;       // PLAMN_LAG_LOG: rank 0 prints each lagged level's step (stderr)
     std::vector<std::chrono::steady_clock::time_point> step_started_at_{}; // per level
-    std::unique_ptr<damn::core::Executor> executor_{};                     // with work_mode/groups
+    std::unique_ptr<damn::core::Executor> executor_{};
+    // damn::core::fan_out's tasks to executor_'s finer group while it is (destroyed before it)
+    struct FanOutInstalled
+    {
+        FanOutInstalled()                                  = default;
+        FanOutInstalled(FanOutInstalled const&)            = delete;
+        FanOutInstalled& operator=(FanOutInstalled const&) = delete;
+        ~FanOutInstalled();
+        bool on = false;
+    } fan_out_installed_{};                               // with work_mode/groups
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generations its clusters are of (its, the finer level's for coupling), them

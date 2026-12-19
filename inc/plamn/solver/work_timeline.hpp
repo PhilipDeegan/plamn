@@ -46,6 +46,10 @@ struct WorkTimeline
     void record(std::size_t ln, std::string_view stage, std::string_view mode,
                 Clock::time_point begin, Clock::time_point work_end, Clock::time_point end,
                 std::span<Span const> spans, std::span<std::size_t const> cells);
+    // a phase of the thread driving the step (kind: stage, copy, transfer, level), begin to
+    //  end; phases nest (a stage's transfers inside it)
+    void phase(std::size_t ln, std::string_view kind, std::string_view name,
+               Clock::time_point begin, Clock::time_point end);
     void flush();
 
     WorkTimeline() = default;
@@ -64,6 +68,24 @@ private:
 
 // the calling thread's number in the timeline, the same for its lifetime
 MKN_KUL_FN_SIG_RET std::uint32_t timeline_thread();
+
+// a phase (WorkTimeline::phase) from construction to destruction, if timeline is on; name and
+//  kind outlive it (literals, step_stage_names)
+class TimelinePhase
+{
+public:
+    TimelinePhase(WorkTimeline* timeline, std::size_t ln, std::string_view kind,
+                  std::string_view name);
+    TimelinePhase(TimelinePhase const&)            = delete;
+    TimelinePhase& operator=(TimelinePhase const&) = delete;
+    ~TimelinePhase();
+
+private:
+    WorkTimeline* timeline_;
+    std::size_t ln_;
+    std::string_view kind_, name_;
+    WorkTimeline::Clock::time_point begin_{};
+};
 
 
 
@@ -101,6 +123,43 @@ inline void WorkTimeline::record(std::size_t const ln, std::string_view const st
     buffer_ += "]}\n";
     if (buffer_.size() > (std::size_t{1} << 20))
         flush();
+}
+
+inline void WorkTimeline::phase(std::size_t const ln, std::string_view const kind,
+                                std::string_view const name, Clock::time_point const begin,
+                                Clock::time_point const end)
+{
+    if (!on())
+        return;
+    std::format_to(std::back_inserter(buffer_),
+                   R"({{"ln":{},"phase":"{}","kind":"{}","thread":{},"begin":{:.9f},"end":{:.9f}}})"
+                   "\n",
+                   ln, name, kind, timeline_thread(), since_(begin), since_(end));
+    if (buffer_.size() > (std::size_t{1} << 20))
+        flush();
+}
+
+inline TimelinePhase::TimelinePhase(WorkTimeline* const timeline, std::size_t const ln,
+                                    std::string_view const kind, std::string_view const name)
+    : timeline_{timeline and timeline->on() ? timeline : nullptr}
+    , ln_{ln}
+    , kind_{kind}
+    , name_{name}
+{
+    if (timeline_)
+        begin_ = WorkTimeline::Clock::now();
+}
+
+inline TimelinePhase::~TimelinePhase()
+{
+    if (timeline_ and timeline_->on())
+        try
+        {
+            timeline_->phase(ln_, kind_, name_, begin_, WorkTimeline::Clock::now());
+        }
+        catch (...)
+        { // a measurement: never ends the run
+        }
 }
 
 inline void WorkTimeline::flush()

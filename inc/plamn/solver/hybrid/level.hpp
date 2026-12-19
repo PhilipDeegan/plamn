@@ -233,7 +233,10 @@ private:
     using Clock = WorkTimeline::Clock;
 
     // copies are the level's: throws on a cluster
-    void whole_(char const* what) const;
+    // throws in a cluster (only); the level's transfer as a timeline phase
+    MKN_KUL_FN_SIG_RET TimelinePhase whole_(char const* what) const;
+    // hierarchy::fill_ghosts, its copy and level ghosts' refine timeline phases each
+    void fill_ghosts_(std::string const& key, double t, auto&& pairs_of);
 
     // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
     //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
@@ -296,11 +299,12 @@ std::size_t HybridLevel<opts>::size()
 }
 
 template<auto opts>
-void HybridLevel<opts>::whole_(char const* const what) const
+TimelinePhase HybridLevel<opts>::whole_(char const* const what) const
 {
     if (only)
         throw std::logic_error(std::string{"plamn HybridLevel: "} + what
                                + " is the level's, not a cluster's");
+    return TimelinePhase{timeline, ln, "transfer", what};
 }
 
 template<auto opts>
@@ -354,6 +358,8 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
         }
         auto const bounds = chunk_bounds_(n);
         timed_patches_(fn, [&](auto const& task) {
+            std::optional<TimelinePhase> submitting{std::in_place, timeline, ln, "submit",
+                                                    "patches"};
             damn::core::TaskGraph graph;
             for (std::size_t c = 0; c + 1 < bounds.size(); ++c)
                 graph.add(
@@ -363,7 +369,9 @@ bool HybridLevel<opts>::threaded_(auto&& fn)
                             task(i);
                     },
                     {.group = group});
-            executor->wait(executor->submit(std::move(graph)));
+            auto const run = executor->submit(std::move(graph));
+            submitting.reset();
+            executor->wait(run);
         });
         return true;
     }
@@ -382,9 +390,9 @@ template<auto opts>
 void HybridLevel<opts>::per_patch_then_copy(auto&& fn, auto const how, auto const& what,
                                             std::string_view const stage)
 {
-    using Pool    = damn::core::ThreadPool;
-    using Patch_t = HybridModel<opts>::Patch_t;
-    whole_("per_patch_then_copy");
+    using Pool       = damn::core::ThreadPool;
+    using Patch_t    = HybridModel<opts>::Patch_t;
+    auto const in    = whole_("per_patch_then_copy");
     auto const n     = data().data.size();
     auto const begin = Clock::now();
     if constexpr (Patch_t::per_patch_mover)
@@ -510,14 +518,14 @@ void HybridLevel<opts>::busy(std::span<double const> const seconds)
 template<auto opts>
 void HybridLevel<opts>::copy(auto const how, std::string const& key)
 {
-    whole_("copy");
+    auto const in = whole_("copy");
     hierarchy::copy(hierarchy, models, ln, how, key);
 }
 
 template<auto opts>
 void HybridLevel<opts>::copy(auto const how, amr::ParticleRoute auto const& copies)
 {
-    whole_("copy");
+    auto const in = whole_("copy");
     hierarchy::copy(hierarchy, models, ln, how, copies);
 }
 
@@ -525,28 +533,45 @@ template<auto opts>
 auto HybridLevel<opts>::held_copy(auto const how, auto const& what, damn::mpi::Lane const lane)
     -> std::unique_ptr<hierarchy::HeldCopy>
 {
-    whole_("held_copy");
+    auto const in = whole_("held_copy");
     return hierarchy::held_copy(hierarchy, models, ln, how, what, lane);
 }
 
 template<auto opts>
 void HybridLevel<opts>::fill_magnetic_ghosts(std::string const& key, double const t)
 {
-    whole_("fill_magnetic_ghosts");
-    hierarchy::fill_ghosts(hierarchy, models, ln, key, t,
-                           [&] { return amr::kept_vector_pairs("EM_B_old", key, "EM_B"); });
+    auto const in = whole_("fill_magnetic_ghosts");
+    fill_ghosts_(key, t, [&] { return amr::kept_vector_pairs("EM_B_old", key, "EM_B"); });
     if (ln > 0)
+    {
+        TimelinePhase const touch{timeline, ln, "transfer", "touch_up_level_ghosts"};
         hierarchy::touch_up_level_ghosts(hierarchy, models, ln, key);
+    }
     check_set(key, "magnetic ghosts");
 }
 
 template<auto opts>
 void HybridLevel<opts>::fill_electric_ghosts(std::string const& key, double const t)
 {
-    whole_("fill_electric_ghosts");
-    hierarchy::fill_ghosts(hierarchy, models, ln, key, t,
-                           [&] { return amr::kept_vector_pairs("EM_E_old", key, "EM_E"); });
+    auto const in = whole_("fill_electric_ghosts");
+    fill_ghosts_(key, t, [&] { return amr::kept_vector_pairs("EM_E_old", key, "EM_E"); });
     check_set(key, "electric ghosts");
+}
+
+template<auto opts>
+void HybridLevel<opts>::fill_ghosts_(std::string const& key, double const t, auto&& pairs_of)
+{
+    {
+        TimelinePhase const copy{timeline, ln, "transfer", "ghost_copy"};
+        hierarchy::copy(hierarchy, models, ln, damn::amr::fill_ghosts, key);
+    }
+    if (ln > 0)
+    {
+        TimelinePhase const refine{timeline, ln, "transfer", "level_ghost_refine"};
+        hierarchy::refine(hierarchy, models, ln, amr::FieldRefiner{},
+                          damn::amr::LevelRegion::LevelGhosts, pairs_of(),
+                          hierarchy::alpha(hierarchy, ln, t));
+    }
 }
 
 template<auto opts>
@@ -571,7 +596,7 @@ template<auto opts>
 void HybridLevel<opts>::refine(auto const& op, damn::amr::LevelRegion const region,
                                std::vector<damn::amr::LevelPair> const& pairs, double const alpha)
 {
-    whole_("refine");
+    auto const in = whole_("refine");
     hierarchy::refine(hierarchy, models, ln, op, region, pairs, alpha);
 }
 
@@ -579,14 +604,14 @@ template<auto opts>
 void HybridLevel<opts>::refine(auto const& op, damn::amr::LevelRegion const region,
                                amr::ParticleRoute auto const& refines)
 {
-    whole_("refine");
+    auto const in = whole_("refine");
     hierarchy::refine(hierarchy, models, ln, op, region, refines);
 }
 
 template<auto opts>
 void HybridLevel<opts>::coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
 {
-    whole_("coarsen");
+    auto const in = whole_("coarsen");
     hierarchy::coarsen(hierarchy, models, ln, op, pairs);
 }
 

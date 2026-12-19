@@ -36,6 +36,7 @@
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/core/exec/executor.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -61,6 +62,13 @@
 
 namespace plamn
 {
+template<auto opts>
+Simulator<opts>::FanOutInstalled::~FanOutInstalled()
+{
+    if (on)
+        damn::core::fan_out_to() = {};
+}
+
 template<auto opts>
 void Simulator<opts>::setup_()
 {
@@ -143,6 +151,11 @@ void Simulator<opts>::setup_()
         else
             groups[0].also = {};
         executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
+        // the inter-level transfers' patches (damn refine, coarsen) as its tasks
+        damn::core::fan_out_to() = {.executor = executor_.get(),
+                                    .group    = 0,
+                                    .tasks    = 4 * (work_groups_.finer + work_groups_.coarse)};
+        fan_out_installed_.on    = true;
     }
     if constexpr (Models_t::hybrid_on)
         if (cluster_steps_ and solver::hybrid::detail::settles_after_push<opts>())
