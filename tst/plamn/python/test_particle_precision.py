@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -68,11 +69,21 @@ class BuilderTest(unittest.TestCase):
             model_layout, allocator = "SoAChunked", "CPU"
             particle_precision = pp.particle_precision(delta="trunc5", v="trunc6")
 
-        with self.assertRaises(ModuleNotFoundError) as e:  # nothing builds trunc5 / trunc6
+        name = "plamn.plamn_cpp_1_1_2_SoAChunked_CPU_ions_d_trunc5_v_trunc6_fp64"
+        imported = []
+
+        def not_built(module):  # whatever is built here
+            imported.append(module)
+            raise ModuleNotFoundError(f"No module named {module!r}", name=module)
+
+        with (
+            mock.patch("importlib.import_module", side_effect=not_built),
+            self.assertRaises(ModuleNotFoundError) as e,
+        ):
             plamn.cpp_lib(Sim)
-        message = str(e.exception)
-        self.assertIn("plamn_cpp_1_1_2_SoAChunked_CPU_ions_d_trunc5_v_trunc6_fp64", message)
-        self.assertIn("--delta trunc5 --v trunc6 --compute fp64", message)
+        self.assertEqual(imported, [name])
+        self.assertIn(name, str(e.exception))
+        self.assertIn("--delta trunc5 --v trunc6 --compute fp64", str(e.exception))
 
 
 class EncodedRunsTest(unittest.TestCase):
@@ -121,7 +132,12 @@ class EncodedRunsTest(unittest.TestCase):
                             continue
                         q = key.split(":", 1)[1].split("@")[0]
                         k = "particles" if q == "particles" else kind[q]
-                        diff = np.max(np.abs(a - b)) if a.size else 0.0
+                        # not finite where the double run is (no value) and nowhere else
+                        finite = np.isfinite(a)
+                        if not np.array_equal(finite, np.isfinite(b)):
+                            failures.append(f"{key}: not finite elsewhere than the double run")
+                            continue
+                        diff = np.max(np.abs(a[finite] - b[finite])) if finite.any() else 0.0
                         if diff > ATOL[k]:
                             failures.append(f"{key}: max |diff| {diff:.3e} > {ATOL[k]:.0e}")
                     self.assertFalse(failures, f"{layout}:\n" + "\n".join(failures))
