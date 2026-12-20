@@ -98,10 +98,12 @@ struct ArrayColumn
 };
 
 
-template<std::size_t dim, typename Column, bool cells = true>
+template<std::size_t dim, typename Column, bool cells = true, ParticleSpec spec_ = {}>
 struct SoAColumns
 {
     auto static constexpr dimension = dim;
+    // the components' encodings (particle_spec.hpp): only the default, doubles, so far
+    auto static constexpr spec = spec_;
 
     template<typename T>
     using column_t = typename Column::template type<T>;
@@ -188,11 +190,12 @@ struct ColumnsVector : public Columns
 };
 
 
-template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true>
-using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true,
+         ParticleSpec spec = {}>
+using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells, spec>, alloc_mode>;
 
-template<std::size_t dim, auto alloc_mode, bool cells = true>
-using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, bool cells = true, ParticleSpec spec = {}>
+using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells, spec>, alloc_mode>;
 
 
 template<std::size_t dim, std::size_t size_>
@@ -344,8 +347,10 @@ public:
     using SIZE_T = damn::core::default_span_size_t;
     using Super::size;
 
-    using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
-    friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
+    using Span_t
+        = SoAParticles<SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
+    friend class SoAParticles<
+        SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
 
 
     // public for pybind but avoid otherwise
@@ -520,12 +525,13 @@ public:
 };
 
 
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode, /*cells=*/true, spec>>;
 
 // a view of const SoA particles, columns T const*
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAConstSpanParticles = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAConstSpanParticles
+    = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1, /*cells=*/true, spec>>;
 
 template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;

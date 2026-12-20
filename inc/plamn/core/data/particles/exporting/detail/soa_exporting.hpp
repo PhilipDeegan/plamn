@@ -158,7 +158,7 @@ private:
     {
         auto constexpr static dim = Src::dimension;
         auto constexpr static gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-        using Columns_t           = SoAVector<dim, alloc_mode>;
+        using Columns_t           = SoAVector<dim, alloc_mode, /*cells=*/true, Src::spec>;
         using Slots_t = damn::Vector<std::uint32_t, damn::AllocationSpec{alloc_mode, false}>;
 
         std::size_t const n = src.size();

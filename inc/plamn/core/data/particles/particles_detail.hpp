@@ -38,6 +38,7 @@ struct ParticlesTypeOptions
 {
     std::size_t dim;
     damn::AllocatorMode alloc_mode;
+    ParticleSpec particle{}; // the storage's component encodings: particle_spec.hpp
 };
 
 
@@ -77,11 +78,13 @@ namespace detail
         else if constexpr (parts.storage == Storage::AoS)
             return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
         else if constexpr (parts.mutators.has(chunked))
-            return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am>>,
-                                 SoAChunkedParticles<SoAChunkedSpan<d, am>>>>;
+            return id<
+                by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am, o.particle>>,
+                           SoAChunkedParticles<SoAChunkedSpan<d, am, /*const*/ 0, o.particle>>>>;
         else
             return id<
-                by_storage<opts, SoAParticles<SoAVector<d, am>>, SoAParticles<SoASpan<d, am>>>>;
+                by_storage<opts, SoAParticles<SoAVector<d, am, /*cells=*/true, o.particle>>,
+                           SoAParticles<SoASpan<d, am, /*const*/ 0, /*cells=*/true, o.particle>>>>;
     }
 
     // the outermost mutator first: containers (tiled, per_cell) hold Particles of the layout
@@ -107,7 +110,7 @@ namespace detail
 } // namespace detail
 
 
-template<auto opts, auto o = ParticlesTypeOptions{opts.dim, opts.alloc_mode}>
+template<auto opts, auto o = ParticlesTypeOptions{opts.dim, opts.alloc_mode, opts.particle}>
 class ParticlesResolver
 {
 public:
