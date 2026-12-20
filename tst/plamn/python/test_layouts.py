@@ -236,7 +236,8 @@ def wrangler_nodes(patch_datas, component, ndim, np):
     return rows, dup
 
 
-def run(case, ndim, layout, allocator, out):
+def run(case, ndim, layout, allocator, out, precision=""):
+    """precision: "<delta>,<v>", the ions' ph.particle_precision (default: doubles)"""
     import numpy as np
     from pyphare.core.box import nDBox
 
@@ -248,6 +249,9 @@ def run(case, ndim, layout, allocator, out):
     ph.global_vars.sim = None
     ph.clearDict()
     extra = {"tiling": ph.tiling(**c["tiling"])} if "tiling" in c else {}
+    if precision:
+        delta, v = precision.split(",")
+        extra["particle_precision"] = ph.particle_precision(delta=delta, v=v)
     sim = ph.Simulation(
         time_step_nbr=max(c["steps"], 1),
         time_step=TIME_STEP,
@@ -389,6 +393,6 @@ class Layouts3dTest(Layouts, unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--run":
-        run(*sys.argv[2:7])
+        run(*sys.argv[2:8])
     else:
         unittest.main()

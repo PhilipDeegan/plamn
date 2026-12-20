@@ -29,6 +29,26 @@ Only `fp64` builds so far: pushes and deposits compute in doubles; `Particles` a
 
 `component_t<ComponentSpec>` is the stored type of one component.
 
+## Building and choosing one
+
+A module is built for one ions' precision, named after it when not the default:
+
+```sh
+./mkn.py --layout SoAChunked --delta fixed4 --v float   # --compute fp64 (the default)
+# plamn_cpp_1_1_2_SoAChunked_CPU_ions_d_fixed4_v_float_fp64
+```
+
+A simulation asks for the same, and plamn's `cpp_lib` loads that module:
+
+```python
+ph.Simulation(..., model_layout="SoAChunked",
+              particle_precision=ph.particle_precision(delta="fixed4", v="float"))
+```
+
+Encodings by name: `double`, `float`, `fixed<1-6>` (delta only), `trunc<2-8>`
+(`plamn/particle_precision.py`, which checks them as `ParticleSpec::valid()` does and writes the
+`SimOpts` initializer mkn.py generates).
+
 ## Layouts
 
 Non-default specs build with the chunked SoA layouts only (`SoAChunked`, `SoAChunkedWinTS`, on
