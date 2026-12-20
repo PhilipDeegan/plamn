@@ -11,13 +11,17 @@
     ./mkn.py --dim 2 --cell-jump 1        # jump 1 ghost widths (particles may move 1 cell a step)
     ./mkn.py --mhd                        # MHD only, 1D: plamn_cpp_1_AoS_CPU_Linear_VanLeer_Rusanov
     ./mkn.py --mhd --limiter VanLeer MinMod   # every combination of the MHD choices
+    ./mkn.py --layout SoAChunked --delta fixed4 --v float   # the ions' particle precision:
+                                          #  plamn_cpp_1_1_2_SoAChunked_CPU_ions_d_fixed4_v_float_fp64
 
 The permutation is a generated header, bin/gen/<module>/plamn_sim_opts.hpp (see
 src/python3/default/plamn_sim_opts.hpp), first on the include path
 and the module named as plamn looks for it: plamn_cpp_<dim>_<interp>_<refined>_<layout>_<alloc>,
 pyphare's simulator id; MHD only (--mhd, no hybrid: interp 0), pyphare's MHD id
 plamn_cpp_<dim>_<layout>_<alloc>_<reconstruction>_<limiter>_<riemann> (the time
-integration scheme and Hall are run time choices). Run from the plamn root; py_etc is built once first unless --no-etc.
+integration scheme and Hall are run time choices). A particle precision other than the default
+(--delta, --v, --compute: plamn/particle_precision.py) adds _ions_d_<delta>_v_<v>_<compute> to
+the hybrid id. Run from the plamn root; py_etc is built once first unless --no-etc.
 The modules use MPI: built with res/mkn/mpi's settings (mpicxx) unless -x is given after --.
 
 Scopes (DAMN_LOG_SCOPE(level, "name")) up to --log-level (default 2) are phlop scopes; what each
@@ -31,6 +35,7 @@ numbers that include the pools' work.
 """
 
 import argparse
+import importlib.util
 import itertools
 import os
 import shlex
@@ -54,8 +59,22 @@ LAYOUTS = ["AoS", "AoSMapped", "AoSCMTS", "AoSTS", "AoSPC", "SoA", "SoATS", "AoS
 ALLOCATORS = ["CPU", "GPU_UNIFIED"]
 
 
-def module_name(dim, interp, refined, layout, allocator):
-    return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}"
+def _particle_precision():
+    """plamn/particle_precision.py, loaded by path: importing plamn needs plamn_etc built"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plamn",
+                        "particle_precision.py")
+    spec = importlib.util.spec_from_file_location("plamn_particle_precision", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+particle_precision = _particle_precision()
+
+
+def module_name(dim, interp, refined, layout, allocator, precision=None):
+    suffix = precision.suffix() if precision is not None else ""
+    return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}{suffix}"
 
 
 def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann):
@@ -64,11 +83,11 @@ def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann):
 
 
 def coupled_module_name(dim, interp, refined, layout, allocator, reconstruction, limiter,
-                        riemann):
+                        riemann, precision=None):
     """MHD and hybrid levels in one simulation (AMR/max_mhd_level): the hybrid id, then MHD's"""
     return (
-        f"{module_name(dim, interp, refined, layout, allocator)}_{reconstruction}_{limiter}_"
-        f"{riemann}"
+        f"{module_name(dim, interp, refined, layout, allocator, precision)}_{reconstruction}_"
+        f"{limiter}_{riemann}"
     )
 
 
@@ -113,7 +132,7 @@ auto constexpr sim_opts
                      .alloc_mode          = damn::AllocatorMode::{allocator},
                      .reconstruction_type = plamn::MHDOpts::ReconstructionType::{reconstruction},
                      .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::{limiter},
-                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}}};
+                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}{species}}};
 }} // namespace plamn::python3
 
 #endif // PLAMN_SIM_OPTS_HPP
@@ -121,12 +140,15 @@ auto constexpr sim_opts
 
 
 def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDOff",
-             limiter="MHDOff", riemann="MHDOff"):
+             limiter="MHDOff", riemann="MHDOff", precision=None):
     gen = os.path.join("bin", "gen", name)
     os.makedirs(gen, exist_ok=True)
+    species = precision.species() if precision is not None else ""
+    if species:
+        species = f",\n                     .species             = {species}"
     text = SIM_OPTS.format(name=name, dim=dim, interp=interp, refined=refined, layout=layout,
                            allocator=allocator, reconstruction=reconstruction, limiter=limiter,
-                           riemann=riemann)
+                           riemann=riemann, species=species)
     path = os.path.join(gen, "plamn_sim_opts.hpp")
     # rewritten only when it changes: its time stamp is what mkn rebuilds by
     if not os.path.exists(path) or open(path).read() != text:
@@ -180,6 +202,11 @@ def main(argv):
     parser.add_argument("--reconstruction", nargs="+", default=["Linear"], choices=RECONSTRUCTIONS)
     parser.add_argument("--limiter", nargs="+", default=["VanLeer"], choices=LIMITERS)
     parser.add_argument("--riemann", nargs="+", default=["Rusanov"], choices=RIEMANNS)
+    parser.add_argument("--delta", default="double",
+                        help="the ions' delta: double, float, fixed<1-6>, trunc<2-8>")
+    parser.add_argument("--v", default="double", help="the ions' v: double, float, trunc<2-8>")
+    parser.add_argument("--compute", default="fp64", choices=particle_precision.COMPUTES,
+                        help="the ions' push and deposit arithmetic (fp64 only so far)")
     parser.add_argument("--no-etc", action="store_true", help="don't build py_etc")
     parser.add_argument("--jobs", type=int, default=8, help="mkn -t (CI: 4)")
     parser.add_argument("--optimise", type=int, default=None,
@@ -223,6 +250,15 @@ def main(argv):
         args.layout = ["AoS"] if args.mhd else ["AoSMapped"]
     if "-x" not in extra:
         extra += ["-x", "res/mkn/mpi"]
+    try:  # checked before anything builds
+        precision = particle_precision.particle_precision(args.delta, args.v, args.compute)
+        if args.mhd and not precision.is_default():
+            raise ValueError("particle_precision: MHD only modules have no particles")
+        for layout in args.layout:
+            precision.check_layout(layout)
+    except ValueError as e:
+        print(e)
+        return 1
 
     scoping = [] if args.log_level is None else [f"-DDAMN_LOG_LEVEL={args.log_level}"]
     if args.scope_print:  # DAMN_FORCE_LOG_LINE: printed in NDEBUG (-g 0) builds too
@@ -265,8 +301,9 @@ def main(argv):
             print(f"refined {refined} is not valid for {dim}D interp {interp}: {valid}")
             return 1
         if not args.coupled:
-            name = module_name(dim, interp, refined, layout, allocator)
-            defines = [sim_opts(name, dim, interp, refined, layout, allocator)] + scoping
+            name = module_name(dim, interp, refined, layout, allocator, precision)
+            defines = [sim_opts(name, dim, interp, refined, layout, allocator,
+                                precision=precision)] + scoping
             if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
                 return 1
             continue
@@ -274,9 +311,9 @@ def main(argv):
             args.reconstruction, args.limiter, args.riemann
         ):
             name = coupled_module_name(dim, interp, refined, layout, allocator, reconstruction,
-                                       limiter, riemann)
+                                       limiter, riemann, precision)
             defines = [sim_opts(name, dim, interp, refined, layout, allocator, reconstruction,
-                                limiter, riemann)] + scoping
+                                limiter, riemann, precision)] + scoping
             if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
                 return 1
     return 0

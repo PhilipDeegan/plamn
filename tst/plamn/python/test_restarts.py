@@ -271,13 +271,19 @@ class RestartsTest(unittest.TestCase):
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
     # the chunked layouts: their domains' gaps not written, laid out again after writing as when
-    #  loading (./mkn.py --layout SoAChunked AoS4SoAChunked, else skipped)
-    def chunked(self, layout="SoAChunked"):
+    #  loading (./mkn.py --layout SoAChunked AoS4SoAChunked, else skipped); encoded: the ions'
+    #  delta fixed4 and v float, columns without an HDF5 type written raw
+    def chunked(self, layout="SoAChunked", encoded=False):
         import importlib.util
 
-        if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_CPU") is None:
-            self.skipTest(f"no 1D {layout} module (./mkn.py --layout {layout})")
-        return dict(model_layout=layout)
+        from plamn import particle_precision as pp
+
+        precision = pp.particle_precision(delta="fixed4", v="float") if encoded else None
+        suffix = precision.suffix() if encoded else ""
+        if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_CPU{suffix}") is None:
+            flags = precision.flags() if encoded else ""
+            self.skipTest(f"no 1D {layout}{suffix} module (./mkn.py --layout {layout}{flags})")
+        return dict(model_layout=layout, **({"particle_precision": precision} if encoded else {}))
 
     def test_one_level_chunked(self):
         self.run_both(steps=8, refinement_boxes={}, **self.chunked())
@@ -285,6 +291,12 @@ class RestartsTest(unittest.TestCase):
     def test_tagging_chunked(self):
         first = self.run_both(
             steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked()
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_tagging_chunked_encoded(self):
+        first = self.run_both(
+            steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked(encoded=True)
         )
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
@@ -303,6 +315,15 @@ class RestartsTest(unittest.TestCase):
     def test_tagging_wints(self):
         first = self.run_both(
             steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked("SoAChunkedWinTS")
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_tagging_wints_encoded(self):
+        first = self.run_both(
+            steps=10,
+            refinement="tagging",
+            max_nbr_levels=3,
+            **self.chunked("SoAChunkedWinTS", encoded=True),
         )
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 

@@ -51,6 +51,8 @@ _forward = {
     "clusters": ("plamn.clusters", "clusters"),  # Simulation(clusters=ph.clusters(...))
     "partition": ("plamn.load_balancing", "partition"),  # Simulation(partition=ph.partition(...))
     "decomposition": ("plamn.load_balancing", "decomposition"),  # Simulation(decomposition=...)
+    # Simulation(particle_precision=ph.particle_precision(...)): picks the module
+    "particle_precision": ("plamn.particle_precision", "particle_precision"),
 }
 
 
