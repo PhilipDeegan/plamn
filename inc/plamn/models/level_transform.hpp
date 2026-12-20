@@ -255,8 +255,8 @@ template<typename Patch>
 void per_sets(auto& level, auto const& fn)
 {
     using Sets_t = Patch::Sets_t;
-    if (level.shares_sets)
-        return level.per_patch([&](Patch& patch) {
+    if (level.shares_sets) // per patch slices, each its own: the patches on the workers
+        return level.per_patch_threaded([&](Patch& patch) {
             auto* const s = patch.binding_.sets.get();
             fn(patch, [s, &patch](auto const& view) {
                 auto const r = s->slice(patch.set_field(view.name()), patch.binding_.index);
