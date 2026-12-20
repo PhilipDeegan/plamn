@@ -259,7 +259,7 @@ namespace detail
             auto const* dirty      = src.dirty_.data();
             auto const* starts     = src.starts_data();
             auto* const sizes      = src.layout_.view().sizes;
-            auto const s           = chunked::DeviceColumns<dim>::of(src);
+            auto const s           = chunked::device_columns(src);
             auto const destination = [=] DAMN_ALL(std::size_t const i) {
                 if (keys[i] == chunked::left_shell)
                     return dropped;
@@ -299,7 +299,7 @@ namespace detail
             auto& staged = src.staged_;
             std::apply([&](auto&... col) { (col.resize(n_movers, /*copy=*/false), ...); },
                        staged.as_tuple());
-            auto const st = chunked::DeviceColumns<dim>::of(staged);
+            auto const st = chunked::device_columns(staged);
             Launcher{n}([=] DAMN_ALL() {
                 auto const i = damn::kernel::idx();
                 if (i >= n or keys[i] == chunked::stayed or s.weight[i] == 0)

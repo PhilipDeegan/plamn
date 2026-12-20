@@ -522,9 +522,23 @@ void declare_particle_array(nb::module_& m, char const* name)
             std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
             std::size_t const n = self.slots();
             nb::dict out;
-            auto const live = [&](std::string const& key, double* data) {
+            // doubles as views of the columns; other encodings (particle_spec.hpp) decoded
+            //  into copies
+            auto const live = [&](std::string const& key, auto* data) {
                 std::size_t const shape[1] = {n};
-                out[key.c_str()] = nb::ndarray<nb::numpy, double, nb::ndim<1>>(data, 1, shape, h);
+                if constexpr (std::is_same_v<
+                                  std::remove_cv_t<std::remove_pointer_t<decltype(data)>>, double>)
+                    out[key.c_str()]
+                        = nb::ndarray<nb::numpy, double, nb::ndim<1>>(data, 1, shape, h);
+                else
+                {
+                    auto* copy       = new std::vector<double>(data, data + n);
+                    nb::capsule free = nb::capsule(copy, [](void* q) noexcept {
+                        delete static_cast<std::vector<double>*>(q);
+                    });
+                    out[key.c_str()]
+                        = nb::ndarray<nb::numpy, double, nb::ndim<1>>(copy->data(), 1, shape, free);
+                }
             };
             live("weight", self.weight_.data());
             for (std::size_t d = 0; d < dim; ++d)

@@ -426,10 +426,10 @@ public:
         DAMN_WITH_MKN_GPU({
             if (particles.size() == 0)
                 return;
-            auto const cols    = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
-            auto const* starts = particles.starts_data();
-            auto const* sizes  = particles.sizes_data();
-            auto const shell   = particles.shell();
+            auto const cols         = chunked::device_columns(const_cast<Particles&>(particles));
+            auto const* starts      = particles.starts_data();
+            auto const* sizes       = particles.sizes_data();
+            auto const shell        = particles.shell();
             std::size_t const cells = shell.size();
             auto rho_v              = untiled_view(rhoP);
             auto flux_v             = untiled_view(flux);
@@ -546,7 +546,7 @@ public:
     {
         using Layout_t = std::decay_t<decltype(layout)>;
         // read only: the columns' views take non const pointers
-        auto const cols = chunked::DeviceColumns<dim>::of(const_cast<Particles&>(particles));
+        auto const cols          = chunked::device_columns(const_cast<Particles&>(particles));
         auto const* const starts = particles.starts_data();
         auto const* const sizes  = particles.sizes_data();
         auto const shell         = particles.shell();
@@ -571,7 +571,7 @@ public:
     //  by warp_cell_, the others' a particle an atomic (chunk_cell_). Per patch population its
     //  fields (target), then its arrays, then run. Kept by its caller between deposits: the tables
     //  in unified memory, no allocation once grown
-    template<typename Rho_t, typename Flux_t, typename Layout_t>
+    template<typename Rho_t, typename Flux_t, typename Layout_t, ParticleSpec spec = {}>
     class ArraysDeposit
     {
         using Rho_v    = decltype(untiled_view(std::declval<Rho_t&>()));
@@ -592,7 +592,7 @@ public:
         };
         struct Array
         {
-            chunked::DeviceColumns<dim> cols;
+            chunked::DeviceColumns<dim, spec> cols;
             chunk_offset_t const* starts;
             chunk_offset_t const* sizes;
             damn::core::Box<int, dim> shell;
@@ -628,8 +628,8 @@ public:
             }
             auto const shell = particles.shell();
             arrays_.push_back(Array{
-                chunked::DeviceColumns<dim>::of(particles), particles.starts_data(),
-                particles.sizes_data(), shell, static_cast<std::uint32_t>(targets_.size() - 1),
+                chunked::device_columns(particles), particles.starts_data(), particles.sizes_data(),
+                shell, static_cast<std::uint32_t>(targets_.size() - 1),
                 interpOrder == 1 and particles.size() >= warp_cell_min_ppc() * shell.size(),
                 cells_});
             cells_ += shell.size();

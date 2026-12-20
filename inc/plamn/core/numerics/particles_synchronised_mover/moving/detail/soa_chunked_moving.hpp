@@ -152,7 +152,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
     //  launch, 32 chunks a block
     struct PushChunks
     {
-        chunked::DeviceColumns<dim> cols;
+        chunked::DeviceColumns<dim, Particles_t::options.particle> cols;
         chunk_offset_t const* starts;
         chunk_offset_t const* sizes;
         chunk_offset_t* keys;  // REF: per slot
@@ -170,7 +170,7 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
             particles.sort();
         auto const shell        = particles.shell();
         std::size_t const cells = shell.size();
-        PushChunks a{chunked::DeviceColumns<dim>::of(particles),
+        PushChunks a{chunked::device_columns(particles),
                      particles.layout_.view().starts,
                      particles.layout_.view().sizes,
                      nullptr,

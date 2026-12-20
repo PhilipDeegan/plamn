@@ -5,8 +5,10 @@
 //  Compile time (ParticlesOptions / SimOpts members); the defaults are doubles throughout
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/precision.hpp"
 
 #include <cstdint>
+#include <type_traits>
 
 namespace plamn::core
 {
@@ -71,6 +73,20 @@ MKN_KUL_FN_SIG_RET bool constexpr valid(ComponentSpec const spec, bool const fix
     return false;
 }
 
+// only the chosen branch's type named: a FixedPoint<8> would not compile
+template<ComponentSpec c>
+auto constexpr component()
+{
+    if constexpr (c.encoding == Encoding::Double)
+        return std::type_identity<double>{};
+    else if constexpr (c.encoding == Encoding::Float)
+        return std::type_identity<float>{};
+    else if constexpr (c.encoding == Encoding::FixedPoint)
+        return std::type_identity<mkn::kul::FixedPoint<c.bytes>>{};
+    else
+        return std::type_identity<mkn::kul::TruncatedDouble<c.bytes>>{};
+}
+
 } // namespace plamn::core::detail
 
 
@@ -84,6 +100,11 @@ bool constexpr ParticleSpec::valid() const
     return detail::valid(delta, true) and detail::valid(v, false)
            and (compute == ComputeReal::fp64 or floats);
 }
+
+
+// a component's stored type: reads convert to double, assignments from one encode
+template<ComponentSpec c>
+using component_t = typename decltype(detail::component<c>())::type;
 
 
 } // namespace plamn::core

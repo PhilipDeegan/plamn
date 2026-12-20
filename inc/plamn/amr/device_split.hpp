@@ -40,8 +40,9 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
                      damn::core::Box<int, Particles::dimension> const& box,
                      damn::amr::DeviceItemBlock<Particles::dimension> const& block);
 
-// fn(child) per child in box of the block's item j (a parent, its cell shifted already)
-template<typename Splitter, std::size_t dim>
+// fn(child) per child in box of the block's item j (a parent, its cell shifted already, its
+//  columns stored as spec)
+template<typename Splitter, core::ParticleSpec spec, std::size_t dim>
 void for_each_child(damn::amr::DeviceItemBlock<dim> const& block,
                     damn::core::Box<int, dim> const& box, std::size_t j, auto&& fn) DAMN_ALL;
 
@@ -55,10 +56,11 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
 {
     // the kernels' scratch: device memory, counted (damn::AllocatedBytes), not constructed
     static constexpr damn::AllocationSpec scratch_spec{damn::Allocators::device, false};
-    auto constexpr dim = Particles::dimension;
+    auto constexpr dim  = Particles::dimension;
+    auto constexpr spec = Particles::options.particle;
     static_assert(damn::amr::DeviceItemDestination<ParticleResource<Particles, gw>, dim>,
                   "core::splits_on_device: a layout split on the device has device item hooks");
-    if (block.layout != columns_layout<dim>())
+    if (block.layout != columns_layout<dim, spec>())
         throw std::runtime_error("plamn::amr::split_on_device: not particle columns");
     auto const items = block.items;
     if (items == 0)
@@ -71,7 +73,7 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
     damn::kernel::launch(items, [=] DAMN_ALL() {
         auto const j     = damn::kernel::idx();
         std::uint32_t in = 0;
-        for_each_child<Splitter>(block, box, j, [&](auto const&) { ++in; });
+        for_each_child<Splitter, spec>(block, box, j, [&](auto const&) { ++in; });
         counts_[j] = in;
     });
     auto const n = mkn::gpu::exclusive_scan(counts_, scan_, items);
@@ -85,7 +87,7 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
         core::chunked::append_generated_on_device(
             *dst.particles, items, n,
             [=] DAMN_ALL(std::size_t const j, auto&& fn) {
-                for_each_child<Splitter>(block, box, j, [&](auto const& child) {
+                for_each_child<Splitter, spec>(block, box, j, [&](auto const& child) {
                     fn(core::Chunks<dim>::flat(shell, child.iCell()),
                        [&](auto const& to, std::size_t const slot) {
                            to.weight[slot] = child.weight();
@@ -101,15 +103,15 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
         damn::kernel::launch(items, [=] DAMN_ALL() {
             auto const j = damn::kernel::idx();
             auto at      = scan_[j];
-            for_each_child<Splitter>(block, box, j, [&](auto const& child) {
-                auto const put = [&](std::size_t const c, double const v) {
-                    __builtin_memcpy(out.columns[c] + at * sizeof(double), &v, sizeof(double));
+            for_each_child<Splitter, spec>(block, box, j, [&](auto const& child) {
+                auto const put = [&](std::size_t const c, auto const v) { // v as stored
+                    __builtin_memcpy(out.columns[c] + at * sizeof(v), &v, sizeof(v));
                 };
                 put(0, child.weight());
                 for (std::size_t d = 0; d < dim; ++d)
-                    put(1 + d, child.delta()[d]);
+                    put(1 + d, core::component_t<spec.delta>(child.delta()[d]));
                 for (std::size_t k = 0; k < 3; ++k)
-                    put(1 + dim + k, child.v()[k]);
+                    put(1 + dim + k, core::component_t<spec.v>(child.v()[k]));
                 for (std::size_t d = 0; d < dim; ++d)
                     out.cell[d][at] = child.iCell()[d];
                 ++at;
@@ -119,20 +121,20 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
     DAMN_WITH_MKN_GPU(mkn::gpu::sync()); // the scratch read: done before it goes
 }
 
-template<typename Splitter, std::size_t dim>
+template<typename Splitter, core::ParticleSpec spec, std::size_t dim>
 void for_each_child(damn::amr::DeviceItemBlock<dim> const& block,
                     damn::core::Box<int, dim> const& box, std::size_t const j, auto&& fn) DAMN_ALL
 {
-    core::Particle<dim> parent;
+    core::Particle<dim> parent; // decoded once
     auto const cell = block.cell(j);
     parent.weight() = block.template value<double>(0, j);
     for (std::size_t d = 0; d < dim; ++d)
     {
         parent.iCell()[d] = cell[d];
-        parent.delta()[d] = block.template value<double>(1 + d, j);
+        parent.delta()[d] = block.template value<core::component_t<spec.delta>>(1 + d, j);
     }
     for (std::size_t k = 0; k < 3; ++k)
-        parent.v()[k] = block.template value<double>(1 + dim + k, j);
+        parent.v()[k] = block.template value<core::component_t<spec.v>>(1 + dim + k, j);
 
     struct Buffer // AoS, for the split patterns
     {

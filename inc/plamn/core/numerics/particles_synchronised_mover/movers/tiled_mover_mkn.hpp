@@ -280,7 +280,9 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
             using Deposit_t = Interpolating_t::template ArraysDeposit<
                 std::remove_cvref_t<decltype(std::declval<Pop_t&>().particleDensity())>,
                 std::remove_cvref_t<decltype(std::declval<Pop_t&>().flux())>,
-                std::remove_cvref_t<decltype(boxings.at(accessor[0].patchID()).layout)>>;
+                std::remove_cvref_t<decltype(boxings.at(accessor[0].patchID()).layout)>,
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().domainParticles())>::
+                    inner_vector_t::options.particle>;
             static thread_local Deposit_t deposit;
             deposit.clear();
             for (std::size_t i = 0; i < accessor.size(); ++i)
