@@ -29,6 +29,7 @@
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/physical_boundary.hpp"
 #include "damn/core/def.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -107,16 +108,18 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
             = amr::FieldResource<amr::resource_field_t<Patch_t>, Patch_t::field_ghost_width>;
         auto& ld = model.levels[static_cast<int>(ln)];
         // tiled B: touched up on its untiled temporaries, written back into the tiles
-        static thread_local std::vector<std::string> names; // read by add only
+        static thread_local std::vector<std::string> names; // read by add and the tasks
         names.assign({key + "_x", key + "_y", key + "_z"});
         amr::Leases leases;
         leases.add(ld, names, amr::Lease::fill);
-        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-        {
+        // a patch's own B over its own level ghost cells: the patches as tasks (they see the
+        //  thread_local names through this reference, not their own empty ones)
+        auto const& resources = names;
+        damn::core::fan_out(damn::amr::size(ld), [&](std::size_t const i) {
             std::array<Resource, 3> B{};
             std::size_t nb = 0;
-            for (auto const* c : {"_x", "_y", "_z"})
-                damn::amr::with_resource(ld.data[i], key + c, [&](auto& r) {
+            for (auto const& name : resources)
+                damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(r)>, Resource>)
                         B[nb++] = r;
                 });
@@ -125,7 +128,7 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
             for (auto const& region : l.links.level_ghost_cells[i])
                 amr::divergence_free_touch_up(std::array{&B[0], &B[1], &B[2]}, ld.patches[i].box,
                                               region, dx);
-        }
+        });
     });
 }
 

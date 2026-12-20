@@ -12,6 +12,7 @@
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/particle_access.hpp"
+#include "plamn/amr/refine.hpp"
 
 #include "plamn/hierarchy/ghosts.hpp"
 #include "plamn/hierarchy/held_copy.hpp"
@@ -26,6 +27,7 @@
 
 #include "plamn/load_balancer/decomposition_log.hpp"
 
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/core/exec/executor.hpp"

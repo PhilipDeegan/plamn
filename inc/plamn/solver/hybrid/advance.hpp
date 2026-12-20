@@ -23,6 +23,7 @@
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 #include "plamn/solver/hybrid/stages.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/simulator/level_accessor.hpp"
 
