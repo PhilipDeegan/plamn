@@ -68,7 +68,7 @@ public:
     //  slots (sources), cells and dirty words (sources)
     struct Array
     {
-        chunked::DeviceColumns<dim> cols;
+        chunked::DeviceColumns<dim, Array_t::spec> cols;
         chunk_offset_t* starts;
         chunk_offset_t* sizes;
         chunk_offset_t* arrivals;
@@ -218,7 +218,7 @@ void LevelSyncOnDevice<TileSet_t>::refresh_(std::size_t const ai)
 {
     auto& arr        = *host_[ai];
     auto& a          = arrays_[ai];
-    a.cols           = chunked::DeviceColumns<dim>::of(arr);
+    a.cols           = chunked::device_columns(arr);
     auto const state = arr.layout_.state();
     a.starts         = state.view.starts;
     a.sizes          = state.view.sizes;
@@ -480,7 +480,7 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             std::apply([&](auto&... col) { (col.resize(m, /*copy=*/false), ...); },
                        staged_.as_tuple());
             movers_.resize(3 * m, /*copy=*/false);
-            auto const st  = chunked::DeviceColumns<dim>::of(staged_);
+            auto const st  = chunked::device_columns(staged_);
             auto* const mv = movers_.data();
             Launcher{slots}([=] DAMN_ALL() {
                 auto const g = damn::kernel::idx();
@@ -569,7 +569,7 @@ void LevelSyncOnDevice<TileSet_t>::operator()()
             }
 
             // 5. each mover into its slot, then the chunks with their arrivals
-            auto const st        = chunked::DeviceColumns<dim>::of(staged_);
+            auto const st        = chunked::device_columns(staged_);
             auto const* const mv = movers_.data();
             Launcher{m}([=] DAMN_ALL() {
                 auto const k = damn::kernel::idx();

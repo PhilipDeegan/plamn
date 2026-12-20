@@ -1,5 +1,9 @@
-// ParticleSpec: the encodings / byte counts accepted, and the defaults giving today's types
+// ParticleSpec: the encodings / byte counts accepted, the defaults giving today's types, and SoA
+//  storage of other encodings (chunked SoA layouts): a particle in and out, its components encoded
+//  as the spec says
 
+#include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particle_spec.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -7,9 +11,18 @@
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
+
+#include "damn/core/geometry/box.hpp"
+
+#include "mkn/kul/precision.hpp"
+
 #include "gtest/gtest.h"
 
+#include <array>
+#include <cmath>
 #include <cstddef>
+#include <map>
 #include <type_traits>
 
 namespace plamn::core
@@ -55,6 +68,12 @@ bool constexpr storage_has_spec()
 }
 
 static_assert(storage_has_spec<LayoutMode::SoA>());
+static_assert(std::is_same_v<component_t<ComponentSpec{}>, double>);
+static_assert(std::is_same_v<component_t<ComponentSpec{Encoding::Float, 4}>, float>);
+static_assert(
+    std::is_same_v<component_t<ComponentSpec{Encoding::FixedPoint, 4}>, mkn::kul::FixedPoint<4>>);
+static_assert(std::is_same_v<component_t<ComponentSpec{Encoding::Truncated, 6}>,
+                             mkn::kul::TruncatedDouble<6>>);
 static_assert(storage_has_spec<LayoutMode::SoAChunked>());
 static_assert(ParticlesResolver<ParticlesOptions{2, LayoutMode::SoA}>::value_type::Span_t::spec
               == ParticleSpec{});
@@ -88,6 +107,70 @@ TEST(ParticleSpec, componentEncodings)
     EXPECT_FALSE(spec({Encoding::FixedPoint, 2}, flt, ComputeReal::fp32).valid());
 
     EXPECT_FALSE(spec(flt, flt).is_default());
+}
+
+
+// particles in a 2D chunked SoA layout of spec: each its id as weight, its delta and v from it; out
+//  again (sorted) each as spec stores it: delta and v rounded once, the rest exact
+template<LayoutMode layout_mode, ParticleSpec spec>
+void round_trip()
+{
+    auto constexpr dim  = 2;
+    auto constexpr opts = SimOpts{
+        .dimension = dim, .layout_mode = layout_mode, .species = SpeciesSpecs{.ions = spec}};
+    using Hybrid      = PLAMN_Types<opts>::Hybrid;
+    using Particles_t = Hybrid::IonParticles_t;
+    using Delta_t     = component_t<spec.delta>;
+    using V_t         = component_t<spec.v>;
+    static_assert(std::is_same_v<std::decay_t<decltype(std::declval<Particles_t&>().delta()[0][0])>,
+                                 Delta_t>);
+    static_assert(
+        std::is_same_v<std::decay_t<decltype(std::declval<Particles_t&>().v()[0][0])>, V_t>);
+
+    auto const layout = *TestLayout<typename Hybrid::Layout_t>{5};
+    auto ps           = make_particles<Particles_t>(layout);
+    std::map<double, Particle<dim>> in; // by id
+    damn::core::for_each_point(layout.cells, [&](auto const& cell) {
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            Particle<dim> p;
+            p.weight() = static_cast<double>(in.size() + 1);
+            for (std::size_t d = 0; d < dim; ++d)
+            {
+                p.iCell()[d] = cell[d];
+                p.delta()[d] = std::fmod((p.weight() * (d + 1) + 0.1234567891) / 97, 1.);
+            }
+            p.v()          = {p.weight() / 3, -1. / (p.weight() + 7), 1e-3 * p.weight()};
+            in[p.weight()] = p;
+        }
+    });
+    for (auto const& [_, p] : in) // arrivals reserved before they are written
+        ps.expect_arrival(p.iCell());
+    ps.reserve_arrivals();
+    for (auto const& [_, p] : in)
+        ps.append_reserved(p);
+    ps.sort();
+
+    std::size_t seen = 0;
+    for_each_particle(ps, [&](auto const& out) {
+        auto const& p = in.at(out.weight());
+        ++seen;
+        EXPECT_EQ(out.iCell(), p.iCell());
+        for (std::size_t d = 0; d < dim; ++d)
+            EXPECT_EQ(out.delta()[d], static_cast<double>(Delta_t{p.delta()[d]}));
+        for (std::size_t d = 0; d < 3; ++d)
+            EXPECT_EQ(out.v()[d], static_cast<double>(V_t(p.v()[d])));
+    });
+    EXPECT_EQ(seen, in.size());
+}
+
+auto constexpr fixed4_float = ParticleSpec{{Encoding::FixedPoint, 4}, {Encoding::Float, 4}};
+auto constexpr trunc6       = ParticleSpec{{Encoding::Truncated, 6}, {Encoding::Truncated, 6}};
+
+TEST(ParticleSpec, soaChunkedStoresEncoded)
+{
+    round_trip<LayoutMode::SoAChunked, fixed4_float>();
+    round_trip<LayoutMode::SoAChunked, trunc6>();
 }
 
 } // namespace plamn::core

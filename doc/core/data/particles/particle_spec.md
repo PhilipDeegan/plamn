@@ -25,7 +25,23 @@ The defaults are doubles throughout: today's particles.
 `compute` is the real type pushes and deposits run in: `fp32` only with both components stored
 as `Float`. `ParticleSpec::valid()` checks these.
 
-Only the default builds so far: `Particles` asserts `particle.is_default()`.
+`component_t<ComponentSpec>` is the stored type of one component.
+
+## Layouts
+
+Non-default specs build with the chunked SoA layouts only (`SoAChunked`, `SoAChunkedWinTS`, on
+CPU and GPU_UNIFIED); `Particles` asserts this. Their delta and v columns hold the stored type.
+Code that works on particles decodes once and encodes once:
+
+- the CPU push decodes a block of each column into doubles, pushes, and encodes the live lanes
+  back; double columns are loaded directly
+- the device columns (`device_columns`) and their particle views decode on read and encode on
+  store, so device pushes, deposits, splits and appends see doubles
+- moves between chunks copy stored values as they are
+- AMR device items (refinement, ghosts) carry each column at its stored width; a split decodes
+  its parent and encodes its children
+- restarts write columns without an HDF5 type as raw bytes (damn `r<bytes>:` columns); the python
+  wrangler hands out decoded copies of them, double columns as views
 
 ## Species
 

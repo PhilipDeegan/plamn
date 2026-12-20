@@ -102,8 +102,10 @@ template<std::size_t dim, typename Column, bool cells = true, ParticleSpec spec_
 struct SoAColumns
 {
     auto static constexpr dimension = dim;
-    // the components' encodings (particle_spec.hpp): only the default, doubles, so far
-    auto static constexpr spec = spec_;
+    auto static constexpr spec      = spec_; // the components' encodings: particle_spec.hpp
+
+    using delta_t = component_t<spec.delta>;
+    using v_t     = component_t<spec.v>;
 
     template<typename T>
     using column_t = typename Column::template type<T>;
@@ -117,8 +119,8 @@ struct SoAColumns
     alignas(align<column_t<double>>) column_t<double> weight_;
     [[no_unique_address]] alignas(align<column_t<int>>)
         std::conditional_t<cells, std::array<column_t<int>, dim>, NoCells> iCell_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, dim> delta_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, 3> v_;
+    alignas(align<column_t<delta_t>>) std::array<column_t<delta_t>, dim> delta_;
+    alignas(align<column_t<v_t>>) std::array<column_t<v_t>, 3> v_;
 };
 
 
