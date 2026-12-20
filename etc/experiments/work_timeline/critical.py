@@ -10,10 +10,11 @@ first regrids left out
 Per level, kind (stage, copy, transfer, level, submit) and name, summed over the calls:
     incl      seconds from the phase's begin to its end
     excl      without the phases inside it (a stage's transfers, a step's stages)
-    workers   the workers' patch tasks running during the exclusive time, as a share of the
-              timeline's threads over it: low, the workers waited on this thread
-    main cpu  the driving thread on CPU over the phase (inclusive): low, it waited (on fanned
-              out tasks, which have no spans, or on messages)
+    workers   the workers' patch tasks and fanned out tasks (damn fan_out: copies, level
+              field ops, ...) running during the exclusive time, as a share of the timeline's
+              threads over it: low, the workers waited on this thread
+    main cpu  the driving thread on CPU over the phase (inclusive): low, it waited (on the
+              workers or on messages)
 The total line: the run's span of phases, the driving thread's exclusive time in them, the
 workers' share over the span."""
 
@@ -102,6 +103,10 @@ def main():
         gaps.append((at, p["end"]))
         excl = sum(max(0.0, b - a) for a, b in gaps)
         work = sum(busy(starts, spans, longest, a, b) for a, b in gaps if b > a)
+        # its fanned out tasks' time (damn fan_out), its children's not
+        work += p.get("fan_out", 0.0) - sum(
+            phases[c].get("fan_out", 0.0) for c in children[i]
+        )
         row = rows[(p["ln"], p["kind"], p["phase"])]
         row[0] += 1
         row[1] += p["end"] - p["begin"]

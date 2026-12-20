@@ -56,8 +56,9 @@ struct WorkTimeline
                 std::span<Span const> spans, std::span<std::size_t const> cells);
     // a phase of the thread driving the step (kind: stage, copy, transfer, level), begin to
     //  end; phases nest (a stage's transfers inside it)
+    //  (cpu: its CPU seconds, fan_out: the workers' seconds in damn::core::fan_out tasks meanwhile)
     void phase(std::size_t ln, std::string_view kind, std::string_view name,
-               Clock::time_point begin, Clock::time_point end, double cpu = -1);
+               Clock::time_point begin, Clock::time_point end, double cpu = -1, double fan_out = 0);
     void flush();
 
     WorkTimeline() = default;
@@ -94,11 +95,14 @@ private:
     std::size_t ln_;
     std::string_view kind_, name_;
     WorkTimeline::Clock::time_point begin_{};
-    double cpu_begin_ = 0; // this thread's CPU seconds at the start
+    double cpu_begin_      = 0; // this thread's CPU seconds at the start
+    std::uint64_t fan_out_ = 0; // fan_out_busy_ns() at the start
 };
 
 // the calling thread's CPU seconds (on CPU, not waiting)
 MKN_KUL_FN_SIG_RET double thread_cpu_seconds();
+// damn::core::fan_out's tasks' run time so far (FanOutTo::busy_ns, set while a timeline records)
+MKN_KUL_FN_SIG_RET std::atomic<std::uint64_t>& fan_out_busy_ns();
 
 
 
@@ -140,15 +144,15 @@ inline void WorkTimeline::record(std::size_t const ln, std::string_view const st
 
 inline void WorkTimeline::phase(std::size_t const ln, std::string_view const kind,
                                 std::string_view const name, Clock::time_point const begin,
-                                Clock::time_point const end, double const cpu)
+                                Clock::time_point const end, double const cpu, double const fan_out)
 {
     if (!records())
         return;
     std::format_to(std::back_inserter(buffer_),
                    R"({{"ln":{},"phase":"{}","kind":"{}","thread":{},"begin":{:.9f},"end":{:.9f},)"
-                   R"("cpu":{:.9f}}})"
+                   R"("cpu":{:.9f},"fan_out":{:.9f}}})"
                    "\n",
-                   ln, name, kind, timeline_thread(), since_(begin), since_(end), cpu);
+                   ln, name, kind, timeline_thread(), since_(begin), since_(end), cpu, fan_out);
     if (buffer_.size() > (std::size_t{1} << 20))
         flush();
 }
@@ -164,6 +168,7 @@ inline TimelinePhase::TimelinePhase(WorkTimeline* const timeline, std::size_t co
     {
         begin_     = WorkTimeline::Clock::now();
         cpu_begin_ = thread_cpu_seconds();
+        fan_out_   = fan_out_busy_ns().load(std::memory_order_relaxed);
     }
 }
 
@@ -173,7 +178,10 @@ inline TimelinePhase::~TimelinePhase()
         try
         {
             timeline_->phase(ln_, kind_, name_, begin_, WorkTimeline::Clock::now(),
-                             thread_cpu_seconds() - cpu_begin_);
+                             thread_cpu_seconds() - cpu_begin_,
+                             1e-9
+                                 * static_cast<double>(
+                                     fan_out_busy_ns().load(std::memory_order_relaxed) - fan_out_));
         }
         catch (...)
         { // a measurement: never ends the run
@@ -218,6 +226,12 @@ inline double thread_cpu_seconds()
     timespec t{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
+}
+
+inline std::atomic<std::uint64_t>& fan_out_busy_ns()
+{
+    static std::atomic<std::uint64_t> ns{0};
+    return ns;
 }
 
 inline std::uint32_t timeline_thread()
