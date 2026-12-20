@@ -51,6 +51,8 @@ _forward = {
     "cpp": ("pyphare.cpp", None),
     # plamn's knobs: Simulation(<knob>=ph.<knob>(...)), plamn/knobs.py
     **{knob: (module, builder) for knob, (module, builder, _) in KNOBS.items()},
+    # Simulation(particle_precision=ph.particle_precision(...)): picks the module
+    "particle_precision": ("plamn.particle_precision", "particle_precision"),
 }
 
 

@@ -38,6 +38,14 @@ public:
     using value_type = ParticleDefaults<opts.dim>::Particle_t;
     using view_t     = Particles<opts.with_storage(StorageMode::SPAN)>;
 
+    static_assert(opts.particle.valid(), "ParticleSpec: an encoding / byte count kul has not");
+    static_assert(opts.particle.is_default()
+                      or (storage_of(opts.layout_mode) == Storage::SoA
+                          and is_chunked(opts.layout_mode)),
+                  "ParticleSpec: non-default encodings in chunked SoA storage only, so far");
+    static_assert(opts.particle.compute == ComputeReal::fp64,
+                  "ParticleSpec: pushes and deposits compute in fp64 only, so far");
+
     auto static constexpr options      = opts;
     auto static constexpr dimension    = opts.dim;
     auto static constexpr alloc_mode   = opts.alloc_mode;

@@ -78,20 +78,57 @@ jobs:
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/clang_cuda_ci -t 4
 
-  # test_layouts on a simulated GPU: SoAChunked GPU_UNIFIED against AoSMapped CPU in 1D,
-  #  2D and 3D, the CPU modules with the image's gcc, Open MPI and HDF5 (/opt/mpi, /opt/hdf5), the
-  #  GPU ones with clang through the same mpicxx. The CPU modules first: CPU and GPU builds share
-  #  damn's bin/
-  cuda_layouts:
+  # test_layouts on a simulated GPU, GPU layouts (GPU_UNIFIED) against AoSMapped CPU, over 4
+  #  runners of similar time: 1D and 2D (~3 min of tests); 3D SoAChunked (~22); 3D SoAChunkedWinTS
+  #  advance_L2 (~37), and its other cases (~40, advance_L2_warp_cells ~38 of it). The cases are
+  #  read from test_layouts.py, so a new one runs with "the rest"
+  cuda_layouts_matrix:
     if: >-
       ${{ (github.event_name != 'push' || github.ref == 'refs/heads/master'
           || contains(github.event.head_commit.message, '[[do-gpu]]')
           || contains(github.event.head_commit.message, '[[do-gpu:cuda_layouts]]'))
         && contains(fromJSON('["all", "cuda_layouts"]'), github.event.inputs.job || 'all') }}
-    name: cuda layouts (simulated H100)
+    runs-on: ubuntu-24.04
+    outputs:
+      target: ${{ steps.matrix.outputs.target }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        sparse-checkout: tst/plamn/python
+    - id: matrix
+      run: |
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json, re
+        src = open("tst/plamn/python/test_layouts.py").read()
+        cases = re.findall(r"^    def (test_\w+)\(self\)", src, re.M)
+        assert cases, "no test_layouts cases"
+        assert "test_advance_L2" in cases, "test_advance_L2: its own runner"
+        both, wints = "SoAChunked SoAChunkedWinTS", "SoAChunkedWinTS"
+        tests = lambda *names: " ".join(f"tst.plamn.python.test_layouts.{n}" for n in names)
+        rest = [f"Layouts3dTest.{c}" for c in cases if c != "test_advance_L2"]
+        target = [
+            dict(name="1D 2D", dims="1 2", layouts=both,
+                 tests=tests("Layouts1dTest", "Layouts2dTest")),
+            dict(name="3D SoAChunked", dims="3", layouts="SoAChunked", tests=tests("Layouts3dTest")),
+            dict(name="3D SoAChunkedWinTS advance_L2", dims="3", layouts=wints,
+                 tests=tests("Layouts3dTest.test_advance_L2")),
+            dict(name="3D SoAChunkedWinTS rest", dims="3", layouts=wints, tests=tests(*rest)),
+        ]
+        print("target=" + json.dumps(target))
+        PY
+
+  # the CPU modules with the image's gcc, Open MPI and HDF5 (/opt/mpi, /opt/hdf5), the GPU ones
+  #  with clang through the same mpicxx. The CPU modules first: CPU and GPU builds share damn's bin/
+  cuda_layouts:
+    needs: cuda_layouts_matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.cuda_layouts_matrix.outputs.target) }}
+    name: cuda layouts ${{ matrix.target.name }} (simulated H100)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:cuda
-    timeout-minutes: 180
+    timeout-minutes: 120 # the slowest: ~40 to 65 of tests (runners vary), ~10 of builds
     # sm_90 / H100: as the cuda job above
     env:
       CUDA_ARCH: sm_90
@@ -153,11 +190,11 @@ jobs:
         cat res/mkn/clang_cuda_mpi_ci.yaml
     - name: CPU modules
       run: |
-        KLOG=3 ./mkn.py --dim 1 2 3 --layout AoSMapped SoAChunked --jobs 4 -- -q \
+        KLOG=3 ./mkn.py --dim ${{ matrix.target.dims }} --layout AoSMapped --jobs 4 -- -q \
           -x res/mkn/hpc_ci
     - name: GPU modules
       run: |
-        KLOG=3 ./mkn.py --no-etc --dim 1 2 3 --layout SoAChunked SoAChunkedWinTS \
+        KLOG=3 ./mkn.py --no-etc --dim ${{ matrix.target.dims }} --layout ${{ matrix.target.layouts }} \
           --allocator GPU_UNIFIED --jobs 4 -- -q -x res/mkn/clang_cuda_mpi_ci -l "-ldl"
     - uses: actions/checkout@v6
       with:
@@ -168,7 +205,7 @@ jobs:
     - name: test_layouts
       run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          vgpu run python3 -m unittest -v tst.plamn.python.test_layouts
+          vgpu run python3 -m unittest -v ${{ matrix.target.tests }}
 
   # ROCm on a simulated AMD MI300X (gfx942), hipcc and rocThrust from the image's ROCm
   #  (res/mkn/hip_thrust.yaml, thrust is used only if its headers are found)

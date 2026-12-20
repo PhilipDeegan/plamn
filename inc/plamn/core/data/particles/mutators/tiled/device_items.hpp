@@ -146,22 +146,22 @@ namespace detail
 {
     // a cluster's receiving set: its view (tile_of), its staged arrivals and their cells, its
     //  first arrival and first tile of the cluster's
-    template<typename View, std::size_t dim>
+    template<typename View, std::size_t dim, ParticleSpec spec>
     struct ClusterSet
     {
         View view;
-        chunked::DeviceColumns<dim> from;
+        chunked::DeviceColumns<dim, spec> from;
         std::array<int const*, dim> cells;
         std::size_t first, first_tile;
     };
     // a cluster's tile: its chunks' layout (arrivals ranked in, room reserved, adopted) and columns
-    template<std::size_t dim>
+    template<std::size_t dim, ParticleSpec spec>
     struct ClusterTile
     {
         damn::core::Box<int, dim> shell;
         mkn::kul::FloatingSpanView<chunk_offset_t> layout;
         chunk_offset_t* arrivals;
-        chunked::DeviceColumns<dim> to;
+        chunked::DeviceColumns<dim, spec> to;
         std::size_t first_cell; // among the receiving tiles' cells (adopt)
     };
     // the last of n starting at or before g (firsts ascending)
@@ -176,13 +176,12 @@ namespace detail
                 hi = mid;
         return lo;
     }
-    template<typename Tile_t>
-    void cluster_tile_into(ClusterTile<Tile_t::dimension>& t, Tile_t& arr)
+    void cluster_tile_into(auto& t, auto& arr) // t: a ClusterTile, arr: a tile's array
     {
         t.shell    = arr.shell();
         t.layout   = arr.layout_.view();
         t.arrivals = arr.layout_.state().arrivals;
-        t.to       = chunked::DeviceColumns<Tile_t::dimension>::of(arr);
+        t.to       = chunked::device_columns(arr);
     }
 } // namespace detail
 
@@ -194,8 +193,9 @@ void place_incoming_in_tiles(std::span<TileSet_t* const> sets)
     using Launcher            = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
     using Op   = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
     using View = decltype(detail::tile_set_view(*sets[0]));
-    using Set  = detail::ClusterSet<View, dim>;
-    using Tile = detail::ClusterTile<dim>;
+    auto static constexpr spec = TileSet_t::inner_vector_t::options.particle;
+    using Set                  = detail::ClusterSet<View, dim, spec>;
+    using Tile                 = detail::ClusterTile<dim, spec>;
     struct Tables // kept between receives: no allocation once grown
     {
         damn::core::gpu::Vec_t<Set> sets;
@@ -222,8 +222,8 @@ void place_incoming_in_tiles(std::span<TileSet_t* const> sets)
         std::array<int const*, dim> cells;
         for (std::size_t d = 0; d < dim; ++d)
             cells[d] = di.cells[d].data();
-        c.sets.push_back(Set{detail::tile_set_view(*set),
-                             chunked::DeviceColumns<dim>::of(di.staged), cells, n, c.tiles.size()});
+        c.sets.push_back(Set{detail::tile_set_view(*set), chunked::device_columns(di.staged), cells,
+                             n, c.tiles.size()});
         n += di.incoming;
         di.incoming = 0;
         c.receiving.push_back(set);

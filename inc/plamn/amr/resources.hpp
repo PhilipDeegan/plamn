@@ -717,12 +717,14 @@ void for_each_column(ParticleResource<Particles, gw> const& r, auto&& fn)
     std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
     auto& ps            = *r.particles;
     std::size_t const n = ps.slots();
-    fn(std::string{"weight"}, mkn::kul::strided_span(ps.weight_.data(), n, sizeof(double)));
+    // contiguous, each as stored (delta and v: particle_spec.hpp; other encodings written raw)
+    auto const column
+        = [&](auto* const data) { return mkn::kul::strided_span(data, n, sizeof(*data)); };
+    fn(std::string{"weight"}, column(ps.weight_.data()));
     for (std::size_t d = 0; d < Particles::dimension; ++d)
-        fn("delta" + std::string{xyz[d]},
-           mkn::kul::strided_span(ps.delta_[d].data(), n, sizeof(double)));
+        fn("delta" + std::string{xyz[d]}, column(ps.delta_[d].data()));
     for (std::size_t d = 0; d < 3; ++d)
-        fn("v" + std::string{xyz[d]}, mkn::kul::strided_span(ps.v_[d].data(), n, sizeof(double)));
+        fn("v" + std::string{xyz[d]}, column(ps.v_[d].data()));
 }
 
 template<typename Particles, std::uint32_t gw>

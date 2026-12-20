@@ -59,6 +59,7 @@ profile:
         tst/plamn/core/data/field/test_box_copies.cpp
         tst/plamn/core/data/ion_population/test_maxwellian_draws.cpp
         tst/plamn/core/data/particles/test_particle_components.cpp
+        tst/plamn/core/data/particles/test_particle_spec.cpp
         tst/plamn/core/data/particles/test_particle_synchronisation.cpp
         tst/plamn/core/data/particles/test_soa_chunked_gaps.cpp
         tst/plamn/core/data/particles/test_soa_chunked_wints.cpp

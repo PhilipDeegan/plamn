@@ -59,12 +59,18 @@ def cpp_lib(sim):
             f" --reconstruction {choices[0]} --limiter {choices[1]} --riemann {choices[2]}"
         )
     else:
+        from plamn import particle_precision
+
+        precision = particle_precision.of(getattr(sim, "particle_precision", None))
+        precision.check_layout(layout)
         sim_id = (
             f"{sim.ndim}_{sim.interp_order}_{sim.refined_particle_nbr}_{layout}_{allocator}"
+            f"{precision.suffix()}"
         )
         build = (
             f"./mkn.py --dim {sim.ndim} --interp {sim.interp_order}"
             f" --refined {sim.refined_particle_nbr} --layout {layout} --allocator {allocator}"
+            f"{precision.flags()}"
         )
         if getattr(sim, "mhd_timestepper", None):
             # MHD levels under hybrid ones (AMR/max_mhd_level): the hybrid id, then MHD's
@@ -381,9 +387,9 @@ def _patch_live_simulators():
 
 
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
-#  layout and allocator (cpp_lib reads them; default AoSMapped, CPU), and the knobs
-#  (plamn/knobs.py)
-PLAMN_KEYWORDS = ("model_layout", "allocator")
+#  layout, allocator and particle precision (cpp_lib reads them; default AoSMapped, CPU, doubles),
+#  and the knobs (plamn/knobs.py)
+PLAMN_KEYWORDS = ("model_layout", "allocator", "particle_precision")
 
 
 def _patch_keywords():

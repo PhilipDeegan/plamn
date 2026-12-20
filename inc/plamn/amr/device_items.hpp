@@ -44,13 +44,17 @@ namespace detail
     bool constexpr splits_on_device = P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
                                       and core::splits_on_device(P::layout_mode);
 
-    // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell)
-    template<std::size_t dim>
+    // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell), each as spec
+    //  stores it (particle_spec.hpp)
+    template<std::size_t dim, core::ParticleSpec spec>
     damn::amr::ItemColumns constexpr columns_layout()
     {
         damn::amr::ItemColumns layout;
-        for (std::size_t c = 0; c < 1 + dim + 3; ++c)
-            layout.bytes[layout.n++] = sizeof(double);
+        layout.bytes[layout.n++] = sizeof(double);
+        for (std::size_t d = 0; d < dim; ++d)
+            layout.bytes[layout.n++] = sizeof(core::component_t<spec.delta>);
+        for (std::size_t d = 0; d < 3; ++d)
+            layout.bytes[layout.n++] = sizeof(core::component_t<spec.v>);
         return layout;
     }
 
@@ -74,10 +78,11 @@ namespace detail
         std::apply([&](auto&... col) { (col.resize(now), ...); }, staged.as_tuple());
         for (auto& c : cells)
             c.resize(now);
-        damn::amr::DeviceItemsOut<dim> out{{}, columns_layout<dim>(), {}};
-        columns_of<dim>(core::chunked::DeviceColumns<dim>::of(staged), out.columns);
+        damn::amr::DeviceItemsOut<dim> out{
+            {}, columns_layout<dim, std::decay_t<decltype(staged)>::spec>(), {}};
+        columns_of<dim>(core::chunked::device_columns(staged), out.columns);
         for (std::size_t k = 0; k < out.layout.n; ++k)
-            out.columns[k] += was * sizeof(double);
+            out.columns[k] += was * out.layout.bytes[k];
         for (std::size_t d = 0; d < dim; ++d)
             out.cell[d] = cells[d].data() + was;
         return out;
@@ -94,10 +99,11 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
         throw std::runtime_error("plamn::amr::device_items: particles not sorted");
     std::array<std::byte const*, damn::amr::max_item_columns> columns{};
     detail::columns_of<dim>(
-        core::chunked::DeviceColumns<dim>::of(const_cast<std::remove_const_t<Particles>&>(p)),
+        core::chunked::device_columns(const_cast<std::remove_const_t<Particles>&>(p)),
         columns); // addresses only
-    return damn::amr::one_block_items<dim>(p.shell(), p.starts_data(), p.sizes_data(), columns,
-                                           detail::columns_layout<dim>());
+    return damn::amr::one_block_items<dim>(
+        p.shell(), p.starts_data(), p.sizes_data(), columns,
+        detail::columns_layout<dim, Particles::options.particle>());
 }
 
 // a tile set's ghost box cells, each a run per tile array holding it (a domain leaver stays in its
@@ -107,7 +113,7 @@ template<typename Particles, std::uint32_t gw>
 damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Particles, gw> const& r)
 {
     auto constexpr dim    = Particles::dimension;
-    auto constexpr layout = detail::columns_layout<dim>();
+    auto constexpr layout = detail::columns_layout<dim, Particles::options.particle>();
     auto const& p         = *r.particles;
     auto& di              = p.device_items_; // mutable: a cache
     auto const& tiles     = p();
@@ -129,9 +135,9 @@ damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Parti
         starts[t] = some ? arr.starts_data() : nullptr;
         counts[t] = some ? arr.sizes_data() : nullptr;
         std::array<std::byte const*, damn::amr::max_item_columns> columns{};
-        detail::columns_of<dim>(core::chunked::DeviceColumns<dim>::of(
-                                    const_cast<std::remove_cvref_t<decltype(arr)>&>(arr)),
-                                columns);
+        detail::columns_of<dim>(
+            core::chunked::device_columns(const_cast<std::remove_cvref_t<decltype(arr)>&>(arr)),
+            columns);
         for (std::size_t k = 0; k < layout.n; ++k)
             bases[k * nt + t] = columns[k];
     }
