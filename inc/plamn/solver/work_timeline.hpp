@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace plamn::solver
 {
@@ -41,6 +42,12 @@ struct WorkTimeline
 
     // off once a write failed (said on stderr): the rest of the run records nothing
     MKN_KUL_FN_SIG_RET bool on() const { return !dir.empty(); }
+    // the thread driving the step, the only one that writes: on another (a task's stages, as
+    //  clusters coupling lag's), recording is off, its time in its task's span
+    MKN_KUL_FN_SIG_RET bool records() const
+    {
+        return on() and std::this_thread::get_id() == driver_;
+    }
 
     // ln's call at stage: its patches' spans and cells (by patch index), the work from begin to
     //  work_end, the copy after to end (work_end: none)
@@ -63,6 +70,7 @@ private:
     void stop_(std::string_view why);
 
     Clock::time_point start_ = Clock::now();
+    std::thread::id driver_  = std::this_thread::get_id();
     std::string buffer_{};
     std::unique_ptr<std::ofstream> file_{};
 };
@@ -114,7 +122,7 @@ inline void WorkTimeline::record(std::size_t const ln, std::string_view const st
                                  std::span<Span const> const spans,
                                  std::span<std::size_t const> const cells)
 {
-    if (!on())
+    if (!records())
         return;
     auto out = std::back_inserter(buffer_);
     std::format_to(
@@ -134,7 +142,7 @@ inline void WorkTimeline::phase(std::size_t const ln, std::string_view const kin
                                 std::string_view const name, Clock::time_point const begin,
                                 Clock::time_point const end, double const cpu)
 {
-    if (!on())
+    if (!records())
         return;
     std::format_to(std::back_inserter(buffer_),
                    R"({{"ln":{},"phase":"{}","kind":"{}","thread":{},"begin":{:.9f},"end":{:.9f},)"
@@ -147,7 +155,7 @@ inline void WorkTimeline::phase(std::size_t const ln, std::string_view const kin
 
 inline TimelinePhase::TimelinePhase(WorkTimeline* const timeline, std::size_t const ln,
                                     std::string_view const kind, std::string_view const name)
-    : timeline_{timeline and timeline->on() ? timeline : nullptr}
+    : timeline_{timeline and timeline->records() ? timeline : nullptr}
     , ln_{ln}
     , kind_{kind}
     , name_{name}
