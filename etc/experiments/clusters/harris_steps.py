@@ -4,7 +4,8 @@ warmup step, rank 0 prints
     PYTHONPATH=<plamn>:<pyphare> python3 -Ou harris_steps.py lag groups quantum steps
 
 groups: finer,coarse (work_mode groups) or pool (the thread pools). PATCH= (largest patch, 10),
-PPC= (100), CHUNKS=finer,coarse, RETUNE=, TIMELINE=dir (work_mode timeline); PERF_CTL=fifo: "enable" written to it after the warmup,
+PPC= (100), CONFIG=file (a config(layout) module instead of the 2D harris: its own cells,
+levels, ppc unless CELLS=x,y,z LEVELS= PPC= given), CHUNKS=finer,coarse, RETUNE=, TIMELINE=dir (work_mode timeline); PERF_CTL=fifo: "enable" written to it after the warmup,
 "disable" after the steps (perf record -D -1 --control fifo:fifo: the steps sampled only)
 """
 
@@ -47,21 +48,28 @@ def main(argv):
 
     startMPI()
     bench = load(PLAMN / "etc/bench/harris/harris.py", "harris_bench")
-    module = bench.load_config(HARRIS)
+    config = os.environ.get("CONFIG")
+    module = bench.load_config(Path(config) if config else HARRIS)
     module.final_time = module.time_step * (1 + steps)
-    module.ppc = int(os.environ.get("PPC", "100"))
-    module.cells = (400, 200)
+    default = {} if config else {"PPC": "100", "CELLS": "400,200", "LEVELS": "2"}
+    if ppc := os.environ.get("PPC", default.get("PPC")):
+        module.ppc = int(ppc)
+    if cells := os.environ.get("CELLS", default.get("CELLS")):
+        module.cells = tuple(int(c) for c in cells.split(","))
     patch = int(os.environ.get("PATCH", "10"))
+    overrides = {"largest_patch_size": patch}
+    if levels := os.environ.get("LEVELS", default.get("LEVELS")):
+        overrides["max_nbr_levels"] = int(levels)
     # the config builds its Simulation from ph: one with these overrides, no load balancing
     proxy = types.ModuleType("pharein_for_config")
     proxy.__dict__.update(ph.__dict__)
-    proxy.Simulation = bench.simulation_without_unknown_keywords(
-        ph, {"max_nbr_levels": 2, "largest_patch_size": patch}, []
-    )
+    proxy.Simulation = bench.simulation_without_unknown_keywords(ph, overrides, [])
     proxy.LoadBalancer = lambda **kw: ph.LoadBalancer(**{**kw, "every": 1000})
     module.ph = proxy
     ph.global_vars.sim = None
-    sim = module.config("AoSMapped")[0]
+    sim = module.config("AoSMapped")
+    if isinstance(sim, tuple):  # the layouts tests' configs: (simulation, ...)
+        sim = sim[0]
     sim.model_layout = "AoSMapped"
     retune = int(os.environ.get("RETUNE", "0"))
     sim.clusters = (
