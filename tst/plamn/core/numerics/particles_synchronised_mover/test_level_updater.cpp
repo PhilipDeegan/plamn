@@ -149,7 +149,8 @@ struct LevelRun
     // the level ghost cells: the halo of width pgw around the level box
     MKN_KUL_FN_SIG_RET std::vector<Box_t> halo() const
     {
-        return grow(level_box, mkn::kul::ConstArray<int, dim>(pgw)).remove(level_box);
+        auto const pieces = grow(level_box, mkn::kul::ConstArray<int, dim>(pgw)).remove(level_box);
+        return {pieces.begin(), pieces.end()};
     }
 
     // a particle's direction: its velocity's sign per direction (crossing particles)
