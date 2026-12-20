@@ -491,9 +491,11 @@ private:
     MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln) { return cluster_(ln, tags_(ln)); }
     // regrid_'s edge rule: level ln + 1 kept as it is while it still covers level ln's tags (grown
     //  by the tag buffer) and level ln + 2 can still follow its own (level ln + 1's tags clear of
-    //  its edge by the nesting buffer), on every rank; never with no tag on any rank
+    //  its edge by the nesting buffer), on every rank; never with no tag on any rank. fine_tags:
+    //  level ln + 1's tags where it made them
     MKN_KUL_FN_SIG_RET bool
-    finer_still_covers_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags);
+    finer_still_covers_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags,
+                        std::optional<std::vector<damn::core::Point<int, dimension>>>& fine_tags);
     MKN_KUL_FN_SIG_RET std::vector<std::vector<Box_t>> pretag_();
     // the levels finer than from re-clustered (tagging) at t; always: re-made even where their
     //  boxes did not change (SAMRAI's)

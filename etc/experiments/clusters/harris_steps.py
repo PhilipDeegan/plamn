@@ -60,6 +60,8 @@ def main(argv):
     overrides = {"largest_patch_size": patch}
     if levels := os.environ.get("LEVELS", default.get("LEVELS")):
         overrides["max_nbr_levels"] = int(levels)
+    if tag_buffer := os.environ.get("TAG_BUFFER"):
+        overrides["tag_buffer"] = int(tag_buffer)
     # the config builds its Simulation from ph: one with these overrides, no load balancing
     proxy = types.ModuleType("pharein_for_config")
     proxy.__dict__.update(ph.__dict__)
