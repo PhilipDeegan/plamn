@@ -17,6 +17,7 @@
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
@@ -56,7 +57,7 @@ void prepare_step(HybridModel<opts> const&, auto&& level)
 //  of a split dropped, old (initialization, regrid, restart) or new (coarse step)
 void own_level_ghosts(auto&& level, bool const new_ghosts)
 {
-    level.per_patch([&](auto& patch) {
+    level.per_patch_threaded([&](auto& patch) {
         if (patch.level_ghost_not_owned.empty())
             return;
         for (auto& pop : patch.ions)
@@ -84,8 +85,12 @@ void first_step(HybridModel<opts> const& model, auto&& level)
         for (auto& e : patch.fluxSumE)
             e.zero();
     });
-    level.refine(amr::ParticleSplitter<Splitter_t>{}, damn::amr::LevelRegion::LevelGhosts,
-                 model.particle_routes->new_ghost_splits);
+    {
+        TimelinePhase const in{level.timeline, level.ln, "op", "ghost_split"};
+        level.refine(amr::ParticleSplitter<Splitter_t>{}, damn::amr::LevelRegion::LevelGhosts,
+                     model.particle_routes->new_ghost_splits);
+    }
+    TimelinePhase const in{level.timeline, level.ln, "op", "own_level_ghosts"};
     own_level_ghosts(level, /*new_ghosts=*/true);
 }
 

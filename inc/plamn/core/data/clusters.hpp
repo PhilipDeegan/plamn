@@ -24,13 +24,13 @@ struct names;
 
 namespace plamn::core
 {
-enum class ClustersMode : std::uint8_t { patch, all, blocks };
+enum class ClustersMode : std::uint8_t { patch, all, blocks, coupling };
 } // namespace plamn::core
 
 template<>
 struct mkn::kul::dao::names<plamn::core::ClustersMode>
 {
-    static constexpr char const* of[] = {"patch", "all", "blocks"};
+    static constexpr char const* of[] = {"patch", "all", "blocks", "coupling"};
 };
 
 namespace plamn::core
@@ -59,8 +59,36 @@ struct ClustersBlocks
     }
 };
 
+// two clusters: the patches the finer level reads (its boxes coarsened, grown by the coupling
+//  band and margin more cells), then the rest, decoupled from it for the coarser step
+//  (Simulator::clusters); their storage one, the level's: the split moves with the finer level.
+//  margin: how far the rest's lag may spoil the first cluster's values, kept from what the finer
+//  level reads; < 0: a phase of the step's stages (Simulator::coupling_margin_).
+//  lag: the stages the rest holds back until the finer level has stepped (work_mode/clusters),
+//  the first's alone meanwhile, its copies between its patches only (solver advance_lagged); 0:
+//  in step
+struct ClustersCoupling
+{
+    int margin      = -1;
+    std::size_t lag = 0;
+    // every retune coarse steps: one in lockstep, one lagged, both timed; the faster for the
+    //  rest (0: always lagged)
+    std::size_t retune = 0;
+
+    void validate() const
+    {
+        if (retune == 1)
+            throw std::runtime_error("ClustersCoupling: retune 0 (off) or 2 and above");
+        if (margin < -1)
+            throw std::runtime_error("ClustersCoupling: margin -1 (a phase's) or above");
+        if (lag > 9)
+            throw std::runtime_error("ClustersCoupling: lag 0 to 9 stages");
+    }
+};
+
 // a spec per clusters mode (damn's one_of.hpp), in ClustersMode's order
-using ClustersSpec = damn::core::OneOf<ClustersMode, ClustersPatch, ClustersAll, ClustersBlocks>;
+using ClustersSpec
+    = damn::core::OneOf<ClustersMode, ClustersPatch, ClustersAll, ClustersBlocks, ClustersCoupling>;
 
 // the cluster of patch i, its box box: equal keys, one cluster
 template<std::size_t dim>
@@ -95,6 +123,13 @@ ClusterKey<dim> cluster_key(ClustersBlocks const& blocks, damn::core::Box<int, d
     return key;
 }
 
+// coupling: by the finer level, not a patch's box (Simulator::clusters); here one, as all
+template<std::size_t dim>
+ClusterKey<dim> cluster_key(ClustersCoupling const&, damn::core::Box<int, dim> const&, std::size_t)
+{
+    return {};
+}
+
 // spec null: each patch its own (ClustersPatch)
 template<std::size_t dim>
 ClusterKey<dim> cluster_key(ClustersSpec const* const spec, damn::core::Box<int, dim> const& box,
@@ -106,11 +141,11 @@ ClusterKey<dim> cluster_key(ClustersSpec const* const spec, damn::core::Box<int,
 }
 
 // the sets object a patch's data is in: its cluster's (all, blocks); patch mode, or none, one for
-//  the level (sets a patch would multiply allocations and launches)
+//  the level (sets a patch would multiply allocations and launches); coupling: the level's
 template<std::size_t dim>
 ClusterKey<dim> storage_key(ClustersSpec const* const spec, damn::core::Box<int, dim> const& box)
 {
-    if (!spec or spec->mode == ClustersMode::patch)
+    if (!spec or spec->mode == ClustersMode::patch or spec->mode == ClustersMode::coupling)
         return {};
     return cluster_key(spec, box, 0);
 }

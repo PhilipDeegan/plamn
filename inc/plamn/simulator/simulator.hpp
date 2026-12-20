@@ -44,6 +44,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/hierarchy_stepper.hpp"
 #include "plamn/simulator/level_field.hpp"
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
@@ -59,6 +60,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
@@ -70,7 +72,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -78,6 +79,10 @@ namespace damn::amr
 {
 struct Coupling;
 } // namespace damn::amr
+namespace damn::core
+{
+class Executor;
+} // namespace damn::core
 namespace plamn::solver::hybrid
 {
 struct StageDriver;
@@ -171,7 +176,7 @@ public:
     //  run ops' own when and as they choose (python's step hooks: doc/simulator/step_hooks.md)
     double advance(auto&& wrap);
     // level ln's local patches in clusters (simulation/clusters): per cluster its patch indices,
-    //  in the order of their first patch
+    //  in the order of their first patch (coupling: the coupled one first)
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> clusters(std::size_t ln);
     // per cluster of clusters(ln): 1 if a patch of it is in the cells level ln + 1 reads (its
     //  boxes coarsened, grown by the coupling band: damn::amr::coupled_region), else 0 (none
@@ -294,7 +299,13 @@ private:
             auto const local = self.level_bound_(ln, cfl);
             return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
         }
-        void advance(int ln, damn::amr::Step const& step) { self.advance_level_(ln, step); }
+        void advance(int ln, damn::amr::Step const& step)
+        {
+            self.step_started_(static_cast<std::size_t>(ln));
+            self.advance_level_(ln, step);
+            if (ln > 0) // the same point on every rank
+                self.progress_lagged_(static_cast<std::size_t>(ln - 1));
+        }
         // a hybrid level's step with its stages run by driver (solver::hybrid::StageDriver)
         void advance(int ln, damn::amr::Step const& step, solver::hybrid::StageDriver& driver)
         {
@@ -310,18 +321,38 @@ private:
             }
             self.stage_driver_ = nullptr;
         }
-        void prepare_step(int ln, double t) { self.prepare_step_(ln, t); }
+        void prepare_step(int ln, double t)
+        {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level",
+                                           "prepare_step"};
+            self.prepare_step_(ln, t);
+        }
         void first_step(int ln, double t, double ct, double cdt)
         {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "first_step"};
             self.first_step_(ln, t, ct, cdt);
         }
-        void last_step(int ln) { self.last_step_(ln); }
+        void last_step(int ln)
+        {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "last_step"};
+            self.last_step_(ln);
+        }
         void synchronize(int ln, double t)
         {
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level",
+                                           "synchronize"};
+            self.finish_lagged_(static_cast<std::size_t>(ln - 1));
             self.synchronize_(ln, t);
             DAMN_SUPER_DEBUG_DO(self.debug_regrid_(ln, t);)
         }
-        void after_step(int ln, double t, bool last) { self.after_step_(ln, t, last); }
+        void after_step(int ln, double t, bool last)
+        {
+            self.finish_lagged_(static_cast<std::size_t>(ln)); // no finer level stepped
+            self.finer_step_done_(static_cast<std::size_t>(ln));
+            self.retune_lag_(static_cast<std::size_t>(ln));
+            solver::TimelinePhase const in{&self.timeline_, std::size_t(ln), "level", "after_step"};
+            self.after_step_(ln, t, last);
+        }
     };
 
     void setup_();
@@ -460,9 +491,11 @@ private:
     MKN_KUL_FN_SIG_RET std::vector<Box_t> cluster_(int ln) { return cluster_(ln, tags_(ln)); }
     // regrid_'s edge rule: level ln + 1 kept as it is while it still covers level ln's tags (grown
     //  by the tag buffer) and level ln + 2 can still follow its own (level ln + 1's tags clear of
-    //  its edge by the nesting buffer), on every rank; never with no tag on any rank
+    //  its edge by the nesting buffer), on every rank; never with no tag on any rank. fine_tags:
+    //  level ln + 1's tags where it made them
     MKN_KUL_FN_SIG_RET bool
-    finer_still_covers_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags);
+    finer_still_covers_(int ln, std::vector<damn::core::Point<int, dimension>> const& tags,
+                        std::optional<std::vector<damn::core::Point<int, dimension>>>& fine_tags);
     MKN_KUL_FN_SIG_RET std::vector<std::vector<Box_t>> pretag_();
     // the levels finer than from re-clustered (tagging) at t; always: re-made even where their
     //  boxes did not change (SAMRAI's)
@@ -497,8 +530,21 @@ private:
     {
         solver::hybrid::HybridLevel<opts> level{hierarchy_, models_,     lb_.log,
                                                 ln,         &work_mode_, &timeline_};
+        if (executor_)
+        {
+            level.executor = executor_.get();
+            level.group    = ln == 0 and work_groups_.coarse > 0 ? 1 : 0;
+            level.chunk_tasks
+                = (ln == 0 ? work_groups_.coarse_chunks : work_groups_.finer_chunks)
+                  * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
+        }
         if (cluster_steps_)
+        {
             level.clusters = &step_clusters_(ln);
+            if (!stage_driver_)
+                if (auto* const lag = lag_steps_(ln); lag and lag->tuning.lagged)
+                    level.lag = lag;
+        }
         level.driver = stage_driver_;
         if (stage_driver_) // for the driver's schedule: per cluster, else the level as one
         {
@@ -519,8 +565,28 @@ private:
     }
     MKN_KUL_FN_SIG_RET std::vector<std::uint8_t>
     coupled_of_(std::size_t ln, std::vector<std::vector<std::size_t>> const& clusters);
+    // the cells of level ln the finer level reads (Simulator::coupled), grown by margin cells,
+    //  none if no finer
+    MKN_KUL_FN_SIG_RET std::vector<Box_t> coupled_region_(std::size_t ln, int margin);
+    // mode coupling's margin, in level cells (core::ClustersCoupling)
+    MKN_KUL_FN_SIG_RET int coupling_margin_() const;
+    MKN_KUL_FN_SIG_RET static bool in_region_(Box_t const& box, std::vector<Box_t> const& region);
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
     MKN_KUL_FN_SIG_RET std::vector<std::vector<std::size_t>> const& step_clusters_(std::size_t ln);
+    // clusters coupling lag with a finer level: level ln's lagged stages (HybridLevel::lag),
+    //  kept with step_clusters_ (after it); else none
+    MKN_KUL_FN_SIG_RET solver::hybrid::LagSteps<dimension>* lag_steps_(std::size_t ln);
+    // level ln's stages held back by its last step (clusters coupling lag), if any
+    void finish_lagged_(std::size_t ln);
+    // work_mode groups: work_groups_.segments more of them (0: as many as spread them evenly
+    //  over the finer steps)
+    void progress_lagged_(std::size_t ln);
+    // clusters coupling retune: level ln's step timed (from step_started_, the slowest rank's),
+    //  whether its next is lagged
+    void step_started_(std::size_t ln);
+    void retune_lag_(std::size_t ln);
+    // level ln's step (ln > 0) timed into its coarser level's lag tuning
+    void finer_step_done_(std::size_t ln);
     MKN_KUL_FN_SIG_RET solver::mhd::MHDLevel<opts> mhd_level_(std::size_t const ln)
     {
         return {hierarchy_, models_, ln};
@@ -563,13 +629,30 @@ private:
     solver::WorkModeSpec work_mode_{};
     // the hybrid levels' threaded work, when (simulation/work_mode/timeline)
     solver::WorkTimeline timeline_{};
-    bool cluster_steps_                        = false;   // work_mode/clusters
+    bool cluster_steps_ = false; // work_mode/clusters
+    WorkGroups work_groups_{};   // work_mode/groups
+    bool lag_log_ = false;       // PLAMN_LAG_LOG: rank 0 prints each lagged level's step (stderr)
+    std::vector<std::chrono::steady_clock::time_point> step_started_at_{}; // per level
+    std::unique_ptr<damn::core::Executor> executor_{};
+    // damn::core::fan_out's tasks to executor_'s finer group while it is (destroyed before it)
+    struct FanOutInstalled
+    {
+        FanOutInstalled()                                  = default;
+        FanOutInstalled(FanOutInstalled const&)            = delete;
+        FanOutInstalled& operator=(FanOutInstalled const&) = delete;
+        ~FanOutInstalled();
+        bool on = false;
+    } fan_out_installed_{};                               // with work_mode/groups
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
-    // per level: the generation its clusters are of, and them
-    std::vector<std::pair<std::uint64_t, std::vector<std::vector<std::size_t>>>>
+    // per level: the generations its clusters are of (its, the finer level's for coupling), them
+    std::vector<std::tuple<std::uint64_t, std::uint64_t, std::vector<std::vector<std::size_t>>>>
         step_clusters_of_{};
     std::vector<std::vector<std::uint8_t>> step_coupled_{}; // per level, its step's clusters'
+    // per level, lag_steps_'s: the generations of step_clusters_of_ they are of, them
+    std::vector<std::tuple<std::uint64_t, std::uint64_t,
+                           std::optional<solver::hybrid::LagSteps<dimension>>>>
+        lag_steps_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
     //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
     bool pretag_enabled_ = false;

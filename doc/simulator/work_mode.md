@@ -72,3 +72,30 @@ stages (`inc/plamn/solver/hybrid/stages.hpp`), which python can run itself:
 - Not yet: the polytropic closure (a ghost fill in its pressure), clusters on the device, layouts
   that settle after their push (SoAChunkedWinTS on the host: each cluster's push would leave its
   own tile graph, the level's settle reads one; refused at setup).
+
+## Worker groups
+
+`ph.work_mode(..., groups=(finer, coarse), steal=True, quantum=4, segments=0)`
+(`work_mode/groups/...`): the patch work on a damn `Executor` (`inc/damn/core/exec/executor.hpp`)
+of two worker groups, the main thread not in either: it drives them (copies, MPI). Group 0 takes
+the finer levels' patch work first, group 1 level 0's (coarse 0: none, level 0's in group 0);
+with `steal` a group's threads take the other's tasks when they have none. A level's patch work
+(`HybridLevel::per_patch_threaded`) is a task a patch, the main thread waiting; in a task, serial.
+
+With clusters coupling `lag` the rest's held back stages are tasks too, in level 0's group, in
+segments each ending in a copy on the main thread. A task is a chunk of `quantum` patches, or with
+`quantum=0` (the default) of about equal weight (particles and cells), 4 tasks a worker. Its cost
+is its seconds in the last lagged step (the chain alike each step until a regrid), at first its
+weight: the Executor gives a group's threads the costliest first, other groups' the cheapest.
+After each step of the finer level the main thread runs `segments` more (waits for their tasks,
+copies, submits the next's); 0 (the default): those due by cost in even shares over the finer
+steps, each segment's cost the slowest rank's. Every rank's copies come at the same points, in
+the same order.
+
+`chunks=(finer, coarse)`: tasks a worker of the finer levels' patch work and of level 0's
+(patches of about equal weight), 0 (the default): a task a patch; level 0's also sets the held
+back stages' tasks a worker (0: 4).
+
+`PLAMN_LAG_LOG=1`: rank 0 prints each coarse step of a lagged level (stderr): lockstep or lagged,
+its seconds (the slowest rank's), the finer steps and their average, the held back tasks'
+summed seconds.

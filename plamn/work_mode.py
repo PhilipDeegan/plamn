@@ -16,11 +16,22 @@ class WorkMode:
     """timeline: a directory, each rank's threaded patch work and copies timed into it
     (etc/experiments/work_timeline/analyse.py), in any mode. clusters: a hybrid level's step a
     cluster at a time between its copies (Simulation(clusters=) all or blocks: sets per
-    cluster), the same run"""
+    cluster), the same run. groups: (finer, coarse) worker threads, the patch work of the finer
+    levels' first, then of level 0 (the main thread drives them: copies, MPI); steal: a group's
+    threads take the other's tasks when they have none; quantum: patches a task of level 0's
+    stages held back (clusters coupling lag), 0: by weight, 4 tasks a worker; segments: their
+    copies run after each step of the finer level (the same points on every rank), 0: by cost
+    over the finer steps; chunks: (finer, coarse) tasks a worker of the finer levels' patch work
+    and of level 0's (patches of about equal weight), 0: a task a patch"""
 
     mode = None
     timeline: str | None = None
     clusters: bool = False
+    groups: tuple | None = None
+    steal: bool = True
+    quantum: int = 0
+    segments: int = 0
+    chunks: tuple = (0, 0)
 
     def __call__(self, dp, path=PATH):
         dp.add_string(f"{path}/mode", self.mode)
@@ -28,6 +39,28 @@ class WorkMode:
             dp.add_string(f"{path}/timeline", str(self.timeline))
         if self.clusters:
             dp.add_int(f"{path}/clusters", 1)
+        if self.groups is not None:
+            finer, coarse = (int(n) for n in self.groups)
+            if finer < 1 or coarse < 0:
+                raise ValueError(
+                    f"work_mode groups: (finer >= 1, coarse >= 0), not {self.groups}"
+                )
+            if int(self.segments) < 0:
+                raise ValueError(f"work_mode segments: 0 or above, not {self.segments}")
+            if int(self.quantum) < 0:
+                raise ValueError(f"work_mode quantum: 0 or above, not {self.quantum}")
+            dp.add_int(f"{path}/groups/finer", finer)
+            dp.add_int(f"{path}/groups/coarse", coarse)
+            dp.add_int(f"{path}/groups/steal", int(bool(self.steal)))
+            dp.add_int(f"{path}/groups/quantum", int(self.quantum))
+            dp.add_int(f"{path}/groups/segments", int(self.segments))
+            finer_chunks, coarse_chunks = (int(c) for c in self.chunks)
+            if finer_chunks < 0 or coarse_chunks < 0:
+                raise ValueError(
+                    f"work_mode chunks: (finer, coarse) >= 0, not {self.chunks}"
+                )
+            dp.add_int(f"{path}/groups/chunks/finer", finer_chunks)
+            dp.add_int(f"{path}/groups/chunks/coarse", coarse_chunks)
         return dp
 
 

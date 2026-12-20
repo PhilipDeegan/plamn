@@ -19,15 +19,20 @@
 #include "plamn/hierarchy/held_copy.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
+#include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 #include "plamn/solver/hybrid/stages.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/simulator/level_accessor.hpp"
 
 #include "damn/amr/copy_dao.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -38,13 +43,17 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -134,16 +143,30 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
     // one loop each, so each has its own scope (time, counters)
     {
         DAMN_LOG_SCOPE(1, "Simulator::ampere");
+        TimelinePhase const op_ampere{level.timeline, level.ln, "op", "ampere"};
         detail::ampere_level<electromag, opts>(level);
     }
     {
         DAMN_LOG_SCOPE(1, "Simulator::electrons");
-        detail::electrons_level<opts>(level);
+        {
+            TimelinePhase const op_electrons{level.timeline, level.ln, "op", "electrons"};
+            detail::electrons_level<opts>(level);
+        }
+        TimelinePhase const op_pressure{level.timeline, level.ln, "op", "pressure"};
         pressure_level(model, level, stage);
     }
     DAMN_LOG_SCOPE(1, "Simulator::ohm");
+    TimelinePhase const op_ohm{level.timeline, level.ln, "op", "ohm"};
     detail::ohm_level<electromag, opts>(model, level);
 }
+
+// clusters coupling lag: the rest's stages its step held back (HybridLevel::lag), if any; after
+//  the finer level's steps
+template<auto opts>
+void finish_lagged(HybridModel<opts>& model, auto&& level);
+// with an executor, n more of them (the same points on every rank)
+template<auto opts>
+void progress_lagged(auto&& level, std::size_t n);
 
 } // namespace plamn::solver::hybrid
 
@@ -237,18 +260,22 @@ namespace detail
     template<auto opts>
     void deposit_domains(auto& level)
     {
-        using Patch_t = HybridModel<opts>::Patch_t;
+        using Patch_t   = HybridModel<opts>::Patch_t;
+        bool const keep = level.keep_leavers;
         if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
             level.per_patch_threaded(
-                [](auto& patch) {
-                    for (auto& pop : patch.ions)
-                        pop.patchGhostParticles().clear();
+                [keep](auto& patch) {
+                    if (!keep)
+                        for (auto& pop : patch.ions)
+                            pop.patchGhostParticles().clear();
                     hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
                 },
                 "deposit_domains");
         else
         {
-            level.per_patch([](auto& patch) {
+            level.per_patch([keep](auto& patch) {
+                if (keep)
+                    return;
                 for (auto& pop : patch.ions)
                     if constexpr (core::is_tiled(opts.layout_mode)
                                   and requires { pop.patchGhostParticles().empty_in_place(); })
@@ -268,11 +295,13 @@ namespace detail
     {
         bool const ghosts  = level.number() != 0;
         double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
+        bool const keep    = level.keep_leavers;
         return [=](auto& patch) {
             if (domains)
             {
-                for (auto& pop : patch.ions)
-                    pop.patchGhostParticles().clear();
+                if (!keep)
+                    for (auto& pop : patch.ions)
+                        pop.patchGhostParticles().clear();
                 hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
             }
             if (ghosts)
@@ -422,12 +451,15 @@ template<auto opts>
 void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
                    double const dt)
 {
+    TimelinePhase const in{level.timeline, level.ln, "stage",
+                           step_stage_names[static_cast<std::size_t>(k)]};
     using Patch_t      = HybridModel<opts>::Patch_t;
     using Kind         = ClosureStage::Kind;
     auto const E       = [](auto& patch) -> auto& { return patch.em.E; };
     auto const Eavg    = [](auto& patch) -> auto& { return patch.emAvg.E; };
     auto const average = [&] {
         DAMN_LOG_SCOPE(1, "Simulator::average_");
+        TimelinePhase const op_average{level.timeline, level.ln, "op", "average"};
         detail::average_electromag<opts>(level);
     };
     switch (k)
@@ -435,7 +467,10 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
         case StepStage::faraday1: {
             DAMN_LOG_SCOPE(1, "Simulator::predictor1_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::emPred, opts>(level, E, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::emPred, opts>(level, E, dt);
+            }
             return;
         }
         case StepStage::ohm_average1: {
@@ -453,10 +488,16 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
             return;
         }
         case StepStage::faraday2: {
-            compute_moments<opts>(level);
+            {
+                TimelinePhase const op_moments{level.timeline, level.ln, "op", "moments"};
+                compute_moments<opts>(level);
+            }
             DAMN_LOG_SCOPE(1, "Simulator::predictor2_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::emPred, opts>(level, Eavg, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::emPred, opts>(level, Eavg, dt);
+            }
             return;
         }
         case StepStage::ohm_average2: {
@@ -478,10 +519,16 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
             return;
         }
         case StepStage::corrector: {
-            compute_moments<opts>(level);
+            {
+                TimelinePhase const op_moments{level.timeline, level.ln, "op", "moments"};
+                compute_moments<opts>(level);
+            }
             DAMN_LOG_SCOPE(1, "Simulator::corrector_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::em, opts>(level, Eavg, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::em, opts>(level, Eavg, dt);
+            }
             return;
         }
         case StepStage::ohm3: {
@@ -497,6 +544,8 @@ template<auto opts>
 void exchange_stage(HybridModel<opts>& model, auto& level, StepStage const k, double const t,
                     double const dt)
 {
+    TimelinePhase const in{level.timeline, level.ln, "copy",
+                           step_stage_names[static_cast<std::size_t>(k)]};
     switch (k)
     {
         case StepStage::faraday1:
@@ -558,6 +607,29 @@ std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, a
 //  (no settle after: SoAChunkedWinTS)
 template<auto opts>
 MKN_KUL_FN_SIG_RET bool holds_stage_copies(auto const& level);
+template<auto opts>
+void advance_lagged(HybridModel<opts>& model, auto& level, double t, double dt);
+template<auto opts>
+void seed_lagged(auto& level);
+template<auto opts>
+void lagged_chain(HybridModel<opts>& model, auto& level, auto& chain);
+template<typename Level>
+struct LagChain;
+template<auto opts>
+void lag_chunks(auto& level);
+template<auto opts>
+void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t c, std::size_t from,
+                   std::size_t to, double t, double dt, bool whole_last);
+template<auto opts>
+void border_fields(HybridModel<opts>& model, auto& level, auto&& fn);
+template<auto opts>
+void swap_deposits(HybridModel<opts>& model, auto& level, bool store);
+template<auto opts>
+void sum_over(HybridModel<opts>& model, auto& level, std::size_t graph,
+              StepStage stage = StepStage::deposit2);
+// fn with level's neighbours lag graph's (swapped in meanwhile) and its destinations the patches
+//  filled (HybridLevel::filled)
+void over_graph(auto& level, std::size_t graph, auto&& fn);
 
 // the push leaves particles in other tiles' cells, settled after the deposit on the push's
 //  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
@@ -708,6 +780,448 @@ void LevelStages<opts, Level>::check_done()
     }
 }
 
+// the step's predicted and averaged fields the em at its start, ghosts too: the first cluster's
+//  ghosts only the rest fills (not yet, lagging) stale but finite, as the margin assumes
+template<auto opts>
+void seed_lagged(auto& level)
+{
+    auto const copy = [&](auto const out, auto const get) {
+        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+            level, [&](auto& patch) { return std::tie(get(out(patch)), get(patch.em)); },
+            [] DAMN_ALL(double& o, double const in) { o = in; });
+    };
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        auto const B    = [i](auto& em) -> auto& { return em.B[i]; };
+        auto const E    = [i](auto& em) -> auto& { return em.E[i]; };
+        auto const pred = [](auto& patch) -> auto& { return patch.emPred; };
+        auto const avg  = [](auto& patch) -> auto& { return patch.emAvg; };
+        copy(pred, B);
+        copy(pred, E);
+        copy(avg, B);
+        copy(avg, E);
+    }
+}
+
+// fn(values, i) per border patch of the first cluster and summed field (IonPopBorderSum's): its
+//  values, i their slot in lag's per patch and field buffers
+template<auto opts>
+void border_fields(HybridModel<opts>& model, auto& level, auto&& fn)
+{
+    auto& lag          = *level.lag;
+    auto const& fields = model.resources.at("IonPopBorderSum");
+    auto& ld           = level.data();
+    for (auto* kept : {&lag.deposits, &lag.summed, &lag.redeposited})
+        kept->resize(lag.border.size() * fields.size());
+    for (std::size_t b = 0; b < lag.border.size(); ++b)
+    {
+        auto& patch = *ld.data[lag.border[b]];
+        for (std::size_t f = 0; f < fields.size(); ++f)
+        {
+            auto const slice = patch.binding_.sets->slice(fields[f].src, patch.binding_.index);
+            fn(std::span<double>{slice.data, slice.size}, b * fields.size() + f);
+        }
+    }
+}
+
+// the first cluster's border patches' summed fields and lag.deposits: stored (store: copied
+//  there), else swapped
+template<auto opts>
+void swap_deposits(HybridModel<opts>& model, auto& level, bool const store)
+{
+    auto& kept = level.lag->deposits;
+    border_fields<opts>(model, level, [&](std::span<double> values, std::size_t const i) {
+        if (store)
+            kept[i].assign(values.begin(), values.end());
+        else
+            std::swap_ranges(values.begin(), values.end(), kept[i].begin());
+    });
+}
+
+// stage's copy (deposit2: the border sums) over lag.neighbours[graph] (swapped into the level's
+//  links meanwhile)
+template<auto opts>
+void sum_over(HybridModel<opts>& model, auto& level, std::size_t const graph, StepStage const stage)
+{
+    over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
+}
+
+void over_graph(auto& level, std::size_t const graph, auto&& fn)
+{
+    auto& slot = level.hierarchy.levels[level.ln].links.neighbours;
+    auto& n    = level.lag->neighbours[graph];
+    // graph 1's destinations the rest's, the others' the first cluster's
+    auto const* const filled = &level.lag->patches[graph == 1 ? 1 : 0];
+    auto const restore       = [&, was = level.filled] {
+        std::swap(slot, n);
+        level.filled = was;
+    };
+    std::swap(slot, n);
+    level.filled = filled;
+    try
+    {
+        fn();
+    }
+    catch (...)
+    {
+        restore();
+        throw;
+    }
+    restore();
+}
+
+// stages [from, to) of cluster c (none here: the copies still), each's copy over the level's
+//  neighbours, or over lag.neighbours[c] (swapped into the level's links meanwhile) but the last
+//  if whole_last
+template<auto opts>
+void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t const c,
+                   std::size_t const from, std::size_t const to, double const t, double const dt,
+                   bool const whole_last)
+{
+    auto& lag           = *level.lag;
+    auto const& patches = lag.patches[c];
+    for (std::size_t k = from; k < to; ++k)
+    {
+        auto const stage = static_cast<StepStage>(k);
+        if (!patches.empty())
+        {
+            auto part         = level.cluster_of(patches);
+            part.keep_leavers = c == 0 and lag.lag >= 4 and stage == StepStage::deposit2;
+            compute_stage<opts>(model, part, stage, t, dt);
+        }
+        if (c == 0 and stage == StepStage::deposit2)
+            swap_deposits<opts>(model, level, /*store=*/true);
+        if (whole_last and k + 1 == to)
+        {
+            exchange_stage<opts>(model, level, stage, t, dt);
+            continue;
+        }
+        over_graph(level, c, [&] { exchange_stage<opts>(model, level, stage, t, dt); });
+    }
+}
+
+// the step's first stages in step (each cluster's, then the level's copy), the last lag ones the
+//  first cluster's alone (copies between its patches), the rest's held back (finish_lagged)
+template<auto opts>
+void advance_lagged(HybridModel<opts>& model, auto& level, double const t, double const dt)
+{
+    if constexpr (settles_after_push<opts>())
+        throw std::runtime_error("plamn clusters coupling lag: not with a layout settling its "
+                                 "particles (level wide)");
+    else
+    {
+        auto& lag = *level.lag;
+        if (lag.pending or lag.run)
+            throw std::logic_error("plamn advance_lagged: the last step's lagged stages not run");
+        if (!lag.patches[0].empty())
+        {
+            auto part = level.cluster_of(lag.patches[0]);
+            seed_lagged<opts>(part);
+        }
+        auto const in_step = n_step_stages - lag.lag;
+        for (std::size_t k = 0; k < in_step; ++k)
+        {
+            auto const stage = static_cast<StepStage>(k);
+            for (auto const& patches : lag.patches)
+                if (!patches.empty())
+                {
+                    auto part = level.cluster_of(patches);
+                    compute_stage<opts>(model, part, stage, t, dt);
+                }
+            exchange_stage<opts>(model, level, stage, t, dt);
+        }
+        lagged_stages<opts>(model, level, 0, in_step, n_step_stages, t, dt, false);
+        lag.pending = std::array{t, dt};
+        if (!level.executor) // held back until finish_lagged
+            return;
+        lag_chunks<opts>(level);
+        LagChain<std::remove_cvref_t<decltype(level)>> chain{level, level.executor};
+        lagged_chain<opts>(model, level, chain);
+        lag.seconds.resize(chain.tasks); // before any task runs
+        { // every rank's segment costs alike (the slowest's): their copies released alike
+            std::vector<double> costs;
+            for (auto const& segment : chain.segments)
+                costs.push_back(segment.cost);
+            damn::comm::all_reduce(std::span{costs}, damn::comm::Op::max);
+            for (std::size_t k = 0; k < costs.size(); ++k)
+                chain.segments[k].cost = costs[k];
+        }
+        lag.segments = std::move(chain.segments);
+        lag.next     = 0;
+        lag.run      = level.executor->submit(std::move(lag.segments[0].tasks));
+        lag.pending.reset();
+    }
+}
+
+// the rest's lagged stages (advance_lagged), their copies into the rest, the last over the level
+//  (the first cluster's ghosts the rest's at last). Corrected (lag 2 to 4): what the first's
+//  border read of the rest's before the rest made it, made good:
+//  - lag 4: the rest's push, its leavers into the first gathered late; the first's border
+//    redeposits, the differences from its deposits before the sums summed into the first
+//  - lag 3, 4: the rest's deposits summed into the first (its border sums were the first's
+//    only), the first's border's deposits before its sums the rest's sums' sources
+//  - the moments redone where that changed them, the corrector's copy over the level, then ohm3
+//    redone there (it read the rest's B ghosts before the rest made them, and those moments; it
+//    overwrites E only)
+//  Each step through chain: work(patches, fn) per patch list, main(fn) the copies
+template<auto opts>
+void lagged_chain(HybridModel<opts>& model, auto& level, auto& chain)
+{
+    auto& lag          = *level.lag;
+    auto const [t, dt] = *lag.pending;
+    auto const from    = n_step_stages - lag.lag;
+    auto const compute = [&model, t, dt](StepStage const stage) {
+        return
+            [&model, stage, t, dt](auto& part) { compute_stage<opts>(model, part, stage, t, dt); };
+    };
+    auto constexpr rest = std::size_t{0}, border = std::size_t{1}, reached = std::size_t{2};
+    auto constexpr none_graph = std::numeric_limits<std::size_t>::max(); // the level's
+    auto const copy = [&model, &level, t, dt](std::size_t const graph, StepStage const stage) {
+        return [&model, level, graph, stage, t, dt]() mutable {
+            if (graph == none_graph)
+                return exchange_stage<opts>(model, level, stage, t, dt);
+            sum_over<opts>(model, level, graph, stage);
+        };
+    };
+    if (lag.lag < 2 or lag.lag > 4)
+    {
+        for (std::size_t k = from; k < n_step_stages; ++k)
+        {
+            auto const stage = static_cast<StepStage>(k);
+            chain.work(rest, compute(stage));
+            chain.main(copy(k + 1 == n_step_stages ? none_graph : 1, stage));
+        }
+        return;
+    }
+    if (lag.lag == 4)
+    {
+        chain.work(rest, compute(StepStage::push2));
+        chain.main(copy(2, StepStage::push2)); // into the first
+        chain.main(copy(1, StepStage::push2)); // into the rest
+        chain.main([&model, level]() mutable {
+            auto& lag = *level.lag;
+            if (!lag.patches[0].empty()) // the first's leavers gathered at last
+                level.cluster_of(lag.patches[0]).per_patch([](auto& patch) {
+                    for (auto& pop : patch.ions)
+                        pop.patchGhostParticles().clear();
+                });
+            border_fields<opts>(model, level, [&](std::span<double> v, std::size_t const i) {
+                lag.summed[i].assign(v.begin(), v.end());
+            });
+        });
+        chain.work(border, compute(StepStage::deposit2));
+        chain.main([&model, level]() mutable {
+            auto& lag = *level.lag;
+            border_fields<opts>(model, level, [&](std::span<double> v, std::size_t const i) {
+                lag.redeposited[i].assign(v.begin(), v.end());
+                for (std::size_t j = 0; j < v.size(); ++j)
+                    v[j] -= lag.deposits[i][j];
+            });
+            sum_over<opts>(model, level, 3); // the differences, into the first
+            border_fields<opts>(model, level, [&](std::span<double> v, std::size_t const i) {
+                for (std::size_t j = 0; j < v.size(); ++j)
+                    v[j] += lag.summed[i][j];
+            });
+            std::swap(lag.deposits, lag.redeposited); // the rest's sums' sources
+        });
+    }
+    if (lag.lag >= 3)
+    {
+        chain.work(rest, compute(StepStage::deposit2));
+        chain.main([&model, level]() mutable {
+            sum_over<opts>(model, level, 2); // the rest's, unsummed yet, into the first
+            swap_deposits<opts>(model, level, false);
+            try
+            {
+                sum_over<opts>(model, level, 1); // into the rest
+            }
+            catch (...)
+            {
+                swap_deposits<opts>(model, level, false);
+                throw;
+            }
+            swap_deposits<opts>(model, level, false);
+        });
+    }
+    auto const redo = lag.lag == 4 ? reached : border;
+    if (lag.lag >= 3)
+        chain.work(redo, [](auto& part) { compute_moments<opts>(part); });
+    chain.work(rest, compute(StepStage::corrector));
+    chain.main(copy(none_graph, StepStage::corrector));
+    chain.work(redo, compute(StepStage::ohm3));
+    chain.work(rest, compute(StepStage::ohm3));
+    chain.main(copy(none_graph, StepStage::ohm3));
+}
+
+// lagged_chain's steps: work(list, fn) fn on the patches of list (0 the rest's, 1 the first's
+//  border, 2 reached), main(fn) fn on the main thread; with an executor a task graph (work: chunks
+//  of the list's patches, quantum a task, in level.group, then a join; each step after the one
+//  before), else run as they come
+template<typename Level>
+struct LagChain
+{
+    Level level;
+    damn::core::Executor* executor = nullptr;
+    std::vector<typename LagSteps<Level::dimension>::Segment> segments{};
+    std::optional<damn::core::TaskGraph::Id> last{}; // in the open segment
+    std::size_t tasks = 0; // chunk tasks so far (LagSteps::seconds' index)
+
+    std::vector<std::size_t> const& patches(std::size_t const list) const
+    {
+        auto const& lag = *level.lag;
+        return list == 0 ? lag.patches[1] : list == 1 ? lag.border : lag.reached;
+    }
+    auto& open()
+    {
+        if (segments.empty() or segments.back().copy)
+        {
+            segments.emplace_back();
+            last.reset();
+        }
+        return segments.back().tasks;
+    }
+    void work(std::size_t const list, auto fn)
+    {
+        if (!executor)
+        {
+            if (!patches(list).empty())
+            {
+                auto part = level.cluster_of(patches(list));
+                fn(part);
+            }
+            return;
+        }
+        auto& graph        = open();
+        auto& lag          = *level.lag;
+        auto const join    = graph.add([] {}, {.group = level.group});
+        auto const& chunks = lag.chunks[list];
+        for (std::size_t c = 0; c < chunks.size(); ++c)
+        {
+            auto const& chunk = chunks[c];
+            auto const task   = tasks++;
+            // the last step's seconds, else particles at a guessed rate (one unit a graph: the
+            //  first lagged step all guessed, then all measured)
+            auto const cost = task < lag.seconds.size() and lag.seconds[task] > 0
+                                  ? lag.seconds[task]
+                                  : lag.chunk_weight[list][c] * 1e-7;
+            segments.back().cost += cost;
+            auto const id = graph.add(
+                [fn, level = level, &chunk, task]() mutable {
+                    TaskScope const in{};
+                    auto const t0 = std::chrono::steady_clock::now();
+                    auto part     = level.cluster_of(chunk);
+                    fn(part);
+                    level.lag->seconds[task]
+                        = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+                              .count();
+                },
+                {.group = level.group, .cost = cost});
+            if (last)
+                graph.after(id, *last);
+            graph.after(join, id);
+        }
+        if (chunks.empty() and last)
+            graph.after(join, *last);
+        last = join;
+    }
+    void main(auto fn)
+    {
+        if (!executor)
+            return fn();
+        std::ignore          = open();
+        segments.back().copy = std::function<void()>{std::move(fn)};
+    }
+};
+
+// level.lag's patch lists in chunks (LagChain), if not yet: quantum patches each, else by weight
+//  (a patch's particles and cells) about lag.tasks chunks a list; each chunk's weight
+template<auto opts>
+void lag_chunks(auto& level)
+{
+    auto& lag = *level.lag;
+    auto& ld  = level.data();
+    for (std::size_t l = 0; l < 3; ++l)
+    {
+        auto& chunks = lag.chunks[l];
+        if (!chunks.empty())
+            continue;
+        auto const& all = l == 0 ? lag.patches[1] : l == 1 ? lag.border : lag.reached;
+        std::vector<double> weight(all.size());
+        for (std::size_t k = 0; k < all.size(); ++k)
+        {
+            auto const i = all[k];
+            weight[k]    = static_cast<double>(ld.patches[i].box.size());
+            for (auto const& pop : ld.data[i]->ions)
+                weight[k] += static_cast<double>(pop.domainParticles().size());
+        }
+        double const total  = std::accumulate(weight.begin(), weight.end(), 0.0);
+        double const target = total / static_cast<double>(std::max<std::size_t>(lag.tasks, 1));
+        auto& weights       = lag.chunk_weight[l];
+        weights.clear();
+        for (std::size_t k = 0; k < all.size();)
+        {
+            auto const from = k;
+            double w        = 0;
+            while (k < all.size()
+                   and (lag.quantum ? k - from < lag.quantum : (k == from or w < target)))
+                w += weight[k++];
+            chunks.emplace_back(all.begin() + static_cast<std::ptrdiff_t>(from),
+                                all.begin() + static_cast<std::ptrdiff_t>(k));
+            weights.push_back(w);
+        }
+    }
+}
+
+
+} // namespace plamn::solver::hybrid::detail
+
+namespace plamn::solver::hybrid
+{
+// the rest's held back stages (advance_lagged), with an executor up to n more segments: each's
+//  tasks waited for, its copy, the next's tasks submitted. Called at the same points on every
+//  rank (the copies in order)
+template<auto opts>
+void progress_lagged(auto&& level, std::size_t n)
+{
+    if (!level.lag)
+        return;
+    auto& lag = *level.lag;
+    for (; n > 0 and lag.run; --n)
+    {
+        auto const run = std::move(*lag.run);
+        lag.run.reset();
+        level.executor->wait(run);
+        auto& segment = lag.segments[lag.next++];
+        if (segment.copy)
+            segment.copy();
+        if (lag.next < lag.segments.size())
+            lag.run = level.executor->submit(std::move(lag.segments[lag.next].tasks));
+    }
+    if (!lag.run)
+        lag.segments.clear();
+}
+
+// the rest's held back stages (advance_lagged): the segments left (an executor), else run now
+//  (detail::lagged_chain)
+template<auto opts>
+void finish_lagged(HybridModel<opts>& model, auto&& level)
+{
+    if (!level.lag)
+        return;
+    auto& lag = *level.lag;
+    if (lag.run)
+        return progress_lagged<opts>(level, std::numeric_limits<std::size_t>::max());
+    if (!lag.pending)
+        return;
+    detail::LagChain<std::remove_cvref_t<decltype(level)>> chain{level, nullptr};
+    detail::lagged_chain<opts>(model, level, chain);
+    lag.pending.reset();
+}
+} // namespace plamn::solver::hybrid
+
+namespace plamn::solver::hybrid::detail
+{
+
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
@@ -771,6 +1285,8 @@ void advance(HybridModel<opts>& model, auto&& level, double const t, double cons
         stages.check_done();
         return;
     }
+    if (level.lag)
+        return d::advance_lagged<opts>(model, level, t, dt);
     for (std::size_t k = 0; k < h::n_step_stages; ++k)
     {
         auto const stage = static_cast<h::StepStage>(k);

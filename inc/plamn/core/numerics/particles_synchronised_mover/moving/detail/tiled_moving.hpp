@@ -254,6 +254,9 @@ void MultiBorisBackend<layout, ModelAccessor, Interpolator>::move_pooled(MultiBo
     static constexpr auto is_cpu = Particles_t::alloc_mode == damn::AllocatorMode::CPU;
 
     auto& TP = damn::core::ThreadPool::INSTANCE();
+    // its tasks detached here until the sync below: no other thread's dispatch in between (a
+    //  level stepped on another thread meanwhile, coupling lag)
+    auto const dispatch = TP.dispatching();
 
     { // tile tasks per patch queued on the pools: timed as a whole, per patch only queues
         DAMN_LOG_SCOPE(3, "MultiBoris::move_pooled::push");

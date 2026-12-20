@@ -249,11 +249,23 @@ void on_level(T const& t, auto& level, auto&& fields_of)
 
 // fn(patch, region) once per sets object of the level: patch, one of its (for the views' names,
 //  every patch's alike), region(view) the sets' region of the view's field as LevelFields (one
-//  buffer: the capacity, the free space between patches included, as no patch reads it)
+//  buffer: the capacity, the free space between patches included, as no patch reads it). A
+//  cluster sharing its sets with other patches: once per patch, region(view) its slice
 template<typename Patch>
 void per_sets(auto& level, auto const& fn)
 {
     using Sets_t = Patch::Sets_t;
+    if (level.shares_sets) // per patch slices, each its own: the patches on the workers
+        return level.per_patch_threaded([&](Patch& patch) {
+            auto* const s = patch.binding_.sets.get();
+            fn(patch, [s, &patch](auto const& view) {
+                auto const r = s->slice(patch.set_field(view.name()), patch.binding_.index);
+                core::LevelFields<Sets_t::alloc_mode> fields;
+                mkn::kul::Span<double> span{r.data, r.size};
+                fields.add(span);
+                return fields;
+            });
+        });
     std::vector<std::pair<Sets_t*, Patch*>> sets;
     level.per_patch([&](auto& patch) {
         auto* const s = patch.binding_.sets.get();

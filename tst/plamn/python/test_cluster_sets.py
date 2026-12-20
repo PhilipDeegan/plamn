@@ -13,6 +13,7 @@ import unittest
 import numpy as np
 
 import plamn.backend.phare as ph
+import plamn.etc
 from tst.plamn.python.test_work_modes import state
 
 CELLS = (40, 40)
@@ -21,14 +22,16 @@ PATCH = (10, 10)
 STEPS = 6
 
 
-def config(clusters, **kwargs):
+def config(clusters, cells=CELLS, steps=STEPS, ppc=20, cold=False, **kwargs):
+    """cold: the protons at rest (no bulk or thermal velocity): few particles, little noise, so a
+    difference stands out"""
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
         model_layout=os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped"),
-        time_step_nbr=STEPS,
+        time_step_nbr=steps,
         time_step=0.005,
-        cells=CELLS,
+        cells=cells,
         dl=DL,
         largest_patch_size=PATCH,
         smallest_patch_size=PATCH,
@@ -37,7 +40,7 @@ def config(clusters, **kwargs):
         clusters=clusters,
         **kwargs,
     )
-    L = [c * d for c, d in zip(CELLS, DL)]
+    L = [c * d for c, d in zip(cells, DL)]
 
     def wave(x, y):
         # a periodic bump at the centre, for the tagging
@@ -49,6 +52,9 @@ def config(clusters, **kwargs):
     def const(v):
         return lambda x, y: v + 0.0 * x
 
+    def speed(f):
+        return const(0.0) if cold else f
+
     ph.MaxwellianFluidModel(
         bx=const(1.0),
         by=lambda x, y: 0.6 * (wave(x, y) - 1.0),
@@ -56,13 +62,13 @@ def config(clusters, **kwargs):
         protons={
             "charge": 1,
             "density": wave,
-            "vbulkx": lambda x, y: 0.2 * wave(x, y),
-            "vbulky": const(0.1),
+            "vbulkx": speed(lambda x, y: 0.2 * wave(x, y)),
+            "vbulky": speed(const(0.1)),
             "vbulkz": const(0.0),
-            "vthx": const(0.5),
-            "vthy": const(0.5),
-            "vthz": const(0.5),
-            "nbr_part_per_cell": 20,
+            "vthx": speed(const(0.5)),
+            "vthy": speed(const(0.5)),
+            "vthz": speed(const(0.5)),
+            "nbr_part_per_cell": ppc,
             "init": {"seed": 1234},
         },
     )
@@ -70,12 +76,14 @@ def config(clusters, **kwargs):
     return sim
 
 
-def run(clusters, **kwargs):
+def run(clusters, steps=STEPS, **kwargs):
     simulator = (
-        ph.Simulator(config(clusters, **kwargs), log_to_file=False).setup().initialize()
+        ph.Simulator(config(clusters, steps=steps, **kwargs), log_to_file=False)
+        .setup()
+        .initialize()
     )
     try:
-        for _ in range(STEPS):
+        for _ in range(steps):
             simulator.advance()
         return state(simulator)
     finally:
@@ -89,6 +97,9 @@ CLUSTERS = {
     "all": lambda: ph.clusters(mode="all"),
     "blocks1": lambda: ph.clusters(mode="blocks", side=1),
     "blocks2": lambda: ph.clusters(mode="blocks", side=2),
+    "coupling": lambda: ph.clusters(mode="coupling"),
+    # two clusters on this small level (the default margin covers it), one sets object
+    "coupling0": lambda: ph.clusters(mode="coupling", margin=0),
 }
 
 
@@ -102,6 +113,16 @@ def assert_close(test, a, b, name):
         if diff:
             print(f"{name} {k}: max diff {diff:.3e}", flush=True)
         test.assertLessEqual(diff, 1e-13 * scale, f"{name} {k}")
+
+
+def lagged(**kwargs):
+    """an 80x80 level 0, its level 1 central: room for the margin around it"""
+    return dict(
+        cells=(80, 80),
+        refinement_boxes={"L0": {"B0": [(35, 35), (44, 44)]}},
+        work_mode=ph.work_mode(clusters=True),
+        **kwargs,
+    )
 
 
 class ClusterSetsTest(unittest.TestCase):
@@ -128,6 +149,64 @@ class ClusterSetsTest(unittest.TestCase):
 
     def test_steps_per_cluster_tagging(self):
         self.check(steps=True, **TAGGING)
+
+    def assertEqualState(self, a, b, prefix=""):
+        keys = sorted(k for k in a if k.startswith(prefix))
+        self.assertEqual(keys, sorted(k for k in b if k.startswith(prefix)))
+        for k in keys:
+            np.testing.assert_array_equal(a[k], b[k], k)
+
+    def test_coupling_lag_four_is_in_step(self):
+        """coupling lag 1 to 4: the rest's last stages after the finer level's steps, what the
+        first's border read of the rest's before the rest made it made good (lag 2: ohm3 redone;
+        lag 3: the rest's border sums added late; lag 4: its push too, its leavers gathered late
+        and the first's border redeposited): every level as in step, bit equal to lag 2, lags 3
+        and 4 adding the border sums in another order. Few particles: fast; warm, so some cross
+        between the clusters"""
+        ph.startMPI()
+        kwargs = lagged(steps=3, ppc=5)
+        clusters = dict(mode="coupling", margin=6)
+        ref = run(ph.clusters(**clusters), **kwargs)
+        for lag in (1, 2):
+            with self.subTest(lag=lag):
+                self.assertEqualState(
+                    ref, run(ph.clusters(lag=lag, **clusters), **kwargs)
+                )
+        for lag in (3, 4):
+            self.assertSame(
+                ref, run(ph.clusters(lag=lag, **clusters), **kwargs), f"lag {lag}"
+            )
+
+    def test_coupling_retune_is_in_step(self):
+        """coupling lag 4 retuned every 2 coarse steps (a lockstep one, then a lagged one, timed,
+        then the faster), the lagged stages on an executor: in step all the same"""
+        ph.startMPI()
+        kwargs = lagged(steps=4, ppc=5)
+        clusters = dict(mode="coupling", margin=6)
+        ref = run(ph.clusters(**clusters), **kwargs)
+        kwargs["work_mode"] = ph.work_mode(clusters=True, groups=(2, 1), quantum=2)
+        self.assertSame(
+            ref, run(ph.clusters(lag=4, retune=2, **clusters), **kwargs), "retune"
+        )
+
+    def test_coupling_lag_keeps_the_finer_level(self):
+        """coupling lag 9: the first cluster's whole step alone before the finer level's: what the
+        finer level reads unchanged a coarse step on (the margin keeps the rest's lag from it),
+        the rest not caught up; margin 0: the lag reaches it"""
+        ph.startMPI()
+        kwargs = lagged(steps=1)
+        ref = run(ph.clusters(mode="coupling", margin=0), **kwargs)
+        got = run(ph.clusters(mode="coupling", lag=9), **kwargs)
+        self.assertEqualState(ref, got, "L1")
+        if plamn.etc.mpi_size() == 1:
+            near = run(ph.clusters(mode="coupling", margin=0, lag=9), **kwargs)
+            self.assertTrue(
+                any(
+                    not np.array_equal(near[k], ref[k])
+                    for k in ref
+                    if k.startswith("L1")
+                )
+            )
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/regrid.hpp"
 #include "plamn/solver/models.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/weights.hpp"
 
@@ -38,6 +39,7 @@
 #include "damn/amr/regrid.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -84,8 +86,11 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
                 tagged_on.push_back(mhd ? component : "EM_" + component);
         amr::Leases leases;
         leases.add(ld, tagged_on, amr::Lease::read);
-        for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-        {
+        // the patches as tasks, each into its own tags, joined in patch order: the same tags as
+        //  one after the other
+        std::vector<std::vector<damn::core::Point<int, dimension>>> of_patch(damn::amr::size(ld));
+        damn::core::fan_out(of_patch.size(), [&](std::size_t const i) {
+            auto& tagged        = of_patch[i];
             auto const resource = [&](std::string const& component) {
                 auto const name = mhd ? component : "EM_" + component; // hybrid: EM_B_x...
                 std::optional<Resource> r;
@@ -132,7 +137,9 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
             else
                 for (auto const& c : amr::tagged_cells(tag, cells, taggable, dx, resource))
                     tagged.push_back(c);
-        }
+        });
+        for (auto const& patch : of_patch)
+            tagged.insert(tagged.end(), patch.begin(), patch.end());
     });
     return tagged;
 }
@@ -206,7 +213,8 @@ namespace detail
 
 template<auto opts>
 bool Simulator<opts>::finer_still_covers_(
-    int const ln, std::vector<damn::core::Point<int, dimension>> const& tags)
+    int const ln, std::vector<damn::core::Point<int, dimension>> const& tags,
+    std::optional<std::vector<damn::core::Point<int, dimension>>>& fine_tags)
 {
     DAMN_LOG_SCOPE(1, "Simulator::finer_still_covers_");
     auto const fine = static_cast<std::size_t>(ln) + 1;
@@ -214,18 +222,19 @@ bool Simulator<opts>::finer_still_covers_(
         return false;
 
     // per local patch of a level: its tags (grown by the tag buffer) in boxes, eroded by erode
-    auto const every_patch_covers
-        = [&](int const l, auto const& tagged, auto const& boxes, int const erode) {
-              auto shifts = damn::amr::periodic_shifts(hierarchy_.boxes, l);
-              shifts.insert(shifts.begin(), damn::core::Point<int, dimension>{});
-              auto const domain = damn::amr::level_domain(hierarchy_.boxes, l);
-              for (auto const& patch :
-                   damn::amr::local_patches(hierarchy_.boxes.levels[l], hierarchy_.rank))
-                  if (!detail::covers(patch.box, tagged, boxes, shifts, domain,
-                                      hierarchy_.boxes.periodic, clustering_.tag_buffer, erode))
-                      return false;
-              return true;
-          };
+    auto const every_patch_covers = [&](int const l, auto const& tagged, auto const& boxes,
+                                        int const erode) {
+        auto shifts = damn::amr::periodic_shifts(hierarchy_.boxes, l);
+        shifts.insert(shifts.begin(), damn::core::Point<int, dimension>{});
+        auto const domain  = damn::amr::level_domain(hierarchy_.boxes, l);
+        auto const patches = damn::amr::local_patches(hierarchy_.boxes.levels[l], hierarchy_.rank);
+        std::vector<char> covered(patches.size(), 0); // the patches as tasks
+        damn::core::fan_out(patches.size(), [&](std::size_t const k) {
+            covered[k] = detail::covers(patches[k].box, tagged, boxes, shifts, domain,
+                                        hierarchy_.boxes.periodic, clustering_.tag_buffer, erode);
+        });
+        return std::ranges::all_of(covered, [](char const c) { return c != 0; });
+    };
 
     // level ln's tags inside level ln + 1 (coarsened)
     std::vector<Box_t> coarse;
@@ -235,7 +244,8 @@ bool Simulator<opts>::finer_still_covers_(
 
     // level ln + 1's tags clear of its edge by the nesting buffer: level ln + 2 can follow them
     if (covered and fine + 1 < static_cast<std::size_t>(hierarchy_.boxes.max_levels))
-        covered = every_patch_covers(static_cast<int>(fine), tags_(static_cast<int>(fine)),
+        covered = every_patch_covers(static_cast<int>(fine),
+                                     fine_tags.emplace(tags_(static_cast<int>(fine))),
                                      clustered_[fine], clustering_.nesting_buffer);
 
     bool any_tag = !tags.empty(), all_covered = covered;
@@ -382,15 +392,27 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
     //  turn onto its new boxes, its data moved from the old level where they overlap (SAMRAI's
     //  regrid: the old finer data is not refined again from the new coarser level)
     bool coarser_regridded = false;
+    // level ln + 1's tags from level ln's edge rule: still its tags while it stays as it is
+    std::optional<std::vector<damn::core::Point<int, dimension>>> next_tags;
     for (int ln = from;
          ln + 1 < hierarchy_.boxes.max_levels and ln < static_cast<int>(hierarchy_.levels.size());
          ++ln)
     {
-        auto const tags = tags_(ln);
-        if (!always and !coarser_regridded and finer_still_covers_(ln, tags))
-            continue; // the edge rule: level ln + 1 still covers what level ln tags
-        auto const boxes = cluster_(ln, tags);
-        auto const fine  = static_cast<std::size_t>(ln) + 1;
+        auto const tags = [&] {
+            solver::TimelinePhase const in{&timeline_, std::size_t(ln), "op", "regrid_tags"};
+            return next_tags ? *std::exchange(next_tags, std::nullopt) : tags_(ln);
+        }();
+        {
+            solver::TimelinePhase const in{&timeline_, std::size_t(ln), "op", "regrid_covers"};
+            if (!always and !coarser_regridded and finer_still_covers_(ln, tags, next_tags))
+                continue;      // the edge rule: level ln + 1 still covers what level ln tags
+            next_tags.reset(); // level ln + 1 regridded: its tags made again
+        }
+        auto const boxes = [&] {
+            solver::TimelinePhase const in{&timeline_, std::size_t(ln), "op", "regrid_cluster"};
+            return cluster_(ln, tags);
+        }();
+        auto const fine = static_cast<std::size_t>(ln) + 1;
         clustered_.resize(std::max(clustered_.size(), fine + 1));
         if (fine < hierarchy_.levels.size() and boxes == clustered_[fine] and !always
             and !coarser_regridded)
@@ -405,7 +427,10 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
         clustered_[fine]  = boxes;
         coarser_regridded = true;
         if (fine < hierarchy_.levels.size())
+        {
+            solver::TimelinePhase const in{&timeline_, fine, "op", "regrid_level"};
             regrid_level_(ln + 1, boxes, t, /*keep_finer=*/true);
+        }
         else
         {
             make_level_(ln + 1, boxes);
@@ -414,7 +439,10 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
             set_external_field_(fine, t);
         }
     }
-    rebuild_moments_(from);
+    {
+        solver::TimelinePhase const in{&timeline_, 0, "op", "regrid_moments"};
+        rebuild_moments_(from);
+    }
     record_decomposition_("regrid", t);
 }
 

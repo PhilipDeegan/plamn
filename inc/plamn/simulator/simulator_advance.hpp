@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
 #include "plamn/core/numerics/stable_dt/particles.hpp"
@@ -23,6 +24,7 @@
 #include "plamn/solver/mhd/level_steps.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/rebalance.hpp"
 #include "plamn/timestepper/timestepper.hpp"
@@ -30,29 +32,44 @@
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/neighbours.hpp"
 #include "damn/amr/time_refinement.hpp"
+#include "damn/comm/def.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
-#include <cstddef>
+#include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <format>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace plamn::solver::hybrid
+{
+template<std::size_t dim>
+struct LagSteps;
+} // namespace plamn::solver::hybrid
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 namespace plamn
@@ -139,7 +156,10 @@ double Simulator<opts>::advance(auto&& wrap)
     if constexpr (Models_t::hybrid_on) // load balancing: by the hybrid levels' particles
         if (load_balancer::should_rebalance(lb_, hierarchy_, models_, now.steps,
                                             tagging_.has_value()))
+        {
+            solver::TimelinePhase const in{&timeline_, 0, "level", "rebalance"};
             rebalance_(now.t);
+        }
 
     StepOps ops{*this};
     decltype(auto) wrapped = wrap(ops);
@@ -148,7 +168,10 @@ double Simulator<opts>::advance(auto&& wrap)
         hierarchy_.boxes, wrapped,
         {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)
+    {
+        solver::TimelinePhase const in{&timeline_, 0, "level", "regrid"};
         regrid_(now.t);
+    }
     if (lb_.log.every > 0 and now.steps % lb_.log.every == 0)
         record_decomposition_("sample", now.t, /*always=*/true);
     return dt;
@@ -158,15 +181,83 @@ template<auto opts>
 auto Simulator<opts>::step_clusters_(std::size_t const ln)
     -> std::vector<std::vector<std::size_t>> const&
 {
-    if (step_clusters_of_.size() <= ln)
-        step_clusters_of_.resize(ln + 1, {std::numeric_limits<std::uint64_t>::max(), {}});
-    auto& [generation, of] = step_clusters_of_[ln];
-    if (generation != hierarchy_.levels[ln].generation)
+    auto constexpr none = std::numeric_limits<std::uint64_t>::max();
+    if (step_clusters_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        step_clusters_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels),
+                                 {none, none, {}});
+    auto& [generation, finer, of] = step_clusters_of_[ln];
+    // coupling: the finer level's too (its regrid moves the split)
+    auto const finer_now
+        = shape_.clusters.mode == core::ClustersMode::coupling and ln + 1 < hierarchy_.levels.size()
+              ? hierarchy_.levels[ln + 1].generation
+              : none;
+    if (generation != hierarchy_.levels[ln].generation or finer != finer_now)
     {
         of         = clusters(ln);
         generation = hierarchy_.levels[ln].generation;
+        finer      = finer_now;
     }
     return of;
+}
+
+template<auto opts>
+auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSteps<dimension>*
+{
+    if (shape_.clusters.mode != core::ClustersMode::coupling
+        or shape_.clusters.template get<core::ClustersMode::coupling>().lag == 0)
+        return nullptr;
+    if (lag_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
+        lag_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
+    auto const& [generation, finer, _]        = step_clusters_of_.at(ln);
+    auto& [kept_generation, kept_finer, kept] = lag_steps_of_[ln];
+    if (kept_generation == generation and kept_finer == finer and kept)
+        return &*kept;
+    kept_generation = generation;
+    kept_finer      = finer;
+    kept.reset();
+    // every rank's alike, whatever patches it holds: the subgraphs' keep is too
+    auto const region = coupled_region_(ln, coupling_margin_());
+    if (region.empty())
+        return nullptr;
+    auto const first = [&](auto const& patch) { return in_region_(patch.box, region); };
+    auto const& n    = hierarchy_.levels[ln].links.neighbours;
+    auto& steps      = kept.emplace();
+    steps.lag        = shape_.clusters.template get<core::ClustersMode::coupling>().lag;
+    // retune: the first step in lockstep, timed
+    steps.tuning.lagged = shape_.clusters.template get<core::ClustersMode::coupling>().retune == 0;
+    steps.quantum       = work_groups_.quantum;
+    steps.tasks         = (work_groups_.coarse_chunks ? work_groups_.coarse_chunks : 4)
+                          * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
+    steps.neighbours[0] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and first(src); });
+    steps.neighbours[1]
+        = damn::amr::subgraph(n, [&](auto const& dst, auto const&) { return !first(dst); });
+    steps.neighbours[2] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and !first(src); });
+    // the border, every rank's: a flag per patch of the level
+    std::vector<int> border(n.built_on.size(), 0);
+    std::map<std::uint32_t, std::size_t> at;
+    for (std::size_t j = 0; j < n.built_on.size(); ++j)
+        at[n.built_on[j].id] = j;
+    for (std::size_t i = 0; i < n.local.size(); ++i)
+    {
+        bool const in = first(n.local[i]);
+        steps.patches[in ? 0 : 1].push_back(i);
+        if (in and std::ranges::any_of(n.of[i], [&](auto const& l) { return !first(l.patch); }))
+        {
+            steps.border.push_back(i);
+            border[at.at(n.local[i].id)] = 1;
+        }
+    }
+    damn::comm::all_reduce(std::span{border}, damn::comm::Op::max);
+    auto const on_border = [&](auto const& patch) { return border[at.at(patch.id)] != 0; };
+    for (auto const i : steps.patches[0])
+        if (on_border(n.local[i])
+            or std::ranges::any_of(n.of[i], [&](auto const& l) { return on_border(l.patch); }))
+            steps.reached.push_back(i);
+    steps.neighbours[3] = damn::amr::subgraph(
+        n, [&](auto const& dst, auto const& src) { return first(dst) and on_border(src); });
+    return &steps;
 }
 
 template<auto opts>
@@ -181,9 +272,175 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
     -> std::vector<std::uint8_t>
 {
     std::vector<std::uint8_t> out(clusters.size(), 0);
+    auto const region = coupled_region_(ln, 0);
+    if (region.empty())
+        return out;
+    models_.visit(ln, [&](auto& model) {
+        auto const& patches = model.levels[static_cast<int>(ln)].patches;
+        for (std::size_t c = 0; c < clusters.size(); ++c)
+            out[c] = std::ranges::any_of(
+                clusters[c], [&](auto const i) { return in_region_(patches[i].box, region); });
+    });
+    return out;
+}
+
+template<auto opts>
+bool Simulator<opts>::in_region_(Box_t const& box, std::vector<Box_t> const& region)
+{
+    return std::ranges::any_of(region, [&](auto const& r) { return static_cast<bool>(box * r); });
+}
+
+// the stages of lag (lag's, else a phase's: predictor 2 and the corrector, 6) times
+//  the cells a stage reaches: a particle's jump, or the interpolation stencil's reach
+template<auto opts>
+void Simulator<opts>::progress_lagged_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln >= lag_steps_of_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept)
+            return;
+        auto& tuning = kept->tuning;
+        if (tuning.lagged)
+            ++tuning.finer;
+        if (!kept->run)
+            return;
+        auto n = work_groups_.segments;
+        if (n == 0) // their cost in even shares over the finer steps (the last lagged step's
+        {           //  count, else 2): the segments whose copy is due by this one's share
+            auto const finer = std::max<std::size_t>(tuning.finer_seen, 2);
+            auto const& segs = kept->segments;
+            double total = 0, done = 0;
+            for (std::size_t k = 0; k < segs.size(); ++k)
+                (k < kept->next ? done : total) += segs[k].cost;
+            total += done;
+            double const due = total * static_cast<double>(std::min(tuning.finer, finer))
+                               / static_cast<double>(finer);
+            for (auto k = kept->next; k < segs.size() and done + segs[k].cost <= due * (1 + 1e-9);
+                 ++k, ++n)
+                done += segs[k].cost;
+        }
+        auto level = hybrid_level_(ln);
+        level.lag  = &*kept;
+        solver::hybrid::progress_lagged<opts>(level, n);
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::finer_step_done_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln == 0 or ln - 1 >= lag_steps_of_.size() or ln >= step_started_at_.size())
+            return;
+        if (auto& kept = std::get<2>(lag_steps_of_[ln - 1]); kept)
+        {
+            if (!kept->tuning.lagged) // counted by progress_lagged_ when lagged
+                ++kept->tuning.finer;
+            kept->tuning.finer_seconds
+                += std::chrono::duration<double>(std::chrono::steady_clock::now()
+                                                 - step_started_at_[ln])
+                       .count();
+        }
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::step_started_(std::size_t const ln)
+{
+    if (step_started_at_.size() <= ln)
+        step_started_at_.resize(ln + 1);
+    step_started_at_[ln] = std::chrono::steady_clock::now();
+}
+
+template<auto opts>
+void Simulator<opts>::retune_lag_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (shape_.clusters.mode != core::ClustersMode::coupling or ln >= lag_steps_of_.size()
+            or ln >= step_started_at_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept) // every rank's alike (lag_steps_)
+            return;
+        auto& tuning     = kept->tuning;
+        auto const finer = tuning.finer;
+        if (tuning.lagged)
+            tuning.finer_seen = finer;
+        tuning.finer             = 0;
+        auto const finer_seconds = std::exchange(tuning.finer_seconds, 0);
+        auto const every = shape_.clusters.template get<core::ClustersMode::coupling>().retune;
+        if (every == 0 and !lag_log_)
+            return;
+        double seconds
+            = std::chrono::duration<double>(std::chrono::steady_clock::now() - step_started_at_[ln])
+                  .count();
+        if (hierarchy_.n_ranks > 1)
+            seconds = damn::comm::max(seconds);
+        if (lag_log_ and hierarchy_.rank == 0)
+        {
+            double tasks = 0;
+            for (auto const s : kept->seconds)
+                tasks += s;
+            std::fprintf(stderr,
+                         "plamn lag L%zu: %s step %.4f s; finer steps %zu, %.4f s each; held back "
+                         "tasks %zu, %.4f s summed\n",
+                         ln, tuning.lagged ? "lagged" : "lockstep", seconds, finer,
+                         finer ? finer_seconds / static_cast<double>(finer) : 0.0,
+                         kept->seconds.size(), tasks);
+        }
+        if (every == 0)
+            return;
+        tuning.seconds[tuning.lagged ? 1 : 0] = seconds;
+        auto const phase                      = ++tuning.steps % every;
+        tuning.lagged = phase == 0   ? false
+                        : phase == 1 ? true
+                                     : tuning.seconds[1] <= tuning.seconds[0];
+    }
+}
+
+template<auto opts>
+void Simulator<opts>::finish_lagged_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on)
+    {
+        if (ln >= lag_steps_of_.size())
+            return;
+        auto& kept = std::get<2>(lag_steps_of_[ln]);
+        if (!kept or !(kept->pending or kept->run))
+            return;
+        auto level = hybrid_level_(ln);
+        level.lag  = &*kept;
+        solver::hybrid::finish_lagged<opts>(models_.hybrid, level);
+    }
+}
+
+template<auto opts>
+int Simulator<opts>::coupling_margin_() const
+{
+    auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
+    if (spec.margin >= 0)
+        return spec.margin;
+    auto const stages    = spec.lag ? spec.lag : std::size_t{6};
+    auto constexpr reach = [] { // no particles (MHD only): a cell a stage
+        if constexpr (interp_order > 0)
+            return std::max(core::particle_allowed_cell_jump,
+                            core::stencilReach<static_cast<std::uint32_t>(interp_order)>());
+        else
+            return std::uint32_t{1};
+    }();
+    return static_cast<int>(stages * reach);
+}
+
+template<auto opts>
+auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) -> std::vector<Box_t>
+{
     auto const& levels = hierarchy_.boxes.levels;
     if (ln + 1 >= levels.size() or levels[ln + 1].patches.empty())
-        return out;
+        return {};
     std::vector<Box_t> finer;
     for (auto const& p : levels[ln + 1].patches)
         finer.push_back(p.box);
@@ -195,17 +452,7 @@ auto Simulator<opts>::coupled_of_(std::size_t const ln,
         else
             band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
     }
-    auto const region
-        = damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band);
-    models_.visit(ln, [&](auto& model) {
-        auto const& patches = model.levels[static_cast<int>(ln)].patches;
-        for (std::size_t c = 0; c < clusters.size(); ++c)
-            out[c] = std::ranges::any_of(clusters[c], [&](auto const i) {
-                return std::ranges::any_of(
-                    region, [&](auto const& r) { return static_cast<bool>(patches[i].box * r); });
-            });
-    });
-    return out;
+    return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band + margin);
 }
 
 template<auto opts>
@@ -213,6 +460,20 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
 {
     using Key = core::ClusterKey<dimension>;
     std::vector<std::vector<std::size_t>> out;
+    if (shape_.clusters.mode == core::ClustersMode::coupling)
+    {
+        auto const region = coupled_region_(ln, coupling_margin_());
+        std::array<std::vector<std::size_t>, 2> split; // coupled, decoupled
+        models_.visit(ln, [&](auto& model) {
+            auto const& patches = model.levels[static_cast<int>(ln)].patches;
+            for (std::size_t i = 0; i < patches.size(); ++i)
+                split[in_region_(patches[i].box, region) ? 0 : 1].push_back(i);
+        });
+        for (auto& c : split)
+            if (!c.empty())
+                out.push_back(std::move(c));
+        return out;
+    }
     std::vector<Key> keys;
     models_.visit(ln, [&](auto& model) {
         auto const& patches = model.levels[static_cast<int>(ln)].patches;

@@ -35,6 +35,8 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
+#include "damn/core/exec/executor.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -48,6 +50,7 @@
 #include <cstdlib>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -59,6 +62,13 @@
 
 namespace plamn
 {
+template<auto opts>
+Simulator<opts>::FanOutInstalled::~FanOutInstalled()
+{
+    if (on)
+        damn::core::fan_out_to() = {};
+}
+
 template<auto opts>
 void Simulator<opts>::setup_()
 {
@@ -123,6 +133,32 @@ void Simulator<opts>::setup_()
     work_mode_      = work_mode_from(sim);
     timeline_.dir   = work_timeline_from(sim);
     cluster_steps_  = work_mode_clusters_from(sim);
+    work_groups_    = work_groups_from(sim);
+    lag_log_        = damn::mpi::env_flag("PLAMN_LAG_LOG");
+    if (work_groups_.finer > 0)
+    {
+        // group 0 the finer levels', 1 level 0's; this thread drives them
+        damn::core::WorkerGroup finer{.threads = work_groups_.finer, .nice = 0, .also = {}};
+        damn::core::WorkerGroup coarse{.threads = work_groups_.coarse, .nice = 0, .also = {}};
+        if (work_groups_.steal)
+        {
+            finer.also  = {1};
+            coarse.also = {0};
+        }
+        std::vector<damn::core::WorkerGroup> groups{finer};
+        if (work_groups_.coarse > 0)  // else level 0's in the finer's (a group without threads
+            groups.push_back(coarse); //  would run its tasks on this thread)
+        else
+            groups[0].also = {};
+        executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
+        // the inter-level transfers' patches (damn refine, coarsen) as its tasks
+        damn::core::fan_out_to()
+            = {.executor = executor_.get(),
+               .group    = 0,
+               .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
+               .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
+        fan_out_installed_.on = true;
+    }
     if constexpr (Models_t::hybrid_on)
         if (cluster_steps_ and solver::hybrid::detail::settles_after_push<opts>())
             throw std::runtime_error("plamn: work_mode clusters with a layout that settles after "
