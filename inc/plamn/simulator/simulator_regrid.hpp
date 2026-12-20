@@ -25,6 +25,7 @@
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/regrid.hpp"
 #include "plamn/solver/models.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/load_balancer/weights.hpp"
 
