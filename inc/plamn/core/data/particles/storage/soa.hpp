@@ -238,7 +238,7 @@ namespace detail
     {
         columns.weight_[dst] = weight;
         mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { columns.delta_[vi][dst] = delta[vi]; });
+        mkn::kul::for_N<dim>([&](auto vi) { store_delta(columns.delta_[vi][dst], delta[vi]); });
         mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
     }
 } // namespace detail
@@ -500,7 +500,7 @@ public:
         weight_[dst] = src.weight();
         mkn::kul::for_N<dimension>([&](auto d) {
             iCell_[d][dst] = src.iCell()[d];
-            delta_[d][dst] = src.delta()[d];
+            store_delta(delta_[d][dst], src.delta()[d]);
         });
         mkn::kul::for_N<3>([&](auto d) { v_[d][dst] = src.v()[d]; });
     }
