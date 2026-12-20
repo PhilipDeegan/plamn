@@ -24,8 +24,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace damn::core
@@ -63,7 +63,7 @@ namespace detail
     template<auto alloc_mode, typename Boxes>
     auto box_list(Boxes const& boxes)
     {
-        using Box_t    = std::decay_t<typename Boxes::value_type>;
+        using Box_t    = std::ranges::range_value_t<Boxes>; // a vector, Box::remove's pieces
         using Vector_t = damn::Vector<Box_t, alloc_mode>;
         struct List
         {
