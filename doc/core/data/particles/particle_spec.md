@@ -25,6 +25,8 @@ The defaults are doubles throughout: today's particles.
 `compute` is the real type pushes and deposits run in: `fp32` only with both components stored
 as `Float`. `ParticleSpec::valid()` checks these.
 
+Only `fp64` builds so far: pushes and deposits compute in doubles; `Particles` asserts this.
+
 `component_t<ComponentSpec>` is the stored type of one component.
 
 ## Layouts
