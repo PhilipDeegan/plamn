@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -49,7 +50,7 @@ struct WorkTimeline
     // a phase of the thread driving the step (kind: stage, copy, transfer, level), begin to
     //  end; phases nest (a stage's transfers inside it)
     void phase(std::size_t ln, std::string_view kind, std::string_view name,
-               Clock::time_point begin, Clock::time_point end);
+               Clock::time_point begin, Clock::time_point end, double cpu = -1);
     void flush();
 
     WorkTimeline() = default;
@@ -85,7 +86,11 @@ private:
     std::size_t ln_;
     std::string_view kind_, name_;
     WorkTimeline::Clock::time_point begin_{};
+    double cpu_begin_ = 0; // this thread's CPU seconds at the start
 };
+
+// the calling thread's CPU seconds (on CPU, not waiting)
+MKN_KUL_FN_SIG_RET double thread_cpu_seconds();
 
 
 
@@ -127,14 +132,15 @@ inline void WorkTimeline::record(std::size_t const ln, std::string_view const st
 
 inline void WorkTimeline::phase(std::size_t const ln, std::string_view const kind,
                                 std::string_view const name, Clock::time_point const begin,
-                                Clock::time_point const end)
+                                Clock::time_point const end, double const cpu)
 {
     if (!on())
         return;
     std::format_to(std::back_inserter(buffer_),
-                   R"({{"ln":{},"phase":"{}","kind":"{}","thread":{},"begin":{:.9f},"end":{:.9f}}})"
+                   R"({{"ln":{},"phase":"{}","kind":"{}","thread":{},"begin":{:.9f},"end":{:.9f},)"
+                   R"("cpu":{:.9f}}})"
                    "\n",
-                   ln, name, kind, timeline_thread(), since_(begin), since_(end));
+                   ln, name, kind, timeline_thread(), since_(begin), since_(end), cpu);
     if (buffer_.size() > (std::size_t{1} << 20))
         flush();
 }
@@ -147,7 +153,10 @@ inline TimelinePhase::TimelinePhase(WorkTimeline* const timeline, std::size_t co
     , name_{name}
 {
     if (timeline_)
-        begin_ = WorkTimeline::Clock::now();
+    {
+        begin_     = WorkTimeline::Clock::now();
+        cpu_begin_ = thread_cpu_seconds();
+    }
 }
 
 inline TimelinePhase::~TimelinePhase()
@@ -155,7 +164,8 @@ inline TimelinePhase::~TimelinePhase()
     if (timeline_ and timeline_->on())
         try
         {
-            timeline_->phase(ln_, kind_, name_, begin_, WorkTimeline::Clock::now());
+            timeline_->phase(ln_, kind_, name_, begin_, WorkTimeline::Clock::now(),
+                             thread_cpu_seconds() - cpu_begin_);
         }
         catch (...)
         { // a measurement: never ends the run
@@ -193,6 +203,13 @@ inline void WorkTimeline::stop_(std::string_view const why)
 inline double WorkTimeline::since_(Clock::time_point const t) const
 {
     return std::chrono::duration<double>(t - start_).count();
+}
+
+inline double thread_cpu_seconds()
+{
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
 }
 
 inline std::uint32_t timeline_thread()

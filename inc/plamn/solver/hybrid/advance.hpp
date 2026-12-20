@@ -142,14 +142,20 @@ void ampere_ohm(HybridModel<opts> const& model, auto&& level, ClosureStage const
     // one loop each, so each has its own scope (time, counters)
     {
         DAMN_LOG_SCOPE(1, "Simulator::ampere");
+        TimelinePhase const op_ampere{level.timeline, level.ln, "op", "ampere"};
         detail::ampere_level<electromag, opts>(level);
     }
     {
         DAMN_LOG_SCOPE(1, "Simulator::electrons");
-        detail::electrons_level<opts>(level);
+        {
+            TimelinePhase const op_electrons{level.timeline, level.ln, "op", "electrons"};
+            detail::electrons_level<opts>(level);
+        }
+        TimelinePhase const op_pressure{level.timeline, level.ln, "op", "pressure"};
         pressure_level(model, level, stage);
     }
     DAMN_LOG_SCOPE(1, "Simulator::ohm");
+    TimelinePhase const op_ohm{level.timeline, level.ln, "op", "ohm"};
     detail::ohm_level<electromag, opts>(model, level);
 }
 
@@ -452,6 +458,7 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
     auto const Eavg    = [](auto& patch) -> auto& { return patch.emAvg.E; };
     auto const average = [&] {
         DAMN_LOG_SCOPE(1, "Simulator::average_");
+        TimelinePhase const op_average{level.timeline, level.ln, "op", "average"};
         detail::average_electromag<opts>(level);
     };
     switch (k)
@@ -459,7 +466,10 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
         case StepStage::faraday1: {
             DAMN_LOG_SCOPE(1, "Simulator::predictor1_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::emPred, opts>(level, E, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::emPred, opts>(level, E, dt);
+            }
             return;
         }
         case StepStage::ohm_average1: {
@@ -477,10 +487,16 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
             return;
         }
         case StepStage::faraday2: {
-            compute_moments<opts>(level);
+            {
+                TimelinePhase const op_moments{level.timeline, level.ln, "op", "moments"};
+                compute_moments<opts>(level);
+            }
             DAMN_LOG_SCOPE(1, "Simulator::predictor2_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::emPred, opts>(level, Eavg, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::emPred, opts>(level, Eavg, dt);
+            }
             return;
         }
         case StepStage::ohm_average2: {
@@ -502,10 +518,16 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
             return;
         }
         case StepStage::corrector: {
-            compute_moments<opts>(level);
+            {
+                TimelinePhase const op_moments{level.timeline, level.ln, "op", "moments"};
+                compute_moments<opts>(level);
+            }
             DAMN_LOG_SCOPE(1, "Simulator::corrector_");
             DAMN_LOG_SCOPE(1, "Simulator::faraday");
-            faraday_level<&Patch_t::em, opts>(level, Eavg, dt);
+            {
+                TimelinePhase const op_faraday{level.timeline, level.ln, "op", "faraday"};
+                faraday_level<&Patch_t::em, opts>(level, Eavg, dt);
+            }
             return;
         }
         case StepStage::ohm3: {

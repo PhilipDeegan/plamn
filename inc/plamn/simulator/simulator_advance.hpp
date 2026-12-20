@@ -155,7 +155,10 @@ double Simulator<opts>::advance(auto&& wrap)
     if constexpr (Models_t::hybrid_on) // load balancing: by the hybrid levels' particles
         if (load_balancer::should_rebalance(lb_, hierarchy_, models_, now.steps,
                                             tagging_.has_value()))
+        {
+            solver::TimelinePhase const in{&timeline_, 0, "level", "rebalance"};
             rebalance_(now.t);
+        }
 
     StepOps ops{*this};
     decltype(auto) wrapped = wrap(ops);
@@ -164,7 +167,10 @@ double Simulator<opts>::advance(auto&& wrap)
         hierarchy_.boxes, wrapped,
         {.time_ratio = time_ratio(), .regrid_interval = regrid_interval_, .grow_dt = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)
+    {
+        solver::TimelinePhase const in{&timeline_, 0, "level", "regrid"};
         regrid_(now.t);
+    }
     if (lb_.log.every > 0 and now.steps % lb_.log.every == 0)
         record_decomposition_("sample", now.t, /*always=*/true);
     return dt;

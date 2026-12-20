@@ -12,6 +12,8 @@ Per level, kind (stage, copy, transfer, level, submit) and name, summed over the
     excl      without the phases inside it (a stage's transfers, a step's stages)
     workers   the workers' patch tasks running during the exclusive time, as a share of the
               timeline's threads over it: low, the workers waited on this thread
+    main cpu  the driving thread on CPU over the phase (inclusive): low, it waited (on fanned
+              out tasks, which have no spans, or on messages)
 The total line: the run's span of phases, the driving thread's exclusive time in them, the
 workers' share over the span."""
 
@@ -90,7 +92,7 @@ def main():
             children[open_[-1]].append(i)
         open_.append(i)
 
-    rows = defaultdict(lambda: [0, 0.0, 0.0, 0.0])
+    rows = defaultdict(lambda: [0, 0.0, 0.0, 0.0, 0.0])
     total_excl = total_busy = 0.0
     for i, p in enumerate(phases):
         gaps, at = [], p["begin"]
@@ -105,6 +107,7 @@ def main():
         row[1] += p["end"] - p["begin"]
         row[2] += excl
         row[3] += work
+        row[4] += p.get("cpu", -1.0)
         total_excl += excl
         total_busy += work
 
@@ -112,13 +115,16 @@ def main():
     print(f"timeline {args.dir} rank {args.rank}, {threads} worker threads")
     print(
         f"{'ln':>3} {'kind':9} {'name':22} {'calls':>6} {'incl s':>8} {'excl s':>8} {'workers':>8}"
+        f" {'main cpu':>9}"
     )
-    for (ln, kind, name), (calls, incl, excl, work) in sorted(
+    for (ln, kind, name), (calls, incl, excl, work, cpu) in sorted(
         rows.items(), key=lambda kv: -kv[1][2]
     )[: args.top]:
         share = work / (threads * excl) if excl else 0.0
+        main = f"{100 * cpu / incl:8.1f}%" if cpu >= 0 and incl else f"{'-':>9}"
         print(
             f"{ln:>3} {kind:9} {name:22} {calls:>6} {incl:8.3f} {excl:8.3f} {100 * share:7.1f}%"
+            f" {main}"
         )
     all_busy = busy(starts, spans, longest, -1e30, 1e30)
     print(
