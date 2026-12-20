@@ -121,7 +121,7 @@ void append_columns(Particles_t& particles, Box const& cells,
             [=] DAMN_ALL(auto const& to, std::size_t const slot, std::size_t const j) {
                 to.weight[slot] = h[j];
                 for (std::size_t d = 0; d < dim; ++d)
-                    to.delta[d][slot] = h[(1 + d) * n + j];
+                    store_delta(to.delta[d][slot], h[(1 + d) * n + j]);
                 for (std::size_t d = 0; d < 3; ++d)
                     to.v[d][slot] = h[(1 + dim + d) * n + j];
             },

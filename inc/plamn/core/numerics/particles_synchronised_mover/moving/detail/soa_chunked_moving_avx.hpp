@@ -258,20 +258,26 @@ namespace boris::block
                     return Lanes::mask_load(first, t);
                 }
             };
-            auto const store_real
-                = [&](Mk const& m, auto* const p, Vd const& x) DAMN_LAMBDA_ALWAYS_INLINE {
-                      if constexpr (std::is_same_v<std::remove_cvref_t<decltype(*p)>, double>)
-                          Lanes::mask_store(m, p, x);
-                      else
-                      {
-                          double t[L], ms[L];
-                          store(t, x);
-                          store(ms, Lanes::select(m, bc(1.), bc(0.)));
-                          for (std::size_t l = 0; l < n; ++l)
-                              if (ms[l] > .5)
-                                  p[l] = t[l];
-                      }
-                  };
+            auto const store_real // a delta kept in [0, 1) as stored (store_delta)
+                = [&](Mk const& m, auto* const p, Vd const& x, bool const delta)
+                      DAMN_LAMBDA_ALWAYS_INLINE {
+                          if constexpr (std::is_same_v<std::remove_cvref_t<decltype(*p)>, double>)
+                              Lanes::mask_store(m, p, x);
+                          else
+                          {
+                              double t[L], ms[L];
+                              store(t, x);
+                              store(ms, Lanes::select(m, bc(1.), bc(0.)));
+                              for (std::size_t l = 0; l < n; ++l)
+                                  if (ms[l] > .5)
+                                  {
+                                      if (delta)
+                                          store_delta(p[l], t[l]);
+                                      else
+                                          p[l] = t[l];
+                                  }
+                          }
+                      };
             w = Lanes::mask_load(first, Wp + i0);
             for (std::size_t k = 0; k < dim; ++k)
             {
@@ -407,9 +413,9 @@ namespace boris::block
                 if constexpr (!cells)
                 { // the cell is the chunk's: only the rest is stored
                     for (std::size_t k = 0; k < dim; ++k)
-                        store_real(live, Dp[k] + i0, d[k]);
+                        store_real(live, Dp[k] + i0, d[k], /*delta=*/true);
                     for (std::size_t k = 0; k < 3; ++k)
-                        store_real(live, Vp[k] + i0, v[k]);
+                        store_real(live, Vp[k] + i0, v[k], /*delta=*/false);
                     return;
                 }
                 // a full block of live lanes (a chunk's inside: nearly all) stores its cells as
@@ -420,7 +426,7 @@ namespace boris::block
                     store(lv, Lanes::select(live, bc(1.), bc(0.)));
                 for (std::size_t k = 0; k < dim; ++k)
                 {
-                    store_real(live, Dp[k] + i0, d[k]);
+                    store_real(live, Dp[k] + i0, d[k], /*delta=*/true);
                     if (all_live)
                         store_cells(Cp[k] + i0, c[k]);
                     else
@@ -433,7 +439,7 @@ namespace boris::block
                     }
                 }
                 for (std::size_t k = 0; k < 3; ++k)
-                    store_real(live, Vp[k] + i0, v[k]);
+                    store_real(live, Vp[k] + i0, v[k], /*delta=*/false);
             }
         }
     };

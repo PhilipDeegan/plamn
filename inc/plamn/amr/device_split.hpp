@@ -11,6 +11,7 @@
 #if DAMN_HAVE_GPU
 
 #include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particle_spec.hpp"
 #include "plamn/core/def.hpp"
 
 #include "plamn/amr/device_items.hpp"
@@ -109,7 +110,11 @@ void split_on_device(ParticleResource<Particles, gw>& dst,
                 };
                 put(0, child.weight());
                 for (std::size_t d = 0; d < dim; ++d)
-                    put(1 + d, core::component_t<spec.delta>(child.delta()[d]));
+                {
+                    core::component_t<spec.delta> delta{};
+                    core::store_delta(delta, child.delta()[d]);
+                    put(1 + d, delta);
+                }
                 for (std::size_t k = 0; k < 3; ++k)
                     put(1 + dim + k, core::component_t<spec.v>(child.v()[k]));
                 for (std::size_t d = 0; d < dim; ++d)

@@ -369,7 +369,7 @@ private:
     void write_slot_(std::size_t const i, auto const& p)
     {
         this->weight_[i] = p.weight();
-        mkn::kul::for_N<dimension>([&](auto d) { this->delta_[d][i] = p.delta()[d]; });
+        mkn::kul::for_N<dimension>([&](auto d) { store_delta(this->delta_[d][i], p.delta()[d]); });
         mkn::kul::for_N<3>([&](auto d) { this->v_[d][i] = p.v()[d]; });
     }
 
