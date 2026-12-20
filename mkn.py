@@ -151,7 +151,11 @@ def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDO
                            riemann=riemann, species=species)
     path = os.path.join(gen, "plamn_sim_opts.hpp")
     # rewritten only when it changes: its time stamp is what mkn rebuilds by
-    if not os.path.exists(path) or open(path).read() != text:
+    was = None
+    if os.path.exists(path):
+        with open(path) as f:
+            was = f.read()
+    if was != text:
         with open(path, "w") as f:
             f.write(text)
     # relative: mkn compiles from the project root, and a checkout path with spaces would split
