@@ -14,8 +14,7 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | `simulation.hpp` | `Simulation`: name, interp_order, refined_particle_nbr, grid, amr, time_stepper, max_mhd_level, load balancing, ohm, ions, electromag, external field, electrons |
 
 `resolved(sim)` sets what is derived (the grid's cells or mesh size, AMR defaults, the first valid
-`refined_particle_nbr`, load balancing on with tagging) and checks everything, throwing
-`plamn::input: ...`.
+`refined_particle_nbr`) and checks everything, throwing `plamn::input: ...`.
 
 ## Readers
 

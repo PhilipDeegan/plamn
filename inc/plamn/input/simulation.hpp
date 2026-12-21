@@ -30,12 +30,10 @@ namespace plamn::input
 {
 
 
-// AMR/loadbalancing: the rebalances (with tagging only; active: off unless set) and how a
-//  level's patches get their ranks (partition levels, keep, finest or aligned; spill and
-//  near_band -1: their defaults)
+// AMR/loadbalancing: level 0's rebalances, registered (none: on if level 0 is hybrid, with these
+//  defaults); registered, off with no cadence: automatic, next_rebalance 0; else every 0
 struct LoadBalancing
 {
-    std::optional<bool> active{};
     std::string mode                   = "nppc";
     double tolerance                   = 0.05;
     bool automatic                     = true;
@@ -44,38 +42,40 @@ struct LoadBalancing
     std::size_t next_rebalance_backoff = 2;
     std::size_t every                  = 0;
     bool on_init                       = true;
-    std::string partition              = "levels";
-    double spill                       = -1;
-    int near_band                      = -1;
+
+    bool rebalances() const { return automatic ? next_rebalance > 0 : every > 0; }
 
     static auto fields(auto& self)
     {
         namespace dao = mkn::kul::dao;
-        return std::tuple{dao::kv{"active", self.active},
-                          dao::kv{"mode", self.mode},
+        return std::tuple{dao::kv{"mode", self.mode},
                           dao::kv{"tolerance", self.tolerance},
                           dao::kv{"auto", self.automatic},
                           dao::kv{"next_rebalance", self.next_rebalance},
                           dao::kv{"max_next_rebalance", self.max_next_rebalance},
                           dao::kv{"next_rebalance_backoff_multiplier", self.next_rebalance_backoff},
                           dao::kv{"every", self.every},
-                          dao::kv{"on_init", self.on_init},
-                          dao::kv{"partition", self.partition},
-                          dao::kv{"spill", self.spill},
-                          dao::kv{"near_band", self.near_band}};
+                          dao::kv{"on_init", self.on_init}};
     }
 };
 
-// AMR/decomposition: a line per level's decomposition every so many steps into log (empty: off)
+// how a level's patches get their ranks, rebalancing or not (partition levels, keep, finest or
+//  aligned; spill and near_band -1: their defaults), and a line per level's decomposition every
+//  so many steps into log (empty: off)
 struct Decomposition
 {
+    std::string partition = "levels";
+    double spill          = -1;
+    int near_band         = -1;
     std::string log{};
     int every = 0;
 
     static auto fields(auto& self)
     {
         namespace dao = mkn::kul::dao;
-        return std::tuple{dao::kv{"log", self.log}, dao::kv{"every", self.every}};
+        return std::tuple{dao::kv{"partition", self.partition}, dao::kv{"spill", self.spill},
+                          dao::kv{"near_band", self.near_band}, dao::kv{"log", self.log},
+                          dao::kv{"every", self.every}};
     }
 };
 
@@ -94,7 +94,7 @@ struct Simulation
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
     int max_mhd_level = 0;
-    std::optional<LoadBalancing> load_balancing{}; // none: no rebalances, partition levels
+    std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Ohm ohm{};
     std::vector<Population> ions{};
@@ -173,14 +173,6 @@ inline Simulation resolved(Simulation sim)
     check(sim.time_stepper);
     if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
-
-    bool const tagging = sim.amr.refinement.mode == damn::input::Refinement::tagging;
-    if (auto& lb = sim.load_balancing)
-    {
-        lb->active = lb->active.value_or(false);
-        if (*lb->active and not tagging)
-            detail::fail("load balancing is for tagged refinement");
-    }
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");

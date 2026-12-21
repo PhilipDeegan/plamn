@@ -158,10 +158,10 @@ Simulation with_functions(Simulation sim)
 // the same simulation as C++ DAOs
 Simulation uniform()
 {
-    Simulation sim{.grid           = {.cells = {100, 100}, .dl = {.3, .3}},
-                   .time_stepper   = constant_steps({.time_step = .005, .time_step_nbr = 10}),
-                   .load_balancing = LoadBalancing{}, // Python writes its defaults
-                   .ohm            = {.hyper_resistivity = .001}};
+    Simulation sim{.grid         = {.cells = {100, 100}, .dl = {.3, .3}},
+                   .time_stepper = constant_steps({.time_step = .005, .time_step_nbr = 10}),
+                   // no LoadBalancer, no tagging: not registered (pyphare: active false)
+                   .ohm = {.hyper_resistivity = .001}};
     sim.ions.push_back({.name = "protons", .seed = 1});
     sim.electrons.set<Closure::isothermal>({.Te = .1});
     return sim;
@@ -172,7 +172,7 @@ Simulation harris()
     Simulation sim{.grid           = {.cells = {200, 100}, .dl = {.4, .4}},
                    .amr            = {.max_nbr_levels = 2},
                    .time_stepper   = constant_steps({.final_time = .05, .time_step = .005}),
-                   .load_balancing = LoadBalancing{.active = true},
+                   .load_balancing = LoadBalancing{}, // tagging: pyphare's defaults, active
                    .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>({.threshold = .5});
     sim.ions.push_back({.name = "protons", .seed = 2});
@@ -234,19 +234,21 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
 
     ASSERT_EQ(read.load_balancing.has_value(), cpp.load_balancing.has_value());
-    auto const &rl = *read.load_balancing, &cl = *cpp.load_balancing;
-    EXPECT_EQ(rl.active, cl.active);
-    EXPECT_EQ(rl.mode, cl.mode);
-    EXPECT_EQ(rl.tolerance, cl.tolerance);
-    EXPECT_EQ(rl.automatic, cl.automatic);
-    EXPECT_EQ(rl.next_rebalance, cl.next_rebalance);
-    EXPECT_EQ(rl.max_next_rebalance, cl.max_next_rebalance);
-    EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
-    EXPECT_EQ(rl.every, cl.every);
-    EXPECT_EQ(rl.on_init, cl.on_init);
-    EXPECT_EQ(rl.partition, cl.partition);
-    EXPECT_EQ(rl.spill, cl.spill);
-    EXPECT_EQ(rl.near_band, cl.near_band);
+    if (cpp.load_balancing)
+    {
+        auto const &rl = *read.load_balancing, &cl = *cpp.load_balancing;
+        EXPECT_EQ(rl.mode, cl.mode);
+        EXPECT_EQ(rl.tolerance, cl.tolerance);
+        EXPECT_EQ(rl.automatic, cl.automatic);
+        EXPECT_EQ(rl.next_rebalance, cl.next_rebalance);
+        EXPECT_EQ(rl.max_next_rebalance, cl.max_next_rebalance);
+        EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
+        EXPECT_EQ(rl.every, cl.every);
+        EXPECT_EQ(rl.on_init, cl.on_init);
+    }
+    EXPECT_EQ(read.decomposition.partition, cpp.decomposition.partition);
+    EXPECT_EQ(read.decomposition.spill, cpp.decomposition.spill);
+    EXPECT_EQ(read.decomposition.near_band, cpp.decomposition.near_band);
     EXPECT_EQ(read.decomposition.log, cpp.decomposition.log);
     EXPECT_EQ(read.decomposition.every, cpp.decomposition.every);
 

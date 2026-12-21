@@ -70,32 +70,45 @@ TEST(Components, timestepperFromItsInput)
                  std::runtime_error); // built whole, still checked: 3 steps of .1 are not 1
 }
 
-// none given: the defaults, no rebalances; given: the rebalances with tagging only
+// not registered: on with a hybrid level 0, the defaults; registered: off with no cadence; an MHD
+//  level 0: off
 TEST(Components, loadBalancerFromItsInput)
 {
-    EXPECT_FALSE(Spec::from(std::nullopt, true).active);
-    EXPECT_EQ(Spec::from(std::nullopt, true).partition, "levels");
+    Decomposition const levels{};
+    auto const fallback = Spec::from(std::nullopt, levels, true);
+    EXPECT_TRUE(fallback.active);
+    EXPECT_EQ(fallback.mode, "nppc");
+    EXPECT_EQ(fallback.tolerance, .05);
+    EXPECT_EQ(fallback.partition, "levels");
+    EXPECT_FALSE(Spec::from(std::nullopt, levels, false).active); // MHD level 0
 
-    LoadBalancing const lb{.active = true, .tolerance = .1, .partition = "aligned", .spill = .2};
-    auto const tagged = Spec::from(lb, true);
-    EXPECT_TRUE(tagged.active);
-    EXPECT_EQ(tagged.tolerance, .1);
-    EXPECT_EQ(tagged.partition, "aligned");
-    EXPECT_EQ(tagged.spill, .2);
-    EXPECT_FALSE(Spec::from(lb, false).active);
-    EXPECT_EQ(Spec::from(lb, false).partition, "aligned");
+    EXPECT_FALSE(Spec::from(LoadBalancing{.automatic = true, .next_rebalance = 0}, levels, true)
+                     .active); // opted out, automatic
+    EXPECT_FALSE(Spec::from(LoadBalancing{.automatic = false, .every = 0}, levels, true)
+                     .active); // opted out, by cadence (on_init alone: no)
+    EXPECT_TRUE(Spec::from(LoadBalancing{.automatic = false, .every = 5}, levels, true).active);
 
-    for (auto const& refused : {LoadBalancing{.partition = "rows"}, LoadBalancing{.mode = "cells"},
-                                LoadBalancing{.tolerance = 1.5}, LoadBalancing{.tolerance = -.1}})
-        EXPECT_THROW(std::ignore = Spec::from(refused, true), std::runtime_error);
+    Decomposition const aligned{.partition = "aligned", .spill = .2};
+    auto const given = Spec::from(LoadBalancing{.tolerance = .1}, aligned, true);
+    EXPECT_TRUE(given.active);
+    EXPECT_EQ(given.tolerance, .1);
+    EXPECT_EQ(given.partition, "aligned");
+    EXPECT_EQ(given.spill, .2);
+    EXPECT_EQ(Spec::from(LoadBalancing{}, aligned, false).partition, "aligned"); // not rebalancing
 
-    Simulation sim{.load_balancing = lb, .decomposition = {.log = "d.log", .every = 3}};
+    for (auto const& refused : {LoadBalancing{.mode = "cells"}, LoadBalancing{.tolerance = 1.5},
+                                LoadBalancing{.tolerance = -.1}})
+        EXPECT_THROW(std::ignore = Spec::from(refused, levels, true), std::runtime_error);
+    EXPECT_THROW(std::ignore = Spec::from(std::nullopt, {.partition = "rows"}, true),
+                 std::runtime_error);
+
+    Simulation sim{.decomposition = {.log = "d.log", .every = 3}};
     auto const balancer = LoadBalancer<2>::from(sim, true);
     EXPECT_TRUE(balancer.check.has_value());
     EXPECT_EQ(balancer.log.path, "d.log");
     EXPECT_EQ(balancer.log.every, 3);
     EXPECT_FALSE(LoadBalancer<2>::from(sim, false).check.has_value());
-    sim.load_balancing.reset();
+    sim.load_balancing = LoadBalancing{.next_rebalance = 0};
     EXPECT_FALSE(LoadBalancer<2>::from(sim, true).check.has_value());
     sim.decomposition.every = -1;
     EXPECT_THROW(std::ignore = LoadBalancer<2>::from(sim, true), std::runtime_error);

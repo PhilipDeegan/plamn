@@ -277,7 +277,7 @@ void Simulator<opts>::setup_()
         }
     }
 
-    lb_ = load_balancer::LoadBalancer<dimension>::from(input_, tagging_.has_value());
+    lb_ = load_balancer::LoadBalancer<dimension>::from(input_, !models_.is_mhd(0));
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm

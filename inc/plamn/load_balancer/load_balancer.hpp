@@ -32,10 +32,11 @@ struct Spec
     double spill          = -1;
     int near_band         = -1; // -1: the default
 
-    // input, checked: none, the defaults; the rebalances with tagging only (a level 0 rebalance
-    //  regrids the finer levels on their clustered boxes)
+    // input, checked: level 0's rebalances if it is hybrid (an MHD level 0's: not yet), as
+    //  registered, else the defaults (on); the patches' ranks from decomposition
     MKN_KUL_FN_SIG_RET static Spec from(std::optional<input::LoadBalancing> const& input,
-                                        bool tagging);
+                                        input::Decomposition const& decomposition,
+                                        bool level0_hybrid);
 };
 
 template<std::size_t dim>
@@ -49,50 +50,45 @@ struct LoadBalancer
     DecompositionLog<dim> log{};
 
     // the simulation's load balancing and decomposition log; the log's file untouched (open_log)
-    MKN_KUL_FN_SIG_RET static LoadBalancer from(input::Simulation const& sim, bool tagging);
+    MKN_KUL_FN_SIG_RET static LoadBalancer from(input::Simulation const& sim, bool level0_hybrid);
 };
 
 
 
-inline Spec Spec::from(std::optional<input::LoadBalancing> const& input, bool const tagging)
+inline Spec Spec::from(std::optional<input::LoadBalancing> const& input,
+                       input::Decomposition const& decomposition, bool const level0_hybrid)
 {
-    Spec spec{};
-    if (!input)
-        return spec;
-    auto const& in = *input;
-    if (in.partition != "levels" and in.partition != "keep" and in.partition != "finest"
-        and in.partition != "aligned")
+    auto const& d = decomposition;
+    if (d.partition != "levels" and d.partition != "keep" and d.partition != "finest"
+        and d.partition != "aligned")
         throw std::runtime_error("plamn: partition levels, keep, finest or aligned, not "
-                                 + in.partition);
+                                 + d.partition);
+    auto const in = input.value_or(input::LoadBalancing{});
     if (in.mode != "nppc" and in.mode != "homogeneous")
         throw std::runtime_error("plamn: load balancing mode nppc or homogeneous, not " + in.mode);
     if (!(in.tolerance >= 0 and in.tolerance <= 1)) // an imbalance past 100%: never
         throw std::runtime_error("plamn: load balancing tolerance in [0, 1]");
-    spec.partition = in.partition;
-    spec.spill     = in.spill;
-    spec.near_band = in.near_band;
-    if (!tagging)
-        return spec;
-    spec.active             = in.active.value_or(false);
-    spec.automatic          = in.automatic;
-    spec.on_init            = in.on_init;
-    spec.every              = in.every;
-    spec.mode               = in.mode;
-    spec.tolerance          = in.tolerance;
-    spec.next_rebalance     = in.next_rebalance;
-    spec.backoff            = in.next_rebalance_backoff;
-    spec.max_next_rebalance = in.max_next_rebalance;
-    return spec;
+    return Spec{.active             = level0_hybrid and in.rebalances(),
+                .automatic          = in.automatic,
+                .on_init            = in.on_init,
+                .every              = in.every,
+                .mode               = in.mode,
+                .tolerance          = in.tolerance,
+                .next_rebalance     = in.next_rebalance,
+                .backoff            = in.next_rebalance_backoff,
+                .max_next_rebalance = in.max_next_rebalance,
+                .partition          = d.partition,
+                .spill              = d.spill,
+                .near_band          = d.near_band};
 }
 
 template<std::size_t dim>
-LoadBalancer<dim> LoadBalancer<dim>::from(input::Simulation const& sim, bool const tagging)
+LoadBalancer<dim> LoadBalancer<dim>::from(input::Simulation const& sim, bool const level0_hybrid)
 {
-    LoadBalancer lb{.spec = Spec::from(sim.load_balancing, tagging),
+    LoadBalancer lb{.spec = Spec::from(sim.load_balancing, sim.decomposition, level0_hybrid),
                     .log  = DecompositionLog<dim>::from(sim.decomposition)};
-    if (tagging and sim.load_balancing)
+    if (auto const& spec = lb.spec; spec.active)
     {
-        auto const& spec = lb.spec;
         amr::CoarsestRebalanceCheck check{spec.next_rebalance, spec.backoff,
                                           spec.max_next_rebalance, spec.tolerance};
         check.steps_to_next_check = spec.on_init ? 0 : check.interval;

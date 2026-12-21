@@ -71,14 +71,13 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     return amr;
 }
 
-// none if the dict has no AMR/loadbalancing
+// none (not registered) if AMR/loadbalancing/active is missing or false: pyphare writes the node
+//  always, active false only when no LoadBalancer is declared and refinement is by boxes
 inline std::optional<LoadBalancing> load_balancing(Reader& r)
 {
-    if (!r.find(simulation + "AMR/loadbalancing"))
-        return std::nullopt;
-    std::string const l = simulation + "AMR/loadbalancing/";
-    LoadBalancing lb;
-    lb.active         = r.maybe<bool>(l + "active");
+    std::string const l   = simulation + "AMR/loadbalancing/";
+    bool const registered = r.maybe<bool>(l + "active").value_or(false);
+    LoadBalancing lb; // read either way: pyphare writes its defaults
     lb.mode           = r.maybe<std::string>(l + "mode").value_or(lb.mode);
     lb.tolerance      = r.maybe<double>(l + "tolerance").value_or(lb.tolerance);
     lb.automatic      = r.maybe<bool>(l + "auto").value_or(lb.automatic);
@@ -89,18 +88,21 @@ inline std::optional<LoadBalancing> load_balancing(Reader& r)
                                     .value_or(lb.next_rebalance_backoff);
     lb.every                  = r.maybe<std::size_t>(l + "every").value_or(lb.every);
     lb.on_init                = r.maybe<bool>(l + "on_init").value_or(lb.on_init);
-    lb.partition              = r.maybe<std::string>(l + "partition").value_or(lb.partition);
-    lb.spill                  = r.maybe<double>(l + "spill").value_or(lb.spill);
-    lb.near_band              = r.maybe<int>(l + "near_band").value_or(lb.near_band);
+    if (!registered)
+        return std::nullopt;
     return lb;
 }
 
 inline Decomposition decomposition(Reader& r)
 {
     std::string const d = simulation + "AMR/decomposition/";
+    std::string const l = simulation + "AMR/loadbalancing/"; // where plamn's partition writes
     Decomposition dc;
-    dc.log   = r.maybe<std::string>(d + "log").value_or(dc.log);
-    dc.every = r.maybe<int>(d + "every").value_or(dc.every);
+    dc.partition = r.maybe<std::string>(l + "partition").value_or(dc.partition);
+    dc.spill     = r.maybe<double>(l + "spill").value_or(dc.spill);
+    dc.near_band = r.maybe<int>(l + "near_band").value_or(dc.near_band);
+    dc.log       = r.maybe<std::string>(d + "log").value_or(dc.log);
+    dc.every     = r.maybe<int>(d + "every").value_or(dc.every);
     return dc;
 }
 
