@@ -66,6 +66,7 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.amr                  = dict::amr(r, dim);
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level").value_or(sim.max_mhd_level);
     sim.load_balancing       = dict::load_balancing(r);
+    sim.decomposition        = dict::decomposition(r);
 
     r.maybe<std::vector<std::string>>(s + "models");          // HybridModel: the module's
     r.maybe<std::string>(s + "algo/ion_updater/pusher/name"); // one hybrid pusher: no choice

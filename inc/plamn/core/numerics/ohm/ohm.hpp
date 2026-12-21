@@ -1,8 +1,6 @@
 #ifndef PLAMN_OHM_HPP
 #define PLAMN_OHM_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
@@ -14,12 +12,10 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
 
-#include "dict.hpp"
-
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include <stdexcept>
 #include <type_traits>
 
 namespace plamn::core
@@ -35,11 +31,15 @@ struct OhmInfo
     bool isResistive() const { return eta > 0.0; }
     bool isHyperResistive() const { return nu > 0.0; }
 
-    OhmInfo static FROM(plamn::initializer::Dict const& dict)
+    // checked: the resistivities finite and >= 0, hyper_mode one of the modes
+    OhmInfo static FROM(input::Ohm const& ohm)
     {
-        return {dict["resistivity"].template to<double>(),
-                dict["hyper_resistivity"].template to<double>(),
-                cppdict::get_value(dict, "hyper_mode", HyperMode::constant)};
+        auto const resistivity = [](double const v) { return std::isfinite(v) and v >= 0; };
+        if (!resistivity(ohm.resistivity) or !resistivity(ohm.hyper_resistivity))
+            throw std::runtime_error("plamn ohm: resistivity and hyper_resistivity finite, >= 0");
+        if (ohm.hyper_mode >= HyperMode::count)
+            throw std::runtime_error("plamn ohm: hyper_mode constant or spatial");
+        return {ohm.resistivity, ohm.hyper_resistivity, ohm.hyper_mode};
     }
 };
 

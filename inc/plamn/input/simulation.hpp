@@ -30,7 +30,9 @@ namespace plamn::input
 {
 
 
-// active: on with tagging, else off unless set
+// AMR/loadbalancing: the rebalances (with tagging only; active: off unless set) and how a
+//  level's patches get their ranks (partition levels, keep, finest or aligned; spill and
+//  near_band -1: their defaults)
 struct LoadBalancing
 {
     std::optional<bool> active{};
@@ -42,6 +44,9 @@ struct LoadBalancing
     std::size_t next_rebalance_backoff = 2;
     std::size_t every                  = 0;
     bool on_init                       = true;
+    std::string partition              = "levels";
+    double spill                       = -1;
+    int near_band                      = -1;
 
     static auto fields(auto& self)
     {
@@ -54,7 +59,23 @@ struct LoadBalancing
                           dao::kv{"max_next_rebalance", self.max_next_rebalance},
                           dao::kv{"next_rebalance_backoff_multiplier", self.next_rebalance_backoff},
                           dao::kv{"every", self.every},
-                          dao::kv{"on_init", self.on_init}};
+                          dao::kv{"on_init", self.on_init},
+                          dao::kv{"partition", self.partition},
+                          dao::kv{"spill", self.spill},
+                          dao::kv{"near_band", self.near_band}};
+    }
+};
+
+// AMR/decomposition: a line per level's decomposition every so many steps into log (empty: off)
+struct Decomposition
+{
+    std::string log{};
+    int every = 0;
+
+    static auto fields(auto& self)
+    {
+        namespace dao = mkn::kul::dao;
+        return std::tuple{dao::kv{"log", self.log}, dao::kv{"every", self.every}};
     }
 };
 
@@ -73,7 +94,8 @@ struct Simulation
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
     int max_mhd_level = 0;
-    LoadBalancing load_balancing{};
+    std::optional<LoadBalancing> load_balancing{}; // none: no rebalances, partition levels
+    Decomposition decomposition{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
@@ -91,6 +113,7 @@ struct Simulation
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"load_balancing", self.load_balancing},
+                          dao::kv{"decomposition", self.decomposition},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -152,10 +175,12 @@ inline Simulation resolved(Simulation sim)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
 
     bool const tagging = sim.amr.refinement.mode == damn::input::Refinement::tagging;
-    if (!sim.load_balancing.active)
-        sim.load_balancing.active = tagging;
-    else if (*sim.load_balancing.active and not tagging)
-        detail::fail("load balancing is for tagged refinement");
+    if (auto& lb = sim.load_balancing)
+    {
+        lb->active = lb->active.value_or(false);
+        if (*lb->active and not tagging)
+            detail::fail("load balancing is for tagged refinement");
+    }
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");

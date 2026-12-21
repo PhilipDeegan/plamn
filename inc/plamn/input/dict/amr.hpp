@@ -71,8 +71,11 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     return amr;
 }
 
-inline LoadBalancing load_balancing(Reader& r)
+// none if the dict has no AMR/loadbalancing
+inline std::optional<LoadBalancing> load_balancing(Reader& r)
 {
+    if (!r.find(simulation + "AMR/loadbalancing"))
+        return std::nullopt;
     std::string const l = simulation + "AMR/loadbalancing/";
     LoadBalancing lb;
     lb.active         = r.maybe<bool>(l + "active");
@@ -86,7 +89,19 @@ inline LoadBalancing load_balancing(Reader& r)
                                     .value_or(lb.next_rebalance_backoff);
     lb.every                  = r.maybe<std::size_t>(l + "every").value_or(lb.every);
     lb.on_init                = r.maybe<bool>(l + "on_init").value_or(lb.on_init);
+    lb.partition              = r.maybe<std::string>(l + "partition").value_or(lb.partition);
+    lb.spill                  = r.maybe<double>(l + "spill").value_or(lb.spill);
+    lb.near_band              = r.maybe<int>(l + "near_band").value_or(lb.near_band);
     return lb;
+}
+
+inline Decomposition decomposition(Reader& r)
+{
+    std::string const d = simulation + "AMR/decomposition/";
+    Decomposition dc;
+    dc.log   = r.maybe<std::string>(d + "log").value_or(dc.log);
+    dc.every = r.maybe<int>(d + "every").value_or(dc.every);
+    return dc;
 }
 
 } // namespace plamn::input::dict

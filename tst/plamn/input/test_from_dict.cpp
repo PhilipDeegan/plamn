@@ -161,7 +161,8 @@ Simulation uniform()
     Simulation sim{.grid = {.cells = {100, 100}, .dl = {.3, .3}},
                    .time_stepper
                    = {.steps = Steps::of<Mode::constant>({.time_step = .005, .time_step_nbr = 10})},
-                   .ohm = {.hyper_resistivity = .001}};
+                   .load_balancing = LoadBalancing{}, // Python writes its defaults
+                   .ohm            = {.hyper_resistivity = .001}};
     sim.ions.push_back({.name = "protons", .seed = 1});
     sim.electrons.set<Closure::isothermal>({.Te = .1});
     return sim;
@@ -173,7 +174,8 @@ Simulation harris()
                    .amr  = {.max_nbr_levels = 2},
                    .time_stepper
                    = {.final_time = .05, .steps = Steps::of<Mode::constant>({.time_step = .005})},
-                   .ohm = {.resistivity = .001, .hyper_resistivity = .002}};
+                   .load_balancing = LoadBalancing{.active = true},
+                   .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>({.threshold = .5});
     sim.ions.push_back({.name = "protons", .seed = 2});
     sim.electrons.set<Closure::isothermal>({.Te = 0});
@@ -233,7 +235,8 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(read.time_stepper.start_time, cpp.time_stepper.start_time);
     EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
 
-    auto const &rl = read.load_balancing, &cl = cpp.load_balancing;
+    ASSERT_EQ(read.load_balancing.has_value(), cpp.load_balancing.has_value());
+    auto const &rl = *read.load_balancing, &cl = *cpp.load_balancing;
     EXPECT_EQ(rl.active, cl.active);
     EXPECT_EQ(rl.mode, cl.mode);
     EXPECT_EQ(rl.tolerance, cl.tolerance);
@@ -243,6 +246,11 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
     EXPECT_EQ(rl.every, cl.every);
     EXPECT_EQ(rl.on_init, cl.on_init);
+    EXPECT_EQ(rl.partition, cl.partition);
+    EXPECT_EQ(rl.spill, cl.spill);
+    EXPECT_EQ(rl.near_band, cl.near_band);
+    EXPECT_EQ(read.decomposition.log, cpp.decomposition.log);
+    EXPECT_EQ(read.decomposition.every, cpp.decomposition.every);
 
     EXPECT_EQ(read.ohm.resistivity, cpp.ohm.resistivity);
     EXPECT_EQ(read.ohm.hyper_resistivity, cpp.ohm.hyper_resistivity);

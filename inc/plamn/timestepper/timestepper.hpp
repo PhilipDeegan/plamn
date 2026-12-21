@@ -6,21 +6,17 @@
 // times counted from the clock's start (constant: start + n * dt, adaptive: a Kahan sum) so a
 //  restart of the same mode and dt resumes the times bit for bit
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/input/time_stepper.hpp"
 #include "plamn/timestepper/stepping.hpp"
 
 #include "damn/amr/time_refinement.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
+#include <optional>
 #include <vector>
 
 namespace plamn::timestepper
@@ -113,35 +109,35 @@ struct Spec
     //  a restart's clock continued (same mode; constant: and dt), else started afresh
     bool (*resumes)(Spec const&, State const&) = constant::resumes;
 
-    // dict: the whole dict (its "simulation" node)
-    MKN_KUL_FN_SIG_RET static Spec FROM(initializer::Dict const& dict);
+    // input resolved (input::resolved: checked, a constant's third value derived)
+    MKN_KUL_FN_SIG_RET static Spec FROM(input::TimeStepper const& input);
 };
 
 
 
-inline Spec Spec::FROM(initializer::Dict const& dict)
+inline Spec Spec::FROM(input::TimeStepper const& input)
 {
+    auto const t = input::resolved(input);
     Spec s;
-    s.mode          = cppdict::get_value(dict, "simulation/time_step/mode", Mode::constant);
-    s.dt            = cppdict::get_value(dict, "simulation/time_step/value", 0.);
-    s.final_time    = dict["simulation"]["final_time"].template to<double>();
-    s.step_count    = cppdict::get_value(dict, "simulation/time_step_nbr", 0);
-    s.cfl.wave      = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
-    s.cfl.diffusive = cppdict::get_value(dict, "simulation/time_step/cfl_diffusive", 0.);
-    s.cfl.particles = cppdict::get_value(dict, "simulation/time_step/cfl_particles", 0.5);
-    s.fine_level_substeps_max
-        = cppdict::get_value(dict, "simulation/time_step/fine_level_substeps_max", 1000);
-    s.level0_dt_shrink_max
-        = cppdict::get_value(dict, "simulation/time_step/level0_dt_shrink_max", 1000);
-    if (s.mode == Mode::adaptive)
+    s.mode       = t.steps.mode;
+    s.final_time = *t.final_time;
+    if (s.mode == Mode::constant)
     {
-        if (s.cfl.wave <= 0)
-            throw std::runtime_error("plamn timestepper: adaptive needs cfl_wave > 0");
-        s.next_dt  = adaptive::next_dt;
-        s.level_dt = adaptive::level_dt;
-        s.end_step = adaptive::end_step;
-        s.finished = adaptive::finished;
-        s.resumes  = adaptive::resumes;
+        auto const& c = t.steps.get<Mode::constant>();
+        s.dt          = *c.time_step;
+        s.step_count  = *c.time_step_nbr;
+    }
+    else
+    {
+        auto const& a             = t.steps.get<Mode::adaptive>();
+        s.cfl                     = {a.cfl_wave, a.cfl_diffusive, a.cfl_particles};
+        s.fine_level_substeps_max = a.fine_level_substeps_max;
+        s.level0_dt_shrink_max    = a.level0_dt_shrink_max;
+        s.next_dt                 = adaptive::next_dt;
+        s.level_dt                = adaptive::level_dt;
+        s.end_step                = adaptive::end_step;
+        s.finished                = adaptive::finished;
+        s.resumes                 = adaptive::resumes;
     }
     return s;
 }
