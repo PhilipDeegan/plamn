@@ -22,8 +22,6 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
-#include "plamn/input/simulation.hpp"
-
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
@@ -34,12 +32,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace plamn::input
+{
+struct Simulation;
+} // namespace plamn::input
 
 
 namespace plamn::solver
