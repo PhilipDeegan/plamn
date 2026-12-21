@@ -8,9 +8,8 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/timestepper/stepping.hpp"
-
-#include "plamn/simulator/simulator_def.hpp"
 
 #include "damn/amr/time_refinement.hpp"
 
@@ -65,6 +64,8 @@ struct LevelStep
     int time_ratio;
 };
 
+using Mode = input::TimeStepper::Mode;
+
 struct Spec;
 
 namespace constant
@@ -88,7 +89,7 @@ namespace adaptive
 // the input's steps: constant, dt each; adaptive, each level's stable dt up to final_time
 struct Spec
 {
-    TimeStepType mode = TimeStepType::constant;
+    Mode mode         = Mode::constant;
     double dt         = 0; // constant: every level 0 step's
     double final_time = 0;
     int step_count    = 0; // constant: the job's steps (time_step_nbr)
@@ -121,7 +122,7 @@ struct Spec
 inline Spec Spec::FROM(initializer::Dict const& dict)
 {
     Spec s;
-    s.mode          = cppdict::get_value(dict, "simulation/time_step/mode", TimeStepType::constant);
+    s.mode          = cppdict::get_value(dict, "simulation/time_step/mode", Mode::constant);
     s.dt            = cppdict::get_value(dict, "simulation/time_step/value", 0.);
     s.final_time    = dict["simulation"]["final_time"].template to<double>();
     s.step_count    = cppdict::get_value(dict, "simulation/time_step_nbr", 0);
@@ -132,7 +133,7 @@ inline Spec Spec::FROM(initializer::Dict const& dict)
         = cppdict::get_value(dict, "simulation/time_step/fine_level_substeps_max", 1000);
     s.level0_dt_shrink_max
         = cppdict::get_value(dict, "simulation/time_step/level0_dt_shrink_max", 1000);
-    if (s.mode == TimeStepType::adaptive)
+    if (s.mode == Mode::adaptive)
     {
         if (s.cfl.wave <= 0)
             throw std::runtime_error("plamn timestepper: adaptive needs cfl_wave > 0");
@@ -173,7 +174,7 @@ inline bool constant::finished(Spec const& spec, Stepping const& s)
 
 inline bool constant::resumes(Spec const& spec, State const& saved)
 {
-    return saved.mode == static_cast<int>(TimeStepType::constant) and saved.dt == spec.dt;
+    return saved.mode == static_cast<int>(Mode::constant) and saved.dt == spec.dt;
 }
 
 inline double adaptive::next_dt(Spec const& spec, Stepping const& s, Stable const& stable)
@@ -204,7 +205,7 @@ inline bool adaptive::finished(Spec const& spec, Stepping const& s)
 
 inline bool adaptive::resumes(Spec const&, State const& saved)
 {
-    return saved.mode == static_cast<int>(TimeStepType::adaptive);
+    return saved.mode == static_cast<int>(Mode::adaptive);
 }
 
 } // namespace plamn::timestepper

@@ -4,12 +4,13 @@
 // sets an Electromag from the input's simulation/electromag: B from the magnetic initializer
 // functions; E is left to the model (Ohm's law)
 
-#include "plamn/initializer/data_provider.hpp"
+#include "plamn/core/data/field/initializers/field_user_initializer.hpp"
+#include "plamn/core/data/vecfield/vecfield_component.hpp"
 
-#include "plamn/core/data/vecfield/vecfield_initializer.hpp"
+#include "plamn/input/population.hpp"
+#include "plamn/input/simulation.hpp"
 
-#include "dict.hpp"
-
+#include <array>
 #include <cstddef>
 
 namespace plamn::core
@@ -17,18 +18,24 @@ namespace plamn::core
 template<std::size_t dim>
 struct ElectromagInitializer
 {
-    explicit ElectromagInitializer(initializer::Dict const& dict)
-        : B{dict["magnetic"]["initializer"]}
+    // em: the input's, outliving the initializer
+    explicit ElectromagInitializer(input::Electromag const& em)
+        : B{em.magnetic}
     {
     }
 
     template<typename Electromag, typename Layout>
     void operator()(Electromag& em, Layout const& layout) const
     {
-        B.initialize(em.B, layout);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::X), layout,
+                                                 B[0].function);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::Y), layout,
+                                                 B[1].function);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::Z), layout,
+                                                 B[2].function);
     }
 
-    VecFieldInitializer<dim> B;
+    std::array<input::Profile, 3> const& B;
 };
 
 } // namespace plamn::core

@@ -85,7 +85,7 @@ struct DeviceColumns
     void store_motion(std::size_t const i, Particle<dim> const& p) const DAMN_ALL
     {
         for (std::size_t d = 0; d < dim; ++d)
-            delta[d][i] = p.delta()[d];
+            store_delta(delta[d][i], p.delta()[d]);
         for (std::size_t d = 0; d < 3; ++d)
             v[d][i] = p.v()[d];
     }

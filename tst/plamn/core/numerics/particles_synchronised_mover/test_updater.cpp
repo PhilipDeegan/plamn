@@ -106,83 +106,30 @@ plamn::initializer::Dict createDict()
 
     dict["simulation"]["algo"]["ion_updater"]["pusher"]["name"] = std::string{"modified_boris"};
 
-    dict["ions"]["nbrPopulations"]                       = std::size_t{2};
-    dict["ions"]["pop0"]["name"]                         = std::string{"protons"};
-    dict["ions"]["pop0"]["mass"]                         = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["name"] = std::string{"maxwellian"};
-    dict["ions"]["pop0"]["particle_initializer"]["density"]
-        = plamn::initializer::init_function<1>(density);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_x"]
-        = plamn::initializer::init_function<1>(vx);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_y"]
-        = plamn::initializer::init_function<1>(vy);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_z"]
-        = plamn::initializer::init_function<1>(vz);
-
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_x"]
-        = plamn::initializer::init_function<1>(vthx);
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_y"]
-        = plamn::initializer::init_function<1>(vthy);
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_z"]
-        = plamn::initializer::init_function<1>(vthz);
-
-
-    dict["ions"]["pop0"]["particle_initializer"]["nbr_part_per_cell"]
-        = static_cast<int>(nbrPartPerCell);
-    dict["ions"]["pop0"]["particle_initializer"]["charge"] = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
-
-    dict["ions"]["pop1"]["name"]                         = std::string{"alpha"};
-    dict["ions"]["pop1"]["mass"]                         = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["name"] = std::string{"maxwellian"};
-    dict["ions"]["pop1"]["particle_initializer"]["density"]
-        = plamn::initializer::init_function<1>(density);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_x"]
-        = plamn::initializer::init_function<1>(vx);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_y"]
-        = plamn::initializer::init_function<1>(vy);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_z"]
-        = plamn::initializer::init_function<1>(vz);
-
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_x"]
-        = plamn::initializer::init_function<1>(vthx);
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_y"]
-        = plamn::initializer::init_function<1>(vthy);
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_z"]
-        = plamn::initializer::init_function<1>(vthz);
-
-
-    dict["ions"]["pop1"]["particle_initializer"]["nbr_part_per_cell"]
-        = static_cast<int>(nbrPartPerCell);
-    dict["ions"]["pop1"]["particle_initializer"]["charge"] = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
-
     dict["electromag"]["name"]             = std::string{"EM"};
     dict["electromag"]["electric"]["name"] = std::string{"E"};
     dict["electromag"]["magnetic"]["name"] = std::string{"B"};
 
-    dict["electromag"]["magnetic"]["initializer"]["x_component"]
-        = plamn::initializer::init_function<1>(bx);
-    dict["electromag"]["magnetic"]["initializer"]["y_component"]
-        = plamn::initializer::init_function<1>(by);
-    dict["electromag"]["magnetic"]["initializer"]["z_component"]
-        = plamn::initializer::init_function<1>(bz);
-
     return dict;
 }
 static auto init_dict = createDict();
+
+input::Profile profile(auto f)
+{
+    return {plamn::initializer::init_function<1>(f)};
+}
+
+input::Population population(std::string const& name)
+{
+    return {.name              = name,
+            .nbr_part_per_cell = static_cast<int>(nbrPartPerCell),
+            .density           = profile(density),
+            .bulk_velocity     = {profile(vx), profile(vy), profile(vz)},
+            .thermal_velocity  = {profile(vthx), profile(vthy), profile(vthz)}};
+}
+static std::vector<input::Population> const init_populations{population("protons"),
+                                                             population("alpha")};
+static input::Electromag const init_electromag{.magnetic = {profile(bx), profile(by), profile(bz)}};
 
 
 template<auto opts_>
@@ -229,16 +176,15 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     static_assert(std::is_same_v<Electromag, typename UsableElectromag_t::Super>);
     UsableElectromag_t EM{layout, init_dict["electromag"]};
 
-    UsableIons_t<opts> ions{layout, init_dict["ions"]};
+    UsableIons_t<opts> ions{layout, init_populations};
 
     ParticlesSynchronisedMoverTest()
     {
         assert(no_nans(ions.velocity()(Component::X)));
-        ElectromagInitializer<dim>{init_dict["electromag"]}(*EM, layout);
+        ElectromagInitializer<dim>{init_electromag}(*EM, layout);
         for (auto& pop : ions)
         {
-            auto const& info         = pop.particleInitializerInfo();
-            auto particleInitializer = ParticleInitializerFactory::create(info, pop.name());
+            auto particleInitializer = ParticleInitializerFactory::create(pop.input());
             particleInitializer->loadParticles(pop.domainParticles(), layout);
             EXPECT_GT(pop.domainParticles().size(), 0ull);
         }

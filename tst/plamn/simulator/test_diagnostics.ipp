@@ -15,6 +15,7 @@
 
 #include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
+#include "plamn/simulator/simulator_def.hpp"
 
 #include "damn/comm/comm.hpp"
 #include "damn/core/geometry/box.hpp"

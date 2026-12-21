@@ -133,12 +133,12 @@ struct MHDModel<opts, true>
     std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
     std::map<std::string, diagnostic::Accessor<Patch_t>> quantities{}; // diagnostics' fields
 
-    double gamma                       = 5. / 3.;
-    MHDOpts::TimeIntegratorType scheme = MHDOpts::TimeIntegratorType::TVDRK2;
-    double resistivity                 = 0.;
-    double hyper_resistivity           = 0.;
-    core::HyperMode hyper_mode         = core::HyperMode::constant;
-    bool hall                          = false;
+    double gamma                        = 5. / 3.;
+    MHDOpts::TimeIntegratorType scheme  = MHDOpts::TimeIntegratorType::TVDRK2;
+    double resistivity                  = 0.;
+    double hyper_resistivity            = 0.;
+    core::OhmInfo::HyperMode hyper_mode = core::OhmInfo::HyperMode::constant;
+    bool hall                           = false;
     core::BoundaryManager<Quantity> boundaries{};
 
     MKN_KUL_FN_SIG_RET std::size_t n_states() const { return mhd::n_states(scheme); }
@@ -157,10 +157,10 @@ struct MHDModel<opts, true>
         m.gamma             = fv["heat_capacity_ratio"].template to<double>();
         m.resistivity       = cppdict::get_value(fv, "resistivity", 0.);
         m.hyper_resistivity = cppdict::get_value(fv, "hyper_resistivity", 0.);
-        m.hyper_mode        = cppdict::get_value(fv, "hyper_mode", core::HyperMode::constant);
-        m.hall              = cppdict::get_value(fv, "hall", false);
-        m.scheme            = cppdict::get_value(sim["algo"], "time_integrator_type",
-                                                 MHDOpts::TimeIntegratorType::MHDOff);
+        m.hyper_mode = cppdict::get_value(fv, "hyper_mode", core::OhmInfo::HyperMode::constant);
+        m.hall       = cppdict::get_value(fv, "hall", false);
+        m.scheme     = cppdict::get_value(sim["algo"], "time_integrator_type",
+                                          MHDOpts::TimeIntegratorType::MHDOff);
         if (m.scheme == MHDOpts::TimeIntegratorType::MHDOff)
             throw std::runtime_error("plamn: the MHD model needs a time integration scheme");
         if (m.hyper_resistivity > 0 and not m.hall)

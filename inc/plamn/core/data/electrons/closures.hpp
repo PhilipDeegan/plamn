@@ -3,12 +3,10 @@
 
 // electron pressure closures: doc/core/data/electrons/closures.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/field/field_descriptor.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include "dict.hpp"
+#include "plamn/input/electrons.hpp"
 
 #include <array>
 #include <cstdint>
@@ -50,20 +48,14 @@ using ElectronClosure = std::variant<IsothermalClosure, PolytropicClosure>;
 //  (its code still compiled, tests skipped)
 inline constexpr bool polytropic_enabled = false;
 
-// dict: the electrons' "pressure_closure" node
-inline ElectronClosure make_electron_closure(initializer::Dict const& dict)
+inline ElectronClosure make_electron_closure(input::Electrons const& electrons)
 {
-    auto const name = dict["name"].template to<std::string>();
-    if (name == IsothermalClosure::name)
-        return IsothermalClosure{dict["Te"].template to<double>()};
-    if (name == PolytropicClosure::name) // disabled: see polytropic_enabled
+    switch (electrons.mode)
     {
-        if constexpr (polytropic_enabled)
-            return PolytropicClosure{dict["gamma"].template to<double>()};
-        throw std::runtime_error("plamn: the polytropic electron closure is disabled for now "
-                                 "(#91: it waits on the Ohm energy fix's ion flux)");
+        case input::Closure::isothermal:
+            return IsothermalClosure{electrons.get<input::Closure::isothermal>().Te};
     }
-    throw std::runtime_error("plamn: unknown electron pressure closure \"" + name + "\"");
+    throw std::runtime_error("plamn: unknown electron pressure closure");
 }
 
 // the fields a closure keeps on every patch

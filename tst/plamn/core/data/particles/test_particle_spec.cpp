@@ -167,6 +167,63 @@ void round_trip()
 auto constexpr fixed4_float = ParticleSpec{{Encoding::FixedPoint, 4}, {Encoding::Float, 4}};
 auto constexpr trunc6       = ParticleSpec{{Encoding::Truncated, 6}, {Encoding::Truncated, 6}};
 
+// a delta just below 1: stored below 1 by every encoding, the largest such for those that round
+TEST(ParticleSpec, storeDeltaStaysBelowOne)
+{
+    auto const stored = []<typename Stored>(std::type_identity<Stored>, double const delta) {
+        Stored to{};
+        store_delta(to, delta);
+        return static_cast<double>(to);
+    };
+    for (double const delta : {1. - 0x1p-26, 1. - 0x1p-40, 0.9999999701976776, 1. - 0x1p-53})
+    {
+        EXPECT_LT(stored(std::type_identity<float>{}, delta), 1.) << delta;
+        EXPECT_EQ(stored(std::type_identity<float>{}, delta), 1. - 0x1p-24) << delta;
+        EXPECT_LT(stored(std::type_identity<mkn::kul::TruncatedDouble<4>>{}, delta), 1.);
+        EXPECT_LT(stored(std::type_identity<mkn::kul::TruncatedDouble<6>>{}, delta), 1.);
+        EXPECT_LT(stored(std::type_identity<mkn::kul::TruncatedDouble<2>>{}, delta), 1.);
+        EXPECT_LT(stored(std::type_identity<mkn::kul::FixedPoint<4>>{}, delta), 1.);
+        EXPECT_EQ(stored(std::type_identity<double>{}, delta), delta);
+    }
+    // TruncatedDouble<4>: 20 mantissa bits, the largest below 1 is 1 - 2^-21
+    EXPECT_EQ(stored(std::type_identity<mkn::kul::TruncatedDouble<4>>{}, 1. - 0x1p-26),
+              1. - 0x1p-21);
+    // elsewhere as assigned
+    EXPECT_EQ(stored(std::type_identity<float>{}, .25), .25);
+    EXPECT_EQ(stored(std::type_identity<float>{}, 0.), 0.);
+    EXPECT_EQ(stored(std::type_identity<mkn::kul::TruncatedDouble<4>>{}, .75), .75);
+}
+
+// a particle appended with a delta rounding up to 1 as a float: read back below 1, in its cell
+TEST(ParticleSpec, soaChunkedFloatDeltaStaysBelowOne)
+{
+    auto constexpr dim  = 2;
+    auto constexpr flt  = ComponentSpec{Encoding::Float, 4};
+    auto constexpr opts = SimOpts{.dimension   = dim,
+                                  .layout_mode = LayoutMode::SoAChunked,
+                                  .species     = SpeciesSpecs{.ions = ParticleSpec{flt, flt}}};
+    using Hybrid        = PLAMN_Types<opts>::Hybrid;
+    auto const layout   = *TestLayout<typename Hybrid::Layout_t>{5};
+    auto ps             = make_particles<Hybrid::IonParticles_t>(layout);
+    Particle<dim> p;
+    p.weight() = 1;
+    p.iCell()  = {2, 3};
+    p.delta()  = {1. - 0x1p-26, .5};
+    ps.expect_arrival(p.iCell());
+    ps.reserve_arrivals();
+    ps.append_reserved(p);
+    std::size_t seen = 0;
+    for_each_particle(ps, [&](auto const& out) {
+        if (out.weight() == 0)
+            return;
+        ++seen;
+        EXPECT_EQ(out.iCell(), p.iCell());
+        EXPECT_EQ(out.delta()[0], 1. - 0x1p-24);
+        EXPECT_EQ(out.delta()[1], .5);
+    });
+    EXPECT_EQ(seen, 1u);
+}
+
 TEST(ParticleSpec, soaChunkedStoresEncoded)
 {
     round_trip<LayoutMode::SoAChunked, fixed4_float>();

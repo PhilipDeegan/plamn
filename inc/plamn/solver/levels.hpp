@@ -9,8 +9,6 @@
 // IWYU pragma: no_forward_declare damn::core::Box
 // IWYU pragma: no_include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/clusters.hpp"
 
 #include "plamn/amr/split/splitter.hpp"
@@ -23,6 +21,8 @@
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
+
+#include "plamn/input/simulation.hpp"
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
@@ -52,7 +52,7 @@ struct LevelMaker
     hierarchy::Hierarchy<opts.dimension>& hierarchy;
     hierarchy::Shape<opts.dimension> const& shape;
     Models<opts>& models;
-    initializer::Dict const& sim;
+    input::Simulation const& sim;
     bool syncs    = false; // a hybrid level over an MHD level: the coupling's sync, reflux sets
     bool refluxes = false;
     bool external_field = false, external_field_in_time = false; // an MHD level's

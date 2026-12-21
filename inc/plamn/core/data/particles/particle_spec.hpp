@@ -73,6 +73,21 @@ MKN_KUL_FN_SIG_RET bool constexpr valid(ComponentSpec const spec, bool const fix
     return false;
 }
 
+// the largest value below 1 of a storage that rounds (1 - 2^-(mantissa bits + 1))
+template<typename Stored>
+    requires std::is_same_v<Stored, float>
+MKN_KUL_FN_SIG_ALL_RET float constexpr below_one()
+{
+    return 1.f - 1.f / static_cast<float>(std::uint64_t{1} << 24);
+}
+template<typename Stored>
+    requires requires { typename Stored::real_bits; }
+MKN_KUL_FN_SIG_ALL_RET Stored constexpr below_one()
+{
+    std::uint64_t const mantissa = 8 * Stored::bytes - Stored::real_bits::sign_and_exponent;
+    return Stored{1. - 1. / static_cast<double>(std::uint64_t{1} << (mantissa + 1))};
+}
+
 // only the chosen branch's type named: a FixedPoint<8> would not compile
 template<ComponentSpec c>
 auto constexpr component()
@@ -105,6 +120,20 @@ bool constexpr ParticleSpec::valid() const
 // a component's stored type: reads convert to double, assignments from one encode
 template<ComponentSpec c>
 using component_t = typename decltype(detail::component<c>())::type;
+
+// a delta in [0, 1) into its stored type, in [0, 1) still: a fraction rounding up to 1 (a float's,
+//  a Truncated's) kept at the largest value below it, in its cell (FixedPoint saturates itself)
+template<typename Stored>
+MKN_KUL_FN_SIG_ALL void constexpr store_delta(Stored& to, double const delta)
+{
+    if constexpr (std::is_arithmetic_v<Stored>)
+        to = static_cast<Stored>(delta);
+    else
+        to = delta;
+    if constexpr (requires { detail::below_one<Stored>(); })
+        if (static_cast<double>(to) >= 1.)
+            to = detail::below_one<Stored>();
+}
 
 
 } // namespace plamn::core

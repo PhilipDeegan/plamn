@@ -6,7 +6,6 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
-#include "plamn/core/models/external_field.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/core/utilities/variants.hpp"
 
@@ -19,6 +18,7 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
@@ -111,8 +111,8 @@ void Simulator<opts>::setup_()
     }
 
     stepper_.set(timestepper::Spec::FROM(dict_));
-    if (core::has_external_field(sim))
-        external_field_.emplace(sim);
+    if (input_.external_field)
+        external_field_.emplace(*input_.external_field);
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
     std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
@@ -290,8 +290,7 @@ template<auto opts>
 void Simulator<opts>::setup_hybrid_()
 {
     models_.hybrid.ohm.emplace(core::OhmInfo::FROM(dict_["simulation"]["algo"]["ohm"]));
-    models_.hybrid.electron_closure.emplace(
-        core::hybrid::make_electron_closure(dict_["simulation"]["electrons"]["pressure_closure"]));
+    models_.hybrid.electron_closure.emplace(core::hybrid::make_electron_closure(input_.electrons));
     register_resources_();
     solver::hybrid::setup_computed(models_.hybrid, [&](std::string const& key, auto const& names) {
         models_.hybrid.resources[key] = damn::amr::same_names(names);

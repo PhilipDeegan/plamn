@@ -11,6 +11,8 @@ the same ranks. Run with any number of ranks (the same for both), e.g.
 """
 
 import shutil
+import subprocess
+import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -300,6 +302,27 @@ class RestartsTest(unittest.TestCase):
         )
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
+    def test_chunked_restart_with_another_precision_refused(self):
+        """encoded particles' checkpoint (delta fixed4, v float) restarted by the default
+        module: refused, the written and the reading schemas named (damn's read_checkpoint)"""
+        if plamn.etc.mpi_size() > 1:
+            self.skipTest("serial: the restart runs in a process of its own")
+        default = self.chunked()  # skipped without the default module
+        first = simulation(self.dir, refinement_boxes={}, **self.chunked(encoded=True))
+        self.simulators.append(first)
+        for _ in range(restart_step):
+            first.advance()
+        restart_time = timestep * restart_step
+        done = subprocess.run(  # another plamn module: its own process
+            [sys.executable, __file__, "--restart", self.dir, repr(restart_time),
+             default["model_layout"]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("written as", done.stdout + done.stderr)
+
     def test_one_level_aos4soa_chunked(self):
         self.run_both(steps=8, refinement_boxes={}, **self.chunked("AoS4SoAChunked"))
 
@@ -433,4 +456,9 @@ class RestartsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--restart":  # a restart in a process of its own
+        ph.startMPI()
+        directory, time, layout = sys.argv[2], float(sys.argv[3]), sys.argv[4]
+        simulation(directory, restart_time=time, refinement_boxes={}, model_layout=layout)
+    else:
+        unittest.main()

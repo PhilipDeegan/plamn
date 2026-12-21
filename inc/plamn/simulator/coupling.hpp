@@ -7,7 +7,6 @@
 #include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
-#include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/hybrid/sets.hpp"
@@ -32,7 +31,6 @@
 #include <cstdint>
 #include <format>
 #include <initializer_list>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -77,10 +75,7 @@ struct Salt
 //  step)
 inline std::uint64_t spawn_seed(auto const& pop, std::uint64_t const salt)
 {
-    auto const& info = pop.particleInitializerInfo();
-    std::optional<std::size_t> seed;
-    if (info.contains("init") and info["init"].contains("seed"))
-        seed = info["init"]["seed"].template to<std::optional<std::size_t>>();
+    auto const& seed = pop.input().seed;
     return damn::core::cell_key(seed ? *seed : std::size_t{0x5eed}, salt, 0, std::array<int, 1>{0});
 }
 
@@ -103,14 +98,12 @@ void spawn(models::HybridPatch<opts>& patch,
     };
     for (auto& pop : patch.ions)
     {
-        auto const& info = pop.particleInitializerInfo();
-        auto const nppc  = static_cast<std::uint32_t>(info["nbr_part_per_cell"].template to<int>());
-        auto const cut_off = info.contains("density_cut_off")
-                                 ? info["density_cut_off"].template to<double>()
-                                 : 1e-16;
+        auto const& input  = pop.input();
+        auto const nppc    = static_cast<std::uint32_t>(input.nbr_part_per_cell);
+        auto const cut_off = input.density_cut_off;
         auto const m = pop.mass(), q = pop.charge();
         auto const seed    = spawn_seed(pop, salt);
-        auto const draws   = core::maxwellian_draws_of(info);
+        auto const draws   = input.draws;
         auto const pop_key = mkn::kul::fnv1a64(pop.name());
         auto& particles    = out(pop);
         for (auto const& box : cells)
