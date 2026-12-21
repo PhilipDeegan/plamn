@@ -83,6 +83,8 @@ public:
 
     // every field's values (padding too) set to 0: one fill, asynchronous on the device
     void zero() { damn::core::mem::fill_async<spec>(memory_.data(), memory_.size(), 0.); }
+    // a slice of it to 0
+    void zero(Slice const& slice) { damn::core::mem::fill_async<spec>(slice.data, slice.size, 0.); }
 
     // bytes allocated: the regions (their vector's growth room included) and the previous memory
     //  until released (memory reports)

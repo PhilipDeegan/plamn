@@ -580,16 +580,37 @@ namespace detail
 template<auto opts>
 void zero_domain_moments(auto const& patches)
 {
-    std::vector<typename HybridPatch<opts>::Sets_t*> done;
+    using Sets_t = HybridPatch<opts>::Sets_t;
+    // per sets: its patches here and its used slots; a sets object they fill one fill a set,
+    //  else their slices only (a coupling cluster shares the level's sets with the other)
+    struct Count
+    {
+        Sets_t* sets;
+        std::size_t here = 0, used = 0;
+    };
+    thread_local std::vector<Count> counts;
+    counts.clear();
     for (auto const& patch : patches)
     {
-        auto* const sets = patch->binding_.sets.get();
-        if (std::ranges::find(done, sets) != done.end())
-            continue;
-        done.push_back(sets);
-        for (auto const& pop : patch->ions)
-            sets->zero("pop_" + pop.name());
+        auto* const s = patch->binding_.sets.get();
+        auto it       = std::ranges::find(counts, s, &Count::sets);
+        if (it == counts.end())
+        {
+            it = counts.insert(counts.end(), {s});
+            for (std::size_t slot = 0; slot < s->slots(); ++slot)
+                it->used += s->used(slot);
+        }
+        ++it->here;
     }
+    for (auto const& c : counts)
+        if (c.here == c.used)
+            for (auto const& pop : patches.front()->ions)
+                c.sets->zero("pop_" + pop.name());
+    for (auto const& patch : patches)
+        if (auto const& c = *std::ranges::find(counts, patch->binding_.sets.get(), &Count::sets);
+            c.here != c.used)
+            for (auto const& pop : patch->ions)
+                c.sets->zero("pop_" + pop.name(), patch->binding_.index);
     detail::before_host_deposit<opts>();
 }
 

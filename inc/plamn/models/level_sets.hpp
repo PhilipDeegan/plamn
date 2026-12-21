@@ -207,6 +207,22 @@ public:
                 return arenas_[s].zero();
         throw std::runtime_error("LevelSets: no set " + name);
     }
+    // set name's values of the patch at slot to 0, its slices of the set's fields only (the sets
+    //  shared with patches outside the caller's: a coupling cluster's)
+    void zero(std::string const& name, std::size_t const slot)
+    {
+        for (std::size_t s = 0; s < specs_.size(); ++s)
+            if (specs_[s].name == name)
+            {
+                for (std::size_t f = 0; f < specs_[s].fields.size(); ++f)
+                {
+                    auto const span = spans_(s, f).at(laid_[centering_(s, f)].node[slot]);
+                    arenas_[s].zero({span.data(), Resolver::slice_size(span.size())});
+                }
+                return;
+            }
+        throw std::runtime_error("LevelSets: no set " + name);
+    }
 
     void release_previous()
     {
