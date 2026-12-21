@@ -427,6 +427,20 @@ TEST(InputTimeStepper, constantSteps)
     EXPECT_THROW(resolved(constant(1., -.1, -10)), std::runtime_error);
     EXPECT_THROW(resolved(constant(1., std::nan(""), {})), std::runtime_error);
     EXPECT_THROW(resolved(constant(1e300, 1e-300, {})), std::runtime_error);
+    EXPECT_THROW(resolved(constant({}, 1e308, 2)), std::runtime_error); // final_time inf
+    EXPECT_NO_THROW(resolved(constant(1e308, {}, 1)));                  // one step of 1e308
+    auto const at = [&](double const start, std::optional<double> const end,
+                        std::optional<double> const dt, std::optional<int> const n) {
+        auto t       = constant(end, dt, n);
+        t.start_time = start;
+        return t;
+    };
+    EXPECT_THROW(resolved(at(-1e308, 1e308, {}, 2)), std::runtime_error); // the span past a double
+    EXPECT_THROW(resolved(at(1e12, 1e12 + 1, 1, 1000)), std::runtime_error); // 1 is not 1000
+    EXPECT_NO_THROW(resolved(at(1e12, 1e12 + 1000, 1, 1000)));
+    auto const near = resolved(constant(.10000005, .1, {})); // off the grid: final_time moved
+    EXPECT_EQ(steps(near).time_step_nbr, 1);
+    EXPECT_NO_THROW(resolved(near)); // the same answer again
 }
 
 // refinement boxes: the levels given, L0 on, below max_nbr_levels (nbr_levels not needed)
@@ -463,6 +477,10 @@ TEST(InputFromDict, dimension)
     EXPECT_EQ(from_dict(without, 2).grid.cells.size(), 2u);
     EXPECT_EQ(from_dict(dict_of("uniform"), 2).grid.cells.size(), 2u);
     EXPECT_THROW(from_dict(dict_of("uniform"), 1), std::runtime_error);
+    EXPECT_THROW(from_dict(without, 5), std::runtime_error); // before "xyz"[4]
+    auto five = dict_of("uniform", "simulation/dimension");
+    cppdict::add("simulation/dimension", 5, five);
+    EXPECT_THROW(from_dict(five), std::runtime_error);
 }
 
 // every member of a simulation in its schema, the external field and electrons too
