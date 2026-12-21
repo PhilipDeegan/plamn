@@ -1,0 +1,407 @@
+// the simulation input read from the dict a Python input fills (input/from_dict.hpp, a reader per
+//  DAO: input/dict/*.hpp), against the same simulation written as C++ DAOs:
+//  tst/plamn/input/<case>.dict.yaml, every key two Python inputs add (tst/plamn/python/
+//  test_input_dict.py checks they still do), filled into a dict here as the Python module does,
+//  with a function per path that names it; the readers alone on dicts of their own keys
+
+#include "plamn/initializer/data_provider.hpp"
+
+#include "plamn/input/from_dict.hpp"
+#include "plamn/input/simulation.hpp"
+
+#include "damn/input/amr.hpp"
+
+#include "gtest/gtest.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+using namespace plamn::input;
+using plamn::initializer::Dict;
+using Mode  = TimeStepper::Mode;
+using Steps = TimeStepper::Steps;
+
+// a function in the dict: its path
+struct Named
+{
+    std::string path;
+    plamn::initializer::FunctionResult operator()(plamn::initializer::Coordinates) const
+    {
+        return {};
+    }
+};
+
+std::vector<std::string> sorted(std::vector<std::string> v)
+{
+    std::ranges::sort(v);
+    return v;
+}
+
+std::string named(Profile const& profile)
+{
+    auto const* f = profile.function.target<Named>();
+    return f ? f->path : "";
+}
+
+// a value as written: strings quoted, lists [a, b] (no commas or quotes inside the values)
+std::string unquoted(std::string text)
+{
+    std::erase_if(text, [](char const c) { return c == '"' or c == '[' or c == ']'; });
+    std::ranges::replace(text, ',', ' ');
+    return text;
+}
+
+template<typename T>
+std::vector<T> list(std::string const& text)
+{
+    std::vector<T> out;
+    std::istringstream in{unquoted(text)};
+    for (T v; in >> v;)
+        out.push_back(v);
+    return out;
+}
+
+// the dict's tree in YAML (tst/plamn/python/test_input_dict.py): two spaces per level, a node
+//  "name:", a leaf "name: !type[ value]", type the Python module's add_<type>
+Dict dict_of(std::string const& kase)
+{
+    auto const file = std::filesystem::path{__FILE__}.parent_path() / (kase + ".dict.yaml");
+    std::ifstream in{file};
+    if (!in)
+        throw std::runtime_error("no " + file.string());
+    Dict dict;
+    std::vector<std::string> nodes; // the path to the line's parent: a name per level
+    for (std::string line; std::getline(in, line);)
+    {
+        auto const indent = line.find_first_not_of(' ');
+        auto const colon  = line.find(':', indent);
+        auto const name   = line.substr(indent, colon - indent);
+        nodes.resize(indent / 2);
+        if (colon + 1 == line.size()) // a node: its leaves on the lines after it, a level deeper
+        {
+            nodes.push_back(name);
+            continue;
+        }
+        std::string path;
+        for (auto const& node : nodes)
+            path += node + "/";
+        path += name;
+        auto const tag   = colon + 3; // after ": !"
+        auto const space = line.find(' ', tag);
+        auto const type  = line.substr(tag, space - tag);
+        auto const value = space == std::string::npos ? "" : unquoted(line.substr(space + 1));
+        if (type == "string")
+            cppdict::add(path, value, dict);
+        else if (type == "int")
+            cppdict::add(path, std::stoi(value), dict);
+        else if (type == "double")
+            cppdict::add(path, std::stod(value), dict);
+        else if (type == "bool")
+            cppdict::add(path, value == "true", dict);
+        else if (type == "size_t")
+            cppdict::add(path, std::size_t{std::stoul(value)}, dict);
+        else if (type == "optional_size_t")
+            cppdict::add(path,
+                         value.empty() ? std::optional<std::size_t>{}
+                                       : std::optional<std::size_t>{std::stoul(value)},
+                         dict);
+        else if (type == "vector_int")
+            cppdict::add(path, list<int>(value), dict);
+        else if (type == "vector_string")
+            cppdict::add(path, list<std::string>(value), dict);
+        else if (type == "function")
+            cppdict::add(path, plamn::initializer::InitFunction{Named{path}}, dict);
+        else if (type == "space_time_function")
+            cppdict::add(
+                path,
+                plamn::initializer::SpaceTimeFunction{[](plamn::initializer::Coordinates, double) {
+                    return plamn::initializer::FunctionResult{};
+                }},
+                dict);
+        else
+            throw std::runtime_error(path + ": no type " + type);
+    }
+    return dict;
+}
+
+// the functions the dict holds, as C++ ones
+Simulation with_functions(Simulation sim)
+{
+    std::string const pi = "simulation/ions/pop0/particle_initializer/";
+    auto const at        = [](std::string const& path) { return Profile{Named{path}}; };
+    auto& pop            = sim.ions.at(0);
+    pop.density          = at(pi + "density");
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        std::string const xyz(1, "xyz"[c]);
+        pop.bulk_velocity[c]    = at(pi + "bulk_velocity_" + xyz);
+        pop.thermal_velocity[c] = at(pi + "thermal_velocity_" + xyz);
+        sim.electromag.magnetic[c]
+            = at("simulation/electromag/magnetic/initializer/" + xyz + "_component");
+    }
+    return sim;
+}
+
+// the same simulation as C++ DAOs
+Simulation uniform()
+{
+    Simulation sim{.grid = {.cells = {100, 100}, .dl = {.3, .3}},
+                   .time_stepper
+                   = {.steps = Steps::of<Mode::constant>({.time_step = .005, .time_step_nbr = 10})},
+                   .ohm = {.hyper_resistivity = .001}};
+    sim.ions.push_back({.name = "protons", .seed = 1});
+    sim.electrons.set<Closure::isothermal>({.Te = .1});
+    return sim;
+}
+
+Simulation harris()
+{
+    Simulation sim{.grid = {.cells = {200, 100}, .dl = {.4, .4}},
+                   .amr  = {.max_nbr_levels = 2},
+                   .time_stepper
+                   = {.final_time = .05, .steps = Steps::of<Mode::constant>({.time_step = .005})},
+                   .ohm = {.resistivity = .001, .hyper_resistivity = .002}};
+    sim.amr.refinement.set<damn::input::Refinement::tagging>({.threshold = .5});
+    sim.ions.push_back({.name = "protons", .seed = 2});
+    sim.electrons.set<Closure::isothermal>({.Te = 0});
+    return sim;
+}
+
+// what the schema does not cover yet: read by the simulator from the dict
+std::vector<std::string> const not_in_schema{
+    "simulation/grid/domain_boundaries/xlower/type",
+    "simulation/grid/domain_boundaries/xupper/type",
+    "simulation/grid/domain_boundaries/ylower/type",
+    "simulation/grid/domain_boundaries/yupper/type",
+};
+std::vector<std::string> const taggers{
+    "simulation/AMR/refinement/tagging/Q0/name",
+    "simulation/AMR/refinement/tagging/Q0/threshold",
+    "simulation/AMR/refinement/tagging/nbr_quantities",
+};
+
+void expect_same(Simulation const& read, Simulation const& cpp)
+{
+    EXPECT_EQ(read.name, cpp.name);
+    EXPECT_EQ(read.interp_order, cpp.interp_order);
+    EXPECT_EQ(read.refined_particle_nbr, cpp.refined_particle_nbr);
+    EXPECT_EQ(read.grid.cells, cpp.grid.cells);
+    EXPECT_EQ(read.grid.dl, cpp.grid.dl);
+    EXPECT_EQ(read.grid.origin, cpp.grid.origin);
+    EXPECT_EQ(read.grid.periodic, cpp.grid.periodic);
+
+    auto const &ra = read.amr, &ca = cpp.amr;
+    EXPECT_EQ(ra.max_nbr_levels, ca.max_nbr_levels);
+    EXPECT_EQ(ra.smallest_patch_size, ca.smallest_patch_size);
+    EXPECT_EQ(ra.largest_patch_size, ca.largest_patch_size);
+    EXPECT_EQ(ra.nesting_buffer, ca.nesting_buffer);
+    EXPECT_EQ(ra.tag_buffer, ca.tag_buffer);
+    EXPECT_EQ(ra.clustering, ca.clustering);
+    EXPECT_EQ(ra.refinement_order, ca.refinement_order);
+    ASSERT_EQ(ra.refinement.mode, ca.refinement.mode);
+    using damn::input::Refinement;
+    if (ra.refinement.mode == Refinement::tagging)
+    {
+        EXPECT_EQ(ra.refinement.get<Refinement::tagging>().method,
+                  ca.refinement.get<Refinement::tagging>().method);
+        EXPECT_EQ(ra.refinement.get<Refinement::tagging>().threshold,
+                  ca.refinement.get<Refinement::tagging>().threshold);
+    }
+    else
+        EXPECT_EQ(ra.refinement.get<Refinement::boxes>().levels.size(),
+                  ca.refinement.get<Refinement::boxes>().levels.size());
+
+    ASSERT_EQ(read.time_stepper.steps.mode, cpp.time_stepper.steps.mode);
+    auto const &rc = read.time_stepper.steps.get<Mode::constant>(),
+               &cc = cpp.time_stepper.steps.get<Mode::constant>();
+    EXPECT_EQ(rc.time_step, cc.time_step);
+    EXPECT_EQ(rc.time_step_nbr, cc.time_step_nbr);
+    EXPECT_DOUBLE_EQ(*read.time_stepper.final_time, *cpp.time_stepper.final_time);
+    EXPECT_EQ(read.time_stepper.start_time, cpp.time_stepper.start_time);
+    EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
+
+    auto const &rl = read.load_balancing, &cl = cpp.load_balancing;
+    EXPECT_EQ(rl.active, cl.active);
+    EXPECT_EQ(rl.mode, cl.mode);
+    EXPECT_EQ(rl.tolerance, cl.tolerance);
+    EXPECT_EQ(rl.automatic, cl.automatic);
+    EXPECT_EQ(rl.next_rebalance, cl.next_rebalance);
+    EXPECT_EQ(rl.max_next_rebalance, cl.max_next_rebalance);
+    EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
+    EXPECT_EQ(rl.every, cl.every);
+    EXPECT_EQ(rl.on_init, cl.on_init);
+
+    EXPECT_EQ(read.ohm.resistivity, cpp.ohm.resistivity);
+    EXPECT_EQ(read.ohm.hyper_resistivity, cpp.ohm.hyper_resistivity);
+    EXPECT_EQ(read.ohm.hyper_mode, cpp.ohm.hyper_mode);
+
+    ASSERT_EQ(read.ions.size(), cpp.ions.size());
+    for (std::size_t i = 0; i < read.ions.size(); ++i)
+    {
+        auto const &r = read.ions[i], &c = cpp.ions[i];
+        EXPECT_EQ(r.name, c.name);
+        EXPECT_EQ(r.mass, c.mass);
+        EXPECT_EQ(r.charge, c.charge);
+        EXPECT_EQ(r.nbr_part_per_cell, c.nbr_part_per_cell);
+        EXPECT_EQ(r.seed, c.seed);
+        EXPECT_EQ(r.density_cut_off, c.density_cut_off);
+        EXPECT_EQ(r.density_background, c.density_background);
+        EXPECT_EQ(r.draws, c.draws);
+        EXPECT_EQ(r.basis, c.basis);
+    }
+    EXPECT_EQ(read.electrons.mode, cpp.electrons.mode);
+    EXPECT_EQ(read.electrons.get<Closure::isothermal>().Te,
+              cpp.electrons.get<Closure::isothermal>().Te);
+}
+
+// each function from its path
+void expect_functions(Simulation const& sim)
+{
+    std::string const pi = "simulation/ions/pop0/particle_initializer/";
+    auto const& pop      = sim.ions.at(0);
+    EXPECT_EQ(named(pop.density), pi + "density");
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        std::string const xyz(1, "xyz"[c]);
+        EXPECT_EQ(named(pop.bulk_velocity[c]), pi + "bulk_velocity_" + xyz);
+        EXPECT_EQ(named(pop.thermal_velocity[c]), pi + "thermal_velocity_" + xyz);
+        EXPECT_EQ(named(sim.electromag.magnetic[c]),
+                  "simulation/electromag/magnetic/initializer/" + xyz + "_component");
+        EXPECT_TRUE(sim.electromag.magnetic[c].python);
+    }
+}
+
+} // namespace
+
+TEST(InputFromDict, uniform)
+{
+    auto const dict = dict_of("uniform");
+    plamn::input::dict::Reader from{dict};
+    auto const sim = resolved(from_dict(from));
+    expect_same(sim, resolved(with_functions(uniform())));
+    expect_functions(sim);
+    EXPECT_EQ(sorted(from.unread()), sorted(not_in_schema));
+}
+
+TEST(InputFromDict, harris)
+{
+    auto const dict = dict_of("harris");
+    plamn::input::dict::Reader from{dict};
+    auto const sim = resolved(from_dict(from));
+    expect_same(sim, resolved(with_functions(harris())));
+    expect_functions(sim);
+    auto expected = not_in_schema;
+    expected.insert(expected.end(), taggers.begin(), taggers.end());
+    EXPECT_EQ(sorted(from.unread()), sorted(expected));
+}
+
+TEST(InputDict, adaptiveSteps)
+{
+    Dict dict;
+    cppdict::add("simulation/final_time", .05, dict);
+    cppdict::add("simulation/time_step/mode", 1, dict);
+    cppdict::add("simulation/time_step/cfl_wave", .4, dict);
+    cppdict::add("simulation/time_step/level0_dt_shrink_max", 10, dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const time = resolved(plamn::input::dict::time_stepper(reader));
+    EXPECT_TRUE(reader.unread().empty());
+    ASSERT_EQ(time.steps.mode, Mode::adaptive);
+    auto const& a = time.steps.get<Mode::adaptive>();
+    EXPECT_EQ(a.cfl_wave, .4);
+    EXPECT_EQ(a.cfl_particles, .5);
+    EXPECT_EQ(a.level0_dt_shrink_max, 10);
+    EXPECT_DOUBLE_EQ(*time.final_time, .05);
+
+    cppdict::add("simulation/time_step/cfl_wave", 0., dict);
+    plamn::input::dict::Reader again{dict};
+    EXPECT_THROW(resolved(plamn::input::dict::time_stepper(again)), std::runtime_error);
+}
+
+TEST(InputFromDict, magneticBasis)
+{
+    auto dict            = dict_of("uniform");
+    std::string const pi = "simulation/ions/pop0/particle_initializer/";
+    cppdict::add(pi + "basis", std::string{"magnetic"}, dict);
+    EXPECT_THROW(resolved(from_dict(dict)), std::runtime_error); // no magnetic profiles
+    for (auto const* c : {"x", "y", "z"})
+        cppdict::add(pi + "magnetic_" + c,
+                     plamn::initializer::InitFunction{Named{pi + "magnetic_" + c}}, dict);
+    cppdict::add(pi + "draws", std::string{"counter"}, dict);
+    auto const pop = resolved(from_dict(dict)).ions.at(0);
+    EXPECT_EQ(pop.basis, plamn::core::Basis::Magnetic);
+    EXPECT_EQ(pop.draws, plamn::core::MaxwellianDraws::counter);
+    EXPECT_EQ(named(pop.magnetic[2]), pi + "magnetic_z");
+}
+
+TEST(InputDict, externalField)
+{
+    using plamn::core::ExternalFieldType;
+    using plamn::input::dict::Reader;
+    std::string const e = "simulation/external_field/";
+    auto const read     = [](Dict const& d) {
+        Reader reader{d};
+        auto ef = plamn::input::dict::external_field(reader, 2);
+        EXPECT_TRUE(reader.unread().empty());
+        return ef;
+    };
+    EXPECT_FALSE(read(Dict{}));
+
+    Dict dipole;
+    cppdict::add(e + "type", static_cast<int>(ExternalFieldType::Dipole), dipole);
+    for (auto const* c : {"x", "y"})
+    {
+        cppdict::add(e + "position/" + c, 1., dipole);
+        cppdict::add(e + "moment/" + c, 2., dipole);
+    }
+    EXPECT_THROW(check(*read(dipole), 2), std::runtime_error); // no radius: 0 is explicit
+    cppdict::add(e + "radius", 0., dipole);
+    auto const ef = read(dipole);
+    check(*ef, 2);
+    EXPECT_EQ(ef->get<ExternalFieldType::Dipole>().moment, (std::vector<double>{2., 2.}));
+
+    Dict user;
+    cppdict::add(e + "type", static_cast<int>(ExternalFieldType::UserDefined), user);
+    cppdict::add(e + "is_time_dependent", true, user);
+    for (auto const* path : {"potential/", "potential_time_derivative/"})
+        for (auto const* c : {"x", "y", "z"})
+            cppdict::add(
+                e + path + c,
+                plamn::initializer::SpaceTimeFunction{[](plamn::initializer::Coordinates, double) {
+                    return plamn::initializer::FunctionResult{};
+                }},
+                user);
+    auto const potential = read(user)->get<ExternalFieldType::UserDefined>();
+    EXPECT_TRUE(potential.potential[2]);
+    ASSERT_TRUE(potential.time_derivative);
+    EXPECT_TRUE((*potential.time_derivative)[0].python);
+}
+
+TEST(InputFromDict, refused)
+{
+    auto dict = dict_of("uniform");
+    cppdict::add("simulation/electrons/pressure_closure/name", std::string{"polytropic"}, dict);
+    EXPECT_THROW(from_dict(dict), std::runtime_error);
+
+    auto missing = dict_of("uniform"); // pop1 not given
+    cppdict::add("simulation/ions/nbrPopulations", std::size_t{2}, missing);
+    EXPECT_THROW(from_dict(missing), std::runtime_error);
+
+    auto inconsistent = dict_of("uniform"); // three time keys, not one simulation
+    cppdict::add("simulation/final_time", .5, inconsistent);
+    EXPECT_THROW(resolved(from_dict(inconsistent)), std::runtime_error);
+}
+
+int main(int argc, char** argv)
+{
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

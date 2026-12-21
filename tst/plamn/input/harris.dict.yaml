@@ -1,0 +1,103 @@
+simulation:
+  name: !string "simulation_test"
+  dimension: !int 2
+  grid:
+    layout_type: !string "yee"
+    nbr_cells:
+      x: !int 200
+      y: !int 100
+    meshsize:
+      x: !double 0.4
+      y: !double 0.4
+    periodicities:
+      x: !bool true
+      y: !bool true
+    domain_boundaries:
+      xlower:
+        type: !int 0
+      xupper:
+        type: !int 0
+      ylower:
+        type: !int 0
+      yupper:
+        type: !int 0
+  interp_order: !int 1
+  refined_particle_nbr: !int 4
+  time_step:
+    mode: !int 0
+    value: !double 0.005
+  start_time: !double 0.0
+  final_time: !double 0.05
+  time_step_nbr: !int 10
+  AMR:
+    smallest_patch_size: !vector_int [3, 3]
+    clustering: !string "tile"
+    nesting_buffer: !vector_int [1, 1]
+    tag_buffer: !int 1
+    max_nbr_levels: !int 2
+    max_mhd_level: !int 0
+    refinement:
+      tagging:
+        method: !string "auto"
+        threshold: !double 0.5
+        nbr_quantities: !int 1
+        Q0:
+          name: !string "B"
+          threshold: !double 0.5
+        hybrid_method: !string "default"
+      order: !int 2
+    loadbalancing:
+      active: !bool true
+      mode: !string "nppc"
+      tolerance: !double 0.05
+      auto: !bool true
+      next_rebalance: !size_t 200
+      max_next_rebalance: !size_t 1000
+      next_rebalance_backoff_multiplier: !size_t 2
+      every: !size_t 0
+      on_init: !bool true
+  models: !vector_string ["HybridModel"]
+  algo:
+    ion_updater:
+      pusher:
+        name: !string "modified_boris"
+    ohm:
+      resistivity: !double 0.001
+      hyper_resistivity: !double 0.002
+      hyper_mode: !int 0
+  ions:
+    nbrPopulations: !size_t 1
+    pop0:
+      name: !string "protons"
+      mass: !double 1.0
+      particle_initializer:
+        name: !string "maxwellian"
+        density: !function ""
+        bulk_velocity_x: !function ""
+        thermal_velocity_x: !function ""
+        bulk_velocity_y: !function ""
+        thermal_velocity_y: !function ""
+        bulk_velocity_z: !function ""
+        thermal_velocity_z: !function ""
+        charge: !double 1.0
+        basis: !string "cartesian"
+        init:
+          seed: !optional_size_t 2
+        nbr_part_per_cell: !int 100
+        density_cut_off: !double 1e-16
+        density_background: !double 0.0
+        draws: !string "stream"
+  electromag:
+    name: !string "EM"
+    electric:
+      name: !string "E"
+    magnetic:
+      name: !string "B"
+      initializer:
+        x_component: !function ""
+        y_component: !function ""
+        z_component: !function ""
+  electrons:
+    pressure_closure:
+      name: !string "isothermal"
+      Te: !double 0.0

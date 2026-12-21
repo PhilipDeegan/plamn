@@ -137,7 +137,7 @@ struct MHDModel<opts, true>
     MHDOpts::TimeIntegratorType scheme = MHDOpts::TimeIntegratorType::TVDRK2;
     double resistivity                 = 0.;
     double hyper_resistivity           = 0.;
-    core::HyperMode hyper_mode         = core::HyperMode::constant;
+    core::OhmInfo::HyperMode hyper_mode = core::OhmInfo::HyperMode::constant;
     bool hall                          = false;
     core::BoundaryManager<Quantity> boundaries{};
 
@@ -157,7 +157,7 @@ struct MHDModel<opts, true>
         m.gamma             = fv["heat_capacity_ratio"].template to<double>();
         m.resistivity       = cppdict::get_value(fv, "resistivity", 0.);
         m.hyper_resistivity = cppdict::get_value(fv, "hyper_resistivity", 0.);
-        m.hyper_mode        = cppdict::get_value(fv, "hyper_mode", core::HyperMode::constant);
+        m.hyper_mode = cppdict::get_value(fv, "hyper_mode", core::OhmInfo::HyperMode::constant);
         m.hall              = cppdict::get_value(fv, "hall", false);
         m.scheme            = cppdict::get_value(sim["algo"], "time_integrator_type",
                                                  MHDOpts::TimeIntegratorType::MHDOff);

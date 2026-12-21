@@ -90,42 +90,32 @@ namespace
     }
 
     template<std::size_t dim>
-    initializer::Dict dipole_dict(std::array<double, dim> const& position,
-                                  std::array<double, dim> const& moment, double const radius)
+    input::ExternalField dipole_dict(std::array<double, dim> const& position,
+                                     std::array<double, dim> const& moment, double const radius)
     {
-        initializer::Dict sim;
-        std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
-        cppdict::add("external_field/type", static_cast<int>(ExternalFieldType::Dipole), sim);
-        for (std::size_t d = 0; d < dim; ++d)
-        {
-            cppdict::add(std::string{"external_field/position/"} + xyz[d], double{position[d]},
-                         sim);
-            cppdict::add(std::string{"external_field/moment/"} + xyz[d], double{moment[d]}, sim);
-        }
-        cppdict::add("external_field/radius", double{radius}, sim);
-        return sim;
+        return input::ExternalField::of<ExternalFieldType::Dipole>(
+            {.position = {position.begin(), position.end()},
+             .moment   = {moment.begin(), moment.end()},
+             .radius   = radius});
     }
 
     // the user's potential: A0 = (0, 0, x y (1 + t)), dA0/dt = (0, 0, x y) when time dependent
-    initializer::Dict user_dict(bool const time_dependent)
+    input::ExternalField user_dict(bool const time_dependent)
     {
-        initializer::Dict sim;
-        auto const zero = [] { return space_time<3>([](auto const&, double) { return 0.; }); };
-        cppdict::add("external_field/type", static_cast<int>(ExternalFieldType::UserDefined), sim);
-        cppdict::add("external_field/is_time_dependent", bool{time_dependent}, sim);
-        cppdict::add("external_field/potential/x", zero(), sim);
-        cppdict::add("external_field/potential/y", zero(), sim);
-        cppdict::add("external_field/potential/z",
-                     space_time<3>([](auto const& x, double t) { return x[0] * x[1] * (1 + t); }),
-                     sim);
+        auto const zero = [] {
+            return input::TimeProfile{space_time<3>([](auto const&, double) { return 0.; })};
+        };
+        input::Potential potential;
+        potential.potential
+            = {zero(), zero(), input::TimeProfile{space_time<3>([](auto const& x, double t) {
+                   return x[0] * x[1] * (1 + t);
+               })}};
         if (time_dependent)
-        {
-            cppdict::add("external_field/potential_time_derivative/x", zero(), sim);
-            cppdict::add("external_field/potential_time_derivative/y", zero(), sim);
-            cppdict::add("external_field/potential_time_derivative/z",
-                         space_time<3>([](auto const& x, double) { return x[0] * x[1]; }), sim);
-        }
-        return sim;
+            potential.time_derivative
+                = std::array{zero(), zero(),
+                             input::TimeProfile{
+                                 space_time<3>([](auto const& x, double) { return x[0] * x[1]; })}};
+        return input::ExternalField::of<ExternalFieldType::UserDefined>(std::move(potential));
     }
 
     // the point dipole's field, outside any radius
@@ -196,11 +186,11 @@ TEST(ExternalField, dipole_on_a_node_is_finite)
 TEST(ExternalField, dipole_radius_is_checked)
 {
     EXPECT_THROW(ExternalField<3>{dipole_dict<3>({1., 1., 1.}, {0., 0., 1.}, -1.)},
-                 std::invalid_argument);
+                 std::runtime_error);
     EXPECT_THROW(ExternalField<3>{dipole_dict<3>({1., 1., 1.}, {0., 0., 1.}, NAN)},
-                 std::invalid_argument);
-    initializer::Dict no_radius;
-    cppdict::add("external_field/type", static_cast<int>(ExternalFieldType::Dipole), no_radius);
+                 std::runtime_error);
+    auto no_radius = dipole_dict<3>({1., 1., 1.}, {0., 0., 1.}, 0.);
+    no_radius.get<ExternalFieldType::Dipole>().radius.reset(); // 0, a point dipole, explicit
     EXPECT_THROW(ExternalField<3>{no_radius}, std::runtime_error);
 }
 
@@ -250,10 +240,6 @@ TEST(ExternalField, static_user_defined)
 {
     ExternalField<3> const ef{user_dict(false)};
     EXPECT_FALSE(ef.depends_on_time());
-    EXPECT_FALSE(external_field_depends_on_time(user_dict(false)));
-    EXPECT_TRUE(external_field_depends_on_time(user_dict(true)));
-    EXPECT_TRUE(has_external_field(user_dict(false)));
-    EXPECT_FALSE(has_external_field(initializer::Dict{}));
 }
 
 } // namespace plamn::core

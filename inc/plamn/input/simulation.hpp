@@ -1,0 +1,195 @@
+#ifndef PLAMN_INPUT_SIMULATION_HPP
+#define PLAMN_INPUT_SIMULATION_HPP
+
+#include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
+
+#include "plamn/input/def.hpp"
+#include "plamn/input/electrons.hpp"
+#include "plamn/input/external_field.hpp"
+#include "plamn/input/ohm.hpp"
+#include "plamn/input/population.hpp"
+#include "plamn/input/time_stepper.hpp"
+
+#include "damn/core/one_of.hpp"
+#include "damn/input/amr.hpp"
+#include "damn/input/grid.hpp"
+
+#include "mkn/kul/dao.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+// a simulation as input (doc/input.md): the DAOs a C++, YAML, dict (input/from_dict.hpp) or
+//  Python input fills, their defaults and checks; resolved() sets what is derived
+namespace plamn::input
+{
+
+
+// active: on with tagging, else off unless set
+struct LoadBalancing
+{
+    std::optional<bool> active{};
+    std::string mode                   = "nppc";
+    double tolerance                   = 0.05;
+    bool automatic                     = true;
+    std::size_t next_rebalance         = 200;
+    std::size_t max_next_rebalance     = 1000;
+    std::size_t next_rebalance_backoff = 2;
+    std::size_t every                  = 0;
+    bool on_init                       = true;
+
+    static auto fields(auto& self)
+    {
+        namespace dao = mkn::kul::dao;
+        return std::tuple{dao::kv{"active", self.active},
+                          dao::kv{"mode", self.mode},
+                          dao::kv{"tolerance", self.tolerance},
+                          dao::kv{"auto", self.automatic},
+                          dao::kv{"next_rebalance", self.next_rebalance},
+                          dao::kv{"max_next_rebalance", self.max_next_rebalance},
+                          dao::kv{"next_rebalance_backoff_multiplier", self.next_rebalance_backoff},
+                          dao::kv{"every", self.every},
+                          dao::kv{"on_init", self.on_init}};
+    }
+};
+
+struct Electromag
+{
+    std::array<Profile, 3> magnetic{};
+};
+
+
+struct Simulation
+{
+    std::string name = "simulation_test";
+    int interp_order = 1;
+    std::optional<int> refined_particle_nbr{}; // the first valid for dimension and interp_order
+    damn::input::Grid grid{};
+    damn::input::Amr amr{};
+    TimeStepper time_stepper{};
+    int max_mhd_level = 0;
+    LoadBalancing load_balancing{};
+    Ohm ohm{};
+    std::vector<Population> ions{};
+    Electromag electromag{};
+    std::optional<ExternalField> external_field{};
+    Electrons electrons = Electrons::of<Closure::isothermal>();
+
+    static auto fields(auto& self)
+    {
+        namespace dao = mkn::kul::dao;
+        return std::tuple{dao::kv{"name", self.name},
+                          dao::kv{"interp_order", self.interp_order},
+                          dao::kv{"refined_particle_nbr", self.refined_particle_nbr},
+                          dao::kv{"grid", self.grid, dao::required},
+                          dao::kv{"amr", self.amr},
+                          dao::kv{"time_stepper", self.time_stepper, dao::required},
+                          dao::kv{"max_mhd_level", self.max_mhd_level},
+                          dao::kv{"load_balancing", self.load_balancing},
+                          dao::kv{"ohm", self.ohm},
+                          dao::kv{"ions", self.ions}};
+    }
+};
+
+// sim with every derived member set (grid, AMR, time steps, refined_particle_nbr, load balancing)
+//  and checked
+Simulation resolved(Simulation sim);
+
+} // namespace plamn::input
+
+
+namespace plamn::input::detail
+{
+
+// per dimension, per interp order: the refined particle numbers a split may give, the first
+//  the default
+inline std::vector<int> const& refined_particle_nbrs(std::size_t const dim, int const interp)
+{
+    static std::array<std::array<std::vector<int>, 3>, 3> const valid{{
+        {{{2, 3}, {2, 3, 4}, {2, 3, 4, 5}}},
+        {{{4, 5, 8, 9}, {4, 5, 8, 9, 16}, {4, 5, 8, 9, 25}}},
+        {{{6, 7, 8, 9, 12, 13, 14, 15, 18, 19, 20, 21, 26, 27},
+          {6, 7, 8, 9, 12, 13, 14, 15, 18, 19, 20, 21, 26, 27, 64},
+          {6, 7, 8, 9, 12, 13, 14, 15, 18, 19, 20, 21, 26, 27, 125}}},
+    }};
+    return valid[dim - 1][static_cast<std::size_t>(interp - 1)];
+}
+
+} // namespace plamn::input::detail
+
+
+namespace plamn::input
+{
+
+inline Simulation resolved(Simulation sim)
+{
+    sim.grid              = damn::input::resolved(sim.grid);
+    std::size_t const dim = sim.grid.dimension();
+    if (sim.interp_order < 1 or sim.interp_order > 3)
+        detail::fail("interp_order must be 1, 2 or 3");
+    sim.amr = damn::input::resolved(sim.amr, sim.grid);
+    if (sim.interp_order == 1)
+        for (auto const s : sim.amr.smallest_patch_size)
+            if (s == 4 or s == 5) // a hybrid level's ghost layout
+                detail::fail("smallest_patch_size cannot be 4 or 5 in interp 1");
+
+    auto const& valid = detail::refined_particle_nbrs(dim, sim.interp_order);
+    if (!sim.refined_particle_nbr)
+        sim.refined_particle_nbr = valid.front();
+    if (std::find(valid.begin(), valid.end(), *sim.refined_particle_nbr) == valid.end())
+        detail::fail("refined_particle_nbr " + std::to_string(*sim.refined_particle_nbr)
+                     + " is not one for this dimension and interp_order");
+
+    sim.time_stepper = resolved(sim.time_stepper);
+    if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
+        detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
+
+    bool const tagging = sim.amr.refinement.mode == damn::input::Refinement::tagging;
+    if (!sim.load_balancing.active)
+        sim.load_balancing.active = tagging;
+    else if (*sim.load_balancing.active and not tagging)
+        detail::fail("load balancing is for tagged refinement");
+
+    if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
+        detail::fail("resistivities must be >= 0");
+
+    if (sim.ions.empty())
+        detail::fail("no ion population");
+    for (auto const& pop : sim.ions)
+    {
+        std::string const where = "ions " + pop.name + ": ";
+        if (pop.name.empty())
+            detail::fail("an ion population without a name");
+        if (!pop.density)
+            detail::fail(where + "no density");
+        for (auto const& p : pop.bulk_velocity)
+            if (!p)
+                detail::fail(where + "no bulk velocity");
+        for (auto const& p : pop.thermal_velocity)
+            if (!p)
+                detail::fail(where + "no thermal velocity");
+        if (pop.nbr_part_per_cell < 1)
+            detail::fail(where + "nbr_part_per_cell must be >= 1");
+        if (pop.mass <= 0)
+            detail::fail(where + "mass must be > 0");
+        bool const along_b = pop.basis == core::Basis::Magnetic;
+        for (auto const& p : pop.magnetic)
+            if (static_cast<bool>(p) != along_b)
+                detail::fail(where + "the magnetic basis, and only it, needs magnetic profiles");
+    }
+    for (auto const& b : sim.electromag.magnetic)
+        if (!b)
+            detail::fail("electromag: no magnetic field");
+    if (sim.external_field)
+        check(*sim.external_field, dim);
+    return sim;
+}
+
+} // namespace plamn::input
+
+#endif /* PLAMN_INPUT_SIMULATION_HPP */

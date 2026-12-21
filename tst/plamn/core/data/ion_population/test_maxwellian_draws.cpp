@@ -43,22 +43,6 @@ namespace
         std::vector<std::array<double, 3>> delta, v;
     };
 
-    // a particle initializer's dict of strings, as maxwellian_draws_of reads it
-    struct StringDict
-    {
-        struct Value
-        {
-            std::string s;
-            template<typename T>
-            T to() const
-            {
-                return s;
-            }
-        };
-        bool contains(std::string const& k) const { return d.contains(k); }
-        Value operator[](std::string const& k) const { return {d.at(k)}; }
-        std::map<std::string, std::string> d;
-    };
 } // namespace
 
 
@@ -95,18 +79,6 @@ TEST(MaxwellianDraws, theStreamIsTheStdDistributions)
 #else
     GTEST_SKIP() << "the std distributions are libstdc++'s";
 #endif
-}
-
-TEST(MaxwellianDraws, theDrawsAreReadFromTheDict)
-{
-    StringDict dict;
-    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::stream);
-    dict.d["draws"] = "counter";
-    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::counter);
-    dict.d["draws"] = "stream";
-    EXPECT_EQ(maxwellian_draws_of(dict), MaxwellianDraws::stream);
-    dict.d["draws"] = "polar";
-    EXPECT_THROW(maxwellian_draws_of(dict), std::runtime_error);
 }
 
 TEST(MaxwellianDraws, aCellsParticlesAreTheSameInAnyOrder)

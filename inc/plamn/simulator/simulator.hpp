@@ -32,6 +32,8 @@
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "plamn/input/from_dict.hpp"
+#include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
@@ -103,9 +105,11 @@ public:
     using Models_t = solver::Models<opts>;
     using Box_t    = damn::core::Box<int, dimension>;
 
-    // dict: the whole input, copied: patches keep references into it
+    // dict: the whole input, copied and read (input::from_dict): patches keep references into
+    //  what is read
     explicit Simulator(initializer::Dict const& dict)
         : dict_{dict}
+        , input_{input::from_dict(dict_)}
     {
         setup_();
     }
@@ -176,6 +180,7 @@ public:
     MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_.boxes; }
     MKN_KUL_FN_SIG_RET auto& models() { return models_; }
     MKN_KUL_FN_SIG_RET auto const& dict() const { return dict_; }
+    MKN_KUL_FN_SIG_RET input::Simulation const& input() const { return input_; }
     MKN_KUL_FN_SIG_RET auto& level(std::size_t const ln = 0) { return data_(ln); }
     MKN_KUL_FN_SIG_RET std::size_t n_levels() const { return hierarchy_.levels.size(); }
     // level ln's substeps' dts in the last advance (tests: their count follows its stable dt)
@@ -480,6 +485,7 @@ private:
 
     damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
     initializer::Dict dict_;
+    input::Simulation input_; // dict_ read: what the components are built from
     hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, ranks
     std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
