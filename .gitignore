@@ -1,15 +1,9 @@
+.*
 bin
 tpp
-.mkn*
-.clangd
 __pycache__
-.damn*
-.plamn*
-.phlop
 *.so
 plamn_test_scope_timing
-.phare
-.plamn_bench
 phare_outputs
 compile_commands.json
 iwyu.log
