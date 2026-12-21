@@ -9,13 +9,13 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | `population.hpp` | `Profile` (a function of x[, y[, z]], and whether it is a python callable), `Population` |
 | `electrons.hpp` | `Electrons`: a `OneOf` of closures, `isothermal` (`Te`) |
 | `external_field.hpp` | `TimeProfile` (of x[, y[, z]], t), `ExternalField`: a `OneOf` of `dipole` (position, moment, radius) or `user-defined` (A0's functions, with dA0/dt's if it depends on time) |
-| `time_stepper.hpp` | `TimeStepper`: `start_time`, `final_time` and `steps`, a `OneOf` of its `Mode`: `constant` (two of `time_step`, `time_step_nbr` and `final_time`) or `adaptive` (`cfl_wave` required, `cfl_diffusive`, `cfl_particles` 0.5, `fine_level_substeps_max` and `level0_dt_shrink_max` 1000, `final_time` required) |
+| `time_stepper.hpp` | `TimeStepper`: `start_time`, `final_time` and `steps`, a `OneOf` of its `Mode`: `constant` (`time_step` and `time_step_nbr`) or `adaptive` (`cfl_wave` required, `cfl_diffusive`, `cfl_particles` 0.5, `fine_level_substeps_max` and `level0_dt_shrink_max` 1000). Every value is set: `constant_steps` builds a constant stepper from two of `time_step`, `time_step_nbr` and `final_time`, deriving the third, and `check` refuses a stepper that is not whole |
 | `ohm.hpp` | `Ohm`: resistivity, hyper resistivity and its `HyperMode` (`constant`, or `spatial`: scaled by \|B\| / n and the level) |
 | `simulation.hpp` | `Simulation`: name, interp_order, refined_particle_nbr, grid, amr, time_stepper, max_mhd_level, load balancing, ohm, ions, electromag, external field, electrons |
 
-`resolved(sim)` sets what is derived (the grid's cells or mesh size, AMR defaults, the third of the
-constant steps' values, the first valid `refined_particle_nbr`, load balancing on with tagging) and
-checks everything, throwing `plamn::input: ...`.
+`resolved(sim)` sets what is derived (the grid's cells or mesh size, AMR defaults, the first valid
+`refined_particle_nbr`, load balancing on with tagging) and checks everything, throwing
+`plamn::input: ...`.
 
 ## Readers
 

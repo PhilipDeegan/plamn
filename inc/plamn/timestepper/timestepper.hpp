@@ -109,7 +109,7 @@ struct Spec
     //  a restart's clock continued (same mode; constant: and dt), else started afresh
     bool (*resumes)(Spec const&, State const&) = constant::resumes;
 
-    // input resolved (input::resolved: checked, a constant's third value derived)
+    // input checked (input::check)
     MKN_KUL_FN_SIG_RET static Spec FROM(input::TimeStepper const& input);
 };
 
@@ -117,15 +117,16 @@ struct Spec
 
 inline Spec Spec::FROM(input::TimeStepper const& input)
 {
-    auto const t = input::resolved(input);
+    input::check(input);
+    auto const& t = input;
     Spec s;
     s.mode       = t.steps.mode;
-    s.final_time = *t.final_time;
+    s.final_time = t.final_time;
     if (s.mode == Mode::constant)
     {
         auto const& c = t.steps.get<Mode::constant>();
-        s.dt          = *c.time_step;
-        s.step_count  = *c.time_step_nbr;
+        s.dt          = c.time_step;
+        s.step_count  = c.time_step_nbr;
     }
     else
     {

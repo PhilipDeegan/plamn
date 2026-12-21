@@ -170,7 +170,7 @@ inline Simulation resolved(Simulation sim)
         detail::fail("refined_particle_nbr " + std::to_string(*sim.refined_particle_nbr)
                      + " is not one for this dimension and interp_order");
 
-    sim.time_stepper = resolved(sim.time_stepper);
+    check(sim.time_stepper);
     if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
 

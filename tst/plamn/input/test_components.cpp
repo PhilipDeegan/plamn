@@ -44,8 +44,7 @@ TEST(Components, ohmFromItsInput)
 
 TEST(Components, timestepperFromItsInput)
 {
-    auto const constant = TimeSpec::FROM(
-        {.final_time = .5, .steps = Steps::of<Mode::constant>({.time_step_nbr = 10})});
+    auto const constant = TimeSpec::FROM(constant_steps({.final_time = .5, .time_step_nbr = 10}));
     EXPECT_EQ(constant.mode, Mode::constant);
     EXPECT_DOUBLE_EQ(constant.dt, .05); // derived
     EXPECT_EQ(constant.step_count, 10);
@@ -63,9 +62,12 @@ TEST(Components, timestepperFromItsInput)
     EXPECT_THROW(std::ignore
                  = TimeSpec::FROM({.final_time = 1, .steps = Steps::of<Mode::adaptive>({})}),
                  std::runtime_error); // no cfl_wave
-    EXPECT_THROW(std::ignore
-                 = TimeSpec::FROM({.steps = Steps::of<Mode::constant>({.time_step = .1})}),
+    EXPECT_THROW(std::ignore = constant_steps({.time_step = .1}),
                  std::runtime_error); // one of the three
+    EXPECT_THROW(std::ignore = TimeSpec::FROM(
+                     {.final_time = 1,
+                      .steps = Steps::of<Mode::constant>({.time_step = .1, .time_step_nbr = 3})}),
+                 std::runtime_error); // built whole, still checked: 3 steps of .1 are not 1
 }
 
 // none given: the defaults, no rebalances; given: the rebalances with tagging only
