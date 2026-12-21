@@ -131,18 +131,21 @@ inline TimeStepper resolved_constant(TimeStepper t)
     }
     if ((dt + n + end) != 2)
         fail("time: two of time_step, time_step_nbr and final_time");
-    double const final_time = end ? *t.final_time : t.start_time + *c.time_step * *c.time_step_nbr;
-    double const total      = final_time - t.start_time;
-    if (total < 0)
-        fail("time: the simulation time cannot be negative");
-    t.final_time = final_time;
-    if (total == 0) // an empty run: no steps
+    if (dt and n) // final_time the derived one, the two given kept
     {
-        c = {.time_step = dt ? *c.time_step : 1., .time_step_nbr = 0};
+        t.final_time = t.start_time + *c.time_step * *c.time_step_nbr;
         return t;
     }
+    double const total = *t.final_time - t.start_time;
+    if (total < 0)
+        fail("time: the simulation time cannot be negative");
     if (dt)
     {
+        if (total == 0) // an empty run: no steps
+        {
+            c.time_step_nbr = 0;
+            return t;
+        }
         double const steps = total / *c.time_step;
         if (!(steps < mkn::kul::max_v<int>))
             fail("time: (final_time - start_time) / time_step past an int's steps");
@@ -152,9 +155,9 @@ inline TimeStepper resolved_constant(TimeStepper t)
     }
     else
     {
-        if (*c.time_step_nbr == 0)
-            fail("time: time_step_nbr 0 with final_time after start_time");
-        c.time_step = total / *c.time_step_nbr;
+        if ((total == 0) != (*c.time_step_nbr == 0))
+            fail("time: time_step_nbr 0 for an empty run only, and only 0");
+        c.time_step = total == 0 ? 1. : total / *c.time_step_nbr;
     }
     return t;
 }

@@ -38,7 +38,9 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     amr.refinement_order = r.maybe<int>(a + "refinement/order").value_or(amr.refinement_order);
 
     std::string const t = a + "refinement/tagging/";
-    if (r.maybe<std::string>(t + "method").value_or("none") == "none")
+    r.maybe<std::string>(t + "method"); // a threshold is tagging, as the setup reads it
+    auto const threshold = r.maybe<double>(t + "threshold");
+    if (!threshold)
     {
         damn::input::RefinementBoxes boxes;
         auto const b = a + "refinement/boxes/";
@@ -63,7 +65,7 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     {
         damn::input::Tagging tagging;
         tagging.method    = r.maybe<std::string>(t + "hybrid_method").value_or(tagging.method);
-        tagging.threshold = r.maybe<double>(t + "threshold").value_or(tagging.threshold);
+        tagging.threshold = *threshold;
         amr.refinement.set<Refinement::tagging>(std::move(tagging));
     }
     return amr;

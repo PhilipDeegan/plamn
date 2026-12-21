@@ -17,14 +17,18 @@
 namespace plamn::input::dict
 {
 
-// none if the dict has none
+// none if the dict has none; one there needs its type
 inline std::optional<ExternalField> external_field(Reader& r, std::size_t const dim)
 {
     using core::ExternalFieldType;
     std::string const e = simulation + "external_field/";
     auto const type     = r.maybe<int>(e + "type");
     if (!type)
+    {
+        if (r.find(simulation + "external_field"))
+            throw std::runtime_error("plamn::input: external_field: its type, required");
         return std::nullopt;
+    }
     switch (static_cast<ExternalFieldType>(*type))
     {
         case ExternalFieldType::Dipole:

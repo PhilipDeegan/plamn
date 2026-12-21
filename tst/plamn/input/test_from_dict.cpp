@@ -357,6 +357,9 @@ TEST(InputDict, externalField)
         return ef;
     };
     EXPECT_FALSE(read(Dict{}));
+    Dict typeless; // an external field, its type not given: refused, not none
+    cppdict::add("simulation/external_field/radius", .5, typeless);
+    EXPECT_THROW(read(typeless), std::runtime_error);
 
     Dict dipole;
     cppdict::add(e + "type", static_cast<int>(ExternalFieldType::Dipole), dipole);
@@ -405,12 +408,22 @@ TEST(InputTimeStepper, constantSteps)
     EXPECT_DOUBLE_EQ(*tiny.final_time, 1e-13);
     EXPECT_EQ(steps(resolved(constant(1e-13, {}, 10))).time_step_nbr, 10);
 
+    auto const late = [&](double const dt) { // the two given kept, final_time derived
+        auto t       = constant({}, dt, 10);
+        t.start_time = 1;
+        return resolved(t);
+    };
+    EXPECT_EQ(steps(late(1e-16)).time_step_nbr, 10);
+    EXPECT_EQ(steps(late(1e-17)).time_step_nbr, 10);
+    EXPECT_EQ(steps(late(1e-17)).time_step, 1e-17);
+
     auto const empty = resolved(constant(0., .1, {}));
     EXPECT_EQ(steps(empty).time_step_nbr, 0);
     EXPECT_EQ(steps(resolved(constant(0., {}, 0))).time_step_nbr, 0);
 
     EXPECT_THROW(resolved(constant(1., 0., {})), std::runtime_error);
     EXPECT_THROW(resolved(constant(1., {}, 0)), std::runtime_error);
+    EXPECT_THROW(resolved(constant(0., {}, 10)), std::runtime_error);
     EXPECT_THROW(resolved(constant(1., -.1, -10)), std::runtime_error);
     EXPECT_THROW(resolved(constant(1., std::nan(""), {})), std::runtime_error);
     EXPECT_THROW(resolved(constant(1e300, 1e-300, {})), std::runtime_error);
@@ -434,6 +447,12 @@ TEST(InputDict, refinementBoxes)
     ASSERT_EQ(levels[0].size(), 1u);
     EXPECT_EQ(levels[0][0].lower, std::vector<int>{4});
     EXPECT_EQ(levels[0][0].upper, std::vector<int>{9});
+
+    cppdict::add(a + "refinement/tagging/threshold", .01, dict); // tagging, no method given
+    plamn::input::dict::Reader tagged{dict};
+    auto const tagging = plamn::input::dict::amr(tagged, 1);
+    ASSERT_TRUE(tagging.refinement.holds<damn::input::Refinement::tagging>());
+    EXPECT_EQ(tagging.refinement.get<damn::input::Refinement::tagging>().threshold, .01);
 }
 
 // simulation/dimension: the simulator's if not given, and if given, the simulator's
