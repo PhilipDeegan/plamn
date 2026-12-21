@@ -3,7 +3,8 @@ in one for the level (no clusters): every rank's fields, ion density and particl
 steps the same bits, a tagging run's regrids putting its new patches in their cluster's sets.
 So is a hybrid level's step a cluster at a time between the level's copies
 (work_mode(clusters=True)). The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled),
-the allocator PLAMN_TEST_ALLOCATOR (default CPU; GPU_UNIFIED: the device)
+the allocator PLAMN_TEST_ALLOCATOR (default CPU; GPU_UNIFIED: the device), the dimension
+PLAMN_TEST_DIM (default 2; 1: the same boxes along x)
 
     mpirun -n 3 python3 -m tst.plamn.python.test_cluster_sets   (phlop: --tags mpi)
 """
@@ -17,10 +18,18 @@ import plamn.backend.phare as ph
 import plamn.etc
 from tst.plamn.python.test_work_modes import state
 
-CELLS = (40, 40)
-DL = (0.2, 0.2)
+NDIM = int(os.environ.get("PLAMN_TEST_DIM", "2"))
+
+
+def nd(v):
+    """v along every axis"""
+    return (v,) * NDIM
+
+
+CELLS = nd(40)
+DL = nd(0.2)
 DEVICE = os.environ.get("PLAMN_TEST_ALLOCATOR", "CPU") != "CPU"
-PATCH = (10, 10)
+PATCH = nd(10)
 STEPS = 6
 
 
@@ -45,27 +54,25 @@ def config(clusters, cells=CELLS, steps=STEPS, ppc=20, cold=False, **kwargs):
     )
     L = [c * d for c, d in zip(cells, DL)]
 
-    def wave(x, y):
+    def wave(*xs):
         # a periodic bump at the centre, for the tagging
-        bump = (
-            (1 - np.cos(2 * np.pi * x / L[0])) * (1 - np.cos(2 * np.pi * y / L[1])) / 4
-        )
-        return 1.0 + 0.5 * bump**4
+        bump = np.prod([1 - np.cos(2 * np.pi * x / n) for x, n in zip(xs, L)], axis=0)
+        return 1.0 + 0.5 * (bump / 2**NDIM) ** 4
 
     def const(v):
-        return lambda x, y: v + 0.0 * x
+        return lambda *xs: v + 0.0 * xs[0]
 
     def speed(f):
         return const(0.0) if cold else f
 
     ph.MaxwellianFluidModel(
         bx=const(1.0),
-        by=lambda x, y: 0.6 * (wave(x, y) - 1.0),
+        by=lambda *xs: 0.6 * (wave(*xs) - 1.0),
         bz=const(0.0),
         protons={
             "charge": 1,
             "density": wave,
-            "vbulkx": speed(lambda x, y: 0.2 * wave(x, y)),
+            "vbulkx": speed(lambda *xs: 0.2 * wave(*xs)),
             "vbulky": speed(const(0.1)),
             "vbulkz": const(0.0),
             "vthx": speed(const(0.5)),
@@ -93,7 +100,7 @@ def run(clusters, steps=STEPS, **kwargs):
         simulator.reset()
 
 
-FIXED = {"L0": {"B0": [(10, 10), (25, 25)]}}
+FIXED = {"L0": {"B0": [nd(10), nd(25)]}}
 TAGGING = dict(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
 
 CLUSTERS = {
@@ -119,10 +126,10 @@ def assert_close(test, a, b, name):
 
 
 def lagged(**kwargs):
-    """an 80x80 level 0, its level 1 central: room for the margin around it"""
+    """an 80 cells a side level 0, its level 1 central: room for the margin around it"""
     return dict(
-        cells=(80, 80),
-        refinement_boxes={"L0": {"B0": [(35, 35), (44, 44)]}},
+        cells=nd(80),
+        refinement_boxes={"L0": {"B0": [nd(35), nd(44)]}},
         work_mode=ph.work_mode(clusters=True),
         **kwargs,
     )
