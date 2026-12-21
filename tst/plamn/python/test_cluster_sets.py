@@ -2,7 +2,8 @@
 in one for the level (no clusters): every rank's fields, ion density and particles after the
 steps the same bits, a tagging run's regrids putting its new patches in their cluster's sets.
 So is a hybrid level's step a cluster at a time between the level's copies
-(work_mode(clusters=True)). The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled)
+(work_mode(clusters=True)). The layout: PLAMN_TEST_LAYOUT (default AoSMapped; AoSCMTS: tiled),
+the allocator PLAMN_TEST_ALLOCATOR (default CPU; GPU_UNIFIED: the device)
 
     mpirun -n 3 python3 -m tst.plamn.python.test_cluster_sets   (phlop: --tags mpi)
 """
@@ -18,6 +19,7 @@ from tst.plamn.python.test_work_modes import state
 
 CELLS = (40, 40)
 DL = (0.2, 0.2)
+DEVICE = os.environ.get("PLAMN_TEST_ALLOCATOR", "CPU") != "CPU"
 PATCH = (10, 10)
 STEPS = 6
 
@@ -29,6 +31,7 @@ def config(clusters, cells=CELLS, steps=STEPS, ppc=20, cold=False, **kwargs):
     ph.clearDict()
     sim = ph.Simulation(
         model_layout=os.environ.get("PLAMN_TEST_LAYOUT", "AoSMapped"),
+        allocator=os.environ.get("PLAMN_TEST_ALLOCATOR", "CPU"),
         time_step_nbr=steps,
         time_step=0.005,
         cells=cells,
@@ -151,8 +154,14 @@ class ClusterSetsTest(unittest.TestCase):
         self.check(steps=True, **TAGGING)
 
     def assertEqualState(self, a, b, prefix=""):
+        """the same bits, on the device within assert_close's tolerance (its deposits' atomics add
+        in any order: a run differs from itself)"""
         keys = sorted(k for k in a if k.startswith(prefix))
         self.assertEqual(keys, sorted(k for k in b if k.startswith(prefix)))
+        if DEVICE:
+            return assert_close(
+                self, {k: a[k] for k in keys}, {k: b[k] for k in keys}, prefix
+            )
         for k in keys:
             np.testing.assert_array_equal(a[k], b[k], k)
 

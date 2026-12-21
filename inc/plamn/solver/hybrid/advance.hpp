@@ -52,6 +52,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -410,16 +411,21 @@ void push(HybridModel<opts>& model, auto& level, double const dt, core::UpdaterM
         auto& data        = level.data();
         using LevelData_t = HybridModel<opts>::LevelData_t;
         using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-        auto& boxings     = model.level_boxings[static_cast<int>(level.number())];
-        if (boxings.generation != level.generation())
-        {
-            Accessor_t all{data};
-            boxings.rebuild(level.generation(), all, data);
-        }
-        if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-            if (level.only) // the device box lists are in the level's order
-                throw std::runtime_error("plamn push: no clusters on the device yet");
+        auto& boxings     = [&]() -> auto& {
+            static std::mutex mutex; // clusters' pushes as executor tasks: one inserts, rebuilds
+            std::scoped_lock const lock{mutex};
+            auto& kept = model.level_boxings[static_cast<int>(level.number())];
+            if (kept.generation != level.generation())
+            {
+                Accessor_t all{data};
+                kept.rebuild(level.generation(), all, data);
+            }
+            return kept;
+        }();
         Accessor_t accessor{data, level.only};
+        if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
+            if (level.only) // the device box lists in the cluster's order
+                return move_with<opts>(accessor, boxings.of(accessor), mode, dt);
         move_with<opts>(accessor, boxings, mode, dt);
     }
 }
