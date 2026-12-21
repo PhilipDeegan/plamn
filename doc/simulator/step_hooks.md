@@ -55,8 +55,7 @@ class Hooks:
 
 ## Exchanges per cluster
 
-`s.held`: the level's copies held over its step's stages (level 0, clusters, host, no settle after
-the push: not SoAChunkedWinTS), each stage's on a lane of its own (damn `Copy::release_at_done`:
+`s.held`: the level's copies held over its step's stages (level 0, clusters, host), each stage's on a lane of its own (damn `Copy::release_at_done`:
 damn's `doc/mpi/copy.md#released`, `inc/plamn/hierarchy/held_copy.hpp`). Then:
 
 - `s.compute(stage, c)` after cluster `c`'s previous stage and its neighbours' (else raises, nothing

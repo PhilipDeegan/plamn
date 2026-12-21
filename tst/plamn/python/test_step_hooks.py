@@ -7,7 +7,6 @@ order, or left undone, they raise
     mpirun -n 3 python3 -m tst.plamn.python.test_step_hooks   (phlop: --tags mpi)
 """
 
-import os
 import time
 import unittest
 
@@ -236,32 +235,6 @@ class StepHooksTest(unittest.TestCase):
                 kept[0]()
         finally:
             simulator.reset()
-
-    def test_clusters_refused_where_the_push_settles(self):
-        """SoAChunkedWinTS on the host settles after its push on one tile graph: no clusters"""
-        ph.startMPI()
-        layout = os.environ.get("PLAMN_TEST_LAYOUT")
-        os.environ["PLAMN_TEST_LAYOUT"] = "SoAChunkedWinTS"
-        try:
-            sim = cs.config(cs.CLUSTERS["blocks1"](), refinement_boxes=cs.FIXED,
-                            work_mode=ph.work_mode(clusters=True))
-            simulator = ph.Simulator(sim, log_to_file=False)
-            try:
-                simulator.setup()
-            except (ImportError, RuntimeError, ValueError) as e:  # pyphare's: the cause ours
-                cause = e.__cause__ or e
-                if isinstance(cause, ImportError):
-                    self.skipTest("no SoAChunkedWinTS module built")
-                self.assertIn("settle", str(cause))
-            else:
-                self.fail("clusters with SoAChunkedWinTS set up")
-            finally:
-                simulator.reset()
-        finally:
-            if layout is None:
-                os.environ.pop("PLAMN_TEST_LAYOUT")
-            else:
-                os.environ["PLAMN_TEST_LAYOUT"] = layout
 
     def test_a_levels_clusters_hold_its_patches_once(self):
         ph.startMPI()

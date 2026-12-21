@@ -69,9 +69,9 @@ stages (`inc/plamn/solver/hybrid/stages.hpp`), which python can run itself:
   level).
 - No overlap of a push or deposit with its copy (`per_patch_then_copy`): the copy waits for
   every cluster.
-- Not yet: the polytropic closure (a ghost fill in its pressure), clusters on the device, layouts
-  that settle after their push (SoAChunkedWinTS on the host: each cluster's push would leave its
-  own tile graph, the level's settle reads one; refused at setup).
+- Layouts that settle after their push (SoAChunkedWinTS on the host): each cluster settles at the
+  end of its deposit, on its own graph of its tiles, not with the level's border sums.
+- Not yet: the polytropic closure (a ghost fill in its pressure), clusters on the device.
 
 ## Worker groups
 

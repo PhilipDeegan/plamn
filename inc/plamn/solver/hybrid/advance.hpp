@@ -332,8 +332,8 @@ namespace detail
             return {};
         else
         {
-            Accessor_t accessor{level.data()};
-            auto run            = Mover_t{accessor}.settler(); // the push's graph: this thread's
+            Accessor_t accessor{level.data(), level.only};
+            auto run            = Mover_t{accessor}.settler(); // its graph: this thread's
             std::size_t const T = damn::core::GraphWorkers::INSTANCE().all();
             static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
                 "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
@@ -351,6 +351,23 @@ namespace detail
                 run();
             });
         }
+    }
+
+    // a cluster's settle, on the calling thread (an executor task's, or the cluster's loop)
+    template<auto opts>
+    void settle_cluster(auto& level)
+    {
+        using Patch_t     = HybridModel<opts>::Patch_t;
+        using LevelData_t = HybridModel<opts>::LevelData_t;
+        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+        using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+        if constexpr (!Patch_t::per_patch_mover)
+            if constexpr (Mover_t::settles)
+            {
+                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+                Accessor_t accessor{level.data(), level.only};
+                Mover_t{accessor}.settle();
+            }
     }
 } // namespace detail
 
@@ -438,7 +455,7 @@ void sum_borders(auto& level, bool const settles)
     std::future<void> settled;                    // the settle on its own thread, if it is
     std::optional<damn::core::WorkersScope> rest; //  meanwhile, this thread's graph threads
     if constexpr (!Patch_t::per_patch_mover)
-        if (settles)
+        if (settles and !level.clusters) // else each cluster at its deposit
             settled = detail::settle<opts>(level, rest);
     fill_ion_borders(level);
     if (settled.valid()) // every particle in its tile before anything reads them
@@ -518,6 +535,8 @@ void compute_stage(HybridModel<opts>& model, auto& level, StepStage const k, dou
         case StepStage::deposit2: {
             DAMN_LOG_SCOPE(1, "Simulator::move_ions");
             deposits<opts>(level, t + dt, true);
+            if (level.only) // a cluster's halos its own: settled now, not with the level's sums
+                detail::settle_cluster<opts>(level);
             return;
         }
         case StepStage::corrector: {
@@ -633,11 +652,6 @@ void sum_over(HybridModel<opts>& model, auto& level, std::size_t graph,
 //  filled (HybridLevel::filled)
 void over_graph(auto& level, std::size_t graph, auto&& fn);
 
-// the push leaves particles in other tiles' cells, settled after the deposit on the push's
-//  graph (SoAChunkedWinTS on the host): a level's step is not split in clusters then (each
-//  cluster's push would leave its own graph, the level's settle only the last's)
-template<auto opts>
-MKN_KUL_FN_SIG_RET consteval bool settles_after_push();
 
 // a level step's stages for a driver (StageTable): level's clusters (HybridLevel::clusters),
 //  else one, the level
@@ -932,10 +946,6 @@ void lagged_stages(HybridModel<opts>& model, auto& level, std::size_t const c,
 template<auto opts>
 void advance_lagged(HybridModel<opts>& model, auto& level, double const t, double const dt)
 {
-    if constexpr (settles_after_push<opts>())
-        throw std::runtime_error("plamn clusters coupling lag: not with a layout settling its "
-                                 "particles (level wide)");
-    else
     {
         auto& lag = *level.lag;
         if (lag.pending or lag.run)
@@ -1252,18 +1262,7 @@ namespace plamn::solver::hybrid::detail
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
-    return opts.alloc_mode == damn::AllocatorMode::CPU and !settles_after_push<opts>()
-           and level.number() == 0;
-}
-
-template<auto opts>
-consteval bool settles_after_push()
-{
-    using Patch_t     = HybridModel<opts>::Patch_t;
-    using LevelData_t = HybridModel<opts>::LevelData_t;
-    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
-    return requires { requires Mover_t::settles; };
+    return opts.alloc_mode == damn::AllocatorMode::CPU and level.number() == 0;
 }
 
 template<auto opts>
