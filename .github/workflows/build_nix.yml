@@ -150,6 +150,12 @@ jobs:
       run: |
         PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '^mpirun .*tst\.plamn\.python\.(test_load_balancing |test_hybrid_refinement \S*load_balancing)|tst\.plamn\.python\.test_layouts_rebalance '
+    # the public tiled layout and the chunked one through clusters (coupling lags, the executor),
+    #  on one rank and three: sets shared between clusters, refines split over threads
+    - if: matrix.dim == 2 && contains(fromJSON('["AoSCMTS", "SoAChunked"]'), matrix.layout)
+      run: |
+        PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r 'tst\.plamn\.python\.test_cluster_sets '
     - if: failure()
       uses: actions/upload-artifact@v4
       with:
