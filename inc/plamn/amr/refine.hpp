@@ -14,6 +14,7 @@
 #include "damn/amr/inter_level.hpp" // IWYU pragma: keep (GPU builds: DeviceItemBlock)
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -24,6 +25,7 @@
 #include "damn/core/memory/scratch.hpp"
 #include "damn/core/suboptimal.hpp"
 
+#include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <array>
