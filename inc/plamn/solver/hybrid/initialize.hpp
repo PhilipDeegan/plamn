@@ -19,6 +19,8 @@
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 
+#include "plamn/input/simulation.hpp"
+
 #include "damn/amr/copy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
@@ -37,16 +39,16 @@ namespace plamn::solver::hybrid
 //  particles, then its moments and what follows from them; each phase from the user's functions,
 //  or refined from the coarser level
 
-// level 0's B and E from the user's functions (sim: the input's "simulation"), E's to be from
-//  Ohm's law (ohm_fields) once the moments are in
+// level 0's B and E from the user's functions (sim: the input), E's to be from Ohm's law
+//  (ohm_fields) once the moments are in
 template<auto opts>
-void fields_from_functions(HybridModel<opts> const&, auto&& level, auto const& sim)
+void fields_from_functions(HybridModel<opts> const&, auto&& level, input::Simulation const& sim)
 {
     DAMN_LOG_SCOPE(1, "hybrid::fields_from_functions");
     if (level.number() > 0)
         throw std::runtime_error("plamn: a refined level's fields from the functions, not yet");
     level.per_patch([&](auto& patch) {
-        core::ElectromagInitializer<opts.dimension>{sim["electromag"]}(patch.em, patch.layout);
+        core::ElectromagInitializer<opts.dimension>{sim.electromag}(patch.em, patch.layout);
     });
     level.copy(damn::amr::fill_ghosts, "EM_B");
     // a node on a periodic boundary is initialized twice (at 0 and at L; they differ where the
@@ -66,8 +68,7 @@ void load_particles(HybridModel<opts> const&, auto&& level)
     level.per_patch([&](auto& patch) {
         for (auto& pop : patch.ions)
         {
-            auto initializer = Patch_t::Types::ParticleInitializerFactory_t::create(
-                pop.particleInitializerInfo(), pop.name());
+            auto initializer = Patch_t::Types::ParticleInitializerFactory_t::create(pop.input());
             initializer->loadParticles(pop.domainParticles(), patch.layout);
         }
     });

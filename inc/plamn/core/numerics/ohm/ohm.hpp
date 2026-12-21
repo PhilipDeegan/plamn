@@ -9,6 +9,8 @@
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/utilities/fixed_fma.hpp"
 
+#include "plamn/input/ohm.hpp"
+
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
 
@@ -22,10 +24,10 @@
 
 namespace plamn::core
 {
-enum class HyperMode : std::uint8_t { constant = 0, spatial, count };
-
 struct OhmInfo
 {
+    using HyperMode = input::Ohm::HyperMode;
+
     double const eta;
     double const nu;
     HyperMode const hyper_mode = HyperMode::spatial;

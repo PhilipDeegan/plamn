@@ -8,7 +8,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/simulator/simulator_def.hpp"
+#include "plamn/input/time_stepper.hpp"
 
 #include "damn/core/def.hpp"
 
@@ -46,6 +46,7 @@ class Timestepper
 public:
     using CFL   = timestepper::CFL;
     using State = timestepper::State;
+    using Mode  = input::TimeStepper::Mode;
 
     // dict: the whole dict (its "simulation" node)
     MKN_KUL_FN_SIG_RET static Timestepper FROM(initializer::Dict const& dict);
@@ -56,7 +57,7 @@ public:
     // steps counted from t (the start, or a restart's time)
     void start_at(double t);
 
-    MKN_KUL_FN_SIG_RET bool adaptive() const { return mode_ == TimeStepType::adaptive; }
+    MKN_KUL_FN_SIG_RET bool adaptive() const { return mode_ == Mode::adaptive; }
     MKN_KUL_FN_SIG_RET double dt() const { return dt_; }
     MKN_KUL_FN_SIG_RET double time() const { return time_; }
     MKN_KUL_FN_SIG_RET double final_time() const { return final_time_; }
@@ -75,7 +76,7 @@ private:
     double constant_();
     double adaptive_();
 
-    TimeStepType mode_           = TimeStepType::constant;
+    Mode mode_                   = Mode::constant;
     double dt_                   = 0;
     double final_time_           = 0;
     CFL cfl_                     = {};
@@ -92,10 +93,10 @@ private:
 inline Timestepper Timestepper::FROM(initializer::Dict const& dict)
 {
     Timestepper ts;
-    ts.mode_       = cppdict::get_value(dict, "simulation/time_step/mode", TimeStepType::constant);
-    ts.dt_         = cppdict::get_value(dict, "simulation/time_step/value", 0.);
-    ts.final_time_ = dict["simulation"]["final_time"].template to<double>();
-    ts.cfl_.wave   = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
+    ts.mode_          = cppdict::get_value(dict, "simulation/time_step/mode", Mode::constant);
+    ts.dt_            = cppdict::get_value(dict, "simulation/time_step/value", 0.);
+    ts.final_time_    = dict["simulation"]["final_time"].template to<double>();
+    ts.cfl_.wave      = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
     ts.cfl_.diffusive = cppdict::get_value(dict, "simulation/time_step/cfl_diffusive", 0.);
     ts.cfl_.particles = cppdict::get_value(dict, "simulation/time_step/cfl_particles", 0.5);
     ts.fine_level_substeps_max_

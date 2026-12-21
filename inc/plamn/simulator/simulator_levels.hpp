@@ -35,6 +35,7 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/weights.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/stepping.hpp"
@@ -52,7 +53,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
@@ -84,7 +84,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                 return isInitialized_
                            ? load_balancer::particle_weights(lb_, hierarchy_, models_, l, patches)
                            : load_balancer::box_weights(
-                                 hierarchy_, models_, dict_["simulation"], l, patches,
+                                 hierarchy_, models_, input_, l, patches,
                                  [this](int const l, Box_t const& b) {
                                      return layout_of_<
                                          typename solver::HybridModel<opts>::Patch_t::Layout_t>(l,
@@ -208,7 +208,7 @@ auto Simulator<opts>::make_patch_(auto const& model, int const ln, Box_t const& 
     }
     else
         return solver::hybrid::make_patch(
-            model, layout_of_<typename Model_t::Patch_t::Layout_t>(ln, box), dict_["simulation"],
+            model, layout_of_<typename Model_t::Patch_t::Layout_t>(ln, box), input_,
             solver::hybrid::surroundings(model, hierarchy_.boxes, ln, box),
             std::forward<decltype(binding)>(binding)...);
 }
@@ -222,7 +222,7 @@ auto Simulator<opts>::make_sets_(auto const& model, int const ln, auto const& la
             model.n_states(), layouts, under_hybrid_(ln),
             {external_field_.has_value(), external_field_ and external_field_->depends_on_time()});
     else
-        return Patch_t::make_sets(dict_["simulation"], layouts, over_mhd_(ln),
+        return Patch_t::make_sets(input_, layouts, over_mhd_(ln),
                                   over_mhd_(ln) and simulator::coupling::syncs(coupling_spec_),
                                   over_mhd_(ln) and simulator::coupling::refluxes(coupling_spec_));
 }
@@ -743,8 +743,7 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
         fields_from_[ln] = from;
         auto level       = hybrid_level_(ln);
         if (from == InitFrom::functions)
-            return solver::hybrid::fields_from_functions(models_.hybrid, level,
-                                                         dict_["simulation"]);
+            return solver::hybrid::fields_from_functions(models_.hybrid, level, input_);
         if (!models_.is_mhd(ln - 1))
             return solver::hybrid::refine_fields(models_.hybrid, level, t);
         if constexpr (Models_t::mhd_on)
@@ -1009,10 +1008,9 @@ template<auto opts>
 std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::pretag_()
 {
     DAMN_LOG_SCOPE(1, "Simulator::pretag_");
-    auto const& sim = dict_["simulation"];
     make_level_(0, {hierarchy_.boxes.domain});
     hybrid_level_(0).per_patch([&](auto& patch) {
-        core::ElectromagInitializer<dimension>{sim["electromag"]}(patch.em, patch.layout);
+        core::ElectromagInitializer<dimension>{input_.electromag}(patch.em, patch.layout);
     });
     hierarchy::copy(hierarchy_, models_, 0, damn::amr::fill_ghosts, "EM_B");
 

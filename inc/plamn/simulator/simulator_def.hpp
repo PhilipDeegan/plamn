@@ -13,14 +13,10 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
 #include <string>
 
 namespace plamn
 {
-
-// simulation/time_step/mode: a fixed dt, or recomputed each step
-enum class TimeStepType : std::uint8_t { constant = 0, adaptive };
 
 constexpr std::size_t defaultNbrRefinedParts(std::size_t dim, std::size_t interp);
 

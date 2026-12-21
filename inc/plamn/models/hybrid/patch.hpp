@@ -5,14 +5,12 @@
 // sets, LevelSets); the resources damn's schedules may move: doc/models/hybrid/patch.md
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
-#include "plamn/core/models/external_field.hpp"
+#include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
@@ -24,10 +22,14 @@
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/patch_storage.hpp"
 
+#include "plamn/input/external_field.hpp"
+#include "plamn/input/population.hpp"
+#include "plamn/input/simulation.hpp"
+
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include "dict.hpp"
+#include "mkn/kul/dao/one_of.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 
@@ -93,33 +95,29 @@ struct HybridPatch
     template<std::size_t N>
     using Stores = std::array<Storage_t, N>;
 
-    // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
-    static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict,
+    // the sets of this model's patches (models/hybrid/sets.hpp)
+    static std::vector<SetSpec<Qty>> set_specs(input::Simulation const& sim,
                                                bool const over_mhd = false, bool const sync = false,
                                                bool const reflux = false)
     {
         std::vector<std::string> populations;
-        auto const& ions = dict["ions"];
-        auto const n     = ions["nbrPopulations"].template to<std::size_t>();
-        for (std::size_t i = 0; i < n; ++i)
-            populations.push_back(
-                ions["pop" + std::to_string(i)]["name"].template to<std::string>());
-        return hybrid::sets(
-            populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
-            {core::has_external_field(dict),
-             core::has_external_field(dict) and core::external_field_depends_on_time(dict)},
-            over_mhd, sync, reflux ? dimension : 0);
+        for (auto const& pop : sim.ions)
+            populations.push_back(pop.name);
+        auto const& ef     = sim.external_field;
+        bool const in_time = ef and ef->mode == core::ExternalFieldType::UserDefined
+                             and ef->get<core::ExternalFieldType::UserDefined>().time_derivative;
+        return hybrid::sets(populations, core::hybrid::make_electron_closure(sim.electrons),
+                            {ef.has_value(), in_time}, over_mhd, sync, reflux ? dimension : 0);
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
     //  the level over an MHD level, sync / reflux: its feedback syncs / refluxes
-    static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
+    static std::shared_ptr<Sets_t> make_sets(input::Simulation const& sim,
                                              std::vector<Layout_t> const& layouts,
                                              bool const over_mhd = false, bool const sync = false,
                                              bool const reflux = false)
     {
-        return Storage::make_sets(set_specs(dict, over_mhd, sync, reflux), layouts,
-                                  dict["ions"]["nbrPopulations"].template to<std::size_t>());
+        return Storage::make_sets(set_specs(sim, over_mhd, sync, reflux), layouts, sim.ions.size());
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
@@ -237,18 +235,18 @@ struct HybridPatch
         std::vector<Box_t> owned_elsewhere;
     };
 
-    // dict: the "simulation" node
+    // sim: the input, outliving the patch
     // binding: where its fields are, in its level's sets; none: sets of its own (one patch)
-    HybridPatch(Layout_t const& layout_, initializer::Dict const& dict,
+    HybridPatch(Layout_t const& layout_, input::Simulation const& sim,
                 Surroundings const& surroundings, Binding binding = {})
         : layout{layout_}
-        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(dict, {layout_}), 0}}
-        , em{dict["electromag"]}
+        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(sim, {layout_}), 0}}
+        , em{"EM"}
         , emPred{"EMPred"}
         , emAvg{"EMAvg"}
         , J{"J", core::HybridQuantity::Vector::J}
         , Bold{"EM_B_old", core::HybridQuantity::Vector::B}
-        , ions{dict["ions"]}
+        , ions{sim.ions}
         , boxing{std::in_place, layout, surroundings.non_level_ghost}
         , level_ghost_not_owned{surroundings.owned_elsewhere}
         , emE{stores_(em.E, "EM_E")}
@@ -284,7 +282,7 @@ struct HybridPatch
             populations.emplace_back(std::make_unique<PopulationData>(*this, pop, i++));
 
         // the electrons copy the ions and J views: bound with the patch's (bind_views_)
-        electrons_.emplace(dict["electrons"], ions, J);
+        electrons_.emplace(ions, J);
         auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
         auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
         auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
@@ -293,8 +291,8 @@ struct HybridPatch
 
         // the electrons' own fields, as the input's closure declares them: the same on every
         //  patch (a fixed grid order, grid_table)
-        auto const fields = core::hybrid::electron_fields(
-            core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]));
+        auto const fields
+            = core::hybrid::electron_fields(core::hybrid::make_electron_closure(sim.electrons));
         for (auto const& f : fields)
             std::visit(core::overloads{
                            [&](core::hybrid::ScalarFieldDescriptor const& d) {

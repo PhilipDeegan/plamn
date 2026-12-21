@@ -33,6 +33,12 @@ jobs:
         -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
     # the test executables through phlop (res/phlop/core: a hung one killed)
     - run: python3 -m phlop.run.test_cases -i res/phlop/core -c 4
+    # the host benchmarks compile (bench_deposit_windows is device code: the GPU workflow's)
+    - run: |
+        for p in bench_mover bench_deposit_level bench_ohm bench_tile_padding; do
+          KLOG=3 mkn build -dKOqp $p -t 4 -x res/mkn/mpi \
+            -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+        done
     - if: failure()
       uses: actions/upload-artifact@v4
       with:
@@ -97,6 +103,13 @@ jobs:
     - run: |
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}'
+    # the C++ diagnostics tests (res/phlop/diagnostics), embedding python: pyphare's inputs into
+    #  the simulator, py_etc from the modules step; on the hybrid runner only
+    - if: matrix.group == 'hybrid'
+      run: |
+        KLOG=3 mkn build -dKOp test_plamn_diagnostics -t 4 ${{ env.MKN_ARGS }}
+        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i res/phlop/diagnostics -c 4 --tags mpi,@
     # the timing tests (wall time) after, each alone: tst/plamn/python/.phlop.exec.yaml; on the
     #  hybrid runner only, they need its modules
     - if: matrix.group == 'hybrid'

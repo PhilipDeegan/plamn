@@ -16,6 +16,8 @@
 #include "plamn_dict.hpp"
 #include "plamn_maxwellian.hpp"
 
+#include "plamn/input/ohm.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/reset.hpp"
 #include "plamn/restarts/paths.hpp"
 
@@ -226,9 +228,10 @@ NB_MODULE(plamn_etc, m)
         .value("CPU", damn::AllocatorMode::CPU)
         .value("GPU_UNIFIED", damn::AllocatorMode::GPU_UNIFIED);
 
-    nb::enum_<plamn::core::HyperMode>(m, "HyperMode", nb::is_arithmetic())
-        .value("constant", plamn::core::HyperMode::constant)
-        .value("spatial", plamn::core::HyperMode::spatial);
+    using HyperMode = plamn::input::Ohm::HyperMode;
+    nb::enum_<HyperMode>(m, "HyperMode", nb::is_arithmetic())
+        .value("constant", HyperMode::constant)
+        .value("spatial", HyperMode::spatial);
 
     nb::enum_<plamn::core::ExternalFieldType>(m, "ExternalFieldUpdaterType", nb::is_arithmetic())
         .value("dipole", plamn::core::ExternalFieldType::Dipole)
@@ -268,9 +271,10 @@ NB_MODULE(plamn_etc, m)
             .value("HLLD", RiemannSolverType::HLLD);
     }
 
-    nb::enum_<plamn::TimeStepType>(m, "TimeStepType", nb::is_arithmetic())
-        .value("constant", plamn::TimeStepType::constant)
-        .value("adaptive", plamn::TimeStepType::adaptive);
+    using TimeStepMode = plamn::input::TimeStepper::Mode;
+    nb::enum_<TimeStepMode>(m, "TimeStepType", nb::is_arithmetic())
+        .value("constant", TimeStepMode::constant)
+        .value("adaptive", TimeStepMode::adaptive);
 
     plamn::python3::declare_amr(m);
     plamn::python3::declare_maxwellian(m);

@@ -1,16 +1,16 @@
 #ifndef PLAMN_IONS_HPP
 #define PLAMN_IONS_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/field/field_algorithm.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include "dict.hpp"
-#include "mkn/kul/for.hpp"
+namespace plamn::input
+{
+struct Population;
+} // namespace plamn::input
 // #include "particle_initializers/particle_initializer_factory.hpp"
 
 #include <cstddef>
@@ -45,15 +45,12 @@ namespace core
         Ions(Ions&&)      = default;
 
 
-        explicit Ions(plamn::initializer::Dict const& dict)
+        // populations: the input's, outliving the ions (the simulation's input)
+        explicit Ions(std::vector<input::Population> const& populations)
             : massDensity_{massDensityName(), HybridQuantity::Scalar::rho}
             , chargeDensity_{chargeDensityName(), HybridQuantity::Scalar::rho}
             , bulkVelocity_{"bulkVel", HybridQuantity::Vector::V}
-            , populations_{mkn::kul::generate_from(
-                  [&dict](auto ipop) { //
-                      return IonPopulation{dict["pop" + std::to_string(ipop)]};
-                  },
-                  dict["nbrPopulations"].template to<std::size_t>())}
+            , populations_{populations.begin(), populations.end()}
             , momentumTensor_{"momentumTensor", HybridQuantity::Tensor::M}
             , chargeFlux_{"chargeFlux", HybridQuantity::Vector::V}
         {

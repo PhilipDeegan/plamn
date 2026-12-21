@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string_view>
 
 namespace damn::core
 {
@@ -30,7 +31,7 @@ enum class ClustersMode : std::uint8_t { patch, all, blocks };
 template<>
 struct mkn::kul::dao::names<plamn::core::ClustersMode>
 {
-    static constexpr char const* of[] = {"patch", "all", "blocks"};
+    static constexpr std::string_view of[] = {"patch", "all", "blocks"};
 };
 
 namespace plamn::core
