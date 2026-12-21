@@ -162,9 +162,12 @@ class ClusterSetsTest(unittest.TestCase):
         lag 3: the rest's border sums added late; lag 4: its push too, its leavers gathered late
         and the first's border redeposited): every level as in step, bit equal to lag 2, lags 3
         and 4 adding the border sums in another order. Few particles: fast; warm, so some cross
-        between the clusters"""
+        between the clusters. Tiled layouts: tiles of 2 by 2 a patch, so the late sums meet
+        patches summed already"""
         ph.startMPI()
-        kwargs = lagged(steps=3, ppc=5)
+        kwargs = lagged(
+            steps=3, ppc=5, tiling=ph.tiling(mode="count", counts=(2, 2, 1))
+        )
         clusters = dict(mode="coupling", margin=6)
         ref = run(ph.clusters(**clusters), **kwargs)
         for lag in (1, 2):

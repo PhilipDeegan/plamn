@@ -14,6 +14,8 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
+#include "plamn/amr/leases.hpp"
+
 #include "plamn/models/level_transform.hpp"
 
 #include "plamn/hierarchy/held_copy.hpp"
@@ -843,7 +845,32 @@ void swap_deposits(HybridModel<opts>& model, auto& level, bool const store)
 template<auto opts>
 void sum_over(HybridModel<opts>& model, auto& level, std::size_t const graph, StepStage const stage)
 {
-    over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
+    // tiled fields: a sum lease adds the tiles' copies, so the patches summed already are leased
+    //  as they are first (a name is leased once per operation): the first's but its border
+    //  (holding deposits or their differences) in graphs 1 and 3, and the rest in graph 1
+    auto const& lag = *level.lag;
+    static thread_local std::vector<std::size_t> summed;
+    static thread_local std::vector<std::string> names;
+    summed.clear(), names.clear();
+    for (auto const p : lag.patches[0])
+        if (graph == 2 or std::ranges::find(lag.border, p) == lag.border.end())
+            summed.push_back(p);
+    if (graph == 1)
+        summed.insert(summed.end(), lag.patches[1].begin(), lag.patches[1].end());
+    for (auto const& r : model.resources.at("IonPopBorderSum"))
+        names.push_back(r.dst);
+    auto& ld = level.data();
+    amr::lease_patches(ld, summed, names, amr::Lease::fill);
+    try
+    {
+        over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
+    }
+    catch (...)
+    {
+        amr::release_patches(ld, summed);
+        throw;
+    }
+    amr::release_patches(ld, summed); // released with the copy's, unless it never leased
 }
 
 void over_graph(auto& level, std::size_t const graph, auto&& fn)
