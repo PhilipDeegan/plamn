@@ -52,6 +52,9 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     auto const given = r.maybe<int>(s + "dimension");
     if (!given and !dimension)
         detail::fail("simulation/dimension: required");
+    auto const in_range = [](auto const d) { return d >= 1 and d <= 3; };
+    if ((given and !in_range(*given)) or (dimension and !in_range(*dimension)))
+        detail::fail("simulation/dimension: 1, 2 or 3"); // before a reader indexes "xyz" by it
     if (given and dimension and std::cmp_not_equal(*given, *dimension))
         detail::fail("simulation/dimension: " + std::to_string(*given) + ", not the simulator's "
                      + std::to_string(*dimension));

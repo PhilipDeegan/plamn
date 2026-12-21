@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,6 +111,18 @@ TimeStepper resolved(TimeStepper t);
 namespace plamn::input::detail
 {
 
+// steps of span from start to end: to 1e-9 of the longer of the two, and the rounding of the
+//  times themselves; never if either is past a double
+inline bool spans(double const start, double const end, double const span)
+{
+    double const total = end - start;
+    if (!std::isfinite(total) or !std::isfinite(span))
+        return false;
+    double const rounding
+        = 4 * std::numeric_limits<double>::epsilon() * std::max(std::abs(start), std::abs(end));
+    return std::abs(total - span) <= 1e-9 * std::max(std::abs(total), std::abs(span)) + rounding;
+}
+
 inline TimeStepper resolved_constant(TimeStepper t)
 {
     auto& c       = t.steps.get<TimeStepper::Mode::constant>();
@@ -123,9 +136,7 @@ inline TimeStepper resolved_constant(TimeStepper t)
         fail("time: start_time and final_time must be finite");
     if (dt and n and end)
     {
-        double const span = *c.time_step * *c.time_step_nbr;
-        if (std::abs(t.start_time + span - *t.final_time)
-            > 1e-9 * std::max(1., std::abs(*t.final_time)))
+        if (!spans(t.start_time, *t.final_time, *c.time_step * *c.time_step_nbr))
             fail("time: time_step * time_step_nbr is not final_time - start_time");
         return t;
     }
@@ -134,9 +145,13 @@ inline TimeStepper resolved_constant(TimeStepper t)
     if (dt and n) // final_time the derived one, the two given kept
     {
         t.final_time = t.start_time + *c.time_step * *c.time_step_nbr;
+        if (!std::isfinite(*t.final_time))
+            fail("time: start_time + time_step * time_step_nbr past a double");
         return t;
     }
     double const total = *t.final_time - t.start_time;
+    if (!std::isfinite(total))
+        fail("time: final_time - start_time past a double");
     if (total < 0)
         fail("time: the simulation time cannot be negative");
     if (dt)
@@ -150,14 +165,21 @@ inline TimeStepper resolved_constant(TimeStepper t)
         if (!(steps < mkn::kul::max_v<int>))
             fail("time: (final_time - start_time) / time_step past an int's steps");
         c.time_step_nbr = static_cast<int>(std::nearbyint(steps));
-        if (std::abs(steps - *c.time_step_nbr) > 1e-6)
+        if (!spans(t.start_time, *t.final_time, *c.time_step_nbr * *c.time_step)) // off the grid
+        {
             t.final_time = t.start_time + *c.time_step_nbr * *c.time_step;
+            if (!std::isfinite(*t.final_time))
+                fail("time: final_time on the step grid past a double");
+        }
     }
     else
     {
         if ((total == 0) != (*c.time_step_nbr == 0))
             fail("time: time_step_nbr 0 for an empty run only, and only 0");
         c.time_step = total == 0 ? 1. : total / *c.time_step_nbr;
+        if (!(std::isfinite(*c.time_step) and *c.time_step > 0)
+            or (total > 0 and !spans(t.start_time, *t.final_time, *c.time_step * *c.time_step_nbr)))
+            fail("time: (final_time - start_time) / time_step_nbr not a step that spans them");
     }
     return t;
 }
