@@ -94,9 +94,9 @@ inline Timestepper Timestepper::FROM(initializer::Dict const& dict)
 {
     Timestepper ts;
     ts.mode_          = cppdict::get_value(dict, "simulation/time_step/mode", Mode::constant);
-    ts.dt_         = cppdict::get_value(dict, "simulation/time_step/value", 0.);
-    ts.final_time_ = dict["simulation"]["final_time"].template to<double>();
-    ts.cfl_.wave   = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
+    ts.dt_            = cppdict::get_value(dict, "simulation/time_step/value", 0.);
+    ts.final_time_    = dict["simulation"]["final_time"].template to<double>();
+    ts.cfl_.wave      = cppdict::get_value(dict, "simulation/time_step/cfl_wave", 0.);
     ts.cfl_.diffusive = cppdict::get_value(dict, "simulation/time_step/cfl_diffusive", 0.);
     ts.cfl_.particles = cppdict::get_value(dict, "simulation/time_step/cfl_particles", 0.5);
     ts.fine_level_substeps_max_

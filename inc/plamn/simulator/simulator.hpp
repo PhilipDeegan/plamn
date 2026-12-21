@@ -485,8 +485,8 @@ private:
 
     damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
     initializer::Dict dict_;
-    input::Simulation input_; // dict_ read: what the components are built from
-    hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, ranks
+    input::Simulation input_;                   // dict_ read: what the components are built from
+    hierarchy::Hierarchy<dimension> hierarchy_; // the levels: boxes, links, ranks
     std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
