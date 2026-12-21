@@ -92,7 +92,9 @@ struct Simulation
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"ohm", self.ohm},
-                          dao::kv{"ions", self.ions}};
+                          dao::kv{"ions", self.ions},
+                          dao::kv{"external_field", self.external_field},
+                          dao::kv{"electrons", self.electrons}};
     }
 };
 

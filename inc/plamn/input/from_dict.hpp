@@ -3,6 +3,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/input/def.hpp"
 #include "plamn/input/dict/amr.hpp"
 #include "plamn/input/dict/electrons.hpp"
 #include "plamn/input/dict/external_field.hpp"
@@ -24,6 +25,7 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // a simulation input read from the dict a Python input fills: each DAO by its reader
@@ -31,8 +33,10 @@
 namespace plamn::input
 {
 
-Simulation from_dict(dict::Reader& r);
-Simulation from_dict(initializer::Dict const& root);
+// dimension: a simulator's, compiled for one, used if the dict gives none (one it gives must
+//  match)
+Simulation from_dict(dict::Reader& r, std::optional<std::size_t> dimension = {});
+Simulation from_dict(initializer::Dict const& root, std::optional<std::size_t> dimension = {});
 
 } // namespace plamn::input
 
@@ -40,12 +44,18 @@ Simulation from_dict(initializer::Dict const& root);
 namespace plamn::input
 {
 
-inline Simulation from_dict(dict::Reader& r)
+inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const dimension)
 {
     std::string const s = dict::simulation;
     Simulation sim;
-    sim.name                 = r.maybe<std::string>(s + "name").value_or(sim.name);
-    auto const dim           = static_cast<std::size_t>(r.need<int>(s + "dimension"));
+    sim.name         = r.maybe<std::string>(s + "name").value_or(sim.name);
+    auto const given = r.maybe<int>(s + "dimension");
+    if (!given and !dimension)
+        detail::fail("simulation/dimension: required");
+    if (given and dimension and std::cmp_not_equal(*given, *dimension))
+        detail::fail("simulation/dimension: " + std::to_string(*given) + ", not the simulator's "
+                     + std::to_string(*dimension));
+    auto const dim           = given ? static_cast<std::size_t>(*given) : *dimension;
     sim.interp_order         = r.maybe<int>(s + "interp_order").value_or(sim.interp_order);
     sim.refined_particle_nbr = r.maybe<int>(s + "refined_particle_nbr");
     sim.grid                 = dict::grid(r, dim);
@@ -70,10 +80,11 @@ inline Simulation from_dict(dict::Reader& r)
     return sim;
 }
 
-inline Simulation from_dict(initializer::Dict const& root)
+inline Simulation from_dict(initializer::Dict const& root,
+                            std::optional<std::size_t> const dimension)
 {
     dict::Reader r{root};
-    return from_dict(r);
+    return from_dict(r, dimension);
 }
 
 } // namespace plamn::input

@@ -6,6 +6,7 @@
 #include "damn/core/one_of.hpp"
 
 #include "mkn/kul/dao.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -114,6 +115,12 @@ inline TimeStepper resolved_constant(TimeStepper t)
     auto& c       = t.steps.get<TimeStepper::Mode::constant>();
     bool const dt = c.time_step.has_value(), n = c.time_step_nbr.has_value(),
                end = t.final_time.has_value();
+    if (dt and !(std::isfinite(*c.time_step) and *c.time_step > 0))
+        fail("time: time_step must be finite and > 0");
+    if (n and *c.time_step_nbr < 0)
+        fail("time: time_step_nbr must be >= 0");
+    if (!std::isfinite(t.start_time) or (end and !std::isfinite(*t.final_time)))
+        fail("time: start_time and final_time must be finite");
     if (dt and n and end)
     {
         double const span = *c.time_step * *c.time_step_nbr;
@@ -129,22 +136,26 @@ inline TimeStepper resolved_constant(TimeStepper t)
     if (total < 0)
         fail("time: the simulation time cannot be negative");
     t.final_time = final_time;
-    if (std::abs(total) <= 1e-12 * std::max(1., std::abs(final_time)))
+    if (total == 0) // an empty run: no steps
     {
-        c = {.time_step = 1., .time_step_nbr = 0};
+        c = {.time_step = dt ? *c.time_step : 1., .time_step_nbr = 0};
         return t;
     }
     if (dt)
     {
-        c.time_step_nbr    = static_cast<int>(std::nearbyint(total / *c.time_step));
         double const steps = total / *c.time_step;
+        if (!(steps < mkn::kul::max_v<int>))
+            fail("time: (final_time - start_time) / time_step past an int's steps");
+        c.time_step_nbr = static_cast<int>(std::nearbyint(steps));
         if (std::abs(steps - *c.time_step_nbr) > 1e-6)
             t.final_time = t.start_time + *c.time_step_nbr * *c.time_step;
     }
     else
+    {
+        if (*c.time_step_nbr == 0)
+            fail("time: time_step_nbr 0 with final_time after start_time");
         c.time_step = total / *c.time_step_nbr;
-    if (*c.time_step <= 0)
-        fail("time: time_step must be > 0");
+    }
     return t;
 }
 

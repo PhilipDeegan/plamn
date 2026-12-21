@@ -42,11 +42,15 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     {
         damn::input::RefinementBoxes boxes;
         auto const b = a + "refinement/boxes/";
-        for (int l = 0, n = r.maybe<int>(b + "nbr_levels").value_or(0); l < n; ++l)
+        r.maybe<int>(b + "nbr_levels"); // the levels are those given, L0 on, below the most
+        for (int l = 0; l + 1 < amr.max_nbr_levels; ++l)
         {
             auto const lp = b + "L" + std::to_string(l) + "/";
-            auto& level   = boxes.levels.emplace_back();
-            for (int i = 0, nb = r.need<int>(lp + "nbr_boxes"); i < nb; ++i)
+            auto const nb = r.maybe<int>(lp + "nbr_boxes");
+            if (!nb)
+                break;
+            auto& level = boxes.levels.emplace_back();
+            for (int i = 0; i < *nb; ++i)
             {
                 auto const bp = lp + "B" + std::to_string(i) + "/";
                 level.push_back({.lower = r.per_dimension<int>(bp + "lower", dim),

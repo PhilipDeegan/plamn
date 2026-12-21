@@ -71,8 +71,9 @@ std::vector<T> list(std::string const& text)
 }
 
 // the dict's tree in YAML (tst/plamn/python/test_input_dict.py): two spaces per level, a node
-//  "name:", a leaf "name: !type[ value]", type the Python module's add_<type>
-Dict dict_of(std::string const& kase)
+//  "name:", a leaf "name: !type[ value]", type the Python module's add_<type>; without a leaf
+//  left out
+Dict dict_of(std::string const& kase, std::string const& without = "")
 {
     auto const file = std::filesystem::path{__FILE__}.parent_path() / (kase + ".dict.yaml");
     std::ifstream in{file};
@@ -95,6 +96,8 @@ Dict dict_of(std::string const& kase)
         for (auto const& node : nodes)
             path += node + "/";
         path += name;
+        if (path == without)
+            continue;
         auto const tag   = colon + 3; // after ": !"
         auto const space = line.find(' ', tag);
         auto const type  = line.substr(tag, space - tag);
@@ -383,6 +386,75 @@ TEST(InputDict, externalField)
     EXPECT_TRUE(potential.potential[2]);
     ASSERT_TRUE(potential.time_derivative);
     EXPECT_TRUE((*potential.time_derivative)[0].python);
+}
+
+// constant steps: given values checked before any is derived from them; a positive span, however
+//  short, keeps its steps; zero steps only for an empty one
+TEST(InputTimeStepper, constantSteps)
+{
+    auto const constant = [](std::optional<double> const end, std::optional<double> const dt,
+                             std::optional<int> const n) {
+        return TimeStepper{.final_time = end,
+                           .steps
+                           = Steps::of<Mode::constant>({.time_step = dt, .time_step_nbr = n})};
+    };
+    auto const steps = [](TimeStepper const& t) { return t.steps.get<Mode::constant>(); };
+
+    auto const tiny = resolved(constant({}, 1e-14, 10));
+    EXPECT_EQ(steps(tiny).time_step_nbr, 10);
+    EXPECT_DOUBLE_EQ(*tiny.final_time, 1e-13);
+    EXPECT_EQ(steps(resolved(constant(1e-13, {}, 10))).time_step_nbr, 10);
+
+    auto const empty = resolved(constant(0., .1, {}));
+    EXPECT_EQ(steps(empty).time_step_nbr, 0);
+    EXPECT_EQ(steps(resolved(constant(0., {}, 0))).time_step_nbr, 0);
+
+    EXPECT_THROW(resolved(constant(1., 0., {})), std::runtime_error);
+    EXPECT_THROW(resolved(constant(1., {}, 0)), std::runtime_error);
+    EXPECT_THROW(resolved(constant(1., -.1, -10)), std::runtime_error);
+    EXPECT_THROW(resolved(constant(1., std::nan(""), {})), std::runtime_error);
+    EXPECT_THROW(resolved(constant(1e300, 1e-300, {})), std::runtime_error);
+}
+
+// refinement boxes: the levels given, L0 on, below max_nbr_levels (nbr_levels not needed)
+TEST(InputDict, refinementBoxes)
+{
+    Dict dict;
+    std::string const a = "simulation/AMR/";
+    cppdict::add(a + "max_nbr_levels", 2, dict);
+    cppdict::add(a + "refinement/boxes/L0/nbr_boxes", 1, dict);
+    cppdict::add(a + "refinement/boxes/L0/B0/lower/x", 4, dict);
+    cppdict::add(a + "refinement/boxes/L0/B0/upper/x", 9, dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const amr = plamn::input::dict::amr(reader, 1);
+    EXPECT_TRUE(reader.unread().empty());
+    ASSERT_TRUE(amr.refinement.holds<damn::input::Refinement::boxes>());
+    auto const& levels = amr.refinement.get<damn::input::Refinement::boxes>().levels;
+    ASSERT_EQ(levels.size(), 1u);
+    ASSERT_EQ(levels[0].size(), 1u);
+    EXPECT_EQ(levels[0][0].lower, std::vector<int>{4});
+    EXPECT_EQ(levels[0][0].upper, std::vector<int>{9});
+}
+
+// simulation/dimension: the simulator's if not given, and if given, the simulator's
+TEST(InputFromDict, dimension)
+{
+    auto const without = dict_of("uniform", "simulation/dimension");
+    EXPECT_THROW(from_dict(without), std::runtime_error);
+    EXPECT_EQ(from_dict(without, 2).grid.cells.size(), 2u);
+    EXPECT_EQ(from_dict(dict_of("uniform"), 2).grid.cells.size(), 2u);
+    EXPECT_THROW(from_dict(dict_of("uniform"), 1), std::runtime_error);
+}
+
+// every member of a simulation in its schema, the external field and electrons too
+TEST(InputSimulation, fields)
+{
+    Simulation sim;
+    std::vector<std::string> names;
+    std::apply([&](auto const&... kv) { (names.emplace_back(kv.name), ...); },
+               Simulation::fields(sim));
+    for (auto const* name : {"external_field", "electrons"})
+        EXPECT_NE(std::ranges::find(names, name), names.end()) << name;
 }
 
 TEST(InputFromDict, refused)

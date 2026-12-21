@@ -22,7 +22,7 @@ checks everything, throwing `plamn::input: ...`.
 | Reader | Input |
 |---|---|
 | C++ | designated initializers, then `resolved` |
-| `from_dict.hpp`: `from_dict(dict)` | the dict a Python input fills (`simulation/...` paths): a reader per DAO, `input/dict/*.hpp` (grid, time stepper, ohm, amr and load balancing, population, external field, electrons) over a `dict::Reader`, whose `unread()` lists the dict's leaves not read |
+| `from_dict.hpp`: `from_dict(dict[, dimension])` | the dict a Python input fills (`simulation/...` paths; `dimension` the simulator's, if the dict gives none, which it must match if it does): a reader per DAO, `input/dict/*.hpp` (grid, time stepper, ohm, amr and load balancing, population, external field, electrons) over a `dict::Reader`, whose `unread()` lists the dict's leaves not read |
 | kul's YAML reader | the DAOs' `fields()` (functions not yet) |
 
 The `Simulator` reads its dict once (`from_dict`) into `input()`: patches, ions, populations, the
