@@ -97,6 +97,7 @@ profile:
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
         tst/plamn/solver/test_mhd_advance.cpp
         tst/plamn/solver/test_models.cpp
+        tst/plamn/solver/test_work_timeline.cpp
         tst/plamn/models/mhd/test_patch.cpp
         tst/plamn/models/test_level_sets.cpp
         tst/plamn/models/test_level_tile_set.cpp

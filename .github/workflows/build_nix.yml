@@ -78,10 +78,24 @@ jobs:
           # test_particle_precision: the ions' delta fixed4, v float
           more: --dim 1 --layout SoAChunked SoAChunkedWinTS --delta fixed4 --v float
           regex: 'tst\.plamn\.python\.(test_restarts .*(chunked|wints)|test_layouts Layouts1dTest|test_particle_precision)'
+        # clusters in 1D (the cluster sets' boxes along x), a runner per public layout: coupling
+        #  lags, the executor, one rank and three
+        - {group: clusters 1D AoSMapped, modules: --dim 1 --layout AoSMapped, test_dim: 1,
+           test_layout: AoSMapped, regex: 'tst\.plamn\.python\.test_cluster_sets '}
+        - {group: clusters 1D AoSCMTS, modules: --dim 1 --layout AoSCMTS, test_dim: 1,
+           test_layout: AoSCMTS, regex: 'tst\.plamn\.python\.test_cluster_sets '}
+        - {group: clusters 1D SoAChunked, modules: --dim 1 --layout SoAChunked, test_dim: 1,
+           test_layout: SoAChunked, regex: 'tst\.plamn\.python\.test_cluster_sets '}
+        - {group: clusters 1D SoAChunkedWinTS, modules: --dim 1 --layout SoAChunkedWinTS,
+           test_dim: 1, test_layout: SoAChunkedWinTS,
+           regex: 'tst\.plamn\.python\.test_cluster_sets '}
     name: python (${{ matrix.group }})
     env:
       MKN_ARGS: >-
         -q -x res/mkn/mpi -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+      # the tests' defaults unless a group names its own
+      PLAMN_TEST_DIM: ${{ matrix.test_dim || '2' }}
+      PLAMN_TEST_LAYOUT: ${{ matrix.test_layout || 'AoSMapped' }}
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
@@ -163,6 +177,13 @@ jobs:
       run: |
         PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
           python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '^mpirun .*tst\.plamn\.python\.(test_load_balancing |test_hybrid_refinement \S*load_balancing)|tst\.plamn\.python\.test_layouts_rebalance '
+    # the tiled layouts and the chunked one through clusters (coupling lags, the executor), on
+    #  one rank and three: sets shared between clusters, refines split over threads, settles per
+    #  cluster, the step hooks' held copies
+    - if: matrix.dim == 2 && contains(fromJSON('["AoSCMTS", "SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
+      run: |
+        PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r 'tst\.plamn\.python\.test_(cluster_sets|step_hooks) '
     - if: failure()
       uses: actions/upload-artifact@v4
       with:

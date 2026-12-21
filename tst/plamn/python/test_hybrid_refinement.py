@@ -102,6 +102,7 @@ def harris(
     by_node=False,  # out["final"]: b_by_node at the end
     partition=None,  # ph.partition(...)
     decomposition=None,  # ph.decomposition(...)
+    decoupling=None,  # ph.decoupling(...)
 ):
     ph.global_vars.sim = None
     ph.clearDict()
@@ -123,7 +124,13 @@ def harris(
         hyper_resistivity=0.002,
         resistivity=0.001,
         **refinement,  # boxes: around the lower sheet
-        **{k: v for k, v in dict(partition=partition, decomposition=decomposition).items() if v},
+        **{
+            k: v
+            for k, v in dict(
+                partition=partition, decomposition=decomposition, decoupling=decoupling
+            ).items()
+            if v
+        },
         strict=True,
     )
     Lx, Ly = sim.simulation_domain()
@@ -348,6 +355,17 @@ def max_divb(simulator):
     return out
 
 
+def level_boxes(simulator):
+    """every level's patches, (lower, upper) each"""
+    cpp = simulator.cpp_sim
+    return [cpp.all_patch_boxes(ln) for ln in range(cpp.n_levels())]
+
+
+def partition(mode, spill):
+    """ph.partition of mode, with spill where the mode spills ("levels" does not)"""
+    return ph.partition(mode) if mode == "levels" else ph.partition(mode, spill=spill)
+
+
 class HybridRefinementTest(unittest.TestCase):
     def test_alfven_reflux_does_not_kick_the_coarse_cells_beside_the_box(self):
         one, two = alfven(False, 1), alfven(True, 1)
@@ -382,6 +400,32 @@ class HybridRefinementTest(unittest.TestCase):
         for B in out["B"]:
             self.assertTrue(np.all(np.isfinite(B)))
             self.assertLess(np.abs(B).max(), 2)
+
+    def test_harris_decoupled_level_0_patches_are_one_class_each(self):
+        """decoupling: level 0 chopped with level 1's boxes known (refinement boxes), each of
+        its patches all coupled, all edge or all decoupled cells (classed cell by cell)"""
+        from plamn import plamn_etc
+
+        band, edge = 3, 2
+        out = harris(5, patch=(10, 10), measure=level_boxes,
+                     decoupling=ph.decoupling(mode="band", band=band, edge=edge))
+        self.assertEqual(out["levels"], 2)
+        coarse, fine = out["measured"][0]
+        cells = [(list(c), list(c)) for c in np.ndindex(100, 100)]
+        classes = plamn_etc.coupling_2(
+            [0, 0], [99, 99], [True, True], 2,
+            [[(lo, up, 0) for lo, up in cells], [(lo, up, 0) for lo, up in fine]], band, edge,
+        )[0]
+        of = dict(zip((tuple(lo) for lo, _ in cells), classes))
+        seen = set()
+        for lo, up in coarse:
+            got = {of[c] for c in np.ndindex(*(np.asarray(up) - lo + 1)) for c in
+                   [tuple(np.asarray(c) + lo)]}
+            self.assertEqual(len(got), 1, (lo, up, got))
+            seen |= got
+        self.assertEqual(seen, {"coupled", "edge", "decoupled"})
+        for B in out["B"]:
+            self.assertTrue(np.all(np.isfinite(B)))
 
     def test_harris_tagging_regrids_keep_div_b(self):
         out = harris(40, tagging=True, measure=max_divb)
@@ -589,7 +633,7 @@ class HybridRefinementTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             logs[mode] = path
             out[mode] = harris(steps, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
-                               by_node=True, partition=ph.partition(mode, spill=spill),
+                               by_node=True, partition=partition(mode, spill),
                                decomposition=ph.decomposition(path))
             out[mode]["nodes"] = out[mode]["final"]
         self.assertEqual(out["keep"]["levels"], out["levels"]["levels"])
@@ -631,7 +675,7 @@ class HybridRefinementTest(unittest.TestCase):
             os.environ["PLAMN_PRETAG"] = "1"
             try:
                 out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
-                                   by_node=True, partition=ph.partition(mode, spill=0.2),
+                                   by_node=True, partition=partition(mode, 0.2),
                                    decomposition=ph.decomposition(path))
             finally:
                 os.environ.pop("PLAMN_PRETAG")

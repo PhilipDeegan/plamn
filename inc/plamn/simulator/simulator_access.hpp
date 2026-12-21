@@ -264,7 +264,7 @@ std::string Simulator<opts>::summary()
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& box   = ld.patches[i].box;
-            auto const& links = l.neighbours.of[i];
+            auto const& links = l.links.neighbours.of[i];
             ++mine[0];
             mine[1] += static_cast<std::uint64_t>(box.size());
             damn::core::for_each_point(damn::core::grow(box, gw), [&](auto const& p) {
@@ -303,8 +303,8 @@ std::string Simulator<opts>::to_str() const
     ss << "------------------------------------\n";
     ss << "interpolation order  : " << interp_order << "\n";
     ss << "dimension            : " << dimension << "\n";
-    ss << "time step            : " << time_.dt << "\n";
-    ss << "number of time steps : " << time_.step_count << "\n";
+    ss << "time step            : " << stepper_.time().dt << "\n";
+    ss << "number of time steps : " << stepper_.spec().step_count << "\n";
     ss << "levels               : " << hierarchy_.levels.size() << "\n";
     return ss.str();
 }

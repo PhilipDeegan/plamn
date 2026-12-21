@@ -6,7 +6,7 @@
 
 #include "plamn/solver/hybrid/model.hpp"
 
-#include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/core/logger.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -64,7 +64,8 @@ void compute_with(HybridModel<opts>& model, auto&& level, std::string const& key
         for (auto& [l, data] : model.levels)
             for (auto& patch : data.data)
                 std::ignore = computed_grids(model, *patch, key);
-    level.per_patch_threaded([&](auto& patch) { local(patch, computed_grids(model, patch, key)); });
+    level.per_patch_threaded([&](auto& patch) { local(patch, computed_grids(model, patch, key)); },
+                             key);
     if (!c.border_sum.empty())
         level.copy(damn::amr::sum_borders, c.border_sum);
 }

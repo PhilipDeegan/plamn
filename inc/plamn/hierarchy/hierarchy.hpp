@@ -6,11 +6,12 @@
 //  level, and what moves on it, is solver::Models'. The operations across it are free functions:
 //  hierarchy/transfers.hpp, hierarchy/ghosts.hpp, hierarchy/regrid.hpp: doc/hierarchy/hierarchy.md
 
+// IWYU pragma: no_include <format>
+
+#include "damn/amr/cartesian/links.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
-#include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
-#include "damn/core/def.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp" // IWYU pragma: keep (MKN_KUL_FN_SIG_RET)
 
@@ -19,7 +20,6 @@
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <optional>
 #include <tuple>
 #include <typeindex>
 #include <vector>
@@ -40,6 +40,9 @@ struct Hierarchy
     std::vector<Level> levels;
     int rank    = 0;
     int n_ranks = 1;
+    // the last level generation given out (Level::generation): never one twice in the
+    //  hierarchy's life, a level made again included
+    std::uint64_t generations = 0;
     damn::amr::Topology topology; // the ranks' nodes
     std::map<AccessKey, std::any, std::less<>> level_access{};
 
@@ -51,11 +54,8 @@ struct Hierarchy
 template<std::size_t dim>
 struct Hierarchy<dim>::Level
 {
-    damn::amr::Neighbours<dim> neighbours;
-    std::optional<damn::amr::LevelMap<dim>> to_coarser; // levels > 0
-    // per local patch: the fine ghost cells no patch of the level covers, whole coarser cells
-    //  (B's touch up region)
-    std::vector<std::vector<damn::core::Box<int, dim>>> level_ghost_cells;
+    // neighbours, the map to the coarser level, the level ghost cells (B's touch up region)
+    damn::amr::cartesian::Links<dim> links;
     double coarse_t = 0, coarse_dt = 0; // the coarser level's step this level subcycles in
     // its last substep done (last_step): its new level ghosts swapped into the old ones
     bool ghosts_swapped = false;
@@ -63,8 +63,9 @@ struct Hierarchy<dim>::Level
     double old_t = 0;
     // its last step's share of its coarser level's step (flux sums' weight); 0 at level 0
     double substep_weight = 0;
-    // bumped whenever the level's geometry is (re)built: what is kept per decomposition
-    //  (boxings, device box lists, launch lists) is rebuilt when it differs
+    // a new one (Hierarchy::generations) whenever the level's geometry is (re)built: what is
+    //  kept per decomposition (boxings, device box lists, launch lists, step clusters) is rebuilt
+    //  when it differs. 0: never linked
     std::uint64_t generation = 0;
 };
 

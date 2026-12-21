@@ -24,6 +24,23 @@ core::ClustersSpec clusters_from(Dict const& sim)
 
     auto const& clusters = sim["clusters"];
     spec.set<all>();
+    spec.set<coupling>();
+    if (clusters.contains("coupling"))
+    {
+        auto const& c    = clusters["coupling"];
+        int const margin = c.contains("margin") ? int{c["margin"]} : -1;
+        if (margin < -1)
+            throw std::runtime_error("plamn clusters: coupling/margin -1 (a phase's) or above");
+        int const lag = c.contains("lag") ? int{c["lag"]} : 0;
+        if (lag < 0 or lag > 9)
+            throw std::runtime_error("plamn clusters: coupling/lag 0 to 9 stages");
+        int const retune = c.contains("retune") ? int{c["retune"]} : 0;
+        if (retune < 0 or retune == 1)
+            throw std::runtime_error("plamn clusters: coupling/retune 0 (off) or 2 and above");
+        spec.set<coupling>({.margin = margin,
+                            .lag    = static_cast<std::size_t>(lag),
+                            .retune = static_cast<std::size_t>(retune)});
+    }
     if (clusters.contains("blocks"))
     {
         int const side = clusters["blocks"]["side"];

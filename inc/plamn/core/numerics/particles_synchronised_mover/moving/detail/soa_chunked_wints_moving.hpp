@@ -254,15 +254,16 @@ struct MultiBorisBackend<LayoutMode::SoAChunkedWinTS, ModelAccessor, Interpolato
     }
 
     // after the domain deposit (which took the halos' particles where they are): each tile takes
-    //  the chunks of the cells it owns from its neighbours' halos, on the push's graph, a pass at
-    //  a time (a tile reads its neighbours' halos): room, copies, its own halo emptied. The next
-    //  push starts with every halo empty
-    static void settle_level(auto& accessor) { settle_level_(accessor, graph_()); }
-    // settle_level of this thread's push (its graph, bound here) as a callable, to run on another
-    //  thread while this one does other work
+    //  the chunks of the cells it owns from its neighbours' halos, on a graph of the accessor's
+    //  tiles (a level's or a cluster's, whichever pushed last), a pass at a time (a tile reads its
+    //  neighbours' halos): room, copies, its own halo emptied. The next push starts with every
+    //  halo empty
+    static void settle_level(auto& accessor) { settle_level_(accessor, settle_graph_(accessor)); }
+    // settle_level as a callable (its graph built here, this thread's), to run on another thread
+    //  while this one does other work
     static auto settler(auto accessor)
     {
-        return [accessor, &g = graph_()]() mutable { settle_level_(accessor, g); };
+        return [accessor, &g = settle_graph_(accessor)]() mutable { settle_level_(accessor, g); };
     }
 
 private:
@@ -489,6 +490,43 @@ private:
     {
         static thread_local Graph graph;
         return graph;
+    }
+    // the settle's graph over the accessor's tiles: its passes each a whole run, no tile waits.
+    //  The thread's last push's when it pushed the same tiles (the level's step, no clusters)
+    static Graph& settle_graph_(auto& accessor)
+    {
+        static thread_local Graph g;
+        g.boxes.clear(), g.patch.clear(), g.tile.clear(), g.fanout.clear();
+        auto const same
+            = [&](Graph const& push) { return push.boxes == g.boxes and push.fanout == g.fanout; };
+        std::size_t b = 0;
+        for (std::size_t i = 0; i < accessor.size(); ++i)
+        {
+            auto view        = accessor[i];
+            auto& ions       = std::get<0>(view.args);
+            auto const tiles = ions.begin()->domainParticles()().size();
+            for (std::size_t t = 0; t < tiles; ++t, ++b)
+            {
+                g.boxes.push_back(ions.begin()->domainParticles()()[t]().shell());
+                g.patch.push_back(i), g.tile.push_back(t);
+            }
+            g.fanout.push_back(tiles);
+        }
+        if (auto& push = graph_(); same(push))
+            return push;
+        if (g.weights.size() < b)
+            g.weights.resize(b);
+        for (std::size_t k = 0; k < b; ++k)
+            g.weights[k].assign(g.boxes[k].size(), 1.);
+        if (!g.boxes.empty())
+            g.graph.build(g.boxes,
+                          g.grouped(g.fanout, g.boxes.size(),
+                                    [&](std::size_t const k) {
+                                        return std::span<double const>{g.weights[k]};
+                                    }),
+                          damn::core::WorkGraphSetup{.extent = damn::core::Extent::point()},
+                          /*workers: no cuts=*/1);
+        return g;
     }
 
 public:

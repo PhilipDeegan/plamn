@@ -11,9 +11,12 @@
 
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/hierarchy/shape.hpp"
+
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
+#include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
@@ -23,12 +26,16 @@
 
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
+#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
+#include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
+#include "damn/core/exec/executor.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -42,6 +49,7 @@
 #include <cstdlib>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -53,6 +61,13 @@
 
 namespace plamn
 {
+template<auto opts>
+Simulator<opts>::FanOutInstalled::~FanOutInstalled()
+{
+    if (on)
+        damn::core::fan_out_to() = {};
+}
+
 template<auto opts>
 void Simulator<opts>::setup_()
 {
@@ -95,12 +110,9 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    time_.timestepper = timestepper::Timestepper::FROM(dict_);
+    stepper_.set(timestepper::Spec::FROM(dict_));
     if (input_.external_field)
         external_field_.emplace(*input_.external_field);
-    time_.dt         = time_.timestepper.dt();
-    time_.step_count = cppdict::get_value(dict_, "simulation/time_step_nbr", 0);
-    time_.final_time = time_.timestepper.final_time();
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
     std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
@@ -110,15 +122,45 @@ void Simulator<opts>::setup_()
         cells[i]                         = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
         hierarchy_.boxes.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
         hierarchy_.boxes.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
-        patch_size_[i]                   = cells[i];
         hierarchy_.boxes.domain.lower[i] = 0;
         hierarchy_.boxes.domain.upper[i] = cells[i] - 1;
         domainBox_.push_back(cells[i] - 1);
         cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
-    tiling_         = tiling_from(sim);
-    clusters_       = clusters_from(sim);
+    shape_.tiling   = tiling_from(sim);
+    shape_.clusters = clusters_from(sim);
+    work_mode_      = work_mode_from(sim);
+    timeline_.dir   = work_timeline_from(sim);
+    cluster_steps_  = work_mode_clusters_from(sim);
+    work_groups_    = work_groups_from(sim);
+    lag_log_        = damn::mpi::env_flag("PLAMN_LAG_LOG");
+    if (work_groups_.finer > 0)
+    {
+        // group 0 the finer levels', 1 level 0's; this thread drives them
+        damn::core::WorkerGroup finer{.threads = work_groups_.finer, .nice = 0, .also = {}};
+        damn::core::WorkerGroup coarse{.threads = work_groups_.coarse, .nice = 0, .also = {}};
+        if (work_groups_.steal)
+        {
+            finer.also  = {1};
+            coarse.also = {0};
+        }
+        std::vector<damn::core::WorkerGroup> groups{finer};
+        if (work_groups_.coarse > 0)  // else level 0's in the finer's (a group without threads
+            groups.push_back(coarse); //  would run its tasks on this thread)
+        else
+            groups[0].also = {};
+        executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
+        // the inter-level transfers' patches (damn refine, coarsen) as its tasks
+        damn::core::fan_out_to()
+            = {.executor = executor_.get(),
+               .group    = 0,
+               .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
+               .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
+        fan_out_installed_.on = true;
+    }
+    timeline_.rank  = hierarchy_.rank;
     auto const& amr = sim["AMR"];
+    decoupling_     = decoupling_from(amr);
     {
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
@@ -131,27 +173,9 @@ void Simulator<opts>::setup_()
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
         pretag_enabled_ = std::string_view{env} == "1";
-    if (amr.contains("smallest_patch_size"))
-    {
-        auto const smallest = amr["smallest_patch_size"].template to<std::vector<int>>();
-        smallest_patch_.emplace();
-        for (std::size_t i = 0; i < dimension; ++i)
-            (*smallest_patch_)[i] = smallest[i];
-    }
-    if (amr.contains("largest_patch_size"))
-    {
-        auto const largest = amr["largest_patch_size"].template to<std::vector<int>>();
-        for (std::size_t i = 0; i < dimension; ++i)
-            patch_size_[i] = largest[i];
-    }
-
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
-    if (!amr.contains("largest_patch_size"))
-        for (auto [ln, box] = std::pair{0, hierarchy_.boxes.domain};
-             ln < hierarchy_.boxes.max_levels;
-             ++ln, box = damn::core::refine(box, hierarchy_.boxes.ratio))
-            level_size_.push_back(box.shape().toArray());
+    shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
     models_.set_levels(sim, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
     // a feedback's boundary meets no physical one for now: periodic domains only

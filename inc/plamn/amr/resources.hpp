@@ -33,6 +33,7 @@
 #include <cstring>
 #include <format>
 #include <map>
+#include <mutex>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -121,12 +122,32 @@ struct ParticleResource
     Particles* particles;
 };
 
-// particles staged for an array until a refine's last piece (ParticleSplitter, items_appended):
-//  the thread's, an array's entry kept between refines (no allocation once grown)
+// particles staged for an array until a refine's last piece (ParticleSplitter, items_appended),
+//  an array's entry kept between refines (no allocation once grown). Shared by the threads: a
+//  refine's pieces stage on the fan out's tasks and on the thread unpacking other ranks', its
+//  last piece flushes on another task; an array is staged by one at a time, the map locked
+template<typename Particle>
+struct StagedChildren
+{
+    std::vector<Particle>& operator[](void const* const array)
+    {
+        std::lock_guard const lock{mutex};
+        return staged[array];
+    }
+    std::vector<Particle>* find(void const* const array)
+    {
+        std::lock_guard const lock{mutex};
+        auto const it = staged.find(array);
+        return it == staged.end() ? nullptr : &it->second;
+    }
+
+    std::mutex mutex;
+    std::unordered_map<void const*, std::vector<Particle>> staged; // its references stable
+};
 template<typename Particle>
 auto& staged_children()
 {
-    static thread_local std::unordered_map<void const*, std::vector<Particle>> staged;
+    static StagedChildren<Particle> staged;
     return staged;
 }
 
@@ -644,12 +665,12 @@ namespace detail
                           r.particles->append_all(v);
                       })
         {
-            auto& staged = staged_children<typename Particles::value_type>();
-            if (auto const it = staged.find(r.particles);
-                it != staged.end() and !it->second.empty())
+            auto* const staged
+                = staged_children<typename Particles::value_type>().find(r.particles);
+            if (staged and !staged->empty())
             {
-                r.particles->append_all(it->second);
-                it->second.clear(); // its capacity kept for the next refine
+                r.particles->append_all(*staged);
+                staged->clear(); // its capacity kept for the next refine
             }
         }
     }

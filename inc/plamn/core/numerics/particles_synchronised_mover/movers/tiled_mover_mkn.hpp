@@ -19,6 +19,7 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
@@ -90,7 +91,24 @@ template<typename Particles_t, typename Layout>
 void ParallelParticlesSynchronisedMover<Particles_t, Layout>::reset_moments_(auto& accessor,
                                                                              auto& in)
 {
-    if constexpr (moments_on_streams)
+    if constexpr (moments_on_streams and std::remove_cvref_t<decltype(in)>::level_wide)
+    { // the level's push next, on the default stream: these before it there
+        for (std::size_t i = 0; i < accessor.size(); ++i)
+        {
+            auto view      = accessor[i];
+            auto [ions, _] = view.args;
+            for (auto& pop : ions)
+            {
+                auto& density = pop.particleDensity();
+                damn::core::mem::fill_async<Particles_t::alloc_mode>(density.data(), density.size(),
+                                                                     0.);
+                for (auto& component : pop.flux())
+                    damn::core::mem::fill_async<Particles_t::alloc_mode>(component.data(),
+                                                                         component.size(), 0.);
+            }
+        }
+    }
+    else if constexpr (moments_on_streams)
     {
         auto zero = [&](auto const i) mutable {
             auto view      = accessor[i];
@@ -156,7 +174,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositDo
     reset_moments_(accessor, in);
     in.template move<MultiBorisMode::COPY>(boxings);
 
-    if constexpr (not synchronous)
+    if constexpr (not synchronous and not decltype(in)::level_wide)
     {
         in.streamer.join();
         in.streamer.dump_times(detail::timings_dir_str + "/updateAndDepositDomain.txt");
@@ -330,7 +348,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
             in.streamer.host(std::move(deposit));
     }
 
-    if constexpr (not synchronous)
+    if constexpr (not synchronous and not decltype(in)::level_wide)
     {
         in.streamer.join();
         in.streamer.dump_times(detail::timings_dir_str + "/updateAndDepositAll.txt");

@@ -41,7 +41,8 @@ new level ghosts are salted by its end time's bits).
 
 Without it (`feedback=none`, the default) the MHD cells under the hybrid level evolve their own
 copy, and what the hybrid does never reaches them (#238). What it will feed back is picked per model boundary from pieces,
-`simulation/AMR/coupling/<field>` (python: `Simulation(coupling=dict(...))`), read into
+`simulation/AMR/coupling/<field>` (python: `Simulation(coupling=ph.coupling(mode=<feedback>, ...))`,
+`plamn/coupling.py`, the feedback its mode, or a dict of the same arguments: [knobs.md](knobs.md)), read into
 `coupling::Spec` (`inc/plamn/simulator/coupling_spec.hpp`): `feedback` (none, sync, reflux,
 sync_and_reflux), `area` (boundary, band of `band_cells`, level), `reflux` (redo_step, band_correction),
 `pressure`, `mass`, `momentum`, `energy`, `timing`. Any feedback needs a periodic domain for

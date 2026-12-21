@@ -4,7 +4,7 @@ balance (--bump: its amplitude, at --x0, width --width): a contact the hybrid io
 streaming smears, MHD keeps, so the models differ where it crosses the boundary. Over the
 composite hierarchy (each level's cells the next does not cover) mass, momentum and energy are
 constant without the boundary: their drift is what the feedback leaves (or adds). Prints the totals' relative drift
-every --every steps; --coupling k=v (simulation/AMR/coupling/k, coupling_spec.hpp) per piece.
+every --every steps; --coupling k=v per piece of ph.coupling (mode=<feedback>, plamn/coupling.py).
 
 needs py_etc and the 1D coupled module built (./mkn.py --dim 1, ./mkn.py --coupled --dim 1);
 from the plamn root:

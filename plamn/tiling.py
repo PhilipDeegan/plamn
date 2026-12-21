@@ -100,4 +100,6 @@ def tiling(mode="greedy", **params):
     """the spec of mode (greedy, fit or count) from its params, checked here"""
     if mode not in MODES:
         raise ValueError(f"tiling: mode one of {list(MODES)}, not {mode!r}")
-    return MODES[mode](**params)
+    from plamn.knobs import made
+
+    return made("tiling", MODES[mode], params)

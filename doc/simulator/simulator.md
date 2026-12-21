@@ -33,7 +33,8 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 
 ## Advance
 
-`advance()` is `damn::amr::advance` (time refinement, `doc/amr/time_refinement.md` in damn). Each
+`advance()` is the hierarchy stepper's ([hierarchy_stepper.md](hierarchy_stepper.md)): level 0's
+dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one, since whistler
 waves need `dt ~ dx^2`; `PLAMN_TIME_RATIO` overrides that for
@@ -96,8 +97,12 @@ How a level's patches get their ranks (`level_of_`). The `etc/compare/phare` com
 | `keep` | where the data is (`damn::amr::keep`): the old level's owners, else the coarser patch's under it, else the curve |
 | `finest` / `aligned` | every level together (`damn::amr::decompose`) where all are known: initialization with pretag or tag_boxes, a rebalance. A level alone goes to the owners of the coarser cells under it |
 
-`Simulation(partition=ph.partition(mode, spill=-1, near_band=-1))` (`plamn/load_balancing.py`)
-writes them to `simulation/AMR/loadbalancing/{partition,spill,near_band}`; without it, `levels`.
+`Simulation(partition=ph.partition(mode, ...))` (`plamn/load_balancing.py`, a class per mode,
+or a dict `{"mode": ..., ...}`: [knobs.md](knobs.md)) writes them to
+`simulation/AMR/loadbalancing/{partition,spill,near_band}`; without it, `levels`. `spill` (keep,
+finest, aligned): no rank over `1 + spill` of its share, `None` (the default) no spill;
+`near_band` (finest): level 0's cells within it of level 1 go to level 1's owners, `None` a
+particle ghost width.
 
 - `spill >= 0`: after partitioning, no rank holds more than `(1 + spill)` of its share
   (`damn::amr::spill`).
@@ -138,3 +143,8 @@ name is printed: a rank stuck in a collective is the one whose file stops.
 `PHARE_SCOPE_TIMING=1` at setup turns on phlop's `DAMN_LOG_SCOPE` timers, a file per rank under
 `.phare/timings/`, written when the simulator goes (pyphare's reset; collective). Read them with
 `python3 -m phlop.timing.scope_timer`.
+
+## Work modes
+
+How a hybrid level's patch work and the copy after it run (`simulation/work_mode`,
+`ph.work_mode(...)`): [work_mode.md](work_mode.md).
