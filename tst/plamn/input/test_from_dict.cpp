@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -441,6 +442,13 @@ TEST(InputTimeStepper, constantSteps)
     auto const near = resolved(constant(.10000005, .1, {})); // off the grid: final_time moved
     EXPECT_EQ(steps(near).time_step_nbr, 1);
     EXPECT_NO_THROW(resolved(near)); // the same answer again
+
+    EXPECT_THROW(resolved(constant(1e308, 1e308, 2)), std::runtime_error);   // span past a double
+    EXPECT_THROW(resolved(at(-1e308, 1e308, 1e308, 1)), std::runtime_error); // duration past one
+    EXPECT_NO_THROW(resolved(constant(1e308, 1e308, 1)));                    // one step, fine
+    EXPECT_THROW(resolved(at(1e308, std::numeric_limits<double>::max(), 7.976932146316371e307, {})),
+                 std::runtime_error); // on the grid past a double
+    EXPECT_THROW(resolved(constant(1e-323, {}, 3)), std::runtime_error); // no step spans it
 }
 
 // refinement boxes: the levels given, L0 on, below max_nbr_levels (nbr_levels not needed)

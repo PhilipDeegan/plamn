@@ -112,10 +112,12 @@ namespace plamn::input::detail
 {
 
 // steps of span from start to end: to 1e-9 of the longer of the two, and the rounding of the
-//  times themselves
+//  times themselves; never if either is past a double
 inline bool spans(double const start, double const end, double const span)
 {
     double const total = end - start;
+    if (!std::isfinite(total) or !std::isfinite(span))
+        return false;
     double const rounding
         = 4 * std::numeric_limits<double>::epsilon() * std::max(std::abs(start), std::abs(end));
     return std::abs(total - span) <= 1e-9 * std::max(std::abs(total), std::abs(span)) + rounding;
@@ -164,15 +166,20 @@ inline TimeStepper resolved_constant(TimeStepper t)
             fail("time: (final_time - start_time) / time_step past an int's steps");
         c.time_step_nbr = static_cast<int>(std::nearbyint(steps));
         if (!spans(t.start_time, *t.final_time, *c.time_step_nbr * *c.time_step)) // off the grid
+        {
             t.final_time = t.start_time + *c.time_step_nbr * *c.time_step;
+            if (!std::isfinite(*t.final_time))
+                fail("time: final_time on the step grid past a double");
+        }
     }
     else
     {
         if ((total == 0) != (*c.time_step_nbr == 0))
             fail("time: time_step_nbr 0 for an empty run only, and only 0");
         c.time_step = total == 0 ? 1. : total / *c.time_step_nbr;
-        if (!(std::isfinite(*c.time_step) and *c.time_step > 0))
-            fail("time: (final_time - start_time) / time_step_nbr not a finite step > 0");
+        if (!(std::isfinite(*c.time_step) and *c.time_step > 0)
+            or (total > 0 and !spans(t.start_time, *t.final_time, *c.time_step * *c.time_step_nbr)))
+            fail("time: (final_time - start_time) / time_step_nbr not a step that spans them");
     }
     return t;
 }
