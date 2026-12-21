@@ -15,6 +15,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
 #include "plamn/amr/leases.hpp"
+#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/level_transform.hpp"
 
