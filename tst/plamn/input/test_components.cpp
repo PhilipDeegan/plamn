@@ -1,8 +1,9 @@
 // components made from their input DAOs (doc/input.md): what each takes from its DAO, and the
 //  values each refuses
 
-#include "plamn/amr/tagging.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
+
+#include "plamn/amr/tagging.hpp"
 
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/simulation.hpp"
