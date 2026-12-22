@@ -125,7 +125,8 @@ input::Population population(std::string const& name)
             .nbr_part_per_cell = static_cast<int>(nbrPartPerCell),
             .density           = profile(density),
             .bulk_velocity     = {profile(vx), profile(vy), profile(vz)},
-            .thermal_velocity  = {profile(vthx), profile(vthy), profile(vthz)}};
+            .thermal_velocity  = {profile(vthx), profile(vthy), profile(vthz)},
+            .seed              = 1}; // the same particles each run: the moments' tolerance holds
 }
 static std::vector<input::Population> const init_populations{population("protons"),
                                                              population("alpha")};
