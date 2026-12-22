@@ -165,9 +165,12 @@ void Simulator<opts>::setup_()
         auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
             mode = env;
-        if (mode != "normal" and mode != "high")
-            throw std::runtime_error("plamn Simulator: regrid_mode normal or high, not " + mode);
-        regrid_mode_ = mode == "high" ? RegridMode::high : RegridMode::normal;
+        if (mode != "normal" and mode != "high" and mode != "auto")
+            throw std::runtime_error("plamn Simulator: regrid_mode normal, high or auto, not "
+                                     + mode);
+        regrid_mode_ = mode == "high"   ? RegridMode::high
+                       : mode == "auto" ? RegridMode::automatic
+                                        : RegridMode::normal;
     }
 
     pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);

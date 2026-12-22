@@ -93,9 +93,10 @@ def main(argv=None):
 
     start = time.monotonic()
     if a.code == "plamn":
-        # PHARE's regrid points (SAMRAI's): a regrid refills the level ghost fields after the
-        #  synchronization, plamn's default skips it where the boxes do not change
-        os.environ.setdefault("PLAMN_REGRID_MODE", "high")
+        # PHARE's regrids: at SAMRAI's regrid points where its tags ask for another hierarchy
+        #  (PHARE's regrid="auto", rules 1 to 4); a regrid refills the level ghost fields after
+        #  the synchronization, plamn's default skips it where the boxes do not change
+        os.environ.setdefault("PLAMN_REGRID_MODE", "auto")
         # a case's own plamn settings for PHARE's behaviour (cases.py's plamn_env)
         for k, v in cases.CASES[a.case].get("plamn_env", {}).items():
             os.environ.setdefault(k, v)

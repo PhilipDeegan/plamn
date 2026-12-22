@@ -6,6 +6,7 @@
 
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/refine.hpp"
+#include "plamn/amr/regrid_auto.hpp"
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
 #include "plamn/amr/untiled.hpp"
@@ -257,17 +258,17 @@ bool Simulator<opts>::finer_still_covers_(
     return any_tag and all_covered; // no tag anywhere: clustered (empty), the finer levels go
 }
 
-// after a regrid or a rebalance: every level's totals from the finest down to `lowest` (the
-//  coarsest whose finer level may have changed) from its own populations, then coarsened from
-//  the finer level as a synchronization does, then their ghosts: under a finer level the
-//  totals are the finer level's. The
-//  populations' moments are deposits of the particles, moved or split (regrid_hybrid_data_)
+// after a regrid or a rebalance: every level's totals from the finest (or highest) down to
+//  `lowest` (the coarsest whose finer level may have changed) from its own populations, then
+//  coarsened from the finer level as a synchronization does, then their ghosts: under a finer level
+//  the totals are the finer level's. The populations' moments are deposits of the particles, moved
+//  or split (regrid_hybrid_data_)
 template<auto opts>
-void Simulator<opts>::rebuild_moments_(int const lowest)
+void Simulator<opts>::rebuild_moments_(int const lowest, int const highest)
 {
     if constexpr (Models_t::hybrid_on)
-        for (auto ln = static_cast<int>(hierarchy_.levels.size()) - 1; ln >= std::max(lowest, 0);
-             --ln)
+        for (auto ln = std::min(static_cast<int>(hierarchy_.levels.size()) - 1, highest);
+             ln >= std::max(lowest, 0); --ln)
         {
             auto const l = static_cast<std::size_t>(ln);
             if (models_.is_mhd(l))
@@ -379,6 +380,38 @@ void Simulator<opts>::rebalance_(double const t)
     record_decomposition_("rebalance", t);
 }
 
+
+template<auto opts>
+std::optional<int> Simulator<opts>::auto_root_(int const ln)
+{
+    DAMN_LOG_SCOPE(1, "Simulator::auto_root_");
+    auto const finest = static_cast<int>(hierarchy_.levels.size()) - 1;
+    auto const last   = std::min(finest, hierarchy_.boxes.max_levels - 2);
+    std::vector<amr::LevelProbe> probes;
+    for (int j = ln; j <= last; ++j)
+    {
+        amr::ProbeRegions<dimension> regions{.domain = damn::amr::level_domain(hierarchy_.boxes, j),
+                                             .nesting_buffer
+                                             = j > 0 ? clustering_.nesting_buffer : 0};
+        for (auto const& p : hierarchy_.boxes.levels[static_cast<std::size_t>(j)].patches)
+            regions.level.push_back(p.box);
+        if (j < finest)
+        {
+            auto& finer = regions.finer.emplace();
+            for (auto const& p : hierarchy_.boxes.levels[static_cast<std::size_t>(j) + 1].patches)
+                finer.push_back(damn::core::coarsen(p.box, hierarchy_.boxes.ratio));
+            regions.shifts = damn::amr::periodic_shifts(hierarchy_.boxes, j);
+            regions.shifts.insert(regions.shifts.begin(), damn::core::Point<int, dimension>{});
+        }
+        auto p = amr::probe(tags_(j), regions);
+        if (hierarchy_.n_ranks > 1)
+            p = {.tagged        = damn::comm::any(p.tagged),
+                 .outside_finer = damn::comm::any(p.outside_finer),
+                 .near_edge     = damn::comm::any(p.near_edge)};
+        probes.push_back(p);
+    }
+    return amr::first_to_rebuild(probes, ln, finest);
+}
 
 // every level but the finest allowed tagged again: a finer level is regridded (made, if new;
 // removed, with the finer, if nothing is tagged) when it no longer covers its coarser level's

@@ -110,6 +110,7 @@ profile:
         tst/plamn/amr/test_tagging.cpp
         tst/plamn/input/test_from_dict.cpp
         tst/plamn/input/test_components.cpp
+        tst/plamn/amr/test_regrid_auto.cpp
 
 # C++ diagnostics tests embedding python: the simulation from
 # tst/plamn/simulator/diagnostics_job.py, through pyphare and plamn (py_etc built first:

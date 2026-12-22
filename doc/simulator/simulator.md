@@ -66,6 +66,7 @@ When levels are regridded, by `simulation/AMR/regrid_mode` or `PLAMN_REGRID_MODE
 |---|---|---|
 | `normal` (plamn's) | every `regrid_interval_` level 0 steps, a finer level only when it no longer covers its coarser level's tags or its own come near its edge (below), then only where its boxes changed | never |
 | `high` (SAMRAI's) | re-clustered and re-made even with unchanged boxes | re-made with the same boxes, during level 0's first step only |
+| `auto` (PHARE's) | at `high`'s points, only where the tags ask for another hierarchy (below), then as `high` from there | as `high` |
 
 `high` follows SAMRAI's `TimeRefinementIntegrator` and `GriddingAlgorithm`: after every
 `regrid_interval_`-th substep of a level within its coarser level's step, its finer levels are
@@ -83,8 +84,22 @@ Otherwise, or with no tag on any rank (the finer levels go), level ln is cluster
 as before. Every rank takes the same decision (an `MPI_Allreduce`). A kept finer level may cover
 cells no longer tagged until the next regrid.
 
-`high` is for `etc/compare/phare`. There a regrid is not a no-op: the level ghost fields are
-refilled after the synchronization.
+`auto` is PHARE's `regrid="auto"` without its cost rule, which weighs measured times (two
+identical runs may regrid at different steps). At a regrid point of level k, every level j from k
+to the last that can have a finer one is tagged (`amr::probe`, `inc/plamn/amr/regrid_auto.hpp`):
+tags within `nesting_buffer` of level j's own edge (not the domain's) are set apart, the rest are
+tagged, and outside level j + 1 if no box of it (coarsened, with its periodic images) holds them.
+The coarsest level j that needs it is regridded as `high` regrids it (`amr::first_to_rebuild`):
+
+1. a tag outside level j + 1;
+2. a tag of level j + 1 near its own edge: level j + 2 cannot follow it, level j + 1 must grow;
+3. no tag on level j while level j + 1 exists: the finer levels go;
+4. on the finest level, a tag: a new level.
+
+Otherwise the hierarchy is kept. Every rank takes the same decision (`MPI_Allreduce`s).
+
+`high` and `auto` are for `etc/compare/phare` (`auto` its default, PHARE's own). There a regrid
+is not a no-op: the level ghost fields are refilled after the synchronization.
 
 ## Load balancing: partitions
 

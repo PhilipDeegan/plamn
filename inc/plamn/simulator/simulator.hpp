@@ -68,6 +68,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -474,7 +475,7 @@ private:
     void make_level_(int ln, std::vector<Box_t> const& boxes);
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
     //  the finer level
-    void rebuild_moments_(int lowest);
+    void rebuild_moments_(int lowest, int highest = std::numeric_limits<int>::max());
     // what making a level's patches reads (solver/levels.hpp)
     MKN_KUL_FN_SIG_RET solver::LevelMaker<opts> maker_()
     {
@@ -505,10 +506,13 @@ private:
     // the levels finer than from re-clustered (tagging) at t; always: re-made even where their
     //  boxes did not change (SAMRAI's)
     void regrid_(double t, int from = 0, bool always = false);
-    // regrid_mode high: the finer levels of ln regridded at SAMRAI's regrid points, after a step
-    //  of ln to t (last: ln's last substep of its coarser level's step)
+    // regrid_mode high, auto: the finer levels of ln regridded at SAMRAI's regrid points, after a
+    //  step of ln to t (last: ln's last substep of its coarser level's step)
     void after_step_(int ln, double t, bool last);
     void regrid_after_step_(int ln, double t); // after_step_'s regrid, at a regrid point
+    // regrid_mode auto at a regrid point of ln: the coarsest level from ln whose finer levels
+    //  must be rebuilt (amr::first_to_rebuild over every rank's tags), none: kept
+    MKN_KUL_FN_SIG_RET std::optional<int> auto_root_(int ln);
     // keep_finer: the finer levels stay (each to be regridded onto its own boxes in turn);
     //  moved: the same cells (a rebalance), the old ghosts valid: moved with the data
     //  (damn::amr::RegridGhosts), nothing refined or refilled from the coarser level
@@ -626,8 +630,9 @@ private:
     damn::amr::ClusteringOptions<dimension> clustering_;
     std::vector<std::vector<Box_t>> clustered_; // per level: the boxes it was clustered to
     int regrid_interval_ = 2;                   // SAMRAI's for ratio 2 with time refinement
-    // normal: plamn's; high: for etc/compare/phare: doc/simulator/simulator.md
-    enum class RegridMode : std::uint8_t { normal, high };
+    // normal: plamn's; high, auto: SAMRAI's regrid points, auto PHARE's (etc/compare/phare):
+    //  doc/simulator/simulator.md
+    enum class RegridMode : std::uint8_t { normal, high, automatic };
     RegridMode regrid_mode_ = RegridMode::normal;
     // levels' decoupled cells chopped apart from their coupled ones (simulation/AMR/decoupling)
     DecouplingSpec decoupling_ = DecouplingSpec::of<DecouplingMode::none>();
