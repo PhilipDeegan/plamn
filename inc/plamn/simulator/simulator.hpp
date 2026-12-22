@@ -36,6 +36,7 @@
 #include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/input/from_dict.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
