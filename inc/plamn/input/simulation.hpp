@@ -10,7 +10,6 @@
 #include "plamn/input/population.hpp"
 #include "plamn/input/time_stepper.hpp"
 
-#include "damn/core/one_of.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
 
