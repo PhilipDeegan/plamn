@@ -500,7 +500,7 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
 template<auto opts>
 void Simulator<opts>::after_step_(int const ln, double const t, bool const last)
 {
-    if (regrid_mode_ != RegridMode::high)
+    if (regrid_mode_ == RegridMode::normal)
         return;
     auto const steps = [&](int const l) { // level 0: this step not counted yet (advance())
         auto const& now = stepper_.time();
@@ -518,7 +518,12 @@ void Simulator<opts>::after_step_(int const ln, double const t, bool const last)
 template<auto opts>
 void Simulator<opts>::regrid_after_step_(int const ln, double const t)
 {
-    if (tagging_)
+    if (tagging_ and regrid_mode_ == RegridMode::automatic)
+    {
+        if (auto const root = auto_root_(ln))
+            regrid_(t, *root, /*always=*/true);
+    }
+    else if (tagging_)
         regrid_(t, ln, /*always=*/true);
     else if (stepper_.time().steps == 0) // refinement boxes: level 0's first step only
         for (int fine = ln + 1; fine < static_cast<int>(hierarchy_.levels.size()); ++fine)
