@@ -9,6 +9,7 @@
 #include "damn/core/geometry/point.hpp"
 
 #include <cstddef>
+#include <format>
 #include <optional>
 #include <vector>
 
