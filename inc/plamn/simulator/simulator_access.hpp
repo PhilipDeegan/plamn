@@ -35,8 +35,6 @@
 #include "mkn/gpu/smi.hpp"
 #endif
 
-#include "mpi.h"
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
