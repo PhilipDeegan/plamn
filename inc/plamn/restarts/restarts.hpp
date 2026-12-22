@@ -10,7 +10,6 @@
 
 #include "dict.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
-#include "mpi.h"
 
 #include <algorithm>
 #include <chrono>

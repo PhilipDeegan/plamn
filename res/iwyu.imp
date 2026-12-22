@@ -12,4 +12,11 @@
   { include: ["@\"H5[A-Za-z_]*\\.hpp\"", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
   { include: ["@\"H5[A-Za-z]*(public|pubconf)\\.h\"", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
   { include: ["@<H5[A-Za-z]*(public|pubconf)\\.h>", "private", "\"damn/hdf5/h5_file.hpp\"", "public"] },
+  # MPI through damn::comm, plamn's only way to it: any of its headers (its templates call MPI)
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/comm.hpp\"", "public"] },
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/broadcast.hpp\"", "public"] },
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/gather.hpp\"", "public"] },
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/reduce.hpp\"", "public"] },
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/exchange.hpp\"", "public"] },
+  { include: ["\"mpi.h\"", "private", "\"damn/comm/node.hpp\"", "public"] },
 ]
