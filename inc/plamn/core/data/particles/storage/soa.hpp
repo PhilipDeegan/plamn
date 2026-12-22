@@ -98,10 +98,14 @@ struct ArrayColumn
 };
 
 
-template<std::size_t dim, typename Column, bool cells = true>
+template<std::size_t dim, typename Column, bool cells = true, ParticleSpec spec_ = {}>
 struct SoAColumns
 {
     auto static constexpr dimension = dim;
+    auto static constexpr spec      = spec_; // the components' encodings: particle_spec.hpp
+
+    using delta_t = component_t<spec.delta>;
+    using v_t     = component_t<spec.v>;
 
     template<typename T>
     using column_t = typename Column::template type<T>;
@@ -115,8 +119,8 @@ struct SoAColumns
     alignas(align<column_t<double>>) column_t<double> weight_;
     [[no_unique_address]] alignas(align<column_t<int>>)
         std::conditional_t<cells, std::array<column_t<int>, dim>, NoCells> iCell_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, dim> delta_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, 3> v_;
+    alignas(align<column_t<delta_t>>) std::array<column_t<delta_t>, dim> delta_;
+    alignas(align<column_t<v_t>>) std::array<column_t<v_t>, 3> v_;
 };
 
 
@@ -188,11 +192,12 @@ struct ColumnsVector : public Columns
 };
 
 
-template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true>
-using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true,
+         ParticleSpec spec = {}>
+using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells, spec>, alloc_mode>;
 
-template<std::size_t dim, auto alloc_mode, bool cells = true>
-using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, bool cells = true, ParticleSpec spec = {}>
+using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells, spec>, alloc_mode>;
 
 
 template<std::size_t dim, std::size_t size_>
@@ -233,7 +238,7 @@ namespace detail
     {
         columns.weight_[dst] = weight;
         mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { columns.delta_[vi][dst] = delta[vi]; });
+        mkn::kul::for_N<dim>([&](auto vi) { store_delta(columns.delta_[vi][dst], delta[vi]); });
         mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
     }
 } // namespace detail
@@ -344,8 +349,10 @@ public:
     using SIZE_T = damn::core::default_span_size_t;
     using Super::size;
 
-    using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
-    friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
+    using Span_t
+        = SoAParticles<SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
+    friend class SoAParticles<
+        SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
 
 
     // public for pybind but avoid otherwise
@@ -493,7 +500,7 @@ public:
         weight_[dst] = src.weight();
         mkn::kul::for_N<dimension>([&](auto d) {
             iCell_[d][dst] = src.iCell()[d];
-            delta_[d][dst] = src.delta()[d];
+            store_delta(delta_[d][dst], src.delta()[d]);
         });
         mkn::kul::for_N<3>([&](auto d) { v_[d][dst] = src.v()[d]; });
     }
@@ -520,12 +527,13 @@ public:
 };
 
 
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode, /*cells=*/true, spec>>;
 
 // a view of const SoA particles, columns T const*
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAConstSpanParticles = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAConstSpanParticles
+    = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1, /*cells=*/true, spec>>;
 
 template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;

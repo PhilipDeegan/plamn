@@ -16,6 +16,7 @@
 #include <variant>
 
 using namespace plamn::core;
+using HyperMode = OhmInfo::HyperMode;
 
 
 template<int dim, int interp>

@@ -13,14 +13,10 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
 #include <string>
 
 namespace plamn
 {
-
-// simulation/time_step/mode: a fixed dt, or recomputed each step
-enum class TimeStepType : std::uint8_t { constant = 0, adaptive };
 
 constexpr std::size_t defaultNbrRefinedParts(std::size_t dim, std::size_t interp);
 
@@ -40,6 +36,9 @@ struct SimOpts
     // derived — two independent axes, never one as the other's negation
     bool hybrid_enabled = interp_order > 0;
     bool mhd_enabled    = reconstruction_type != MHDOpts::ReconstructionType::MHDOff;
+
+    // each species' particle storage / compute precision (core/data/particles/particle_spec.hpp)
+    core::SpeciesSpecs species{};
 
     // all MHD axes must agree on off-ness; a member fn keeps SimOpts an aggregate
     constexpr bool mhd_axes_consistent() const
@@ -90,7 +89,8 @@ constexpr bool operator==(SimOpts const& lhs, SimOpts const& rhs)
            and lhs.alloc_mode == rhs.alloc_mode                   //
            and lhs.reconstruction_type == rhs.reconstruction_type //
            and lhs.slope_limiter_type == rhs.slope_limiter_type   //
-           and lhs.riemann_solver_type == rhs.riemann_solver_type;
+           and lhs.riemann_solver_type == rhs.riemann_solver_type //
+           and lhs.species == rhs.species;
 }
 
 constexpr auto inline possibleSimulators()

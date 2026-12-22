@@ -73,7 +73,7 @@ public:
     void kernel(auto&& run) const
     {
         mkn::kul::Constexprifier{info_.isResistive(), info_.isHyperResistive(), info_.hyper_mode}(
-            [&]<bool isResistive, bool isHyperResistive, HyperMode hyper>() {
+            [&]<bool isResistive, bool isHyperResistive, OhmInfo::HyperMode hyper>() {
                 run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
                     auto const apply = [&]<auto comp>(auto const& gradPe_c) {
                         it.ohm.template operator()<comp, isResistive, isHyperResistive, hyper>(

@@ -39,10 +39,10 @@ char const* name_of(Terms const t)
 OhmInfo info_of(Terms const t)
 {
     if (t == Terms::ideal)
-        return {/*eta=*/0., /*nu=*/0., HyperMode::constant};
+        return {/*eta=*/0., /*nu=*/0., OhmInfo::HyperMode::constant};
     if (t == Terms::hyper_constant)
-        return {/*eta=*/1., /*nu=*/0.01, HyperMode::constant};
-    return {/*eta=*/1., /*nu=*/0.01, HyperMode::spatial};
+        return {/*eta=*/1., /*nu=*/0.01, OhmInfo::HyperMode::constant};
+    return {/*eta=*/1., /*nu=*/0.01, OhmInfo::HyperMode::spatial};
 }
 
 // smooth, non-zero values everywhere (ghosts included): n divides in spatial hyper-resistivity

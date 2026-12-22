@@ -236,7 +236,8 @@ def wrangler_nodes(patch_datas, component, ndim, np):
     return rows, dup
 
 
-def run(case, ndim, layout, allocator, out):
+def run(case, ndim, layout, allocator, out, precision=""):
+    """precision: "<delta>,<v>", the ions' ph.particle_precision (default: doubles)"""
     import numpy as np
     from pyphare.core.box import nDBox
 
@@ -248,6 +249,9 @@ def run(case, ndim, layout, allocator, out):
     ph.global_vars.sim = None
     ph.clearDict()
     extra = {"tiling": ph.tiling(**c["tiling"])} if "tiling" in c else {}
+    if precision:
+        delta, v = precision.split(",")
+        extra["particle_precision"] = ph.particle_precision(delta=delta, v=v)
     sim = ph.Simulation(
         time_step_nbr=max(c["steps"], 1),
         time_step=TIME_STEP,
@@ -307,6 +311,12 @@ class Layouts:
             self.runs[key] = dict(np.load(out))
         return self.runs[key]
 
+    def assert_shared_nodes_agree(self, case, layout, run):
+        """every patch's (and tile's) copy of a shared B node the same bits: nothing makes them
+        agree after a fill, they are computed alike from ghosts that agree"""
+        dups = {k: float(v[0]) for k, v in run.items() if "wrangler_dup_B_" in k and v[0] != 0}
+        self.assertFalse(dups, f"{case} {layout}: shared B nodes differ: {dups}")
+
     def compare(self, case):
         ndim = self.NDIM
         if not module_built(ndim, *REF):
@@ -321,9 +331,11 @@ class Layouts:
         for c in "xyz":
             kind[f"wrangler_B_{c}"] = kind[f"wrangler_dup_B_{c}"] = "b"
         ref = self.run_case(case, *REF)
+        self.assert_shared_nodes_agree(case, REF, ref)
         for layout in layouts:
             with self.subTest(layout=layout):
                 cmp = self.run_case(case, *layout)
+                self.assert_shared_nodes_agree(case, layout, cmp)
                 self.assertEqual(sorted(ref), sorted(cmp))
                 failures, worst = [], {}
                 for key in sorted(ref):
@@ -381,6 +393,6 @@ class Layouts3dTest(Layouts, unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--run":
-        run(*sys.argv[2:7])
+        run(*sys.argv[2:8])
     else:
         unittest.main()

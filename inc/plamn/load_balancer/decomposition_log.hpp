@@ -6,18 +6,18 @@
 
 // IWYU pragma: no_forward_declare damn::core::Box
 
-#include "plamn/initializer/data_provider.hpp"
+#include "plamn/input/simulation.hpp"
 
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -41,7 +41,7 @@ struct DecompositionLog
     double& busy_of(std::size_t ln, damn::core::Box<int, dim> const& box);
 
     // sim: the input's "simulation": AMR/decomposition/{log, every}
-    MKN_KUL_FN_SIG_RET static DecompositionLog from(initializer::Dict const& sim);
+    MKN_KUL_FN_SIG_RET static DecompositionLog from(input::Decomposition const& input);
 };
 
 // a box as the busy time's key: its lower corner, then its upper
@@ -51,11 +51,13 @@ std::array<int, 2 * dim> key_of(damn::core::Box<int, dim> const& box);
 
 
 template<std::size_t dim>
-DecompositionLog<dim> DecompositionLog<dim>::from(initializer::Dict const& sim)
+DecompositionLog<dim> DecompositionLog<dim>::from(input::Decomposition const& input)
 {
+    if (input.every < 0)
+        throw std::runtime_error("plamn: AMR/decomposition/every must be >= 0");
     DecompositionLog log;
-    log.path  = cppdict::get_value(sim, "AMR/decomposition/log", log.path);
-    log.every = cppdict::get_value(sim, "AMR/decomposition/every", log.every);
+    log.path  = input.log;
+    log.every = input.every;
     return log;
 }
 

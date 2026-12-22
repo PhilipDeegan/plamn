@@ -1,8 +1,6 @@
 #ifndef PLAMN_ELECTRONS_HPP
 #define PLAMN_ELECTRONS_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/def.hpp"
@@ -146,7 +144,7 @@ class ElectronMomentModel
     using FluxComputer = StandardHybridElectronFluxComputer<Ions>;
 
 public:
-    ElectronMomentModel(plamn::initializer::Dict const& /*dict*/, Ions& ions, VecField& J)
+    ElectronMomentModel(Ions& ions, VecField& J)
         : fluxComput_{ions, J}
         , Pe_{"Pe", HybridQuantity::Scalar::P}
     {
@@ -206,8 +204,8 @@ class Electrons
     using Layout   = Ions::layout_type;
 
 public:
-    Electrons(plamn::initializer::Dict const& dict, Ions& ions, VecField& J)
-        : momentModel_{dict, ions, J}
+    Electrons(Ions& ions, VecField& J)
+        : momentModel_{ions, J}
     {
     }
 

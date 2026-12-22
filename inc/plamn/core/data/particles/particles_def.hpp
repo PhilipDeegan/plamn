@@ -2,6 +2,7 @@
 #define PLAMN_CORE_DATA_PARTICLES_PARTICLES_DEF_HPP
 
 #include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particle_spec.hpp"    // IWYU pragma: export
 #include "plamn/core/data/particles/particles_layout.hpp" // IWYU pragma: export
 #include "plamn/core/def.hpp"
 
@@ -104,6 +105,7 @@ struct ParticlesOptions
     StorageMode storage_mode       = StorageMode::VECTOR;
     damn::AllocatorMode alloc_mode = damn::AllocatorMode::CPU;
     bool _const_                   = 0; // sometimes needed
+    ParticleSpec particle{};            // storage / compute precision: particle_spec.hpp
 
     auto constexpr with_layout(LayoutMode const lm) const
     {

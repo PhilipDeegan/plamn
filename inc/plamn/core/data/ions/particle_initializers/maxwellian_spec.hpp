@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 namespace plamn::core
@@ -25,20 +24,6 @@ enum class Basis { Magnetic, Cartesian };
 //  counter: counter_draws<dim> numbers a particle at its own place in the stream (Box-Muller
 //           normals): any particle drawn on its own, a cell's at once (a lane each)
 enum class MaxwellianDraws : std::uint8_t { stream, counter };
-
-// a population's draws from its particle initializer's dict ("draws": stream or counter), stream
-//  if not given
-MaxwellianDraws maxwellian_draws_of(auto const& dict)
-{
-    if (!dict.contains("draws"))
-        return MaxwellianDraws::stream;
-    auto const name = dict["draws"].template to<std::string>();
-    if (name == "stream")
-        return MaxwellianDraws::stream;
-    if (name == "counter")
-        return MaxwellianDraws::counter;
-    throw std::runtime_error("maxwellian draws: stream or counter, not " + name);
-}
 
 // a Maxwellian initializer's profiles, functions of the cells' coordinates (magneticField read for
 //  Basis::Magnetic only)

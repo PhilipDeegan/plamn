@@ -5,6 +5,7 @@
 #include "plamn_dict.hpp"
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
+#include "plamn_step_hooks.hpp"
 
 #include "plamn/reset.hpp"
 
@@ -29,16 +30,21 @@ namespace
 auto constexpr opts = plamn::python3::sim_opts;
 static_assert(opts.mhd_axes_consistent(),
               "plamn: MHD reconstruction, limiter, riemann: all or none");
-// pyphare's simulator: the diagnostics with it (pyphare dumps through it)
-struct Simulator : plamn::Simulator<opts>
+// pyphare's simulator: the diagnostics with it (pyphare dumps through it). A template on the
+//  build's options: nanobind tells bound types apart by their C++ name across modules, a plain
+//  struct here is named alike in every plamn_cpp_<id>, and a process loading two (1D, then 2D)
+//  would wrap one's simulators with the other's class
+template<auto o>
+struct SimulatorOf : plamn::Simulator<o>
 {
-    explicit Simulator(plamn::initializer::Dict const& dict)
-        : plamn::Simulator<opts>{dict}
+    explicit SimulatorOf(plamn::initializer::Dict const& dict)
+        : plamn::Simulator<o>{dict}
     {
         plamn::simulator::attach_diagnostics(*this, diagnostics);
     }
     plamn::simulator::Diagnostics diagnostics;
 };
+using Simulator = SimulatorOf<opts>;
 
 // particles, the hybrid levels' data: a template, so a build without hybrid never instantiates
 //  them
@@ -102,7 +108,16 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
 
     auto simulator = nb::class_<Simulator>(m, "Simulator");
     simulator.def("initialize", &Simulator::initialize)
-        .def("advance", &Simulator::advance)
+        .def("advance", [](Simulator& self) { return self.advance(); })
+        // the step's ops through python's hooks: doc/simulator/step_hooks.md
+        .def(
+            "advance_with",
+            [](Simulator& self, nb::object const& hooks) {
+                return plamn::python3::advance_with(self, hooks);
+            },
+            nb::arg("hooks"))
+        .def("clusters", &Simulator::clusters, nb::arg("level"))
+        .def("coupled", &Simulator::coupled, nb::arg("level"))
         .def("startTime", &Simulator::startTime)
         .def("currentTime", &Simulator::currentTime)
         .def("endTime", &Simulator::endTime)

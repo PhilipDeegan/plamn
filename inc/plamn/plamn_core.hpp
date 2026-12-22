@@ -95,8 +95,21 @@ struct PLAMN_Types
 
         using Particle_t = Particle<dimension>;
 
-        using Particles_t = Particles<ParticlesOptions{dimension, layout_mode, StorageMode::VECTOR,
-                                                       allocator_mode}>;
+        // per species (SimOpts::species): electrons for fully kinetic electrons, unused until then
+        template<ParticleSpec spec>
+        using SpeciesParticles_t = Particles<ParticlesOptions{.dim          = dimension,
+                                                              .layout_mode  = layout_mode,
+                                                              .storage_mode = StorageMode::VECTOR,
+                                                              .alloc_mode   = allocator_mode,
+                                                              .particle     = spec}>;
+
+        static_assert(opts.species.ions.valid() and opts.species.electrons.valid(),
+                      "SimOpts::species: an encoding / byte count kul has not");
+
+        using IonParticles_t      = SpeciesParticles_t<opts.species.ions>;
+        using ElectronParticles_t = SpeciesParticles_t<opts.species.electrons>;
+
+        using Particles_t = IonParticles_t;
 
         using ParticleAoS_t = Particles_t;
 

@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace plamn::core::mkn_xyz
@@ -45,6 +46,9 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
 
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
     static constexpr bool synchronous = damn::core::ThreadPool::synchronous;
+    // the level's push in one launch (Backend::moves_level): its steps on this thread, no
+    //  stream or host thread per patch to build per push
+    static constexpr bool level_wide = requires { requires Backend::moves_level; };
 
     MultiBoris(double const dt_, ModelAccessor& _accessor)
         : Super{dt_, _accessor}
@@ -58,7 +62,7 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
     //  one runs it, the others wait at the next
     void level_step(auto&& fn)
     {
-        if constexpr (synchronous)
+        if constexpr (synchronous or level_wide)
             fn();
         else
         {
@@ -75,7 +79,12 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
         static std::size_t const n = mkn::kul::env::get_as<std::size_t>("PLAMN_STREAM_THREADS", 1);
         return synchronous ? 0 : std::max<std::size_t>(n, 1);
     }
-    StreamLauncher streamer{this->accessor, stream_threads()};
+    struct NoStreamer
+    {
+        NoStreamer(ModelAccessor&, std::size_t) {}
+    };
+    [[no_unique_address]] std::conditional_t<level_wide, NoStreamer, StreamLauncher> streamer{
+        this->accessor, stream_threads()};
     // built per push (prepare_gpu_copy), unless borrowed: the boxings' own (a level's kept
     //  LevelBoxings); nlgb what the push reads
     std::shared_ptr<GpuBoxSpanSet_t> gpu_nlgb;
@@ -90,7 +99,7 @@ void MultiBoris<ModelAccessor, Interpolator>::move(auto const& boxings)
     static constexpr auto copy     = mode == MultiBorisMode::COPY;
     static constexpr auto is_gpu   = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
     static constexpr auto gpu_copy = copy and is_gpu and Backend::has_gpu_copy;
-    static constexpr auto level    = requires { requires Backend::moves_level; };
+    static constexpr auto level    = level_wide;
 
     if constexpr (gpu_copy or (copy and level))
     {

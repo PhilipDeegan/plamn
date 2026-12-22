@@ -99,7 +99,6 @@ private:
                   Particles& particles, std::size_t idx) const DAMN_ALL
     {
         using Weight_t = std::decay_t<decltype(particle.weight())>;
-        using Delta_t  = std::decay_t<decltype(particle.delta()[0])>;
 
         constexpr auto dimension = ParticleIt::dimension;
         constexpr auto refRatio  = refinementRatio;
@@ -111,14 +110,15 @@ private:
             fineParticle.weight()
                 = particle.weight() * static_cast<Weight_t>(pattern.weight_) * power[dimension - 1];
             fineParticle.iCell() = fine.iCell();
-            fineParticle.delta() = fine.delta();
             fineParticle.v()     = particle.v();
 
+            // in double, stored once: a delta's storage may not hold values outside [0, 1)
             for (size_t iDim = 0; iDim < dimension; iDim++)
             {
-                fineParticle.delta()[iDim] += static_cast<Delta_t>(pattern.deltas_[rpIndex][iDim]);
-                Delta_t integra = std::floor(fineParticle.delta()[iDim]);
-                fineParticle.delta()[iDim] -= integra;
+                double const delta
+                    = fine.delta()[iDim] + static_cast<double>(pattern.deltas_[rpIndex][iDim]);
+                double const integra       = std::floor(delta);
+                fineParticle.delta()[iDim] = delta - integra;
                 fineParticle.iCell()[iDim] += static_cast<std::int32_t>(integra);
             }
         };

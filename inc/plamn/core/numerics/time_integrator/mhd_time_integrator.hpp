@@ -92,7 +92,7 @@ public:
     //  either, or Hall (a run time choice), J and the non ideal E (eta J - nu' laplacian J
     //  + (J x B) / rho) are the patch's (J, E_nonideal)
     explicit MHDSteps(double const gamma,
-                      OhmInfo const& dissipation = {0., 0., HyperMode::constant},
+                      OhmInfo const& dissipation = {0., 0., OhmInfo::HyperMode::constant},
                       bool const hall            = false)
         : gamma_{gamma}
         , diss_{dissipation}
@@ -243,10 +243,10 @@ private:
     {
         auto const hyper = [&]<bool resistive>() {
             if (not diss_.isHyperResistive())
-                return fn.template operator()<resistive, false, HyperMode::constant>();
-            if (diss_.hyper_mode == HyperMode::constant)
-                return fn.template operator()<resistive, true, HyperMode::constant>();
-            return fn.template operator()<resistive, true, HyperMode::spatial>();
+                return fn.template operator()<resistive, false, OhmInfo::HyperMode::constant>();
+            if (diss_.hyper_mode == OhmInfo::HyperMode::constant)
+                return fn.template operator()<resistive, true, OhmInfo::HyperMode::constant>();
+            return fn.template operator()<resistive, true, OhmInfo::HyperMode::spatial>();
         };
         if (diss_.isResistive())
             return hyper.template operator()<true>();
@@ -262,14 +262,14 @@ private:
         using S       = MHDQuantity::Scalar;
         using Layout  = std::decay_t<decltype(p.layout)>;
         auto const dx = *std::min_element(p.layout.dx.begin(), p.layout.dx.end());
-        with_dissipation_([&]<bool resistive, bool hyper, HyperMode mode>() {
+        with_dissipation_([&]<bool resistive, bool hyper, OhmInfo::HyperMode mode>() {
             mkn::kul::for_N<3>([&](auto ci) {
                 auto constexpr static c  = ci();
                 auto constexpr static Ec = c == 0 ? S::Ex : c == 1 ? S::Ey : S::Ez;
                 auto& E                  = p.E_nonideal[c];
                 auto const& J            = p.J[c];
                 auto const coef          = [&](auto const& i) {
-                    if constexpr (mode == HyperMode::constant)
+                    if constexpr (mode == OhmInfo::HyperMode::constant)
                         return diss_.nu;
                     else
                     {

@@ -200,7 +200,7 @@ MKN_KUL_FN_SIG_ALL void write_maxwellian(auto const& to, std::size_t const slot,
 {
     to.weight[slot] = cell.maxwellian.n / cell.nppc;
     for (std::size_t i = 0; i < dim; ++i)
-        to.delta[i][slot] = d.delta[i];
+        store_delta(to.delta[i][slot], d.delta[i]);
     for (std::size_t i = 0; i < 3; ++i)
         to.v[i][slot] = d.v[i];
 }

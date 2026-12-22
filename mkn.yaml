@@ -59,6 +59,7 @@ profile:
         tst/plamn/core/data/field/test_box_copies.cpp
         tst/plamn/core/data/ion_population/test_maxwellian_draws.cpp
         tst/plamn/core/data/particles/test_particle_components.cpp
+        tst/plamn/core/data/particles/test_particle_spec.cpp
         tst/plamn/core/data/particles/test_particle_synchronisation.cpp
         tst/plamn/core/data/particles/test_soa_chunked_gaps.cpp
         tst/plamn/core/data/particles/test_soa_chunked_wints.cpp
@@ -96,6 +97,7 @@ profile:
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
         tst/plamn/solver/test_mhd_advance.cpp
         tst/plamn/solver/test_models.cpp
+        tst/plamn/solver/test_work_timeline.cpp
         tst/plamn/models/mhd/test_patch.cpp
         tst/plamn/models/test_level_sets.cpp
         tst/plamn/models/test_level_tile_set.cpp
@@ -106,6 +108,9 @@ profile:
         tst/plamn/amr/test_device_items.cpp
         tst/plamn/amr/test_wints_regrid.cpp
         tst/plamn/amr/test_tagging.cpp
+        tst/plamn/input/test_from_dict.cpp
+        tst/plamn/input/test_components.cpp
+        tst/plamn/amr/test_regrid_auto.cpp
 
 # C++ diagnostics tests embedding python: the simulation from
 # tst/plamn/simulator/diagnostics_job.py, through pyphare and plamn (py_etc built first:

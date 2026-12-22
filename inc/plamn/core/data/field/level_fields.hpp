@@ -10,6 +10,7 @@
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -97,11 +98,24 @@ public:
             }
         }
         else
+        {
+            // runs of a buffer's values as damn::core::fan_out's tasks: value by value, no
+            //  value read by another's op
+            static constexpr std::size_t run = std::size_t{1} << 14;
+            thread_local std::vector<std::array<std::size_t, 3>> runs; // buffer, begin, end
+            runs.clear();
             for (std::size_t b = 0; b < buffers.size(); ++b)
-                for (std::size_t j = 0; j < buffers[b].size; ++j)
+                for (std::size_t j = 0; j < buffers[b].size; j += run)
+                    runs.push_back({b, j, (std::min)(buffers[b].size, j + run)});
+            auto const& all = runs; // the tasks see this thread's runs, not their own
+            damn::core::fan_out(all.size(), [&](std::size_t const r) {
+                auto const [b, begin, end] = all[r];
+                for (std::size_t j = begin; j < end; ++j)
                     [&]<std::size_t... k>(std::index_sequence<k...>) {
                         op(std::get<k>(views).buffers_[b].data[j]...);
                     }(std::make_index_sequence<K>{});
+            });
+        }
     }
 
     LevelFields& zero()

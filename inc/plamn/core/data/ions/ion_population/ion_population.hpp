@@ -1,15 +1,12 @@
 #ifndef PLAMN_ION_POPULATION_HPP
 #define PLAMN_ION_POPULATION_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include "dict.hpp"
+#include "plamn/input/population.hpp"
 
-#include <cassert>
 #include <cstddef>
 #include <sstream>
 #include <string>
@@ -30,15 +27,16 @@ namespace core
         using tensorfield_type                 = TensorField;
 
 
-        IonPopulation(plamn::initializer::Dict const& initializer)
-            : name_{initializer["name"].template to<std::string>()}
-            , mass_{initializer["mass"].template to<double>()}
-            , charge_{initializer["particle_initializer"]["charge"].template to<double>()}
+        // input: the population's, outliving it (the simulation's input)
+        explicit IonPopulation(input::Population const& input)
+            : name_{input.name}
+            , mass_{input.mass}
+            , charge_{input.charge}
             , flux_{name_ + "_flux", HybridQuantity::Vector::V}
             , momentumTensor_{name_ + "_momentumTensor", HybridQuantity::Tensor::M}
             , particleDensity_{name_ + "_particleDensity", HybridQuantity::Scalar::rho}
             , chargeDensity_{name_ + "_chargeDensity", HybridQuantity::Scalar::rho}
-            , particleInitializerInfo_{initializer["particle_initializer"]}
+            , input_{&input}
         {
         }
 
@@ -53,11 +51,8 @@ namespace core
 
 
 
-        MKN_KUL_FN_SIG_RET auto const& particleInitializerInfo() const
-        {
-            assert(particleInitializerInfo_.contains("density"));
-            return particleInitializerInfo_;
-        }
+        // what it was made from: its particles' initial profiles, seed, draws
+        MKN_KUL_FN_SIG_RET input::Population const& input() const { return *input_; }
 
 
         MKN_KUL_FN_SIG_RET bool isUsable() const
@@ -147,7 +142,7 @@ namespace core
         field_type particleDensity_;
         field_type chargeDensity_;
         PopulationParticles<Particles> particles_;
-        plamn::initializer::Dict const& particleInitializerInfo_;
+        input::Population const* input_;
     };
 } // namespace core
 } // namespace plamn

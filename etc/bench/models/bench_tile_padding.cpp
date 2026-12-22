@@ -15,8 +15,8 @@
 //  every padding: the same values computed), and per add way whether its Ez is the loop's
 //  (y / n, - when not run).
 //
-//   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4 \
-//     -w mkn.avx
+//   A="-DNDEBUG -O3 -march=native"
+//   mkn build -p bench_tile_padding -a "$A" -w mkn.avx -x res/mkn/clang -g 0 -t 4
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
 //  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: damn's default tiling
 

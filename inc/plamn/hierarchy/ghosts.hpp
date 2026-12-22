@@ -23,7 +23,7 @@
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "damn/amr/box_data.hpp"
-#include "damn/amr/copy.hpp"
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
@@ -37,8 +37,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -58,10 +60,11 @@ void fill_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string co
 template<std::size_t dim>
 void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string const& key);
 // DAMN_DEBUG: throws at a point of a vector field's ghost boxes nothing set (NaN) in ld, level
-//  ln's data (where: the caller, for the message)
+//  ln's data (where: the caller, for the message); only: those patches (a copy over a subgraph
+//  fills its destinations' only), none: all
 template<std::size_t dim>
 void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t ln, std::string const& key,
-               std::string const& where);
+               std::string const& where, std::vector<std::size_t> const* only = nullptr);
 // fn(patch, its physical boundary regions) for the patches of ld (level ln) that have any
 template<std::size_t dim>
 void physical_boundaries(Hierarchy<dim> const& h, auto& ld, std::size_t ln, auto&& fn);
@@ -105,39 +108,44 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
             = amr::FieldResource<amr::resource_field_t<Patch_t>, Patch_t::field_ghost_width>;
         auto& ld = model.levels[static_cast<int>(ln)];
         // tiled B: touched up on its untiled temporaries, written back into the tiles
-        static thread_local std::vector<std::string> names; // read by add only
+        static thread_local std::vector<std::string> names;
         names.assign({key + "_x", key + "_y", key + "_z"});
         amr::Leases leases;
         leases.add(ld, names, amr::Lease::fill);
+        // a patch's own B over its own level ghost cells
+        static thread_local std::vector<amr::TouchUpPatch<Resource, dim>> patches;
+        patches.clear();
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
-            std::array<Resource, 3> B{};
+            auto& patch    = patches.emplace_back();
             std::size_t nb = 0;
-            for (auto const* c : {"_x", "_y", "_z"})
-                damn::amr::with_resource(ld.data[i], key + c, [&](auto& r) {
+            for (auto const& name : names)
+                damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                     if constexpr (std::is_same_v<std::decay_t<decltype(r)>, Resource>)
-                        B[nb++] = r;
+                        patch.B[nb++] = r;
                 });
             if (nb != 3) // a resource of another type than resource_field's
                 throw std::runtime_error("plamn: touch_up_level_ghosts found no " + key);
-            for (auto const& region : l.level_ghost_cells[i])
-                amr::divergence_free_touch_up(std::array{&B[0], &B[1], &B[2]}, ld.patches[i].box,
-                                              region, dx);
+            auto const& regions = l.links.level_ghost_cells[i];
+            patch.cells         = ld.patches[i].box;
+            patch.regions       = {regions.data(), regions.size()};
         }
+        amr::divergence_free_touch_up(std::span{patches}, dx);
     });
 }
 
 template<std::size_t dim>
 void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, std::string const& key,
-               std::string const& where)
+               std::string const& where, std::vector<std::size_t> const* const only)
 {
     if constexpr (!DAMN_DEBUG)
         return;
     auto const domain = damn::amr::level_domain(h.boxes, static_cast<int>(ln));
     amr::Leases leases; // tiled fields: checked on untiled temporaries
     leases.add(ld, {key + "_x", key + "_y", key + "_z"}, amr::Lease::read);
-    for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-        for (auto const* c : {"_x", "_y", "_z"})
+    auto const n = only ? only->size() : damn::amr::size(ld);
+    for (std::size_t k = 0; k < n; ++k)
+        for (auto const i = only ? (*only)[k] : k; auto const* c : {"_x", "_y", "_z"})
             damn::amr::with_resource(ld.data[i], key + c, [&](auto const& r) {
                 auto const& cells = ld.patches[i].box;
                 auto const at     = detail::first_unset(r, cells, domain, h.boxes.periodic);

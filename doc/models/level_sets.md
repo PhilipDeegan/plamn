@@ -36,9 +36,11 @@ in each centering's layout, the space between them free. On regrid, per rank:
    patches' are while it reads them)
 2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
-   of their own (`regrid_make_`)
+   of their own (`solver::regrid_make`). With clusters (all, blocks) a level has sets per
+   cluster (`core::storage_key`), and this is per cluster: a new patch goes into its cluster's
+   sets, a new cluster's patches into sets of their own, which it keeps
 3. after the regrid (`PatchStorage::settle`, from `hierarchy::regrid`): the dropped patches' slots
-   freed, their space free for the next regrid; the patches made apart taken in
+   freed, their space free for the next regrid; the patches made apart taken in (per sets)
    (`LevelSets::take`), every value and their particle arrays with them: into the free space if
    they fit, else the level packed (the layouts packed per centering, values moved with damn's
    `SpanMoves`, the memory grown if need be). The level is in one allocation per set again, and
@@ -102,7 +104,7 @@ A neighbouring model's set: see Hybrid's.
 together on the level's local patches, a field found by its name. A patch, hybrid or MHD, is
 made with a `Binding` (its level's sets, its place there, `models/patch_storage.hpp`): each of
 its fields is over its slice (`Storage_t`: a `Field` view, or a `GridTileSet` over it when
-tiled), named as the core view it backs. A level allocated whole (`allocate_level_`:
+tiled), named as the core view it backs. A level allocated whole (`solver::allocate`:
 initialization, restarts) is one allocation per set, its patches at slots 0, 1, ... in order; a
 regrid keeps it in that allocation (What a regrid does). A patch made without a binding (a prototype)
 has sets of its own; the sets live while a patch bound to them does (a `shared_ptr` in its

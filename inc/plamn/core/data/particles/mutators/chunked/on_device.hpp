@@ -7,6 +7,7 @@
 
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
+#include "plamn/core/data/particles/particle_spec.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -30,23 +31,39 @@ namespace plamn::core::chunked
 chunk_offset_t constexpr static stayed     = std::numeric_limits<chunk_offset_t>::max();
 chunk_offset_t constexpr static left_shell = stayed - 1; // dropped
 
-// the columns of a SoAChunked array (or its scratch) as plain pointers: device copyable
-template<std::size_t dim>
+// the columns of a SoAChunked array (or its scratch) as plain pointers: device copyable. The
+//  components stored as spec's (particle_spec.hpp): read into a Particle (doubles) once, written
+//  back once
+template<std::size_t dim, ParticleSpec spec = {}>
 struct DeviceColumns
 {
-    double* weight;
-    std::array<double*, dim> delta;
-    std::array<double*, 3> v;
+    using delta_t = component_t<spec.delta>;
+    using v_t     = component_t<spec.v>;
 
-    static DeviceColumns of(auto& columns) // an array, or its scratch: their columns
+    std::size_t constexpr static columns = 1 + dim + 3; // weight, delta, v
+
+    double* weight;
+    std::array<delta_t*, dim> delta;
+    std::array<v_t*, 3> v;
+
+    // fn(k, column) for each column, k its index in columns: copies of stored values (any type)
+    void each(auto&& fn) const DAMN_ALL
     {
-        DeviceColumns c{};
-        c.weight = columns.weight_.data();
+        fn(0, weight);
         for (std::size_t d = 0; d < dim; ++d)
-            c.delta[d] = columns.delta_[d].data();
+            fn(1 + d, delta[d]);
         for (std::size_t d = 0; d < 3; ++d)
-            c.v[d] = columns.v_[d].data();
-        return c;
+            fn(1 + dim + d, v[d]);
+    }
+
+    // fn(mine, theirs) for each column pair of this and that (the same layout)
+    void each(DeviceColumns const& that, auto&& fn) const DAMN_ALL
+    {
+        fn(weight, that.weight);
+        for (std::size_t d = 0; d < dim; ++d)
+            fn(delta[d], that.delta[d]);
+        for (std::size_t d = 0; d < 3; ++d)
+            fn(v[d], that.v[d]);
     }
 
     // slot i as a particle, its cell its chunk's
@@ -68,7 +85,7 @@ struct DeviceColumns
     void store_motion(std::size_t const i, Particle<dim> const& p) const DAMN_ALL
     {
         for (std::size_t d = 0; d < dim; ++d)
-            delta[d][i] = p.delta()[d];
+            store_delta(delta[d][i], p.delta()[d]);
         for (std::size_t d = 0; d < 3; ++d)
             v[d][i] = p.v()[d];
     }
@@ -92,6 +109,19 @@ struct DeviceColumns
             v[d][i] = 0;
     }
 };
+
+// an array's, or its scratch's, columns
+template<typename Columns>
+auto device_columns(Columns& columns)
+{
+    DeviceColumns<Columns::dimension, Columns::spec> c{};
+    c.weight = columns.weight_.data();
+    for (std::size_t d = 0; d < Columns::dimension; ++d)
+        c.delta[d] = columns.delta_[d].data();
+    for (std::size_t d = 0; d < 3; ++d)
+        c.v[d] = columns.v_[d].data();
+    return c;
+}
 
 // the key of a particle now in cell, its chunk's cell from
 template<std::size_t dim>
@@ -156,7 +186,6 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
     if (n == 0)
         return;
     DAMN_WITH_MKN_GPU({
-        static constexpr auto dim = Particles_t::dimension;
         using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
         using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         std::size_t const cells = dst.shell().size();
@@ -171,7 +200,7 @@ void append_on_device([[maybe_unused]] Particles_t& dst, std::size_t const n,
         *state.expected = true;
         dst.reserve_arrivals(); // the room per chunk: its head and tail room
         auto const v          = dst.layout_.view();
-        auto const d          = DeviceColumns<dim>::of(dst);
+        auto const d          = device_columns(dst);
         auto const* starts    = v.starts;
         auto const* sizes     = v.sizes;
         auto const* head_room = v.head;
@@ -202,7 +231,6 @@ void append_generated_on_device([[maybe_unused]] Particles_t& dst,
     if (n == 0)
         return;
     DAMN_WITH_MKN_GPU({
-        static constexpr auto dim = Particles_t::dimension;
         using Op       = damn::core::Operators<chunk_offset_t, /*atomic=*/true, /*GPU=*/true>;
         using Launcher = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         std::size_t const cells = dst.shell().size();
@@ -222,7 +250,7 @@ void append_generated_on_device([[maybe_unused]] Particles_t& dst,
         *state.expected = true;
         dst.reserve_arrivals(); // the room per chunk: its head and tail room
         auto const v          = dst.layout_.view();
-        auto const d          = DeviceColumns<dim>::of(dst);
+        auto const d          = device_columns(dst);
         auto const* starts    = v.starts;
         auto const* sizes     = v.sizes;
         auto const* head_room = v.head;
@@ -289,7 +317,6 @@ void append_cells_on_device([[maybe_unused]] Particles_t& dst,
     if (a.cells == 0)
         return;
     DAMN_WITH_MKN_GPU({
-        static constexpr auto dim = Particles_t::dimension;
         using Launcher      = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         auto const m        = a.cells;
         auto const key_at   = a.key_at;
@@ -297,7 +324,7 @@ void append_cells_on_device([[maybe_unused]] Particles_t& dst,
         auto const write    = a.write;
         reserve_cells_on_device(dst, a);
         auto const v                       = dst.layout_.view();
-        auto const d                       = DeviceColumns<dim>::of(dst);
+        auto const d                       = device_columns(dst);
         auto const* starts                 = v.starts;
         auto const* sizes                  = v.sizes;
         auto const* head_room              = v.head;
@@ -329,14 +356,13 @@ void append_cells_in_order_on_device([[maybe_unused]] Particles_t& dst,
     if (a.cells == 0)
         return;
     DAMN_WITH_MKN_GPU({
-        static constexpr auto dim = Particles_t::dimension;
         using Launcher    = damn::core::gpu::DeviceLauncher<mkn::gpu::Guess, /*sync=*/false>;
         auto const m      = a.cells;
         auto const key_at = a.key_at;
         auto const write  = a.write;
         reserve_cells_on_device(dst, a);
         auto const v          = dst.layout_.view();
-        auto const d          = DeviceColumns<dim>::of(dst);
+        auto const d          = device_columns(dst);
         auto const* starts    = v.starts;
         auto const* sizes     = v.sizes;
         auto const* head_room = v.head;
@@ -370,7 +396,7 @@ void drop_chunks(Particles_t& ps, auto const& drop)
             if (cells == 0)
                 return;
             auto const shell   = ps.shell();
-            auto const cols    = DeviceColumns<dim>::of(ps);
+            auto const cols    = device_columns(ps);
             auto const v       = ps.layout_.view();
             auto const* starts = v.starts;
             auto* const sizes  = v.sizes;
@@ -447,7 +473,7 @@ void move_chunks(Particles_t& dst, Particles_t& src, auto const& take)
                     keys[base + j]  = key;
                 }
             });
-            auto const from = DeviceColumns<dim>::of(src);
+            auto const from = device_columns(src);
             append_on_device(
                 dst, m, [=] DAMN_ALL(std::size_t const k) { return keys[k]; },
                 [=] DAMN_ALL(auto const& to, std::size_t const slot, std::size_t const k) {
@@ -472,7 +498,7 @@ void place_incoming_on_device(Particles_t& p)
     std::array<int const*, dim> cells;
     for (std::size_t d = 0; d < dim; ++d)
         cells[d] = p.incoming_cells_[d].data();
-    auto const from = DeviceColumns<dim>::of(p.staged_);
+    auto const from = device_columns(p.staged_);
     p.movers_.resize(n, /*copy=*/false);
     append_on_device(
         p, n,

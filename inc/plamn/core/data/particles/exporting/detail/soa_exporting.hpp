@@ -24,8 +24,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace damn::core
@@ -63,7 +63,7 @@ namespace detail
     template<auto alloc_mode, typename Boxes>
     auto box_list(Boxes const& boxes)
     {
-        using Box_t    = std::decay_t<typename Boxes::value_type>;
+        using Box_t    = std::ranges::range_value_t<Boxes>; // a vector, Box::remove's pieces
         using Vector_t = damn::Vector<Box_t, alloc_mode>;
         struct List
         {
@@ -158,7 +158,7 @@ private:
     {
         auto constexpr static dim = Src::dimension;
         auto constexpr static gpu = alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-        using Columns_t           = SoAVector<dim, alloc_mode>;
+        using Columns_t           = SoAVector<dim, alloc_mode, /*cells=*/true, Src::spec>;
         using Slots_t = damn::Vector<std::uint32_t, damn::AllocationSpec{alloc_mode, false}>;
 
         std::size_t const n = src.size();
