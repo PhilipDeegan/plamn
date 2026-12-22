@@ -68,6 +68,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -474,7 +475,7 @@ private:
     void make_level_(int ln, std::vector<Box_t> const& boxes);
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
     //  the finer level
-    void rebuild_moments_(int lowest);
+    void rebuild_moments_(int lowest, int highest = std::numeric_limits<int>::max());
     // what making a level's patches reads (solver/levels.hpp)
     MKN_KUL_FN_SIG_RET solver::LevelMaker<opts> maker_()
     {

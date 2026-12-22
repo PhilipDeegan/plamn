@@ -258,17 +258,17 @@ bool Simulator<opts>::finer_still_covers_(
     return any_tag and all_covered; // no tag anywhere: clustered (empty), the finer levels go
 }
 
-// after a regrid or a rebalance: every level's totals from the finest down to `lowest` (the
-//  coarsest whose finer level may have changed) from its own populations, then coarsened from
-//  the finer level as a synchronization does, then their ghosts: under a finer level the
-//  totals are the finer level's. The
-//  populations' moments are deposits of the particles, moved or split (regrid_hybrid_data_)
+// after a regrid or a rebalance: every level's totals from the finest (or highest) down to
+//  `lowest` (the coarsest whose finer level may have changed) from its own populations, then
+//  coarsened from the finer level as a synchronization does, then their ghosts: under a finer level
+//  the totals are the finer level's. The populations' moments are deposits of the particles, moved
+//  or split (regrid_hybrid_data_)
 template<auto opts>
-void Simulator<opts>::rebuild_moments_(int const lowest)
+void Simulator<opts>::rebuild_moments_(int const lowest, int const highest)
 {
     if constexpr (Models_t::hybrid_on)
-        for (auto ln = static_cast<int>(hierarchy_.levels.size()) - 1; ln >= std::max(lowest, 0);
-             --ln)
+        for (auto ln = std::min(static_cast<int>(hierarchy_.levels.size()) - 1, highest);
+             ln >= std::max(lowest, 0); --ln)
         {
             auto const l = static_cast<std::size_t>(ln);
             if (models_.is_mhd(l))
