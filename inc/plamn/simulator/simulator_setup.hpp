@@ -18,6 +18,8 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/population.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -39,10 +41,14 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/input/amr.hpp"
+#include "damn/input/grid.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
 #include "dict.hpp"
+#include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/one_of.hpp"
 
 #include <algorithm>
 #include <array>
@@ -54,7 +60,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
@@ -115,13 +120,14 @@ void Simulator<opts>::setup_()
         external_field_.emplace(*input_.external_field);
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
-    std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
+    auto const grid = damn::input::resolved(input_.grid);
+    auto const amr  = damn::input::resolved(input_.amr, grid);
     std::array<int, dimension> cells{};
     for (std::size_t i = 0; i < dimension; ++i)
     {
-        cells[i]                         = sim["grid"]["nbr_cells"][xyz[i]].template to<int>();
-        hierarchy_.boxes.dx[i]           = sim["grid"]["meshsize"][xyz[i]].template to<double>();
-        hierarchy_.boxes.periodic[i]     = sim["grid"]["periodicities"][xyz[i]].template to<bool>();
+        cells[i]                         = grid.cells[i];
+        hierarchy_.boxes.dx[i]           = grid.dl[i];
+        hierarchy_.boxes.periodic[i]     = grid.periodic[i];
         hierarchy_.boxes.domain.lower[i] = 0;
         hierarchy_.boxes.domain.upper[i] = cells[i] - 1;
         domainBox_.push_back(cells[i] - 1);
@@ -158,26 +164,20 @@ void Simulator<opts>::setup_()
                .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
         fan_out_installed_.on = true;
     }
-    timeline_.rank  = hierarchy_.rank;
-    auto const& amr = sim["AMR"];
-    decoupling_     = decoupling_from(amr);
+    timeline_.rank = hierarchy_.rank;
+    decoupling_    = decoupling_from(sim["AMR"]);
     {
-        auto mode = cppdict::get_value(dict_, "simulation/AMR/regrid_mode", std::string{"normal"});
+        auto mode = input_.regrid.mode;
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
-            mode = env;
-        if (mode != "normal" and mode != "high" and mode != "auto")
-            throw std::runtime_error("plamn Simulator: regrid_mode normal, high or auto, not "
-                                     + mode);
-        regrid_mode_ = mode == "high"   ? RegridMode::high
-                       : mode == "auto" ? RegridMode::automatic
-                                        : RegridMode::normal;
+            mkn::kul::dao::parse(std::string{env}, mode, "PLAMN_REGRID_MODE");
+        regrid_mode_ = mode;
     }
 
-    pretag_enabled_ = cppdict::get_value(dict_, "simulation/AMR/refinement/tagging/pretag", false);
+    pretag_enabled_ = input_.regrid.pretag;
     if (auto const* env = std::getenv("PLAMN_PRETAG"))
         pretag_enabled_ = std::string_view{env} == "1";
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
-    hierarchy_.boxes.max_levels = cppdict::get_value(dict_, "simulation/AMR/max_nbr_levels", 1);
+    hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
     models_.set_levels(sim, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
@@ -193,72 +193,48 @@ void Simulator<opts>::setup_()
             models_.mhd = solver::MHDModel<opts>::from(sim);
             register_mhd_resources_();
         }
-    if (hierarchy_.boxes.max_levels > 1 and amr.contains("refinement")
-        and amr["refinement"].contains("tagging")
-        and amr["refinement"]["tagging"].contains("threshold"))
+    auto const box_of = [](damn::input::BoxInput const& in) {
+        Box_t box;
+        for (std::size_t i = 0; i < dimension; ++i)
+        {
+            box.lower[i] = in.lower[i];
+            box.upper[i] = in.upper[i];
+        }
+        return box;
+    };
+    using damn::input::Refinement;
+    if (hierarchy_.boxes.max_levels > 1 and amr.refinement.mode == Refinement::tagging)
     {
-        tagging_.emplace(amr::tagging_from(amr["refinement"]["tagging"]));
-        if (!amr["refinement"]["tagging"].contains("denoise")) // hybrid levels: on by default
-            tagging_->denoise = amr::default_denoise<dimension>;
+        auto const& tagging = amr.refinement.get<Refinement::tagging>();
+        auto const& regrid  = input_.regrid; // hybrid levels: denoised by default
+        tagging_.emplace(amr::tagging_from(
+            tagging, regrid.hybrid_denoise.value_or(amr::default_denoise<dimension>)));
         if constexpr (Models_t::mhd_on)
-            mhd_tagging_.emplace(amr::tagging_from(amr["refinement"]["tagging"], "mhd_method"));
-        clustering_.tag_buffer = cppdict::get_value(dict_, "simulation/AMR/tag_buffer", 1);
-        if (amr.contains("nesting_buffer"))
-            clustering_.nesting_buffer
-                = std::max(1, amr["nesting_buffer"].template to<std::vector<int>>().front());
-        if (amr.contains("clustering") and amr["clustering"].template to<std::string>() != "tile")
+            mhd_tagging_.emplace(amr::tagging_from(tagging, regrid.mhd_denoise.value_or(0)));
+        clustering_.tag_buffer     = amr.tag_buffer;
+        clustering_.nesting_buffer = std::max(1, amr.nesting_buffer.front());
+        if (amr.clustering != damn::input::Clustering::tile)
             throw std::runtime_error("plamn Simulator: tile clustering only");
     }
     else if (hierarchy_.boxes.max_levels > 1)
-    {
-        if (!amr.contains("refinement") or !amr["refinement"].contains("boxes"))
-            throw std::runtime_error("plamn Simulator: refinement boxes or tagging");
-        auto const& boxes = amr["refinement"]["boxes"];
-        for (int ln = 0; ln + 1 < hierarchy_.boxes.max_levels; ++ln)
+        for (auto const& level : amr.refinement.get<Refinement::boxes>().levels)
         {
-            auto const key = "L" + std::to_string(ln);
-            if (!boxes.contains(key))
-                break;
-            auto const& level = boxes[key];
-            auto const n      = level["nbr_boxes"].template to<int>();
-            auto& fine        = refinement_boxes_.emplace_back();
-            for (int b = 0; b < n; ++b)
-            {
-                auto const& box = level["B" + std::to_string(b)];
-                Box_t coarse;
-                for (std::size_t i = 0; i < dimension; ++i)
-                {
-                    coarse.lower[i] = box["lower"][xyz[i]].template to<int>();
-                    coarse.upper[i] = box["upper"][xyz[i]].template to<int>();
-                }
-                fine.push_back(damn::core::refine(coarse, hierarchy_.boxes.ratio));
-            }
+            auto& fine = refinement_boxes_.emplace_back();
+            for (auto const& coarse : level)
+                fine.push_back(damn::core::refine(box_of(coarse), hierarchy_.boxes.ratio));
         }
-    }
 
     // tag boxes supplied (e.g. pyphare's Tagger(sim).tag()): each level's boxes (L1, L2..., in
     //  their own level's cells), the levels made from them at initialization instead of from
     //  their coarser level's tags; each nested in its coarser level
-    if (tagging_ and amr["refinement"]["tagging"].contains("tag_boxes"))
+    if (tagging_)
     {
-        auto const& levels = amr["refinement"]["tagging"]["tag_boxes"];
-        for (int ln = 1; ln < hierarchy_.boxes.max_levels; ++ln)
+        auto const& levels = amr.refinement.get<Refinement::tagging>().tag_boxes;
+        for (int ln = 1; ln <= static_cast<int>(levels.size()); ++ln)
         {
-            auto const key = "L" + std::to_string(ln);
-            if (!levels.contains(key))
-                break;
-            auto const& level = levels[key];
-            auto& boxes       = supplied_tag_boxes_.emplace_back();
-            for (int b = 0, n = level["nbr_boxes"].template to<int>(); b < n; ++b)
-            {
-                auto const& box = level["B" + std::to_string(b)];
-                Box_t& fine     = boxes.emplace_back();
-                for (std::size_t i = 0; i < dimension; ++i)
-                {
-                    fine.lower[i] = box["lower"][xyz[i]].template to<int>();
-                    fine.upper[i] = box["upper"][xyz[i]].template to<int>();
-                }
-            }
+            auto& boxes = supplied_tag_boxes_.emplace_back();
+            for (auto const& box : levels[static_cast<std::size_t>(ln - 1)])
+                boxes.push_back(box_of(box));
             auto const& coarser = ln == 1 ? std::vector<Box_t>{hierarchy_.boxes.domain}
                                           : supplied_tag_boxes_[ln - 2];
             for (auto const& fine : boxes)
@@ -366,11 +342,9 @@ void Simulator<opts>::register_resources_()
                             }},
             field);
 
-    auto const& ions    = dict_["simulation"]["ions"];
-    auto const nbr_pops = ions["nbrPopulations"].template to<std::size_t>();
-    for (std::size_t i = 0; i < nbr_pops; ++i)
+    for (auto const& pop : input_.ions)
     {
-        auto const name = ions["pop" + std::to_string(i)]["name"].template to<std::string>();
+        auto const& name = pop.name;
         models_.hybrid.population_names.push_back(name);
 
         // every population's moments in one exchange

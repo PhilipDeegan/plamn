@@ -1,7 +1,9 @@
 #ifndef PLAMN_INPUT_DICT_AMR_HPP
 #define PLAMN_INPUT_DICT_AMR_HPP
 
+#include "plamn/input/def.hpp"
 #include "plamn/input/dict/reader.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 
 #include "damn/input/amr.hpp"
@@ -10,6 +12,7 @@
 #include "mkn/kul/dao/one_of.hpp"
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -64,11 +67,63 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
     else
     {
         damn::input::Tagging tagging;
-        tagging.method    = r.maybe<std::string>(t + "hybrid_method").value_or(tagging.method);
         tagging.threshold = *threshold;
+        // pyphare writes the simulation's one method for each model's levels
+        auto const hybrid = r.maybe<std::string>(t + "hybrid_method");
+        auto const mhd    = r.maybe<std::string>(t + "mhd_method");
+        if (hybrid and mhd and *hybrid != *mhd)
+            input::detail::fail("AMR: one tagging method for every model, not " + *hybrid + " and "
+                                + *mhd);
+        tagging.method = hybrid ? *hybrid : mhd.value_or(tagging.method);
+        for (int i = 0, n = r.maybe<int>(t + "nbr_quantities").value_or(0); i < n; ++i)
+        {
+            auto const q       = t + "Q" + std::to_string(i) + "/";
+            auto& quantity     = tagging.quantities.emplace_back();
+            quantity.name      = r.need<std::string>(q + "name");
+            quantity.threshold = r.need<double>(q + "threshold");
+            if (auto* node = r.find(q.substr(0, q.size() - 1)))
+                for (auto const& [key, child] : *node) // the criterion's own: reltol...
+                    if (key != "name" and key != "threshold")
+                        quantity.parameters.push_back({key, r.need<double>(q + key)});
+        }
+        for (int l = 1; l < amr.max_nbr_levels; ++l)
+        {
+            auto const lp = t + "tag_boxes/L" + std::to_string(l) + "/";
+            auto const nb = r.maybe<int>(lp + "nbr_boxes");
+            if (!nb)
+                break;
+            auto& level = tagging.tag_boxes.emplace_back();
+            for (int i = 0; i < *nb; ++i)
+            {
+                auto const bp = lp + "B" + std::to_string(i) + "/";
+                level.push_back({.lower = r.per_dimension<int>(bp + "lower", dim),
+                                 .upper = r.per_dimension<int>(bp + "upper", dim)});
+            }
+        }
         amr.refinement.set<Refinement::tagging>(std::move(tagging));
     }
     return amr;
+}
+
+// AMR/regrid_mode (normal, high, auto), else pyphare's AMR/regrid: always, high (every offer);
+// auto,
+//  pyphare's default, plamn's (normal); AMR/refinement/tagging/{pretag, hybrid_denoise,
+//  mhd_denoise}
+inline Regrid regrid(Reader& r)
+{
+    std::string const a = simulation + "AMR/", t = a + "refinement/tagging/";
+    Regrid regrid;
+    auto const phare = r.maybe<std::string>(a + "regrid");
+    if (phare and *phare != "auto" and *phare != "always")
+        input::detail::fail("AMR/regrid: auto or always, not " + *phare);
+    if (phare == "always")
+        regrid.mode = Regrid::Mode::high;
+    if (auto const mode = r.maybe<std::string>(a + "regrid_mode"))
+        mkn::kul::dao::parse(*mode, regrid.mode, a + "regrid_mode");
+    regrid.pretag         = r.maybe<bool>(t + "pretag").value_or(regrid.pretag);
+    regrid.hybrid_denoise = r.maybe<int>(t + "hybrid_denoise");
+    regrid.mhd_denoise    = r.maybe<int>(t + "mhd_denoise");
+    return regrid;
 }
 
 // none (not registered) if AMR/loadbalancing/active is missing or false: pyphare writes the node

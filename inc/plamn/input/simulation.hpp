@@ -8,6 +8,7 @@
 #include "plamn/input/external_field.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/time_stepper.hpp"
 
 #include "damn/input/amr.hpp"
@@ -95,6 +96,7 @@ struct Simulation
     int max_mhd_level = 0;
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
+    Regrid regrid{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
@@ -113,6 +115,7 @@ struct Simulation
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
+                          dao::kv{"regrid", self.regrid},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -170,6 +173,7 @@ inline Simulation resolved(Simulation sim)
                      + " is not one for this dimension and interp_order");
 
     check(sim.time_stepper);
+    check(sim.regrid, dim);
     if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
 

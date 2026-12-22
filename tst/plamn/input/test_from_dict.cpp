@@ -22,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -174,7 +175,8 @@ Simulation harris()
                    .time_stepper   = constant_steps({.final_time = .05, .time_step = .005}),
                    .load_balancing = LoadBalancing{}, // tagging: pyphare's defaults, active
                    .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
-    sim.amr.refinement.set<damn::input::Refinement::tagging>({.threshold = .5});
+    sim.amr.refinement.set<damn::input::Refinement::tagging>(
+        {.threshold = .5, .quantities = {{.name = "B", .threshold = .5}}});
     sim.ions.push_back({.name = "protons", .seed = 2});
     sim.electrons.set<Closure::isothermal>({.Te = 0});
     return sim;
@@ -187,12 +189,6 @@ std::vector<std::string> const not_in_schema{
     "simulation/grid/domain_boundaries/ylower/type",
     "simulation/grid/domain_boundaries/yupper/type",
 };
-std::vector<std::string> const taggers{
-    "simulation/AMR/refinement/tagging/Q0/name",
-    "simulation/AMR/refinement/tagging/Q0/threshold",
-    "simulation/AMR/refinement/tagging/nbr_quantities",
-};
-
 void expect_same(Simulation const& read, Simulation const& cpp)
 {
     EXPECT_EQ(read.name, cpp.name);
@@ -217,8 +213,17 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     {
         EXPECT_EQ(ra.refinement.get<Refinement::tagging>().method,
                   ca.refinement.get<Refinement::tagging>().method);
-        EXPECT_EQ(ra.refinement.get<Refinement::tagging>().threshold,
-                  ca.refinement.get<Refinement::tagging>().threshold);
+        auto const &rt = ra.refinement.get<Refinement::tagging>(),
+                   &ct = ca.refinement.get<Refinement::tagging>();
+        EXPECT_EQ(rt.threshold, ct.threshold);
+        ASSERT_EQ(rt.quantities.size(), ct.quantities.size());
+        for (std::size_t i = 0; i < rt.quantities.size(); ++i)
+        {
+            EXPECT_EQ(rt.quantities[i].name, ct.quantities[i].name);
+            EXPECT_EQ(rt.quantities[i].threshold, ct.quantities[i].threshold);
+            EXPECT_EQ(rt.quantities[i].parameters.size(), ct.quantities[i].parameters.size());
+        }
+        EXPECT_EQ(rt.tag_boxes.size(), ct.tag_boxes.size());
     }
     else
         EXPECT_EQ(ra.refinement.get<Refinement::boxes>().levels.size(),
@@ -246,6 +251,10 @@ void expect_same(Simulation const& read, Simulation const& cpp)
         EXPECT_EQ(rl.every, cl.every);
         EXPECT_EQ(rl.on_init, cl.on_init);
     }
+    EXPECT_EQ(read.regrid.mode, cpp.regrid.mode);
+    EXPECT_EQ(read.regrid.pretag, cpp.regrid.pretag);
+    EXPECT_EQ(read.regrid.hybrid_denoise, cpp.regrid.hybrid_denoise);
+    EXPECT_EQ(read.regrid.mhd_denoise, cpp.regrid.mhd_denoise);
     EXPECT_EQ(read.decomposition.partition, cpp.decomposition.partition);
     EXPECT_EQ(read.decomposition.spill, cpp.decomposition.spill);
     EXPECT_EQ(read.decomposition.near_band, cpp.decomposition.near_band);
@@ -311,9 +320,71 @@ TEST(InputFromDict, harris)
     auto const sim = resolved(from_dict(from));
     expect_same(sim, resolved(with_functions(harris())));
     expect_functions(sim);
-    auto expected = not_in_schema;
-    expected.insert(expected.end(), taggers.begin(), taggers.end());
-    EXPECT_EQ(sorted(from.unread()), sorted(expected));
+    EXPECT_EQ(sorted(from.unread()), sorted(not_in_schema));
+}
+
+// tagging's quantities with their criterion's parameters, tag boxes from level 1, the regrid
+TEST(InputDict, taggingAndRegrid)
+{
+    std::string const t = "simulation/AMR/refinement/tagging/";
+    Dict dict;
+    cppdict::add("simulation/AMR/max_nbr_levels", 3, dict);
+    cppdict::add(t + "threshold", .2, dict);
+    cppdict::add(t + "hybrid_method", std::string{"lohner-per-direction"}, dict);
+    cppdict::add(t + "mhd_method", std::string{"lohner-per-direction"}, dict);
+    cppdict::add(t + "nbr_quantities", 1, dict);
+    cppdict::add(t + "Q0/name", std::string{"Bx"}, dict);
+    cppdict::add(t + "Q0/threshold", .3, dict);
+    cppdict::add(t + "Q0/reltol", .02, dict);
+    cppdict::add(t + "tag_boxes/L1/nbr_boxes", 1, dict);
+    for (auto const* side : {"lower", "upper"})
+        for (auto const* xy : {"x", "y"})
+            cppdict::add(t + "tag_boxes/L1/B0/" + side + "/" + xy,
+                         std::string_view{side} == "lower" ? 20 : 39, dict);
+    cppdict::add("simulation/AMR/regrid", std::string{"always"}, dict);
+    cppdict::add(t + "pretag", true, dict);
+    cppdict::add(t + "hybrid_denoise", 3, dict);
+    cppdict::add(t + "mhd_denoise", 0, dict);
+
+    plamn::input::dict::Reader reader{dict};
+    auto const amr    = plamn::input::dict::amr(reader, 2);
+    auto const regrid = plamn::input::dict::regrid(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    using damn::input::Refinement;
+    ASSERT_EQ(amr.refinement.mode, Refinement::tagging);
+    auto const& tagging = amr.refinement.get<Refinement::tagging>();
+    EXPECT_EQ(tagging.method, "lohner-per-direction");
+    ASSERT_EQ(tagging.quantities.size(), 1u);
+    EXPECT_EQ(tagging.quantities[0].name, "Bx");
+    ASSERT_EQ(tagging.quantities[0].parameters.size(), 1u);
+    EXPECT_EQ(tagging.quantities[0].parameters[0].name, "reltol");
+    EXPECT_EQ(tagging.quantities[0].parameters[0].value, .02);
+    ASSERT_EQ(tagging.tag_boxes.size(), 1u);
+    EXPECT_EQ(tagging.tag_boxes[0][0].upper, (std::vector<int>{39, 39}));
+    EXPECT_EQ(regrid.mode, Regrid::Mode::high);
+    EXPECT_TRUE(regrid.pretag);
+    EXPECT_EQ(regrid.hybrid_denoise, 3);
+    EXPECT_EQ(regrid.mhd_denoise, 0);
+    EXPECT_THROW(check(Regrid{.hybrid_denoise = 10}, 2), std::runtime_error); // past 3^2
+
+    cppdict::add(t + "mhd_method", std::string{"default"}, dict);
+    plamn::input::dict::Reader two{dict};
+    EXPECT_THROW(plamn::input::dict::amr(two, 2), std::runtime_error); // one method
+    cppdict::add("simulation/AMR/regrid", std::string{"auto"}, dict);  // pyphare's: plamn's
+    plamn::input::dict::Reader automatic{dict};
+    EXPECT_EQ(plamn::input::dict::regrid(automatic).mode, Regrid::Mode::normal);
+    cppdict::add("simulation/AMR/regrid_mode", std::string{"high"}, dict); // plamn's own key
+    plamn::input::dict::Reader own{dict};
+    EXPECT_EQ(plamn::input::dict::regrid(own).mode, Regrid::Mode::high);
+    cppdict::add("simulation/AMR/regrid_mode", std::string{"auto"}, dict);
+    plamn::input::dict::Reader rules{dict};
+    EXPECT_EQ(plamn::input::dict::regrid(rules).mode, Regrid::Mode::automatic);
+    cppdict::add("simulation/AMR/regrid", std::string{"sometimes"}, dict);
+    plamn::input::dict::Reader bad{dict};
+    EXPECT_THROW(plamn::input::dict::regrid(bad), std::runtime_error);
+    cppdict::add("simulation/AMR/regrid_mode", std::string{"low"}, dict);
+    plamn::input::dict::Reader low{dict};
+    EXPECT_THROW(plamn::input::dict::regrid(low), std::runtime_error);
 }
 
 TEST(InputDict, adaptiveSteps)

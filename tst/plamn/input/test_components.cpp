@@ -1,6 +1,7 @@
 // components made from their input DAOs (doc/input.md): what each takes from its DAO, and the
 //  values each refuses
 
+#include "plamn/amr/tagging.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "plamn/input/ohm.hpp"
@@ -14,7 +15,10 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <tuple>
+#include <variant>
+#include <vector>
 
 namespace
 {
@@ -118,4 +122,29 @@ int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
+}
+
+// the tagged quantities (none: B at threshold); lohner's parameters one per quantity
+TEST(Components, taggingFromItsInput)
+{
+    namespace pa     = plamn::amr;
+    auto const plain = pa::tagging_from({.threshold = .2}, 4);
+    ASSERT_EQ(plain.quantities.size(), 1u);
+    EXPECT_EQ(plain.quantities[0].components, (std::vector<std::string>{"B_x", "B_y", "B_z"}));
+    EXPECT_EQ(plain.quantities[0].threshold, .2);
+    EXPECT_EQ(plain.denoise, 4);
+    EXPECT_TRUE(std::holds_alternative<pa::DefaultCriterion>(plain.criterion));
+
+    damn::input::Tagging lohner{.method     = "lohner-per-direction",
+                                .quantities = {{.name = "Bx", .parameters = {{"reltol", .02}}},
+                                               {.name = "By", .parameters = {{"reltol", .02}}}}};
+    auto const l = pa::tagging_from(lohner, 0);
+    EXPECT_EQ(l.quantities.size(), 2u);
+    EXPECT_EQ(std::get<pa::LohnerCriterion>(l.criterion).reltol, .02);
+    EXPECT_EQ(std::get<pa::LohnerCriterion>(l.criterion).abstol, 1e-8); // its default
+
+    lohner.quantities[1].parameters[0].value = .03;
+    EXPECT_THROW(std::ignore = pa::tagging_from(lohner, 0), std::runtime_error); // one reltol
+    EXPECT_THROW(std::ignore = pa::tagging_from({.method = "gradient-scale"}, 0),
+                 std::runtime_error);
 }

@@ -14,6 +14,7 @@
 #include "plamn/input/dict/time_stepper.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/input/time_stepper.hpp"
 
@@ -67,6 +68,7 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level").value_or(sim.max_mhd_level);
     sim.load_balancing       = dict::load_balancing(r);
     sim.decomposition        = dict::decomposition(r);
+    sim.regrid               = dict::regrid(r);
 
     r.maybe<std::vector<std::string>>(s + "models");          // HybridModel: the module's
     r.maybe<std::string>(s + "algo/ion_updater/pusher/name"); // one hybrid pusher: no choice
