@@ -110,7 +110,7 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    stepper_.set(timestepper::Spec::FROM(dict_));
+    stepper_.set(timestepper::Spec::FROM(input_.time_stepper));
     if (input_.external_field)
         external_field_.emplace(*input_.external_field);
 
@@ -277,7 +277,7 @@ void Simulator<opts>::setup_()
         }
     }
 
-    lb_ = load_balancer::LoadBalancer<dimension>::from(dict_["simulation"], tagging_.has_value());
+    lb_ = load_balancer::LoadBalancer<dimension>::from(input_, !models_.is_mhd(0));
 
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
@@ -289,7 +289,7 @@ void Simulator<opts>::setup_()
 template<auto opts>
 void Simulator<opts>::setup_hybrid_()
 {
-    models_.hybrid.ohm.emplace(core::OhmInfo::FROM(dict_["simulation"]["algo"]["ohm"]));
+    models_.hybrid.ohm.emplace(core::OhmInfo::FROM(input_.ohm));
     models_.hybrid.electron_closure.emplace(core::hybrid::make_electron_closure(input_.electrons));
     register_resources_();
     solver::hybrid::setup_computed(models_.hybrid, [&](std::string const& key, auto const& names) {

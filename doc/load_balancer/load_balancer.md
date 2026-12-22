@@ -3,10 +3,20 @@
 `load_balancer::LoadBalancer` (`inc/plamn/load_balancer/load_balancer.hpp`) is data: its input
 (`Spec`: `simulation/AMR/loadbalancing`), the automatic mode's check (when it gathers the
 workloads next) and the decomposition log ([decomposition_log.md](decomposition_log.md)).
-`LoadBalancer::from(sim, tagging)` reads them from the input's `simulation` (`Spec::from`,
-`DecompositionLog::from`): pyphare's `LoadBalancer` writes the rebalances (read with tagging
-only), plamn's `ph.partition(...)` the partition (`plamn/load_balancing.py`). The Simulator holds
-one and calls the operations beside it:
+`LoadBalancer::from(sim, level0_hybrid)` reads them from the input's `simulation` (`Spec::from`,
+`DecompositionLog::from`): pyphare's `LoadBalancer` writes the rebalances, plamn's
+`ph.partition(...)` the partition (`plamn/load_balancing.py`, into the input's `Decomposition`).
+Rebalancing is an opt-out:
+
+- **Not registered** (pyphare: `active` false): on with a hybrid level 0, in `nppc` mode at
+  tolerance 0.05 (`input::LoadBalancing`'s defaults), off with an MHD level 0.
+- **Registered:** off without a cadence, `next_rebalance` 0 when automatic, `every` 0 otherwise
+  (`LoadBalancing::rebalances`); `on_init` alone does not turn it on.
+- **Level 0 MHD:** off either way, for now.
+- A rebalance runs with tagging only (it regrids the finer levels on their clustered boxes);
+  `should_rebalance` checks that at run time.
+
+The Simulator holds one and calls the operations beside it:
 
 | Header | |
 |---|---|

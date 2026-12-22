@@ -158,9 +158,9 @@ Simulation with_functions(Simulation sim)
 // the same simulation as C++ DAOs
 Simulation uniform()
 {
-    Simulation sim{.grid = {.cells = {100, 100}, .dl = {.3, .3}},
-                   .time_stepper
-                   = {.steps = Steps::of<Mode::constant>({.time_step = .005, .time_step_nbr = 10})},
+    Simulation sim{.grid         = {.cells = {100, 100}, .dl = {.3, .3}},
+                   .time_stepper = constant_steps({.time_step = .005, .time_step_nbr = 10}),
+                   // no LoadBalancer, no tagging: not registered (pyphare: active false)
                    .ohm = {.hyper_resistivity = .001}};
     sim.ions.push_back({.name = "protons", .seed = 1});
     sim.electrons.set<Closure::isothermal>({.Te = .1});
@@ -169,11 +169,11 @@ Simulation uniform()
 
 Simulation harris()
 {
-    Simulation sim{.grid = {.cells = {200, 100}, .dl = {.4, .4}},
-                   .amr  = {.max_nbr_levels = 2},
-                   .time_stepper
-                   = {.final_time = .05, .steps = Steps::of<Mode::constant>({.time_step = .005})},
-                   .ohm = {.resistivity = .001, .hyper_resistivity = .002}};
+    Simulation sim{.grid           = {.cells = {200, 100}, .dl = {.4, .4}},
+                   .amr            = {.max_nbr_levels = 2},
+                   .time_stepper   = constant_steps({.final_time = .05, .time_step = .005}),
+                   .load_balancing = LoadBalancing{}, // tagging: pyphare's defaults, active
+                   .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>({.threshold = .5});
     sim.ions.push_back({.name = "protons", .seed = 2});
     sim.electrons.set<Closure::isothermal>({.Te = 0});
@@ -229,20 +229,28 @@ void expect_same(Simulation const& read, Simulation const& cpp)
                &cc = cpp.time_stepper.steps.get<Mode::constant>();
     EXPECT_EQ(rc.time_step, cc.time_step);
     EXPECT_EQ(rc.time_step_nbr, cc.time_step_nbr);
-    EXPECT_DOUBLE_EQ(*read.time_stepper.final_time, *cpp.time_stepper.final_time);
+    EXPECT_DOUBLE_EQ(read.time_stepper.final_time, cpp.time_stepper.final_time);
     EXPECT_EQ(read.time_stepper.start_time, cpp.time_stepper.start_time);
     EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
 
-    auto const &rl = read.load_balancing, &cl = cpp.load_balancing;
-    EXPECT_EQ(rl.active, cl.active);
-    EXPECT_EQ(rl.mode, cl.mode);
-    EXPECT_EQ(rl.tolerance, cl.tolerance);
-    EXPECT_EQ(rl.automatic, cl.automatic);
-    EXPECT_EQ(rl.next_rebalance, cl.next_rebalance);
-    EXPECT_EQ(rl.max_next_rebalance, cl.max_next_rebalance);
-    EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
-    EXPECT_EQ(rl.every, cl.every);
-    EXPECT_EQ(rl.on_init, cl.on_init);
+    ASSERT_EQ(read.load_balancing.has_value(), cpp.load_balancing.has_value());
+    if (cpp.load_balancing)
+    {
+        auto const &rl = *read.load_balancing, &cl = *cpp.load_balancing;
+        EXPECT_EQ(rl.mode, cl.mode);
+        EXPECT_EQ(rl.tolerance, cl.tolerance);
+        EXPECT_EQ(rl.automatic, cl.automatic);
+        EXPECT_EQ(rl.next_rebalance, cl.next_rebalance);
+        EXPECT_EQ(rl.max_next_rebalance, cl.max_next_rebalance);
+        EXPECT_EQ(rl.next_rebalance_backoff, cl.next_rebalance_backoff);
+        EXPECT_EQ(rl.every, cl.every);
+        EXPECT_EQ(rl.on_init, cl.on_init);
+    }
+    EXPECT_EQ(read.decomposition.partition, cpp.decomposition.partition);
+    EXPECT_EQ(read.decomposition.spill, cpp.decomposition.spill);
+    EXPECT_EQ(read.decomposition.near_band, cpp.decomposition.near_band);
+    EXPECT_EQ(read.decomposition.log, cpp.decomposition.log);
+    EXPECT_EQ(read.decomposition.every, cpp.decomposition.every);
 
     EXPECT_EQ(read.ohm.resistivity, cpp.ohm.resistivity);
     EXPECT_EQ(read.ohm.hyper_resistivity, cpp.ohm.hyper_resistivity);
@@ -316,18 +324,18 @@ TEST(InputDict, adaptiveSteps)
     cppdict::add("simulation/time_step/cfl_wave", .4, dict);
     cppdict::add("simulation/time_step/level0_dt_shrink_max", 10, dict);
     plamn::input::dict::Reader reader{dict};
-    auto const time = resolved(plamn::input::dict::time_stepper(reader));
+    auto const time = plamn::input::dict::time_stepper(reader); // checked
     EXPECT_TRUE(reader.unread().empty());
     ASSERT_EQ(time.steps.mode, Mode::adaptive);
     auto const& a = time.steps.get<Mode::adaptive>();
     EXPECT_EQ(a.cfl_wave, .4);
     EXPECT_EQ(a.cfl_particles, .5);
     EXPECT_EQ(a.level0_dt_shrink_max, 10);
-    EXPECT_DOUBLE_EQ(*time.final_time, .05);
+    EXPECT_DOUBLE_EQ(time.final_time, .05);
 
     cppdict::add("simulation/time_step/cfl_wave", 0., dict);
     plamn::input::dict::Reader again{dict};
-    EXPECT_THROW(resolved(plamn::input::dict::time_stepper(again)), std::runtime_error);
+    EXPECT_THROW(plamn::input::dict::time_stepper(again), std::runtime_error);
 }
 
 TEST(InputFromDict, magneticBasis)
@@ -398,15 +406,14 @@ TEST(InputTimeStepper, constantSteps)
 {
     auto const constant = [](std::optional<double> const end, std::optional<double> const dt,
                              std::optional<int> const n) {
-        return TimeStepper{.final_time = end,
-                           .steps
-                           = Steps::of<Mode::constant>({.time_step = dt, .time_step_nbr = n})};
+        return ConstantSteps{.final_time = end, .time_step = dt, .time_step_nbr = n};
     };
-    auto const steps = [](TimeStepper const& t) { return t.steps.get<Mode::constant>(); };
+    auto const resolved = [](ConstantSteps const& in) { return constant_steps(in); };
+    auto const steps    = [](TimeStepper const& t) { return t.steps.get<Mode::constant>(); };
 
     auto const tiny = resolved(constant({}, 1e-14, 10));
     EXPECT_EQ(steps(tiny).time_step_nbr, 10);
-    EXPECT_DOUBLE_EQ(*tiny.final_time, 1e-13);
+    EXPECT_DOUBLE_EQ(tiny.final_time, 1e-13);
     EXPECT_EQ(steps(resolved(constant(1e-13, {}, 10))).time_step_nbr, 10);
 
     auto const late = [&](double const dt) { // the two given kept, final_time derived
@@ -441,7 +448,10 @@ TEST(InputTimeStepper, constantSteps)
     EXPECT_NO_THROW(resolved(at(1e12, 1e12 + 1000, 1, 1000)));
     auto const near = resolved(constant(.10000005, .1, {})); // off the grid: final_time moved
     EXPECT_EQ(steps(near).time_step_nbr, 1);
-    EXPECT_NO_THROW(resolved(near)); // the same answer again
+    auto const& n = steps(near); // the same answer again from all three
+    EXPECT_NO_THROW(resolved({.final_time    = near.final_time,
+                              .time_step     = n.time_step,
+                              .time_step_nbr = n.time_step_nbr}));
 
     EXPECT_THROW(resolved(constant(1e308, 1e308, 2)), std::runtime_error);   // span past a double
     EXPECT_THROW(resolved(at(-1e308, 1e308, 1e308, 1)), std::runtime_error); // duration past one

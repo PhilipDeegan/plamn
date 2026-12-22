@@ -10,7 +10,6 @@
 #include "plamn/input/population.hpp"
 #include "plamn/input/time_stepper.hpp"
 
-#include "damn/core/one_of.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
 
@@ -30,10 +29,10 @@ namespace plamn::input
 {
 
 
-// active: on with tagging, else off unless set
+// AMR/loadbalancing: level 0's rebalances, registered (none: on if level 0 is hybrid, with these
+//  defaults); registered, off with no cadence: automatic, next_rebalance 0; else every 0
 struct LoadBalancing
 {
-    std::optional<bool> active{};
     std::string mode                   = "nppc";
     double tolerance                   = 0.05;
     bool automatic                     = true;
@@ -43,11 +42,12 @@ struct LoadBalancing
     std::size_t every                  = 0;
     bool on_init                       = true;
 
+    bool rebalances() const { return automatic ? next_rebalance > 0 : every > 0; }
+
     static auto fields(auto& self)
     {
         namespace dao = mkn::kul::dao;
-        return std::tuple{dao::kv{"active", self.active},
-                          dao::kv{"mode", self.mode},
+        return std::tuple{dao::kv{"mode", self.mode},
                           dao::kv{"tolerance", self.tolerance},
                           dao::kv{"auto", self.automatic},
                           dao::kv{"next_rebalance", self.next_rebalance},
@@ -55,6 +55,26 @@ struct LoadBalancing
                           dao::kv{"next_rebalance_backoff_multiplier", self.next_rebalance_backoff},
                           dao::kv{"every", self.every},
                           dao::kv{"on_init", self.on_init}};
+    }
+};
+
+// how a level's patches get their ranks, rebalancing or not (partition levels, keep, finest or
+//  aligned; spill and near_band -1: their defaults), and a line per level's decomposition every
+//  so many steps into log (empty: off)
+struct Decomposition
+{
+    std::string partition = "levels";
+    double spill          = -1;
+    int near_band         = -1;
+    std::string log{};
+    int every = 0;
+
+    static auto fields(auto& self)
+    {
+        namespace dao = mkn::kul::dao;
+        return std::tuple{dao::kv{"partition", self.partition}, dao::kv{"spill", self.spill},
+                          dao::kv{"near_band", self.near_band}, dao::kv{"log", self.log},
+                          dao::kv{"every", self.every}};
     }
 };
 
@@ -73,7 +93,8 @@ struct Simulation
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
     int max_mhd_level = 0;
-    LoadBalancing load_balancing{};
+    std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
+    Decomposition decomposition{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
@@ -91,6 +112,7 @@ struct Simulation
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"load_balancing", self.load_balancing},
+                          dao::kv{"decomposition", self.decomposition},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -147,15 +169,9 @@ inline Simulation resolved(Simulation sim)
         detail::fail("refined_particle_nbr " + std::to_string(*sim.refined_particle_nbr)
                      + " is not one for this dimension and interp_order");
 
-    sim.time_stepper = resolved(sim.time_stepper);
+    check(sim.time_stepper);
     if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
-
-    bool const tagging = sim.amr.refinement.mode == damn::input::Refinement::tagging;
-    if (!sim.load_balancing.active)
-        sim.load_balancing.active = tagging;
-    else if (*sim.load_balancing.active and not tagging)
-        detail::fail("load balancing is for tagged refinement");
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");

@@ -15,12 +15,13 @@ namespace plamn::input::dict
 // time_step/mode: TimeStepper::Mode's value, constant when missing
 inline TimeStepper time_stepper(Reader& r)
 {
-    using Mode           = TimeStepper::Mode;
-    std::string const ts = simulation + "time_step/";
-    TimeStepper t{.start_time = r.maybe<double>(simulation + "start_time").value_or(0.),
-                  .final_time = r.maybe<double>(simulation + "final_time")};
+    using Mode            = TimeStepper::Mode;
+    std::string const ts  = simulation + "time_step/";
+    auto const start_time = r.maybe<double>(simulation + "start_time").value_or(0.);
     if (static_cast<Mode>(r.maybe<int>(ts + "mode").value_or(0)) == Mode::adaptive)
     {
+        TimeStepper t{.start_time = start_time,
+                      .final_time = r.need<double>(simulation + "final_time")};
         TimeStepper::Adaptive a;
         a.cfl_wave      = r.need<double>(ts + "cfl_wave");
         a.cfl_diffusive = r.maybe<double>(ts + "cfl_diffusive").value_or(a.cfl_diffusive);
@@ -30,11 +31,13 @@ inline TimeStepper time_stepper(Reader& r)
         a.level0_dt_shrink_max
             = r.maybe<int>(ts + "level0_dt_shrink_max").value_or(a.level0_dt_shrink_max);
         t.steps.set<Mode::adaptive>(a);
+        check(t);
+        return t;
     }
-    else
-        t.steps.set<Mode::constant>({.time_step     = r.maybe<double>(ts + "value"),
-                                     .time_step_nbr = r.maybe<int>(simulation + "time_step_nbr")});
-    return t;
+    return constant_steps({.start_time    = start_time,
+                           .final_time    = r.maybe<double>(simulation + "final_time"),
+                           .time_step     = r.maybe<double>(ts + "value"),
+                           .time_step_nbr = r.maybe<int>(simulation + "time_step_nbr")});
 }
 
 } // namespace plamn::input::dict
