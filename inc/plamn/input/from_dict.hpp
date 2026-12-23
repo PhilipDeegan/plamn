@@ -5,6 +5,7 @@
 
 #include "plamn/input/def.hpp"
 #include "plamn/input/dict/amr.hpp"
+#include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/electrons.hpp"
 #include "plamn/input/dict/external_field.hpp"
 #include "plamn/input/dict/grid.hpp"
@@ -71,6 +72,8 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.models               = dict::models(r);
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level");
     sim.mhd                  = dict::mhd(r);
+    sim.coupling             = dict::coupling(r);
+    sim.decoupling           = dict::decoupling(r);
     sim.load_balancing       = dict::load_balancing(r);
     sim.decomposition        = dict::decomposition(r);
     sim.regrid               = dict::regrid(r);
