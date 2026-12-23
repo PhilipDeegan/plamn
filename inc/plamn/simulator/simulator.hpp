@@ -36,6 +36,7 @@
 #include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/input/from_dict.hpp"
+#include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -632,7 +633,7 @@ private:
     int regrid_interval_ = 2;                   // SAMRAI's for ratio 2 with time refinement
     // normal: plamn's; high, auto: SAMRAI's regrid points, auto PHARE's (etc/compare/phare):
     //  doc/simulator/simulator.md
-    enum class RegridMode : std::uint8_t { normal, high, automatic };
+    using RegridMode        = input::Regrid::Mode;
     RegridMode regrid_mode_ = RegridMode::normal;
     // levels' decoupled cells chopped apart from their coupled ones (simulation/AMR/decoupling)
     DecouplingSpec decoupling_ = DecouplingSpec::of<DecouplingMode::none>();

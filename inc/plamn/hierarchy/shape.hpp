@@ -9,8 +9,6 @@
 // IWYU pragma: no_include "damn/core/geometry/box_spans.hpp"
 // IWYU pragma: no_include <format>
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/clusters.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
@@ -19,8 +17,8 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box)
+#include "damn/input/amr.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <cstddef>
@@ -44,11 +42,11 @@ struct Shape
     std::vector<damn::amr::Level<dim>> planned{};
 };
 
-// amr: the input's simulation/AMR. largest_patch_size, else each level's domain (level 0's cells
-//  on a refined level cut its boxes in 2^dim per level); smallest_patch_size, else damn's
+// amr resolved (damn::input::resolved): largest_patch_size, else each level's domain (level 0's
+//  cells on a refined level cut its boxes in 2^dim per level); smallest_patch_size
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET damn::amr::cartesian::PatchShape<dim>
-patch_shape_from(initializer::Dict const& amr, damn::amr::Hierarchy<dim> const& boxes);
+patch_shape_from(damn::input::Amr const& amr, damn::amr::Hierarchy<dim> const& boxes);
 // the layout of a patch of level ln over box (that level's cells)
 template<typename Layout_t, std::size_t dim>
 MKN_KUL_FN_SIG_RET Layout_t layout_of(Hierarchy<dim> const& h, Shape<dim> const& shape, int ln,
@@ -69,7 +67,7 @@ Layout_t layout_of(Hierarchy<dim> const& h, Shape<dim> const& shape, int const l
 }
 
 template<std::size_t dim>
-damn::amr::cartesian::PatchShape<dim> patch_shape_from(initializer::Dict const& amr,
+damn::amr::cartesian::PatchShape<dim> patch_shape_from(damn::input::Amr const& amr,
                                                        damn::amr::Hierarchy<dim> const& boxes)
 {
     using Size         = damn::amr::cartesian::PatchShape<dim>::Size;
@@ -83,15 +81,11 @@ damn::amr::cartesian::PatchShape<dim> patch_shape_from(initializer::Dict const& 
         }
         return size;
     };
-    auto const input = [&](std::string const& name) {
-        return size_of(amr[name].template to<std::vector<int>>(), name);
-    };
     damn::amr::cartesian::PatchShape<dim> shape{
-        .largest = size_of(boxes.domain.shape().toArray(), "the domain")};
-    if (amr.contains("smallest_patch_size"))
-        shape.smallest = input("smallest_patch_size");
-    if (amr.contains("largest_patch_size"))
-        shape.largest = input("largest_patch_size");
+        .largest  = size_of(boxes.domain.shape().toArray(), "the domain"),
+        .smallest = size_of(amr.smallest_patch_size, "smallest_patch_size")};
+    if (!amr.largest_patch_size.empty())
+        shape.largest = size_of(amr.largest_patch_size, "largest_patch_size");
     else
         for (auto [ln, box] = std::pair{0, boxes.domain}; ln < boxes.max_levels;
              ++ln, box = damn::core::refine(box, boxes.ratio))
