@@ -6,6 +6,7 @@
 #include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/def.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/dict/amr.hpp"
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
@@ -26,6 +27,7 @@
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/input/time_stepper.hpp"
 
