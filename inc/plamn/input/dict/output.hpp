@@ -1,8 +1,6 @@
 #ifndef PLAMN_INPUT_DICT_OUTPUT_HPP
 #define PLAMN_INPUT_DICT_OUTPUT_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/input/def.hpp"
 #include "plamn/input/diagnostics.hpp"
 #include "plamn/input/dict/reader.hpp"
@@ -11,6 +9,7 @@
 #include "mkn/kul/dao.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>

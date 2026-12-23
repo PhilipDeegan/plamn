@@ -16,6 +16,8 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "plamn/input/diagnostics.hpp"
+
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/amr/hierarchy.hpp"
@@ -26,7 +28,6 @@
 #include "damn/core/vector.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 
-#include "dict.hpp"
 #include "phlop/timing/scope.hpp"
 
 #if DAMN_HAS_HIGHFIVE

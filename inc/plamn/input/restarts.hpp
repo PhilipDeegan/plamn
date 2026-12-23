@@ -6,6 +6,7 @@
 #include "mkn/kul/dao.hpp"
 
 #include <cmath>
+#include <initializer_list>
 #include <string>
 #include <tuple>
 #include <vector>
