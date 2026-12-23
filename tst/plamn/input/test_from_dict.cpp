@@ -220,7 +220,9 @@ void expect_same(Simulation const& read, Simulation const& cpp)
         auto const &rb = read.boundaries.faces[f], &cb = cpp.boundaries.faces[f];
         ASSERT_EQ(rb.has_value(), cb.has_value()) << f;
         if (rb)
+        {
             EXPECT_EQ(rb->type, cb->type) << f;
+        }
     }
 
     auto const &ra = read.amr, &ca = cpp.amr;
