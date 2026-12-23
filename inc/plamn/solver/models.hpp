@@ -5,8 +5,6 @@
 //  hybrid (the input's simulation/AMR/max_mhd_level). With one model enabled, every level is that
 //  model's and visit is a direct call, without a run time test
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/model_def.hpp"
@@ -16,10 +14,8 @@
 
 #include "damn/core/def.hpp"
 
-#include "dict.hpp"
-
-#include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>

@@ -5,6 +5,7 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/models.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
