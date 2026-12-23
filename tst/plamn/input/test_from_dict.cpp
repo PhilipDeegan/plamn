@@ -8,6 +8,9 @@
 
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
+#include "plamn/input/coupling.hpp"
+#include "plamn/input/decoupling.hpp"
+#include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
 #include "plamn/input/from_dict.hpp"
@@ -425,6 +428,67 @@ TEST(InputDict, models)
     EXPECT_EQ(mhd_levels({Model::mhd, Model::hybrid}, 1, 3, false), 1);
     EXPECT_THROW((void)mhd_levels({Model::hybrid}, 1, 3, false), std::runtime_error);
     EXPECT_THROW((void)mhd_levels({}, 4, 3, false), std::runtime_error);
+}
+
+// the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet
+//  implemented; the decoupling's mode and its band
+TEST(InputDict, couplingAndDecoupling)
+{
+    std::string const c = "simulation/AMR/coupling/";
+    std::string const d = "simulation/AMR/decoupling/";
+    auto const coupled  = [&](std::string const& key, auto const value) {
+        Dict dict;
+        cppdict::add(c + "feedback", std::string{"sync"}, dict);
+        cppdict::add(c + key, value, dict);
+        plamn::input::dict::Reader reader{dict};
+        auto const coupling = plamn::input::dict::coupling(reader);
+        EXPECT_TRUE(reader.unread().empty());
+        return coupling;
+    };
+    auto const sync = coupled("pressure", std::string{"three_halves"});
+    EXPECT_EQ(sync.feedback, Coupling::Feedback::sync);
+    EXPECT_EQ(sync.pressure, Coupling::Pressure::three_halves);
+    EXPECT_EQ(sync.momentum, Coupling::Momentum::with_pe); // the default
+    EXPECT_NO_THROW(check(sync));
+    EXPECT_EQ(coupled("band_cells", 3).band_cells, 3u);
+    EXPECT_THROW((void)coupled("band_cells", 0), std::runtime_error);
+    EXPECT_THROW((void)coupled("energy", std::string{"kinetic"}), std::runtime_error);
+    EXPECT_THROW(check(coupled("area", std::string{"band"})), std::runtime_error); // #238
+
+    auto reflux     = sync;
+    reflux.feedback = Coupling::Feedback::reflux;
+    reflux.timing   = Coupling::Timing::substep_average;
+    EXPECT_THROW(check(reflux), std::runtime_error); // #238
+
+    Dict none;
+    plamn::input::dict::Reader nothing{none};
+    EXPECT_EQ(plamn::input::dict::coupling(nothing).feedback, Coupling::Feedback::none);
+    EXPECT_EQ(plamn::input::dict::decoupling(nothing).mode, DecouplingMode::none);
+
+    Dict band;
+    cppdict::add(d + "mode", std::string{"band"}, band);
+    cppdict::add(d + "band/band", 3, band);
+    cppdict::add(d + "band/edge", 4, band);
+    plamn::input::dict::Reader banded{band};
+    auto const decoupling = plamn::input::dict::decoupling(banded);
+    EXPECT_TRUE(banded.unread().empty());
+    ASSERT_EQ(decoupling.mode, DecouplingMode::band);
+    EXPECT_EQ(decoupling.get<DecouplingMode::band>().band, 3);
+    EXPECT_EQ(decoupling.get<DecouplingMode::band>().edge, 4);
+
+    auto stale = decoupling;
+    stale.set<DecouplingMode::band>({.band = 3, .edge = -1});
+    EXPECT_THROW(check(stale), std::runtime_error);
+
+    Dict treeless; // mode band, its band and edge not given
+    cppdict::add(d + "mode", std::string{"band"}, treeless);
+    plamn::input::dict::Reader bare{treeless};
+    EXPECT_ANY_THROW(check(plamn::input::dict::decoupling(bare)));
+
+    Dict unknown;
+    cppdict::add(d + "mode", std::string{"stripes"}, unknown);
+    plamn::input::dict::Reader refused{unknown};
+    EXPECT_ANY_THROW((void)plamn::input::dict::decoupling(refused));
 }
 
 // the MHD model's keys as pyphare writes them, those it writes again the same; none: no MHD

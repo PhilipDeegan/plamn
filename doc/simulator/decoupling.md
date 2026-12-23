@@ -27,8 +27,9 @@ arguments (`{"mode": "band", "band": 3}`) made into it ([knobs.md](knobs.md)). W
   level's coarse-to-fine interpolation reads.
 - `edge`: the ghost reach times the in-step exchanges across the boundary. Staleness from the
   decoupled cells not stepped yet stops there, short of the coupled cells. 0: no edge class.
-- `decoupling_from(amr)` (`inc/plamn/simulator/decoupling.hpp`) reads it into a
-  `DecouplingSpec` (damn's `OneOf`): a mode without its tree, or an unknown mode, throws.
+- the dict reader (`inc/plamn/input/dict/coupling.hpp`) reads it into the input's `Decoupling`
+  (`inc/plamn/input/decoupling.hpp`, damn's `OneOf`, `DecouplingSpec` in the simulator): an
+  unknown mode throws, and `check` a mode without its tree.
 - A level is chopped by its classes only when the finer level's boxes are known as it is made:
   initialization with refinement boxes, pretag or tag boxes, and every rebalance (all levels
   decomposed together, any partition). A level a regrid makes alone is chopped as without
