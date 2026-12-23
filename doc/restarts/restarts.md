@@ -1,11 +1,12 @@
 # Restarts
 
 Restarts are written and loaded as pyphare's `restart_options` declare them
-(`simulation/restarts` in the dict). `inc/plamn/restarts/`:
+(`simulation/restarts` in the dict, read into `input::Restarts`: [input.md](../input.md)).
+`inc/plamn/restarts/`:
 
 | Header | |
 |---|---|
-| `restarts.hpp` | `Restarts` (where they go, when, the one to load): `setup`, `due` |
+| `restarts.hpp` | `Restarts` (where they go, when, the one to load): `setup` from the input's, checked; `due` |
 | `paths.hpp` | `<dir>/<time>/restart.h5` |
 | `header.hpp` | `Header`: the `/restart` attributes, `write`, `read` |
 | `levels.hpp` | `write_levels`, `read_levels`: each level by its model, the clustered boxes |

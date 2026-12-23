@@ -15,16 +15,19 @@
 #include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/execution.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
+#include "plamn/input/dict/output.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/from_dict.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 
 #include "damn/core/data/tiles/tiling_options.hpp"
@@ -43,6 +46,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace
@@ -573,6 +577,69 @@ TEST(InputDict, execution)
         plamn::input::dict::Reader unmoded{modeless};
         EXPECT_THROW((void)plamn::input::dict::execution(unmoded), std::runtime_error) << tree;
     }
+}
+
+// pyphare's diagnostics and restarts: what is written, when, where
+TEST(InputDict, output)
+{
+    std::string const d = "simulation/diagnostics/", rs = "simulation/restarts/";
+    Dict dict;
+    for (auto const* q : {"/EM_B", "/EM_E"})
+    {
+        auto const at = d + "electromag/electromag" + (q[4] == 'B' ? "0/" : "1/");
+        cppdict::add(at + "type", std::string{"electromag"}, dict);
+        cppdict::add(at + "quantity", std::string{q}, dict);
+        cppdict::add(at + "write_timestamps", std::vector<double>{0., .5}, dict);
+        cppdict::add(at + "flush_every", std::size_t{0}, dict);
+        cppdict::add(at + "n_attributes", std::size_t{2}, dict);
+        cppdict::add(at + "attribute_0_key", std::string{"heat_capacity_ratio"}, dict);
+        cppdict::add(at + "attribute_0_value", 1.4, dict);
+        cppdict::add(at + "attribute_1_key", std::string{"serialized_simulation"}, dict);
+        cppdict::add(at + "attribute_1_value", std::string{"sim"}, dict);
+    }
+    cppdict::add(d + "fluid/fluid0/quantity", std::string{"/ions/density"}, dict);
+    cppdict::add(d + "format", std::string{"pharevtkhdf"}, dict);
+    cppdict::add(d + "filePath", std::string{"out"}, dict);
+    cppdict::add(d + "mode", std::string{"overwrite"}, dict);
+    cppdict::add(d + "fine_dump_lvl_max", 2, dict);
+    cppdict::add(rs + "filePath", std::string{"checkpoints"}, dict);
+    cppdict::add(rs + "write_timestamps", std::vector<double>{1.}, dict);
+    cppdict::add(rs + "serialized_simulation", std::string{"sim"}, dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const diags    = plamn::input::dict::diagnostics(reader);
+    auto const restarts = plamn::input::dict::restarts(reader);
+    EXPECT_TRUE(reader.unread().empty());
+
+    using plamn::input::DiagnosticType;
+    ASSERT_EQ(diags.list.size(), 3u);
+    EXPECT_EQ(diags.list[1].quantity, "/EM_E");
+    EXPECT_EQ(diags.list[2].type, DiagnosticType::fluid);
+    EXPECT_EQ(diags.list[0].flush_every, 0u);
+    ASSERT_EQ(diags.list[0].attributes.size(), 2u);
+    EXPECT_EQ(std::get<double>(diags.list[0].attributes[0].value), 1.4);
+    EXPECT_EQ(std::get<std::string>(diags.list[0].attributes[1].value), "sim");
+    EXPECT_EQ(diags.format, plamn::input::DiagnosticFormat::pharevtkhdf);
+    EXPECT_EQ(diags.dir, "out");
+    EXPECT_TRUE(diags.overwrite);
+    EXPECT_EQ(diags.fine_dump_lvl_max, 2);
+    EXPECT_NO_THROW(check(diags));
+    EXPECT_EQ(restarts.dir, "checkpoints");
+    EXPECT_EQ(restarts.timestamps, std::vector<double>{1.});
+    EXPECT_TRUE(restarts.load_path.empty());
+    EXPECT_NO_THROW(check(restarts));
+
+    auto dirless = restarts;
+    dirless.dir.clear();
+    EXPECT_THROW(check(dirless), std::runtime_error);
+    auto backwards               = diags;
+    backwards.list[0].timestamps = {-1.};
+    EXPECT_THROW(check(backwards), std::runtime_error);
+
+    Dict misfiled;
+    cppdict::add(d + "fluid/fluid0/quantity", std::string{"/EM_B"}, misfiled);
+    cppdict::add(d + "fluid/fluid0/type", std::string{"electromag"}, misfiled);
+    plamn::input::dict::Reader refused{misfiled};
+    EXPECT_THROW((void)plamn::input::dict::diagnostics(refused), std::runtime_error);
 }
 
 // the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet
