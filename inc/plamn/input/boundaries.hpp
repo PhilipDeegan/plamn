@@ -2,6 +2,7 @@
 #define PLAMN_INPUT_BOUNDARIES_HPP
 
 #include "plamn/core/boundary/boundary_defs.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 
 #include "plamn/input/def.hpp"
 
@@ -11,11 +12,11 @@
 
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 namespace mkn::kul::dao
