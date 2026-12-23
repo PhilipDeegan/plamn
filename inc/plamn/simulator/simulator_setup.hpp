@@ -180,7 +180,7 @@ void Simulator<opts>::setup_()
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
-    models_.set_levels(sim, hierarchy_.boxes.max_levels);
+    models_.set_levels(input_, hierarchy_.boxes.max_levels);
     coupling_spec_ = simulator::coupling::spec_from(sim);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)

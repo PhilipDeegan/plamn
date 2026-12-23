@@ -9,8 +9,10 @@
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
 #include "plamn/input/dict/mhd.hpp"
+#include "plamn/input/dict/models.hpp"
 #include "plamn/input/from_dict.hpp"
 #include "plamn/input/mhd.hpp"
+#include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/simulation.hpp"
 
@@ -165,8 +167,10 @@ Simulation with_functions(Simulation sim)
 // the same simulation as C++ DAOs
 Simulation uniform()
 {
-    Simulation sim{.grid         = {.cells = {100, 100}, .dl = {.3, .3}},
-                   .time_stepper = constant_steps({.time_step = .005, .time_step_nbr = 10}),
+    Simulation sim{.grid          = {.cells = {100, 100}, .dl = {.3, .3}},
+                   .time_stepper  = constant_steps({.time_step = .005, .time_step_nbr = 10}),
+                   .models        = {Model::hybrid},
+                   .max_mhd_level = 0,
                    // no LoadBalancer, no tagging: not registered (pyphare: active false)
                    .ohm = {.hyper_resistivity = .001}};
     sim.ions.push_back({.name = "protons", .seed = 1});
@@ -179,6 +183,8 @@ Simulation harris()
     Simulation sim{.grid           = {.cells = {200, 100}, .dl = {.4, .4}},
                    .amr            = {.max_nbr_levels = 2},
                    .time_stepper   = constant_steps({.final_time = .05, .time_step = .005}),
+                   .models         = {Model::hybrid},
+                   .max_mhd_level  = 0,
                    .load_balancing = LoadBalancing{}, // tagging: pyphare's defaults, active
                    .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>(
@@ -242,6 +248,7 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(rc.time_step_nbr, cc.time_step_nbr);
     EXPECT_DOUBLE_EQ(read.time_stepper.final_time, cpp.time_stepper.final_time);
     EXPECT_EQ(read.time_stepper.start_time, cpp.time_stepper.start_time);
+    EXPECT_EQ(read.models, cpp.models);
     EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
     EXPECT_EQ(read.mhd.has_value(), cpp.mhd.has_value());
 
@@ -392,6 +399,32 @@ TEST(InputDict, taggingAndRegrid)
     cppdict::add("simulation/AMR/regrid_mode", std::string{"low"}, dict);
     plamn::input::dict::Reader low{dict};
     EXPECT_THROW(plamn::input::dict::regrid(low), std::runtime_error);
+}
+
+// pyphare's model names, and its max_mhd_level's default: every level for MHD alone, else none
+TEST(InputDict, models)
+{
+    auto const read = [](std::vector<std::string> const& names) {
+        Dict dict;
+        cppdict::add("simulation/models", names, dict);
+        plamn::input::dict::Reader reader{dict};
+        auto const models = plamn::input::dict::models(reader);
+        EXPECT_TRUE(reader.unread().empty());
+        return models;
+    };
+    EXPECT_EQ(read({"HybridModel"}), std::vector<Model>{Model::hybrid});
+    EXPECT_EQ(read({"MHDModel", "HybridModel"}), (std::vector<Model>{Model::mhd, Model::hybrid}));
+    EXPECT_THROW((void)read({"FluidModel"}), std::runtime_error);
+    Dict none;
+    plamn::input::dict::Reader nothing{none};
+    EXPECT_TRUE(plamn::input::dict::models(nothing).empty());
+
+    EXPECT_EQ(mhd_levels({Model::mhd}, {}, 3, false), 3);
+    EXPECT_EQ(mhd_levels({Model::hybrid}, {}, 3, true), 0);
+    EXPECT_EQ(mhd_levels({}, {}, 3, true), 3); // the build's: MHD alone
+    EXPECT_EQ(mhd_levels({Model::mhd, Model::hybrid}, 1, 3, false), 1);
+    EXPECT_THROW((void)mhd_levels({Model::hybrid}, 1, 3, false), std::runtime_error);
+    EXPECT_THROW((void)mhd_levels({}, 4, 3, false), std::runtime_error);
 }
 
 // the MHD model's keys as pyphare writes them, those it writes again the same; none: no MHD

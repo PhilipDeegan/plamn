@@ -5,17 +5,17 @@
 //  hybrid (the input's simulation/AMR/max_mhd_level). With one model enabled, every level is that
 //  model's and visit is a direct call, without a run time test
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/model_def.hpp"
 
+#include "plamn/input/models.hpp"
+#include "plamn/input/simulation.hpp"
+
 #include "damn/core/def.hpp"
 
-#include "dict.hpp"
-
 #include <cstddef>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -91,31 +91,17 @@ struct Models
         for_each([&](auto& model) { model.truncate(n); });
     }
 
-    // the levels each model owns, from the input's simulation dict (max_levels: its
-    //  AMR/max_nbr_levels): max_mhd_level, by default (as pyphare) every level if MHD is
-    //  the only model, none otherwise. Its models (pyphare's model_options), if given: the
-    //  models the levels have, each enabled by the build
-    void set_levels(initializer::Dict const& sim, int const max_levels_)
+    // the levels each model owns (max_levels: the AMR's max_nbr_levels): input::mhd_levels, its
+    //  models (none: the build's), each enabled by the build
+    void set_levels(input::Simulation const& sim, int const max_levels_)
     {
-        max_levels = max_levels_;
-        std::vector<std::string> names;
-        if (sim.contains("models"))
-            names = sim["models"].template to<std::vector<std::string>>();
-        auto const named = [&](std::string const& name) {
-            return std::ranges::find(names, name) != names.end();
+        max_levels     = max_levels_;
+        auto const has = [&](input::Model const m) {
+            return std::ranges::find(sim.models, m) != sim.models.end();
         };
-        for (auto const& name : names)
-            if (name != "HybridModel" and name != "MHDModel")
-                throw std::runtime_error("plamn: no model " + name);
-        if ((named("HybridModel") and !hybrid_on) or (named("MHDModel") and !mhd_on))
+        if ((has(input::Model::hybrid) and !hybrid_on) or (has(input::Model::mhd) and !mhd_on))
             throw std::runtime_error("plamn: the build does not enable the models of the input");
-
-        bool const mhd_alone = names.empty() ? !hybrid_on : !named("HybridModel");
-        mhd_levels = cppdict::get_value(sim, "AMR/max_mhd_level", mhd_alone ? max_levels : 0);
-        if (mhd_levels < 0 or mhd_levels > max_levels)
-            throw std::runtime_error("plamn: max_mhd_level " + std::to_string(mhd_levels)
-                                     + " outside [0, max_nbr_levels " + std::to_string(max_levels)
-                                     + "]");
+        mhd_levels = input::mhd_levels(sim.models, sim.max_mhd_level, max_levels, !hybrid_on);
         if (!mhd_on and mhd_levels > 0)
             throw std::runtime_error("plamn: MHD levels (max_mhd_level "
                                      + std::to_string(mhd_levels)
@@ -125,10 +111,6 @@ struct Models
                                      + std::to_string(mhd_levels) + " < max_nbr_levels "
                                      + std::to_string(max_levels)
                                      + ") in a build without the hybrid model");
-        if (!names.empty()
-            and ((mhd_levels > 0) != named("MHDModel")
-                 or (mhd_levels < max_levels) != named("HybridModel")))
-            throw std::runtime_error("plamn: models and max_mhd_level disagree");
     }
 };
 

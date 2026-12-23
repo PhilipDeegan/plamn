@@ -1,9 +1,10 @@
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
 #include "plamn/solver/models.hpp"
+
+#include "plamn/input/models.hpp"
+#include "plamn/input/simulation.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -47,10 +48,10 @@ namespace
         });
     }
 
-    initializer::Dict amr(int const max_mhd_level)
+    input::Simulation amr(int const max_mhd_level)
     {
-        initializer::Dict sim;
-        sim["AMR"]["max_mhd_level"] = max_mhd_level;
+        input::Simulation sim;
+        sim.max_mhd_level = max_mhd_level;
         return sim;
     }
 } // namespace
@@ -65,9 +66,9 @@ TEST(Models, disabledModelsAreEmpty)
 TEST(Models, oneModelOwnsEveryLevel)
 {
     Models<hybrid_only> hybrid;
-    hybrid.set_levels(initializer::Dict{}, 3);
+    hybrid.set_levels(input::Simulation{}, 3);
     Models<mhd_only> mhd;
-    mhd.set_levels(initializer::Dict{}, 3); // default: every level MHD
+    mhd.set_levels(input::Simulation{}, 3); // default: every level MHD
     EXPECT_EQ(mhd.mhd_levels, 3);
     for (std::size_t ln = 0; ln < 3; ++ln)
     {
@@ -81,7 +82,7 @@ TEST(Models, oneModelOwnsEveryLevel)
 TEST(Models, mhdLevelsBelowHybridOnes)
 {
     Models<both> models;
-    models.set_levels(initializer::Dict{}, 3); // default: no MHD level
+    models.set_levels(input::Simulation{}, 3); // default: no MHD level
     EXPECT_EQ(owner(models, 0), 'h');
     models.set_levels(amr(2), 3);
     EXPECT_EQ(owner(models, 0), 'm');
@@ -117,21 +118,21 @@ TEST(Models, levelsOfADisabledModelRefused)
 
 TEST(Models, inputModelsMatchTheLevels)
 {
-    auto const named = [](std::vector<std::string> const& names, int const max_mhd_level = -1) {
-        auto sim      = max_mhd_level < 0 ? initializer::Dict{} : amr(max_mhd_level);
-        sim["models"] = names;
+    using input::Model;
+    auto const named = [](std::vector<Model> const& models, int const max_mhd_level = -1) {
+        auto sim   = max_mhd_level < 0 ? input::Simulation{} : amr(max_mhd_level);
+        sim.models = models;
         return sim;
     };
     Models<both> models;
-    models.set_levels(named({"MHDModel"}), 3); // MHD alone: every level by default
+    models.set_levels(named({Model::mhd}), 3); // MHD alone: every level by default
     EXPECT_EQ(models.mhd_levels, 3);
-    models.set_levels(named({"MHDModel", "HybridModel"}, 1), 3);
+    models.set_levels(named({Model::mhd, Model::hybrid}, 1), 3);
     EXPECT_EQ(models.mhd_levels, 1);
-    EXPECT_THROW(models.set_levels(named({"HybridModel"}, 1), 3), std::runtime_error);
-    EXPECT_THROW(models.set_levels(named({"MHDModel", "HybridModel"}, 3), 3), std::runtime_error);
-    EXPECT_THROW(models.set_levels(named({"FluidModel"}), 3), std::runtime_error);
+    EXPECT_THROW(models.set_levels(named({Model::hybrid}, 1), 3), std::runtime_error);
+    EXPECT_THROW(models.set_levels(named({Model::mhd, Model::hybrid}, 3), 3), std::runtime_error);
     Models<hybrid_only> hybrid;
-    EXPECT_THROW(hybrid.set_levels(named({"MHDModel"}), 3), std::runtime_error);
+    EXPECT_THROW(hybrid.set_levels(named({Model::mhd}), 3), std::runtime_error);
 }
 
 } // namespace plamn::solver

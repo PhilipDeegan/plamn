@@ -9,6 +9,7 @@
 #include "plamn/input/dict/external_field.hpp"
 #include "plamn/input/dict/grid.hpp"
 #include "plamn/input/dict/mhd.hpp"
+#include "plamn/input/dict/models.hpp"
 #include "plamn/input/dict/ohm.hpp"
 #include "plamn/input/dict/population.hpp"
 #include "plamn/input/dict/reader.hpp"
@@ -67,13 +68,13 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.grid                 = dict::grid(r, dim);
     sim.time_stepper         = dict::time_stepper(r);
     sim.amr                  = dict::amr(r, dim);
-    sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level").value_or(sim.max_mhd_level);
+    sim.models               = dict::models(r);
+    sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level");
     sim.mhd                  = dict::mhd(r);
     sim.load_balancing       = dict::load_balancing(r);
     sim.decomposition        = dict::decomposition(r);
     sim.regrid               = dict::regrid(r);
 
-    r.maybe<std::vector<std::string>>(s + "models");          // HybridModel: the module's
     r.maybe<std::string>(s + "algo/ion_updater/pusher/name"); // one hybrid pusher: no choice
     sim.ohm = dict::ohm(r);
 

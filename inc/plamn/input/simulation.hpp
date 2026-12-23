@@ -7,6 +7,7 @@
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/external_field.hpp"
 #include "plamn/input/mhd.hpp"
+#include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
@@ -94,8 +95,9 @@ struct Simulation
     damn::input::Grid grid{};
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
-    int max_mhd_level = 0;
-    std::optional<Mhd> mhd{};                      // none: no MHD level
+    std::vector<Model> models{};                   // none: the build's
+    std::optional<int> max_mhd_level{};            // input/models.hpp: mhd_levels
+    std::optional<Mhd> mhd{};                      // MHD levels need it
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Regrid regrid{};
@@ -114,6 +116,7 @@ struct Simulation
                           dao::kv{"grid", self.grid, dao::required},
                           dao::kv{"amr", self.amr},
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
+                          dao::kv{"models", self.models},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"mhd", self.mhd},
                           dao::kv{"load_balancing", self.load_balancing},
@@ -177,9 +180,10 @@ inline Simulation resolved(Simulation sim)
 
     check(sim.time_stepper);
     check(sim.regrid, dim);
-    if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
-        detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
-
+    // without models the build's: if they are MHD alone, every level by default; unknown here,
+    //  checked as hybrid (no MHD level unless max_mhd_level says)
+    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, false) > 0 and !sim.mhd)
+        detail::fail("MHD levels need an mhd input");
     if (sim.mhd)
         check(*sim.mhd);
 

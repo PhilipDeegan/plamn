@@ -10,10 +10,11 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | `electrons.hpp` | `Electrons`: a `OneOf` of closures, `isothermal` (`Te`) |
 | `external_field.hpp` | `TimeProfile` (of x[, y[, z]], t), `ExternalField`: a `OneOf` of `dipole` (position, moment, radius) or `user-defined` (A0's functions, with dA0/dt's if it depends on time) |
 | `time_stepper.hpp` | `TimeStepper`: `start_time`, `final_time` and `steps`, a `OneOf` of its `Mode`: `constant` (`time_step` and `time_step_nbr`) or `adaptive` (`cfl_wave` required, `cfl_diffusive`, `cfl_particles` 0.5, `fine_level_substeps_max` and `level0_dt_shrink_max` 1000). Every value is set: `constant_steps` builds a constant stepper from two of `time_step`, `time_step_nbr` and `final_time`, deriving the third, and `check` refuses a stepper that is not whole |
+| `models.hpp` | `Model` (`hybrid`, `mhd`). `Simulation::models` (none: the build's) and `max_mhd_level` (levels below it MHD; none: every level if MHD is the only model, else 0, pyphare's default), checked to agree by `mhd_levels` (MHD levels need `mhd`). The dict's `simulation/models`, pyphare's `HybridModel` and `MHDModel` |
 | `ohm.hpp` | `Ohm`: resistivity, hyper resistivity and its `HyperMode` (`constant`, or `spatial`: scaled by \|B\| / n and the level) |
 | `mhd.hpp` | `Mhd`: `gamma`, `time_integrator` (required: `Euler`, `TVDRK2`, `TVDRK3` or `SSPRK4_5`), `fv_method` (`reconstruction`, `limiter`, `riemann`: none the build's, given they must be it), resistivity, hyper resistivity (needs `hall`) and its `HyperMode`, `hall`. The dict's `algo/fv_method/*` and `algo/time_integrator_type`; the copies pyphare writes for its other operators must agree |
 | `regrid.hpp` | `Regrid`: `mode` (`normal` or `high`, [simulator.md](simulator/simulator.md)), `pretag`, `hybrid_denoise` and `mhd_denoise` (none: 2, 4 or 7 by dimension on hybrid levels, 0 on MHD's; at most 3^dim). The dict's `AMR/regrid_mode` (plamn's), else pyphare's `AMR/regrid`: `always` is `high`, `auto` (pyphare's default) plamn's default |
-| `simulation.hpp` | `Simulation`: name, interp_order, refined_particle_nbr, grid, amr (damn's: refinement by boxes or by tagging, its quantities and tag boxes), time_stepper, max_mhd_level, mhd (none: no MHD level), load balancing, decomposition, regrid, ohm, ions, electromag, external field, electrons |
+| `simulation.hpp` | `Simulation`: name, interp_order, refined_particle_nbr, grid, amr (damn's: refinement by boxes or by tagging, its quantities and tag boxes), time_stepper, models, max_mhd_level, mhd (MHD levels need it), load balancing, decomposition, regrid, ohm, ions, electromag, external field, electrons |
 
 `resolved(sim)` sets what is derived (the grid's cells or mesh size, AMR defaults, the first valid
 `refined_particle_nbr`) and checks everything, throwing `plamn::input: ...`.
@@ -23,7 +24,7 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | Reader | Input |
 |---|---|
 | C++ | designated initializers, then `resolved` |
-| `from_dict.hpp`: `from_dict(dict[, dimension])` | the dict a Python input fills (`simulation/...` paths; `dimension` the simulator's, if the dict gives none, which it must match if it does): a reader per DAO, `input/dict/*.hpp` (grid, time stepper, ohm, mhd, amr, load balancing, decomposition and regrid, population, external field, electrons) over a `dict::Reader`, whose `unread()` lists the dict's leaves not read |
+| `from_dict.hpp`: `from_dict(dict[, dimension])` | the dict a Python input fills (`simulation/...` paths; `dimension` the simulator's, if the dict gives none, which it must match if it does): a reader per DAO, `input/dict/*.hpp` (grid, time stepper, models, ohm, mhd, amr, load balancing, decomposition and regrid, population, external field, electrons) over a `dict::Reader`, whose `unread()` lists the dict's leaves not read |
 | kul's YAML reader | the DAOs' `fields()` (functions not yet) |
 
 The `Simulator` reads its dict once (`from_dict`) into `input()`: patches, ions, populations, the
