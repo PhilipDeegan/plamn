@@ -4,7 +4,7 @@
 // what a model boundary feeds back (the hybrid level over an MHD level into it), as pieces picked
 //  per context: doc/simulator/coupling.md, #238. The input's (input/coupling.hpp)
 
-#include "plamn/input/coupling.hpp"
+#include "plamn/input/coupling.hpp" // IWYU pragma: export (the simulator's names are its)
 
 #include "damn/core/def.hpp"
 
