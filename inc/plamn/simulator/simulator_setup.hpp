@@ -18,6 +18,7 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/mhd.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
