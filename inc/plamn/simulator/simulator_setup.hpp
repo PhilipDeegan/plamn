@@ -88,6 +88,13 @@ void Simulator<opts>::setup_()
     }
     hierarchy_.topology = hierarchy_.n_ranks > 1 ? damn::mpi::topology() : damn::amr::single_node();
 
+    // the input refused before process-wide state is taken. MHD's whatever the build: an
+    //  input's options are valid or refused
+    input::check(input_.coupling);
+    input::check(input_.decoupling);
+    if (input_.mhd)
+        input::check(*input_.mhd);
+
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
         damn::mpi::start_scope_timing(timings_prefix);
@@ -166,8 +173,7 @@ void Simulator<opts>::setup_()
         fan_out_installed_.on = true;
     }
     timeline_.rank = hierarchy_.rank;
-    input::check(input_.decoupling);
-    decoupling_ = input_.decoupling;
+    decoupling_    = input_.decoupling;
     {
         auto mode = input_.regrid.mode;
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
@@ -182,8 +188,6 @@ void Simulator<opts>::setup_()
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
     models_.set_levels(input_, hierarchy_.boxes.max_levels);
-    if (input_.mhd) // checked whatever the build: an input's MHD options are valid or refused
-        input::check(*input_.mhd);
     coupling_spec_ = simulator::coupling::spec_from(input_.coupling);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
