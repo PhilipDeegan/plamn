@@ -271,7 +271,7 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
-    restarts::setup(restarts_, dict_);
+    restarts::setup(restarts_, input_.restarts);
     load_balancer::open_log(lb_.log, hierarchy_.rank);
 }
 

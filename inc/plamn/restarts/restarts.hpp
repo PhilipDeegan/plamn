@@ -4,11 +4,10 @@
 // what the restarts keep: where they go, when they are due, the one to load:
 // doc/restarts/restarts.md
 
-#include "plamn/initializer/data_provider.hpp"
+#include "plamn/input/restarts.hpp"
 
 #include "damn/comm/broadcast.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <algorithm>
@@ -24,30 +23,26 @@ struct Restarts
     std::string dir, serialized, load_path;  // load_path: set to restart from it
     std::vector<double> timestamps, elapsed; // elapsed: seconds of wall time after setup
     std::size_t next_elapsed = 0;
-    double restart_time      = 0;
     std::chrono::steady_clock::time_point start;
 };
 
-// simulation/restarts; the wall clock starts now
-void setup(Restarts& r, initializer::Dict const& dict);
+// the input's restarts (input/restarts.hpp), checked; the wall clock starts now
+void setup(Restarts& r, input::Restarts const& in);
 // a restart due at timestamp (step dt): one of the write timestamps, or an elapsed time passed
 //  (rank 0's clock: every rank decides the same, collective). Not at the time loaded from (start)
 MKN_KUL_FN_SIG_RET bool due(Restarts& r, double timestamp, double dt, double start);
 
 
 
-inline void setup(Restarts& r, initializer::Dict const& dict)
+inline void setup(Restarts& r, input::Restarts const& in)
 {
-    r.start        = std::chrono::steady_clock::now();
-    auto const get = [&](std::string const& key, auto const fallback) {
-        return cppdict::get_value(dict, "simulation/restarts/" + key, fallback);
-    };
-    r.dir          = get("filePath", std::string{});
-    r.timestamps   = get("write_timestamps", std::vector<double>{});
-    r.elapsed      = get("elapsed_timestamps", std::vector<double>{});
-    r.serialized   = get("serialized_simulation", std::string{});
-    r.load_path    = get("loadPath", std::string{});
-    r.restart_time = get("restart_time", 0.);
+    input::check(in);
+    r.start      = std::chrono::steady_clock::now();
+    r.dir        = in.dir;
+    r.timestamps = in.timestamps;
+    r.elapsed    = in.elapsed;
+    r.serialized = in.serialized;
+    r.load_path  = in.load_path;
     std::sort(r.elapsed.begin(), r.elapsed.end());
 }
 

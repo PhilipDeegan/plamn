@@ -7,6 +7,7 @@
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
@@ -15,6 +16,7 @@
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/time_stepper.hpp"
 
 #include "damn/input/amr.hpp"
@@ -109,6 +111,8 @@ struct Simulation
     Decomposition decomposition{};
     Regrid regrid{};
     Execution execution{}; // how it runs: threads, tiles, clusters, work mode
+    Diagnostics diagnostics{};
+    Restarts restarts{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
@@ -134,6 +138,8 @@ struct Simulation
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
                           dao::kv{"execution", self.execution},
+                          dao::kv{"diagnostics", self.diagnostics},
+                          dao::kv{"restarts", self.restarts},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -177,6 +183,8 @@ inline Simulation resolved(Simulation sim)
     std::size_t const dim = sim.grid.dimension();
     check(sim.boundaries, sim.grid);
     check(sim.execution);
+    check(sim.diagnostics);
+    check(sim.restarts);
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);

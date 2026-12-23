@@ -7,7 +7,7 @@ diagnostics and their open files; the free functions take the simulator and it:
 
 | Function | What |
 |---|---|
-| `setup_diagnostics(sim, diags)` | before `initialize`: the dict's diagnostics, unknown quantities refused, the hybrid computed ones requested |
+| `setup_diagnostics(sim, diags)` | before `initialize`: the input's diagnostics (`input::Diagnostics`, checked), unknown quantities refused, the hybrid computed ones requested |
 | `dump_diagnostics(sim, diags, timestamp, timestep)` | the ones due at `timestamp` |
 | `fine_dump(sim, diags, ln, t)` | `fine_dump_lvl_max`: level `ln` alone at its substep's end |
 | `flush_diagnostics(diags)` | the open files closed |
