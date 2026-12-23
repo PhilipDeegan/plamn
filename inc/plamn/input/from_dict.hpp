@@ -19,6 +19,7 @@
 #include "plamn/input/dict/population.hpp"
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
+#include "plamn/input/execution.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
