@@ -1,6 +1,8 @@
 #ifndef PLAMN_INPUT_DICT_MHD_HPP
 #define PLAMN_INPUT_DICT_MHD_HPP
 
+#include "plamn/core/models/options/mhd_options_def.hpp"
+
 #include "plamn/input/def.hpp"
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/mhd.hpp"
