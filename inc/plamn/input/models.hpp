@@ -4,12 +4,10 @@
 #include "plamn/input/def.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace mkn::kul::dao
