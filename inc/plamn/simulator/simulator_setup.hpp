@@ -190,7 +190,10 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::mhd_on)
         if (models_.has_mhd_levels()) // a coupled build's hybrid only input has no MHD options
         {
-            models_.mhd = solver::MHDModel<opts>::from(sim);
+            if (!input_.mhd)
+                throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
+                                         "algo/time_integrator_type)");
+            models_.mhd = solver::MHDModel<opts>::from(*input_.mhd, sim);
             register_mhd_resources_();
         }
     auto const box_of = [](damn::input::BoxInput const& in) {
