@@ -32,8 +32,8 @@ inline Boundaries boundaries(Reader& r)
             continue;
         if (*type < 0 or *type > static_cast<int>(core::BoundaryType::Open))
             input::detail::fail(at + "type " + std::to_string(*type) + " out of range");
-        auto& boundary
-            = out.faces[i].emplace(Boundary{.type = static_cast<core::BoundaryType>(*type)});
+        auto& boundary = out[static_cast<core::BoundaryLocation>(i)].emplace(
+            Boundary{.type = static_cast<core::BoundaryType>(*type)});
         if (boundary.type != core::BoundaryType::SuperMagnetofastInflow)
             continue;
         auto const xyz = [&](std::string const& key) {

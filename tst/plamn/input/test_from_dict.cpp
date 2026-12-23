@@ -179,8 +179,8 @@ Simulation uniform()
                    .max_mhd_level = 0,
                    // no LoadBalancer, no tagging: not registered (pyphare: active false)
                    .ohm = {.hyper_resistivity = .001}};
-    for (std::size_t f = 0; f < 4; ++f) // pyphare declares none on a periodic grid's faces
-        sim.boundaries.faces[f] = Boundary{};
+    sim.boundaries.x = sim.boundaries.y // pyphare declares none on a periodic grid's faces
+        = {.lower = Boundary{}, .upper = Boundary{}};
     sim.ions.push_back({.name = "protons", .seed = 1});
     sim.electrons.set<Closure::isothermal>({.Te = .1});
     return sim;
@@ -197,8 +197,8 @@ Simulation harris()
                    .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>(
         {.threshold = .5, .quantities = {{.name = "B", .threshold = .5}}});
-    for (std::size_t f = 0; f < 4; ++f) // pyphare declares none on a periodic grid's faces
-        sim.boundaries.faces[f] = Boundary{};
+    sim.boundaries.x = sim.boundaries.y // pyphare declares none on a periodic grid's faces
+        = {.lower = Boundary{}, .upper = Boundary{}};
     sim.ions.push_back({.name = "protons", .seed = 2});
     sim.electrons.set<Closure::isothermal>({.Te = 0});
     return sim;
@@ -215,9 +215,10 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(read.grid.dl, cpp.grid.dl);
     EXPECT_EQ(read.grid.origin, cpp.grid.origin);
     EXPECT_EQ(read.grid.periodic, cpp.grid.periodic);
-    for (std::size_t f = 0; f < read.boundaries.faces.size(); ++f)
+    for (std::size_t f = 0; f < 6; ++f)
     {
-        auto const &rb = read.boundaries.faces[f], &cb = cpp.boundaries.faces[f];
+        auto const location = static_cast<plamn::core::BoundaryLocation>(f);
+        auto const &rb = read.boundaries[location], &cb = cpp.boundaries[location];
         ASSERT_EQ(rb.has_value(), cb.has_value()) << f;
         if (rb)
         {

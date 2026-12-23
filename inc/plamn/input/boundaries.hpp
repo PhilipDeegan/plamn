@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace mkn::kul::dao
@@ -70,24 +71,46 @@ struct Boundary
     }
 };
 
-// by core::BoundaryLocation: xlower, xupper, ylower, yupper, zlower, zupper
-struct Boundaries
+// a direction's two faces
+struct Faces
 {
-    std::array<std::optional<Boundary>, 6> faces{};
-
-    auto& operator[](core::BoundaryLocation const l) { return faces[static_cast<std::size_t>(l)]; }
-    auto const& operator[](core::BoundaryLocation const l) const
-    {
-        return faces[static_cast<std::size_t>(l)];
-    }
+    std::optional<Boundary> lower{}, upper{};
 
     static auto fields(auto& self)
     {
         namespace dao = mkn::kul::dao;
-        auto& f       = self.faces;
-        return std::tuple{dao::kv{"xlower", f[0]}, dao::kv{"xupper", f[1]},
-                          dao::kv{"ylower", f[2]}, dao::kv{"yupper", f[3]},
-                          dao::kv{"zlower", f[4]}, dao::kv{"zupper", f[5]}};
+        return std::tuple{dao::kv{"lower", self.lower}, dao::kv{"upper", self.upper}};
+    }
+};
+
+// boundaries.x.upper: a face per direction and side (pyphare's xupper)
+struct Boundaries
+{
+    Faces x{}, y{}, z{};
+
+    // direction d's faces: x, y, z
+    template<typename Self>
+    static auto& of(Self& self, std::size_t const d)
+    {
+        return d == 0 ? self.x : d == 1 ? self.y : self.z;
+    }
+    auto& direction(std::size_t const d) { return of(*this, d); }
+    auto const& direction(std::size_t const d) const { return of(*this, d); }
+
+    // the face at a location
+    template<typename Self>
+    static auto& at(Self& self, core::BoundaryLocation const l)
+    {
+        auto& faces = of(self, static_cast<std::size_t>(core::direction_of(l)));
+        return core::side_of(l) == core::Side::Lower ? faces.lower : faces.upper;
+    }
+    auto& operator[](core::BoundaryLocation const l) { return at(*this, l); }
+    auto const& operator[](core::BoundaryLocation const l) const { return at(*this, l); }
+
+    static auto fields(auto& self)
+    {
+        namespace dao = mkn::kul::dao;
+        return std::tuple{dao::kv{"x", self.x}, dao::kv{"y", self.y}, dao::kv{"z", self.z}};
     }
 };
 
@@ -98,27 +121,30 @@ void check(Boundaries const& boundaries, damn::input::Grid const& grid);
 
 inline void check(Boundaries const& boundaries, damn::input::Grid const& grid)
 {
-    static constexpr std::array<char const*, 6> names{"xlower", "xupper", "ylower",
-                                                      "yupper", "zlower", "zupper"};
     std::size_t const dim = grid.periodic.size();
-    for (std::size_t i = 0; i < names.size(); ++i)
+    for (std::size_t d = 0; d < 3; ++d)
     {
-        std::string const where = std::string{"boundaries: "} + names[i];
-        auto const& b           = boundaries.faces[i];
-        std::size_t const d     = i / 2;
-        if (d >= dim)
+        auto const& faces = boundaries.direction(d);
+        for (auto const& [side, b] : {std::pair{"lower", &faces.lower}, {"upper", &faces.upper}})
         {
-            if (b)
-                detail::fail(where + " past the grid's dimension");
-            continue;
+            std::string const where
+                = std::string{"boundaries: "} + std::string(1, "xyz"[d]) + "." + side;
+            if (d >= dim)
+            {
+                if (*b)
+                    detail::fail(where + " past the grid's dimension");
+                continue;
+            }
+            if (!grid.periodic[d] and (!*b or (*b)->type == Boundary::Type::None))
+                detail::fail(where + ": direction " + std::string(1, "xyz"[d])
+                             + " is not periodic but declares no boundary");
+            if (*b
+                and ((*b)->type == Boundary::Type::SuperMagnetofastInflow)
+                        != (*b)->inflow.has_value())
+                detail::fail(where
+                             + ": an inflow state with, and only with, a super magnetofast "
+                               "inflow");
         }
-        if (!grid.periodic[d] and (!b or b->type == Boundary::Type::None))
-            detail::fail(where + ": direction " + std::string(1, "xyz"[d])
-                         + " is not periodic but declares no boundary");
-        if (b and (b->type == Boundary::Type::SuperMagnetofastInflow) != b->inflow.has_value())
-            detail::fail(where
-                         + ": an inflow state with, and only with, a super magnetofast "
-                           "inflow");
     }
 }
 

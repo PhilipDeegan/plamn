@@ -34,7 +34,7 @@ namespace
         input::Boundaries in;
         for (std::size_t i = 0; i < types.size(); ++i)
             if (types[i])
-                in.faces[i] = input::Boundary{.type = *types[i]};
+                in[static_cast<BoundaryLocation>(i)] = input::Boundary{.type = *types[i]};
         return in;
     }
 
@@ -136,12 +136,12 @@ TEST(InputBoundaries, refused)
     using enum BoundaryType;
     EXPECT_THROW(input::check(boundaries({none, none, none, none, Open, Open}), grid({true})),
                  std::runtime_error);
-    auto stated             = boundaries({Open, Open, none, none, none, none});
-    stated.faces[0]->inflow = input::Inflow{.density = 1};
+    auto stated            = boundaries({Open, Open, none, none, none, none});
+    stated.x.lower->inflow = input::Inflow{.density = 1};
     EXPECT_THROW(input::check(stated, grid({false})), std::runtime_error);
     auto stateless = boundaries({SuperMagnetofastInflow, Open, none, none, none, none});
     EXPECT_THROW(input::check(stateless, grid({false})), std::runtime_error);
-    stateless.faces[0]->inflow = input::Inflow{.density = 1, .pressure = 1};
+    stateless.x.lower->inflow = input::Inflow{.density = 1, .pressure = 1};
     EXPECT_NO_THROW(input::check(stateless, grid({false})));
 }
 

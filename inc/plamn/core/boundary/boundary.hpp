@@ -190,10 +190,12 @@ struct BoundaryManager
                     Priority const priority_ = Priority::ByDirection)
         : priority{priority_}
     {
-        for (std::size_t i = 0; i < in.faces.size(); ++i)
-            if (auto const& face = in.faces[i])
-                boundaries[i] = make_boundary<Quantity>(static_cast<BoundaryLocation>(i), *face,
-                                                        scalars, vectors, gamma);
+        for (std::size_t i = 0; i < boundaries.size(); ++i)
+        {
+            auto const location = static_cast<BoundaryLocation>(i);
+            if (auto const& face = in[location])
+                boundaries[i] = make_boundary<Quantity>(location, *face, scalars, vectors, gamma);
+        }
     }
 
     MKN_KUL_FN_SIG_RET Boundary<Quantity> const* boundary(BoundaryLocation const location) const

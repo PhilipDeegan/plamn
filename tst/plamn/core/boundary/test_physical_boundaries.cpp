@@ -106,8 +106,9 @@ TEST(PhysicalBoundaries, facesThenCornersByTheirBoundaries)
 TEST(PhysicalBoundaries, regionLocations)
 {
     input::Boundaries d;
-    for (auto& face : d.faces)
-        face = input::Boundary{.type = BoundaryType::Open};
+    for (std::size_t dir = 0; dir < 3; ++dir)
+        d.direction(dir) = {.lower = input::Boundary{.type = BoundaryType::Open},
+                            .upper = input::Boundary{.type = BoundaryType::Open}};
     BoundaryManager<MHDQuantity> const m{d, {S::rho}, {V::rhoV}};
     EXPECT_EQ((region_location<MHDQuantity, 3>(m, {0, 1, 0})), BoundaryLocation::YUpper);
     EXPECT_EQ((region_location<MHDQuantity, 3>(m, {-1, 0, 1})), BoundaryLocation::ZUpper);
