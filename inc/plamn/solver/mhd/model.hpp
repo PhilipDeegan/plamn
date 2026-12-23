@@ -27,6 +27,8 @@
 
 #include "plamn/solver/model_def.hpp"
 
+#include "plamn/input/mhd.hpp"
+
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
@@ -39,6 +41,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 
@@ -149,23 +152,30 @@ struct MHDModel<opts, true>
         levels.erase(levels.lower_bound(static_cast<int>(n)), levels.end());
     }
 
-    // from the input's simulation dict
-    MKN_KUL_FN_SIG_RET static MHDModel from(initializer::Dict const& sim)
+    // from the MHD input (checked: input::check, and its fv_method the build's); sim, the
+    //  simulation dict: its grid's boundaries
+    MKN_KUL_FN_SIG_RET static MHDModel from(input::Mhd const& mhd, initializer::Dict const& sim)
     {
-        auto const& fv = sim["algo"]["fv_method"];
+        input::check(mhd);
+        auto const build = [](auto const& given, auto const built, char const* what) {
+            using E = std::remove_cvref_t<decltype(built)>;
+            if (given and *given != built)
+                throw std::runtime_error(
+                    std::format("plamn: mhd/fv_method/{} {}, this build's is {}", what,
+                                mkn::kul::dao::names<E>::of[static_cast<std::size_t>(*given)],
+                                mkn::kul::dao::names<E>::of[static_cast<std::size_t>(built)]));
+        };
+        build(mhd.fv_method.reconstruction, opts.reconstruction_type, "reconstruction");
+        build(mhd.fv_method.limiter, opts.slope_limiter_type, "limiter");
+        build(mhd.fv_method.riemann, opts.riemann_solver_type, "riemann");
         MHDModel m;
-        m.gamma             = fv["heat_capacity_ratio"].template to<double>();
-        m.resistivity       = cppdict::get_value(fv, "resistivity", 0.);
-        m.hyper_resistivity = cppdict::get_value(fv, "hyper_resistivity", 0.);
-        m.hyper_mode = cppdict::get_value(fv, "hyper_mode", core::OhmInfo::HyperMode::constant);
-        m.hall       = cppdict::get_value(fv, "hall", false);
-        m.scheme     = cppdict::get_value(sim["algo"], "time_integrator_type",
-                                          MHDOpts::TimeIntegratorType::MHDOff);
-        if (m.scheme == MHDOpts::TimeIntegratorType::MHDOff)
-            throw std::runtime_error("plamn: the MHD model needs a time integration scheme");
-        if (m.hyper_resistivity > 0 and not m.hall)
-            throw std::runtime_error("plamn: hyper resistivity (nu > 0) needs the Hall term");
-        auto const& grid = sim["grid"];
+        m.gamma             = mhd.gamma;
+        m.scheme            = mhd.time_integrator;
+        m.resistivity       = mhd.resistivity;
+        m.hyper_resistivity = mhd.hyper_resistivity;
+        m.hyper_mode        = mhd.hyper_mode;
+        m.hall              = mhd.hall;
+        auto const& grid    = sim["grid"];
         core::validate_physical_boundaries<opts.dimension>(grid);
         if (grid.contains("domain_boundaries"))
             m.boundaries = core::BoundaryManager<Quantity>{

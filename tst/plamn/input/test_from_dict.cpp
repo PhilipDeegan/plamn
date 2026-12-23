@@ -6,7 +6,12 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/models/options/mhd_options_def.hpp"
+
+#include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/from_dict.hpp"
+#include "plamn/input/mhd.hpp"
+#include "plamn/input/ohm.hpp"
 #include "plamn/input/simulation.hpp"
 
 #include "damn/input/amr.hpp"
@@ -23,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -237,6 +243,7 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_DOUBLE_EQ(read.time_stepper.final_time, cpp.time_stepper.final_time);
     EXPECT_EQ(read.time_stepper.start_time, cpp.time_stepper.start_time);
     EXPECT_EQ(read.max_mhd_level, cpp.max_mhd_level);
+    EXPECT_EQ(read.mhd.has_value(), cpp.mhd.has_value());
 
     ASSERT_EQ(read.load_balancing.has_value(), cpp.load_balancing.has_value());
     if (cpp.load_balancing)
@@ -385,6 +392,100 @@ TEST(InputDict, taggingAndRegrid)
     cppdict::add("simulation/AMR/regrid_mode", std::string{"low"}, dict);
     plamn::input::dict::Reader low{dict};
     EXPECT_THROW(plamn::input::dict::regrid(low), std::runtime_error);
+}
+
+// the MHD model's keys as pyphare writes them, those it writes again the same; none: no MHD
+TEST(InputDict, mhd)
+{
+    using Scheme         = plamn::MHDOpts::TimeIntegratorType;
+    std::string const a  = "simulation/algo/";
+    std::string const fv = a + "fv_method/";
+    auto const of        = [&](double const ct_resistivity) {
+        Dict dict;
+        cppdict::add(a + "time_integrator_type", static_cast<int>(Scheme::TVDRK3), dict);
+        cppdict::add(fv + "heat_capacity_ratio", 1.4, dict);
+        cppdict::add(fv + "resistivity", .01, dict);
+        cppdict::add(fv + "hyper_resistivity", .002, dict);
+        cppdict::add(fv + "hyper_mode", 1, dict);
+        cppdict::add(fv + "hall", true, dict);
+        for (auto const* op : {"to_primitive", "to_conservative"})
+            cppdict::add(a + op + "/heat_capacity_ratio", 1.4, dict);
+        cppdict::add("simulation/mhd_state/to_conservative_init/heat_capacity_ratio", 1.4, dict);
+        cppdict::add(a + "constrained_transport/resistivity", ct_resistivity, dict);
+        cppdict::add(a + "constrained_transport/hyper_resistivity", .002, dict);
+        cppdict::add(a + "constrained_transport/hyper_mode", 1, dict);
+        return dict;
+    };
+
+    auto const dict = of(.01);
+    plamn::input::dict::Reader reader{dict};
+    auto const mhd = plamn::input::dict::mhd(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    ASSERT_TRUE(mhd.has_value());
+    EXPECT_EQ(mhd->time_integrator, Scheme::TVDRK3);
+    EXPECT_DOUBLE_EQ(mhd->gamma, 1.4);
+    EXPECT_DOUBLE_EQ(mhd->resistivity, .01);
+    EXPECT_DOUBLE_EQ(mhd->hyper_resistivity, .002);
+    EXPECT_EQ(mhd->hyper_mode, Ohm::HyperMode::spatial);
+    EXPECT_TRUE(mhd->hall);
+    EXPECT_FALSE(mhd->fv_method.reconstruction.has_value()); // the build's
+    EXPECT_NO_THROW(check(*mhd));
+
+    auto const differs = of(.02);
+    plamn::input::dict::Reader refused{differs};
+    EXPECT_THROW((void)plamn::input::dict::mhd(refused), std::runtime_error);
+
+    Dict none;
+    cppdict::add("simulation/name", std::string{"hybrid"}, none);
+    plamn::input::dict::Reader hybrid{none};
+    EXPECT_FALSE(plamn::input::dict::mhd(hybrid).has_value());
+
+    Dict unscheduled; // MHD options without a scheme: refused by the check
+    cppdict::add(fv + "heat_capacity_ratio", 1.4, unscheduled);
+    plamn::input::dict::Reader no_scheme{unscheduled};
+    auto const without = plamn::input::dict::mhd(no_scheme);
+    ASSERT_TRUE(without.has_value());
+    EXPECT_THROW(check(*without), std::runtime_error);
+
+    // an enum's value out of its range: refused, not narrowed (257 would be Euler)
+    for (auto const& [path, value] :
+         {std::pair{a + "time_integrator_type", 257}, std::pair{fv + "hyper_mode", 256}})
+    {
+        auto wide = of(.01);
+        cppdict::add(path, value, wide);
+        plamn::input::dict::Reader narrowed{wide};
+        EXPECT_THROW((void)plamn::input::dict::mhd(narrowed), std::runtime_error) << path;
+    }
+}
+
+// not finite, or an fv_method choice without a name: refused
+TEST(InputMhd, refused)
+{
+    using Scheme     = plamn::MHDOpts::TimeIntegratorType;
+    using R          = plamn::MHDOpts::ReconstructionType;
+    double const nan = std::numeric_limits<double>::quiet_NaN();
+    double const inf = std::numeric_limits<double>::infinity();
+    Mhd const ok{.time_integrator = Scheme::TVDRK2};
+    EXPECT_NO_THROW(check(ok));
+    for (auto const bad : {nan, inf})
+    {
+        auto gamma  = ok;
+        gamma.gamma = bad;
+        EXPECT_THROW(check(gamma), std::runtime_error);
+        auto eta        = ok;
+        eta.resistivity = bad;
+        EXPECT_THROW(check(eta), std::runtime_error);
+        auto nu              = ok;
+        nu.hyper_resistivity = bad;
+        nu.hall              = true;
+        EXPECT_THROW(check(nu), std::runtime_error);
+    }
+    for (auto const unnamed : {R::MHDOff, R::count})
+    {
+        auto fv                     = ok;
+        fv.fv_method.reconstruction = unnamed;
+        EXPECT_THROW(check(fv), std::runtime_error);
+    }
 }
 
 TEST(InputDict, adaptiveSteps)
