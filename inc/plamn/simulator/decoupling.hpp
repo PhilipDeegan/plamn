@@ -5,7 +5,7 @@
 //  doc/simulator/decoupling.md, damn's doc/amr/decompose.md#coupling. The input's
 //  (input/decoupling.hpp)
 
-#include "plamn/input/decoupling.hpp"
+#include "plamn/input/decoupling.hpp" // IWYU pragma: export (the simulator's names are its)
 
 #include "damn/amr/coupling.hpp"
 

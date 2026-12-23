@@ -7,6 +7,7 @@
 #include "plamn/input/dict/reader.hpp"
 
 #include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/one_of.hpp"
 
 #include <cstddef>
 #include <optional>

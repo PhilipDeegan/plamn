@@ -30,7 +30,6 @@
 
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
-#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
 #include "plamn/simulator/work_mode.hpp"
