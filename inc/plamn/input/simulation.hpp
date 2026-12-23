@@ -8,6 +8,7 @@
 #include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
 #include "plamn/input/electrons.hpp"
+#include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
@@ -107,6 +108,7 @@ struct Simulation
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Regrid regrid{};
+    Execution execution{}; // how it runs: threads, tiles, clusters, work mode
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
@@ -131,6 +133,7 @@ struct Simulation
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
+                          dao::kv{"execution", self.execution},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -173,6 +176,7 @@ inline Simulation resolved(Simulation sim)
     sim.grid              = damn::input::resolved(sim.grid);
     std::size_t const dim = sim.grid.dimension();
     check(sim.boundaries, sim.grid);
+    check(sim.execution);
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);

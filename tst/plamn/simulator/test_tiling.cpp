@@ -1,4 +1,5 @@
-// the simulation's tiling from its dict (simulation/tiling), and level tile sets cut by it
+// the simulation's tiling from its dict (simulation/tiling, input/dict/execution.hpp), and level
+// tile sets cut by it
 
 #include "plamn/initializer/data_provider.hpp"
 
@@ -7,8 +8,10 @@
 
 #include "plamn/models/level_tile_set.hpp"
 
+#include "plamn/input/dict/execution.hpp"
+#include "plamn/input/dict/reader.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
-#include "plamn/simulator/tiling.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
@@ -27,6 +30,16 @@ namespace plamn
 {
 namespace
 {
+    // the dict's tiling (input/dict/execution.hpp), its active mode's DAO held and valid, as the
+    //  setup's input::check
+    auto tiling_from(initializer::Dict& root)
+    {
+        input::dict::Reader reader{root};
+        auto spec = input::dict::tiling(reader);
+        spec([](auto const& dao) { dao.validate(); });
+        return spec;
+    }
+
     using damn::core::TilingMode;
 
     std::size_t tiles_of(damn::core::TilingSpec const& spec)
@@ -39,18 +52,19 @@ namespace
 
 TEST(Tiling, noTreeIsGreedy)
 {
-    initializer::Dict sim;
-    auto const spec = tiling_from(sim);
+    initializer::Dict root;
+    auto const spec = tiling_from(root);
     EXPECT_EQ(spec.mode, TilingMode::greedy);
 }
 
 TEST(Tiling, theTreesModeIsActiveAndEveryModeGivenHeld)
 {
-    initializer::Dict sim;
+    initializer::Dict root;
+    auto& sim                             = root["simulation"];
     sim["tiling"]["mode"]                 = std::string{"count"};
     sim["tiling"]["count"]["counts"]      = std::vector<int>{2, 3};
     sim["tiling"]["fit"]["max_tile_size"] = std::vector<int>{5};
-    auto spec                             = tiling_from(sim);
+    auto spec                             = tiling_from(root);
 
     EXPECT_EQ(spec.mode, TilingMode::count);
     EXPECT_EQ(spec.get<TilingMode::count>().counts, (std::array<std::size_t, 3>{2, 3, 3}));
@@ -61,14 +75,15 @@ TEST(Tiling, theTreesModeIsActiveAndEveryModeGivenHeld)
 
 TEST(Tiling, greedyAxesFromTheTree)
 {
-    initializer::Dict sim;
+    initializer::Dict root;
+    auto& sim                             = root["simulation"];
     auto& greedy                          = sim["tiling"]["greedy"];
     sim["tiling"]["mode"]                 = std::string{"greedy"};
     greedy["min_tile_size"]               = 4;
     greedy["max_tile_size"]               = 5;
     greedy["min_patch_size_before_split"] = 8;
     greedy["greedy_axis"]                 = std::string{"y"};
-    EXPECT_EQ(tiles_of(tiling_from(sim)), 3u); // slabs
+    EXPECT_EQ(tiles_of(tiling_from(root)), 3u); // slabs
 }
 
 TEST(Tiling, aTiledParticleArrayIsCutAsItsLayoutsTiling)
@@ -91,11 +106,12 @@ TEST(Tiling, aTiledParticleArrayIsCutAsItsLayoutsTiling)
 
 TEST(Tiling, anUnknownModeOrOneWithoutItsTreeThrows)
 {
-    initializer::Dict sim;
+    initializer::Dict root;
+    auto& sim             = root["simulation"];
     sim["tiling"]["mode"] = std::string{"fit"};
-    EXPECT_THROW(tiling_from(sim), std::runtime_error);
+    EXPECT_THROW(tiling_from(root), std::runtime_error);
     sim["tiling"]["mode"] = std::string{"spiral"};
-    EXPECT_THROW(tiling_from(sim), std::exception);
+    EXPECT_THROW(tiling_from(root), std::exception);
 }
 
 } // namespace plamn

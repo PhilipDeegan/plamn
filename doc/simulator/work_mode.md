@@ -1,7 +1,7 @@
 # Work modes
 
 How a hybrid level's patch work and the copy after it run: the simulation's `work_mode`
-(`inc/plamn/solver/work_mode.hpp`, read by `inc/plamn/simulator/work_mode.hpp`), from python
+(`inc/plamn/solver/work_mode.hpp`, read into `input::Execution` by `inc/plamn/input/dict/execution.hpp`), from python
 `ph.work_mode(...)` (`plamn/work_mode.py`):
 
 ```python

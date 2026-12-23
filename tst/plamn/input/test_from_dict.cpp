@@ -7,21 +7,27 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/boundary/boundary_defs.hpp"
+#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
+
+#include "plamn/solver/work_mode.hpp"
 
 #include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
+#include "plamn/input/dict/execution.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
+#include "plamn/input/execution.hpp"
 #include "plamn/input/from_dict.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/input/amr.hpp"
 
 #include "gtest/gtest.h"
@@ -516,6 +522,49 @@ TEST(InputDict, boundaries)
     cppdict::add(b + "xlower/type", 9, wide);
     plamn::input::dict::Reader refused{wide};
     EXPECT_THROW((void)plamn::input::dict::boundaries(refused), std::runtime_error);
+}
+
+// plamn's Python execution trees: threading, tiling, clusters, work_mode
+TEST(InputDict, execution)
+{
+    std::string const s = "simulation/";
+    Dict dict;
+    cppdict::add(s + "threading/pools", 2, dict);
+    cppdict::add(s + "tiling/mode", std::string{"count"}, dict);
+    cppdict::add(s + "tiling/count/counts", std::vector<int>{2, 3}, dict);
+    cppdict::add(s + "clusters/mode", std::string{"coupling"}, dict);
+    cppdict::add(s + "clusters/coupling/lag", 2, dict);
+    cppdict::add(s + "work_mode/mode", std::string{"distance_first_overlaps"}, dict);
+    cppdict::add(s + "work_mode/clusters", 1, dict);
+    cppdict::add(s + "work_mode/timeline", std::string{"tl"}, dict);
+    cppdict::add(s + "work_mode/groups/finer", 3, dict);
+    cppdict::add(s + "work_mode/groups/steal", 0, dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const e = plamn::input::dict::execution(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    EXPECT_EQ(e.threading.pools, 2u);
+    EXPECT_EQ(e.threading.threads_per_pool, 1u);
+    EXPECT_EQ(e.tiling.mode, damn::core::TilingMode::count);
+    EXPECT_EQ(e.clusters.mode, plamn::core::ClustersMode::coupling);
+    EXPECT_EQ(e.clusters.get<plamn::core::ClustersMode::coupling>().lag, 2u);
+    EXPECT_EQ(e.work_mode.mode, plamn::solver::WorkMode::distance_first_overlaps);
+    EXPECT_TRUE(e.cluster_steps);
+    EXPECT_EQ(e.timeline, "tl");
+    EXPECT_EQ(e.groups.finer, 3u);
+    EXPECT_FALSE(e.groups.steal);
+    EXPECT_NO_THROW(check(e));
+
+    auto unheld = e; // blocks without its tree
+    unheld.clusters.select("blocks");
+    EXPECT_THROW(check(unheld), std::exception);
+    auto threadless            = e;
+    threadless.threading.pools = 0;
+    EXPECT_THROW(check(threadless), std::runtime_error);
+
+    Dict negative;
+    cppdict::add(s + "work_mode/groups/finer", -1, negative);
+    plamn::input::dict::Reader refused{negative};
+    EXPECT_THROW((void)plamn::input::dict::execution(refused), std::runtime_error);
 }
 
 // the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet
