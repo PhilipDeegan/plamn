@@ -88,6 +88,7 @@ void Simulator<opts>::setup_()
     input::check(input_.coupling);
     input::check(input_.decoupling);
     input::check(input_.regrid, dimension);
+    input::check(input_.execution);
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
@@ -138,7 +139,6 @@ void Simulator<opts>::setup_()
         domainBox_.push_back(cells[i] - 1);
         cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
-    input::check(input_.execution);
     shape_.tiling   = input_.execution.tiling;
     shape_.clusters = input_.execution.clusters;
     work_mode_      = input_.execution.work_mode;
