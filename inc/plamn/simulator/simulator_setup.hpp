@@ -19,9 +19,11 @@
 #include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/input/decoupling.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -97,6 +99,8 @@ void Simulator<opts>::setup_()
                 *count = static_cast<std::size_t>(std::stoul(v));
     }
     input::check(input_.execution);
+    input::check(input_.diagnostics);
+    input::check(input_.restarts);
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
