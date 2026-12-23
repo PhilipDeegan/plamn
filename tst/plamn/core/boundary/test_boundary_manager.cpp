@@ -2,16 +2,19 @@
 // an edge or corner takes its conditions from an adjacent face by direction (the highest) or by
 //  boundary type (none < reflective < inflow < open)
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+
+#include "plamn/input/boundaries.hpp"
+
+#include "damn/input/grid.hpp"
 
 #include "gtest/gtest.h"
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -26,16 +29,20 @@ namespace
     std::size_t constexpr NUM_3D_NODES = 8;
     using boundary_manager_type        = BoundaryManager<MHDQuantity>;
 
+    input::Boundaries boundaries(std::array<std::optional<BoundaryType>, 6> const& types)
+    {
+        input::Boundaries in;
+        for (std::size_t i = 0; i < types.size(); ++i)
+            if (types[i])
+                in.faces[i] = input::Boundary{.type = *types[i]};
+        return in;
+    }
+
     boundary_manager_type createBoundaryManager()
     {
-        initializer::Dict dict;
-        dict["xlower"]["type"] = static_cast<int>(BoundaryType::None);
-        dict["xupper"]["type"] = static_cast<int>(BoundaryType::None);
-        dict["ylower"]["type"] = static_cast<int>(BoundaryType::Reflective);
-        dict["yupper"]["type"] = static_cast<int>(BoundaryType::Reflective);
-        dict["zlower"]["type"] = static_cast<int>(BoundaryType::Open);
-        dict["zupper"]["type"] = static_cast<int>(BoundaryType::Open);
-        return boundary_manager_type{dict, {}, {}};
+        using enum BoundaryType;
+        return boundary_manager_type{
+            boundaries({None, None, Reflective, Reflective, Open, Open}), {}, {}};
     }
 
     // the master's type is at least each adjacent face's
@@ -86,52 +93,56 @@ TEST(BoundaryManager, hasPriorityPolicyByBoundaryTypes)
 
 namespace
 {
-    // a grid sub-dict: per-direction periodicities from `periodicities`, and a boundaries entry
-    //  per (location -> type) in `bcs`
-    initializer::Dict makeGridDict(std::array<bool, 3> const& periodicities,
-                                   std::vector<std::pair<std::string, BoundaryType>> const& bcs)
+    damn::input::Grid grid(std::vector<bool> const& periodic)
     {
-        initializer::Dict grid;
-        grid["periodicities"]["x"] = periodicities[0];
-        grid["periodicities"]["y"] = periodicities[1];
-        grid["periodicities"]["z"] = periodicities[2];
-        for (auto const& [loc, type] : bcs)
-            grid["domain_boundaries"][loc]["type"] = static_cast<int>(type);
-        return grid;
+        return {.cells    = std::vector<int>(periodic.size(), 10),
+                .dl       = std::vector<double>(periodic.size(), 1.),
+                .periodic = periodic};
     }
+    auto constexpr none = std::nullopt;
 } // namespace
 
-TEST(ValidatePhysicalBoundaries, acceptsDeclaredPhysicalFaces)
+TEST(InputBoundaries, acceptsDeclaredPhysicalFaces)
 {
-    auto const grid = makeGridDict(
-        {false, true, true}, {{"xlower", BoundaryType::Open}, {"xupper", BoundaryType::Open}});
-    EXPECT_NO_THROW(validate_physical_boundaries<dimension>(grid));
+    using enum BoundaryType;
+    EXPECT_NO_THROW(
+        input::check(boundaries({Open, Open, none, none, none, none}), grid({false, true, true})));
 }
 
-TEST(ValidatePhysicalBoundaries, acceptsAllPeriodic)
+TEST(InputBoundaries, acceptsAllPeriodic)
 {
-    auto const grid = makeGridDict({true, true, true}, {});
-    EXPECT_NO_THROW(validate_physical_boundaries<dimension>(grid));
+    EXPECT_NO_THROW(input::check(input::Boundaries{}, grid({true, true, true})));
 }
 
-TEST(ValidatePhysicalBoundaries, throwsWhenPhysicalFaceMissing)
+TEST(InputBoundaries, throwsWhenPhysicalFaceMissing)
 {
     // physical x, but only xlower declared -> xupper missing
-    auto const grid = makeGridDict({false, true, true}, {{"xlower", BoundaryType::Open}});
-    EXPECT_THROW(validate_physical_boundaries<dimension>(grid), std::runtime_error);
+    EXPECT_THROW(input::check(boundaries({BoundaryType::Open, none, none, none, none, none}),
+                              grid({false, true, true})),
+                 std::runtime_error);
 }
 
-TEST(ValidatePhysicalBoundaries, throwsWhenPhysicalFaceIsNone)
+TEST(InputBoundaries, throwsWhenPhysicalFaceIsNone)
 {
-    auto const grid = makeGridDict(
-        {false, true, true}, {{"xlower", BoundaryType::Open}, {"xupper", BoundaryType::None}});
-    EXPECT_THROW(validate_physical_boundaries<dimension>(grid), std::runtime_error);
+    using enum BoundaryType;
+    EXPECT_THROW(
+        input::check(boundaries({Open, None, none, none, none, none}), grid({false, true, true})),
+        std::runtime_error);
 }
 
-TEST(ValidatePhysicalBoundaries, noPeriodicityKeyIsSkipped)
+// a face past the grid's dimension, an inflow's state without an inflow, an inflow without
+TEST(InputBoundaries, refused)
 {
-    initializer::Dict const grid; // minimal dict, no periodicities
-    EXPECT_NO_THROW(validate_physical_boundaries<dimension>(grid));
+    using enum BoundaryType;
+    EXPECT_THROW(input::check(boundaries({none, none, none, none, Open, Open}), grid({true})),
+                 std::runtime_error);
+    auto stated             = boundaries({Open, Open, none, none, none, none});
+    stated.faces[0]->inflow = input::Inflow{.density = 1};
+    EXPECT_THROW(input::check(stated, grid({false})), std::runtime_error);
+    auto stateless = boundaries({SuperMagnetofastInflow, Open, none, none, none, none});
+    EXPECT_THROW(input::check(stateless, grid({false})), std::runtime_error);
+    stateless.faces[0]->inflow = input::Inflow{.density = 1, .pressure = 1};
+    EXPECT_NO_THROW(input::check(stateless, grid({false})));
 }
 
 } // namespace plamn::core

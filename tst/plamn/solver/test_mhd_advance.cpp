@@ -2,8 +2,6 @@
 // one 1D patch covering a non periodic domain, its ghosts past the domain filled by the model's
 //  physical boundaries
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
 #include "plamn/core/data/grid/layout.hpp"
@@ -13,7 +11,9 @@
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/mhd/model.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/mhd.hpp"
+#include "plamn/input/simulation.hpp"
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/numerics/time_integrator/mhd_patch_fixtures.hpp"
@@ -44,19 +44,20 @@ namespace
     std::array constexpr all_schemes
         = {Scheme::Euler, Scheme::TVDRK2, Scheme::TVDRK3, Scheme::SSPRK4_5};
 
-    // the simulation dict's grid: walls of type each side
-    initializer::Dict walls(core::BoundaryType const type)
+    // a 1D input, walls of type each side; mhd: its MHD options
+    input::Simulation walls(core::BoundaryType const type, input::Mhd const& mhd = {})
     {
-        initializer::Dict sim;
-        sim["grid"]["periodicities"]["x"] = false;
-        for (auto const* loc : {"xlower", "xupper"})
-            sim["grid"]["domain_boundaries"][loc]["type"] = static_cast<int>(type);
+        input::Simulation sim;
+        sim.grid = {.cells = {cells}, .dl = {1. / cells}, .periodic = {false}};
+        sim.mhd  = mhd;
+        for (auto const loc : {core::BoundaryLocation::XLower, core::BoundaryLocation::XUpper})
+            sim.boundaries[loc] = input::Boundary{.type = type};
         return sim;
     }
 
     Model_t model_of(Scheme const scheme, core::BoundaryType const type)
     {
-        return Model_t::from({.time_integrator = scheme}, walls(type));
+        return Model_t::from(walls(type, {.time_integrator = scheme}));
     }
 
     // one patch, the whole domain: no neighbour, its ghosts past the domain the boundaries'
@@ -143,23 +144,23 @@ TEST(MHDModel, fromInput)
 // hyper resistivity only alongside the Hall term
 TEST(MHDModel, hyperResistivityNeedsHall)
 {
-    auto const open = walls(core::BoundaryType::Open);
+    auto const open = [](input::Mhd const& m) { return walls(core::BoundaryType::Open, m); };
     input::Mhd mhd{.time_integrator = Scheme::TVDRK2, .hyper_resistivity = .01};
-    EXPECT_THROW((void)Model_t::from(mhd, open), std::runtime_error);
+    EXPECT_THROW((void)Model_t::from(open(mhd)), std::runtime_error);
     mhd.hyper_resistivity = 0.;
     mhd.resistivity       = .01;
-    EXPECT_DOUBLE_EQ(Model_t::from(mhd, open).resistivity, .01);
+    EXPECT_DOUBLE_EQ(Model_t::from(open(mhd)).resistivity, .01);
 }
 
 // Hall is the input's, any build runs it either way; with it, hyper resistivity is allowed
 TEST(MHDModel, hallIsTheInputs)
 {
-    auto const open = walls(core::BoundaryType::Open);
+    auto const open = [](input::Mhd const& m) { return walls(core::BoundaryType::Open, m); };
     input::Mhd mhd{.time_integrator = Scheme::TVDRK2};
-    EXPECT_FALSE(Model_t::from(mhd, open).hall);
+    EXPECT_FALSE(Model_t::from(open(mhd)).hall);
     mhd.hall              = true;
     mhd.hyper_resistivity = .01;
-    auto const m          = Model_t::from(mhd, open);
+    auto const m          = Model_t::from(open(mhd));
     EXPECT_TRUE(m.hall);
     EXPECT_DOUBLE_EQ(m.hyper_resistivity, .01);
 }
@@ -175,15 +176,15 @@ TEST(MHDModel, fvMethodIsTheBuilds)
 {
     auto constexpr opts = Patch_t::opts;
     using R             = MHDOpts::ReconstructionType;
-    auto const open     = walls(core::BoundaryType::Open);
+    auto const open     = [](input::Mhd const& m) { return walls(core::BoundaryType::Open, m); };
     input::Mhd mhd{.time_integrator = Scheme::TVDRK2,
                    .fv_method       = {.reconstruction = opts.reconstruction_type,
                                        .limiter        = opts.slope_limiter_type,
                                        .riemann        = opts.riemann_solver_type}};
-    EXPECT_NO_THROW((void)Model_t::from(mhd, open));
+    EXPECT_NO_THROW((void)Model_t::from(open(mhd)));
     mhd.fv_method.reconstruction
         = opts.reconstruction_type == R::Constant ? R::Linear : R::Constant;
-    EXPECT_THROW((void)Model_t::from(mhd, open), std::runtime_error);
+    EXPECT_THROW((void)Model_t::from(open(mhd)), std::runtime_error);
 }
 
 TEST(MHDAdvance, uniformStaysUniformBetweenOpenBoundaries)

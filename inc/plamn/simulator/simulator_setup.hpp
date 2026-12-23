@@ -201,7 +201,7 @@ void Simulator<opts>::setup_()
             if (!input_.mhd)
                 throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
                                          "algo/time_integrator_type)");
-            models_.mhd = solver::MHDModel<opts>::from(*input_.mhd, sim);
+            models_.mhd = solver::MHDModel<opts>::from(input_);
             register_mhd_resources_();
         }
     auto const box_of = [](damn::input::BoxInput const& in) {

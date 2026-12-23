@@ -1,12 +1,12 @@
 #include "plamn/core/def.hpp"
 // a 2D patch covering a non periodic domain, open in x and reflective in y
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+
+#include "plamn/input/boundaries.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -64,11 +64,11 @@ TEST(PhysicalBoundaries, facesThenCornersByTheirBoundaries)
     h.periodic = {false, false};
     h.levels.resize(1);
 
-    initializer::Dict d;
-    d["xlower"]["type"] = static_cast<int>(BoundaryType::Open);
-    d["xupper"]["type"] = static_cast<int>(BoundaryType::Open);
-    d["ylower"]["type"] = static_cast<int>(BoundaryType::Reflective);
-    d["yupper"]["type"] = static_cast<int>(BoundaryType::Reflective);
+    input::Boundaries d;
+    d[BoundaryLocation::XLower] = input::Boundary{.type = BoundaryType::Open};
+    d[BoundaryLocation::XUpper] = input::Boundary{.type = BoundaryType::Open};
+    d[BoundaryLocation::YLower] = input::Boundary{.type = BoundaryType::Reflective};
+    d[BoundaryLocation::YUpper] = input::Boundary{.type = BoundaryType::Reflective};
     BoundaryManager<MHDQuantity> const manager{d, {S::rho}, {V::rhoV}};
 
     Grid_t rho{"rho", layout, S::rho};
@@ -105,9 +105,9 @@ TEST(PhysicalBoundaries, facesThenCornersByTheirBoundaries)
 
 TEST(PhysicalBoundaries, regionLocations)
 {
-    initializer::Dict d;
-    for (auto const* loc : {"xlower", "xupper", "ylower", "yupper", "zlower", "zupper"})
-        d[loc]["type"] = static_cast<int>(BoundaryType::Open);
+    input::Boundaries d;
+    for (auto& face : d.faces)
+        face = input::Boundary{.type = BoundaryType::Open};
     BoundaryManager<MHDQuantity> const m{d, {S::rho}, {V::rhoV}};
     EXPECT_EQ((region_location<MHDQuantity, 3>(m, {0, 1, 0})), BoundaryLocation::YUpper);
     EXPECT_EQ((region_location<MHDQuantity, 3>(m, {-1, 0, 1})), BoundaryLocation::ZUpper);

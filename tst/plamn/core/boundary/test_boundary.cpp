@@ -1,5 +1,3 @@
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/def.hpp"
@@ -7,6 +5,10 @@
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
+
+#include "plamn/input/boundaries.hpp"
+
+#include "damn/input/grid.hpp"
 
 #include "gtest/gtest.h"
 
@@ -97,22 +99,17 @@ TEST(Boundary, physicalBoundariesAreMHDsOnly)
     EXPECT_EQ(none.condition(H::Vector::B)->type, None);
 }
 
-initializer::Dict domain_boundaries()
+input::Boundaries domain_boundaries()
 {
-    initializer::Dict d;
-    d["xlower"]["type"]          = static_cast<int>(BoundaryType::SuperMagnetofastInflow);
-    d["xlower"]["density"]       = 1.;
-    d["xlower"]["pressure"]      = 1.;
-    d["xlower"]["velocity"]["x"] = 2.;
-    d["xlower"]["velocity"]["y"] = 0.;
-    d["xlower"]["velocity"]["z"] = 0.;
-    d["xlower"]["B"]["x"]        = .5;
-    d["xlower"]["B"]["y"]        = .1;
-    d["xlower"]["B"]["z"]        = 0.;
-    d["xupper"]["type"]          = static_cast<int>(BoundaryType::Open);
-    d["ylower"]["type"]          = static_cast<int>(BoundaryType::Reflective);
-    d["yupper"]["type"]          = static_cast<int>(BoundaryType::Reflective);
-    return d;
+    input::Boundaries b;
+    b[BoundaryLocation::XLower] = input::Boundary{
+        .type   = BoundaryType::SuperMagnetofastInflow,
+        .inflow = input::Inflow{
+            .density = 1., .pressure = 1., .velocity = {2., 0., 0.}, .B = {.5, .1, 0.}}};
+    b[BoundaryLocation::XUpper] = input::Boundary{.type = BoundaryType::Open};
+    b[BoundaryLocation::YLower] = input::Boundary{.type = BoundaryType::Reflective};
+    b[BoundaryLocation::YUpper] = input::Boundary{.type = BoundaryType::Reflective};
+    return b;
 }
 
 TEST(BoundaryManager, fromTheInput)
@@ -132,20 +129,19 @@ TEST(BoundaryManager, fromTheInput)
     EXPECT_EQ(by_type.master(Codim2BoundaryLocation::XUpper_YLower), BoundaryLocation::XUpper);
     EXPECT_EQ(by_type.master(Codim2BoundaryLocation::XLower_YUpper), BoundaryLocation::XLower);
 
-    BoundaryManager<MHDQuantity> const periodic{initializer::Dict{}, scalars, vectors};
+    BoundaryManager<MHDQuantity> const periodic{input::Boundaries{}, scalars, vectors};
     EXPECT_EQ(periodic.boundary(BoundaryLocation::XLower), nullptr);
 }
 
 TEST(BoundaryManager, physicalDirectionsDeclareTheirFaces)
 {
-    initializer::Dict grid;
-    grid["periodicities"]["x"] = false;
-    grid["periodicities"]["y"] = true;
-    EXPECT_THROW(validate_physical_boundaries<2>(grid), std::runtime_error);
-    grid["domain_boundaries"]["xlower"]["type"] = static_cast<int>(BoundaryType::Open);
-    EXPECT_THROW(validate_physical_boundaries<2>(grid), std::runtime_error); // xupper missing
-    grid["domain_boundaries"]["xupper"]["type"] = static_cast<int>(BoundaryType::Open);
-    EXPECT_NO_THROW(validate_physical_boundaries<2>(grid));
+    damn::input::Grid const grid{.cells = {10, 10}, .dl = {1., 1.}, .periodic = {false, true}};
+    input::Boundaries b;
+    EXPECT_THROW(input::check(b, grid), std::runtime_error);
+    b[BoundaryLocation::XLower] = input::Boundary{.type = BoundaryType::Open};
+    EXPECT_THROW(input::check(b, grid), std::runtime_error); // xupper missing
+    b[BoundaryLocation::XUpper] = input::Boundary{.type = BoundaryType::Open};
+    EXPECT_NO_THROW(input::check(b, grid));
 }
 
 } // namespace plamn::core

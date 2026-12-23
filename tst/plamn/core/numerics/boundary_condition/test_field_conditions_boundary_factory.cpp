@@ -1,10 +1,10 @@
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
+
+#include "plamn/input/boundaries.hpp"
 
 #include "tst/plamn/core/numerics/boundary_condition/bc_test_fixtures.hpp"
 
@@ -29,32 +29,20 @@ namespace
     std::vector<Scalar> const mhdScalars{Scalar::rho, Scalar::Etot};
     std::vector<Vector> const mhdVectors{Vector::B, Vector::E, Vector::rhoV};
 
-    void fillInflowData(initializer::Dict& dict)
+    input::Boundary inputFor(BoundaryType const type)
     {
-        dict["density"]  = 1.0;
-        dict["pressure"] = 2.0;
-
-        dict["velocity"]["x"] = 3.0;
-        dict["velocity"]["y"] = 0.0;
-        dict["velocity"]["z"] = 0.0;
-
-        dict["B"]["x"] = 0.75;
-        dict["B"]["y"] = 1.0;
-        dict["B"]["z"] = 0.0;
-    }
-
-    initializer::Dict dictFor(BoundaryType const type)
-    {
-        initializer::Dict dict;
-        dict["type"] = static_cast<int>(type);
+        input::Boundary in{.type = type};
         if (type == BoundaryType::SuperMagnetofastInflow)
-            fillInflowData(dict);
-        return dict;
+            in.inflow = input::Inflow{.density  = 1.0,
+                                      .pressure = 2.0,
+                                      .velocity = {3.0, 0.0, 0.0},
+                                      .B        = {0.75, 1.0, 0.0}};
+        return in;
     }
 
     auto create(BoundaryType const type)
     {
-        return make_boundary<MHDQuantity>(BoundaryLocation::XLower, dictFor(type), mhdScalars,
+        return make_boundary<MHDQuantity>(BoundaryLocation::XLower, inputFor(type), mhdScalars,
                                           mhdVectors, heatCapacityRatio);
     }
 

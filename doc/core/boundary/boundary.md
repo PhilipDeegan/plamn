@@ -20,7 +20,8 @@ Reflective, open and inflow are MHD's only.
 ## BoundaryManager
 
 A `BoundaryManager` holds the domain's boundaries, one per face of a non periodic direction, from
-the input's `simulation/grid/domain_boundaries`.
+the input's `input::Boundaries` (`inc/plamn/input/boundaries.hpp`; the dict's
+`simulation/grid/domain_boundaries`), checked by `input::check` against the grid.
 
 An edge or a corner takes the conditions of one adjacent face, chosen by `Priority`:
 
