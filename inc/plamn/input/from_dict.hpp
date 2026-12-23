@@ -3,6 +3,7 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/def.hpp"
 #include "plamn/input/dict/amr.hpp"

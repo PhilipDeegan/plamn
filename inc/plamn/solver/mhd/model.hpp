@@ -32,11 +32,14 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
+#include "damn/input/amr.hpp"
+#include "damn/input/grid.hpp"
 
 #include <cstddef>
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>

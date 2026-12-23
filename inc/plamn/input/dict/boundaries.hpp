@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 
 // the domain's physical boundaries from simulation/grid/domain_boundaries (input/dict/reader.hpp)
