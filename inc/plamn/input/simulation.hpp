@@ -6,6 +6,7 @@
 #include "plamn/input/def.hpp"
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/mhd.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
@@ -94,6 +95,7 @@ struct Simulation
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
     int max_mhd_level = 0;
+    std::optional<Mhd> mhd{};                      // none: no MHD level
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Regrid regrid{};
@@ -113,6 +115,7 @@ struct Simulation
                           dao::kv{"amr", self.amr},
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
+                          dao::kv{"mhd", self.mhd},
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
@@ -176,6 +179,9 @@ inline Simulation resolved(Simulation sim)
     check(sim.regrid, dim);
     if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
         detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
+
+    if (sim.mhd)
+        check(*sim.mhd);
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");
