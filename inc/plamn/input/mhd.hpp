@@ -8,12 +8,11 @@
 
 #include "mkn/kul/dao.hpp"
 
-#include <cstddef>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <type_traits>
 
 namespace mkn::kul::dao
 {
@@ -104,20 +103,23 @@ inline void check(Mhd const& mhd)
     using I = Mhd::TimeIntegrator;
     if (mhd.time_integrator == I::MHDOff or mhd.time_integrator >= I::count)
         detail::fail("mhd: a time integrator (Euler, TVDRK2, TVDRK3 or SSPRK4_5)");
-    if (!(mhd.gamma > 1))
-        detail::fail("mhd: gamma must be > 1");
-    if (mhd.resistivity < 0 or mhd.hyper_resistivity < 0)
-        detail::fail("mhd: resistivities must be >= 0");
+    if (!std::isfinite(mhd.gamma) or !(mhd.gamma > 1)) // NaN and inf refused
+        detail::fail("mhd: gamma must be finite and > 1");
+    if (!std::isfinite(mhd.resistivity) or !std::isfinite(mhd.hyper_resistivity)
+        or mhd.resistivity < 0 or mhd.hyper_resistivity < 0)
+        detail::fail("mhd: resistivities must be finite and >= 0");
     if (mhd.hyper_mode >= Ohm::HyperMode::count)
         detail::fail("mhd: hyper_mode constant or spatial");
     if (mhd.hyper_resistivity > 0 and not mhd.hall)
         detail::fail("mhd: hyper resistivity (nu > 0) needs the Hall term");
-    auto const off = [](auto const& choice) {
-        return choice and *choice == std::remove_cvref_t<decltype(*choice)>::MHDOff;
+    // a given choice is named (the build check names it): not MHDOff, below count
+    auto const unnamed = [](auto const& choice) {
+        using E = std::remove_cvref_t<decltype(*choice)>;
+        return choice and (*choice == E::MHDOff or *choice >= E::count);
     };
-    if (off(mhd.fv_method.reconstruction) or off(mhd.fv_method.limiter)
-        or off(mhd.fv_method.riemann))
-        detail::fail("mhd: fv_method's choices are not MHDOff");
+    if (unnamed(mhd.fv_method.reconstruction) or unnamed(mhd.fv_method.limiter)
+        or unnamed(mhd.fv_method.riemann))
+        detail::fail("mhd: fv_method's choices are one of their names, not MHDOff");
 }
 
 } // namespace plamn::input

@@ -6,6 +6,7 @@
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/ohm.hpp"
 
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -24,13 +25,21 @@ inline std::optional<Mhd> mhd(Reader& r)
     auto const scheme    = r.maybe<int>(a + "time_integrator_type");
     if (!scheme and !r.find(a + "fv_method"))
         return std::nullopt;
+    // an enum's value, checked before it narrows to the enum's uint8_t (257 is not Euler)
+    auto const in_range = [](std::string const& path, int const v, auto const count) {
+        if (v < 0 or v >= static_cast<int>(count))
+            input::detail::fail(path + ": " + std::to_string(v) + " out of range");
+        return v;
+    };
     Mhd mhd;
-    mhd.time_integrator = static_cast<Mhd::TimeIntegrator>(scheme.value_or(0)); // 0: MHDOff
-    mhd.gamma           = r.maybe<double>(fv + "heat_capacity_ratio").value_or(mhd.gamma);
-    mhd.resistivity     = r.maybe<double>(fv + "resistivity").value_or(mhd.resistivity);
+    mhd.time_integrator = static_cast<Mhd::TimeIntegrator>(
+        in_range(a + "time_integrator_type", scheme.value_or(0), Mhd::TimeIntegrator::count));
+    mhd.gamma       = r.maybe<double>(fv + "heat_capacity_ratio").value_or(mhd.gamma);
+    mhd.resistivity = r.maybe<double>(fv + "resistivity").value_or(mhd.resistivity);
     mhd.hyper_resistivity
         = r.maybe<double>(fv + "hyper_resistivity").value_or(mhd.hyper_resistivity);
-    mhd.hyper_mode = static_cast<Ohm::HyperMode>(r.maybe<int>(fv + "hyper_mode").value_or(0));
+    mhd.hyper_mode = static_cast<Ohm::HyperMode>(in_range(
+        fv + "hyper_mode", r.maybe<int>(fv + "hyper_mode").value_or(0), Ohm::HyperMode::count));
     mhd.hall       = r.maybe<bool>(fv + "hall").value_or(mhd.hall);
 
     auto const same = [&](std::string const& path, auto const value) {

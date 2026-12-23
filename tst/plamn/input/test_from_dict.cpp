@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -445,6 +446,46 @@ TEST(InputDict, mhd)
     auto const without = plamn::input::dict::mhd(no_scheme);
     ASSERT_TRUE(without.has_value());
     EXPECT_THROW(check(*without), std::runtime_error);
+
+    // an enum's value out of its range: refused, not narrowed (257 would be Euler)
+    for (auto const& [path, value] :
+         {std::pair{a + "time_integrator_type", 257}, std::pair{fv + "hyper_mode", 256}})
+    {
+        auto wide = of(.01);
+        cppdict::add(path, value, wide);
+        plamn::input::dict::Reader narrowed{wide};
+        EXPECT_THROW((void)plamn::input::dict::mhd(narrowed), std::runtime_error) << path;
+    }
+}
+
+// not finite, or an fv_method choice without a name: refused
+TEST(InputMhd, refused)
+{
+    using Scheme     = plamn::MHDOpts::TimeIntegratorType;
+    using R          = plamn::MHDOpts::ReconstructionType;
+    double const nan = std::numeric_limits<double>::quiet_NaN();
+    double const inf = std::numeric_limits<double>::infinity();
+    Mhd const ok{.time_integrator = Scheme::TVDRK2};
+    EXPECT_NO_THROW(check(ok));
+    for (auto const bad : {nan, inf})
+    {
+        auto gamma  = ok;
+        gamma.gamma = bad;
+        EXPECT_THROW(check(gamma), std::runtime_error);
+        auto eta        = ok;
+        eta.resistivity = bad;
+        EXPECT_THROW(check(eta), std::runtime_error);
+        auto nu              = ok;
+        nu.hyper_resistivity = bad;
+        nu.hall              = true;
+        EXPECT_THROW(check(nu), std::runtime_error);
+    }
+    for (auto const unnamed : {R::MHDOff, R::count})
+    {
+        auto fv                     = ok;
+        fv.fv_method.reconstruction = unnamed;
+        EXPECT_THROW(check(fv), std::runtime_error);
+    }
 }
 
 TEST(InputDict, adaptiveSteps)
