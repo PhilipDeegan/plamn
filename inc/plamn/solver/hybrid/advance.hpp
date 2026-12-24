@@ -239,11 +239,7 @@ void deposit_level_ghosts(auto& level, double const t)
         [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); },
         "deposit_level_ghosts");
 }
-} // namespace plamn::solver::hybrid::detail
 
-
-namespace plamn::solver::hybrid::detail::detail
-{
 // emAvg = average(em, emPred), over the level's regions component by component
 template<auto opts>
 void average_electromag(auto& level)
@@ -373,11 +369,7 @@ void settle_cluster(auto& level)
             Mover_t{accessor}.settle();
         }
 }
-} // namespace plamn::solver::hybrid::detail::detail
 
-
-namespace plamn::solver::hybrid::detail
-{
 // a level's (cluster's) particles pushed by dt with emAvg on the mover: mode domain_only its
 //  predictor's copies (deposited by the updater), all the particles themselves
 template<auto opts>
