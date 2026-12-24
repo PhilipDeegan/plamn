@@ -10,6 +10,7 @@
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/electrons.hpp"
+#include "plamn/input/dict/execution.hpp"
 #include "plamn/input/dict/external_field.hpp"
 #include "plamn/input/dict/grid.hpp"
 #include "plamn/input/dict/mhd.hpp"
@@ -18,6 +19,7 @@
 #include "plamn/input/dict/population.hpp"
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
+#include "plamn/input/execution.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
@@ -76,6 +78,7 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.refined_particle_nbr = r.maybe<int>(s + "refined_particle_nbr");
     sim.grid                 = dict::grid(r, dim);
     sim.boundaries           = dict::boundaries(r);
+    sim.execution            = dict::execution(r);
     sim.time_stepper         = dict::time_stepper(r);
     sim.amr                  = dict::amr(r, dim);
     sim.models               = dict::models(r);

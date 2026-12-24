@@ -28,10 +28,8 @@
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
-#include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
-#include "plamn/simulator/tiling.hpp"
 #include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/neighbours.hpp"
@@ -47,7 +45,6 @@
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/dao.hpp"
 #include "mkn/kul/dao/one_of.hpp"
 
@@ -77,8 +74,6 @@ Simulator<opts>::FanOutInstalled::~FanOutInstalled()
 template<auto opts>
 void Simulator<opts>::setup_()
 {
-    auto const& sim = dict_["simulation"];
-
     // the ranks, if MPI is running (plamn starts it with pyphare's startMPI)
     bool const mpi_on = damn::comm::initialized() and !damn::comm::finalized();
     if (mpi_on)
@@ -93,6 +88,15 @@ void Simulator<opts>::setup_()
     input::check(input_.coupling);
     input::check(input_.decoupling);
     input::check(input_.regrid, dimension);
+    { // PHARE_THREAD_POOLS and PHARE_THREADS_PER_POOL first if set: the threading run, checked
+        auto& threading = input_.execution.threading;
+        for (auto const& [env, count] :
+             {std::pair{"PHARE_THREAD_POOLS", &threading.pools},
+              std::pair{"PHARE_THREADS_PER_POOL", &threading.threads_per_pool}})
+            if (auto const* v = std::getenv(env); v and *v)
+                *count = static_cast<std::size_t>(std::stoul(v));
+    }
+    input::check(input_.execution);
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
@@ -105,19 +109,13 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
-    // damn's thread pools (process wide): pyphare's threading, PHARE_THREAD_POOLS and
-    //  PHARE_THREADS_PER_POOL first if set. A pool works a patch, its threads the
-    //  patch's tiles; reconfigured only when it differs. The work graphs' workers (a level's
-    //  patches at once: damn::core::WorkGraph) as many threads in all, the calling thread one
+    // damn's thread pools (process wide): the input's threading (its environment overrides in,
+    //  above). A pool works a patch, its threads the patch's tiles; reconfigured only when it
+    //  differs. The work graphs' workers (a level's patches at once: damn::core::WorkGraph) as
+    //  many threads in all, the calling thread one
     {
-        auto const setting = [&](char const* env, std::string const& key) {
-            if (auto const* v = std::getenv(env); v and *v)
-                return static_cast<std::size_t>(std::stoul(v));
-            return static_cast<std::size_t>(
-                cppdict::get_value(dict_, "simulation/threading/" + key, 1));
-        };
-        auto const pools   = setting("PHARE_THREAD_POOLS", "pools");
-        auto const threads = setting("PHARE_THREADS_PER_POOL", "threads_per_pool");
+        auto const pools   = input_.execution.threading.pools;
+        auto const threads = input_.execution.threading.threads_per_pool;
         using Pool         = damn::core::ThreadPool;
         if (pools != Pool::n_pools or threads != Pool::threads_per_pool
             or !Pool::INSTANCE().running()) // a reset stopped them
@@ -143,12 +141,12 @@ void Simulator<opts>::setup_()
         domainBox_.push_back(cells[i] - 1);
         cellWidth_.push_back(hierarchy_.boxes.dx[i]);
     }
-    shape_.tiling   = tiling_from(sim);
-    shape_.clusters = clusters_from(sim);
-    work_mode_      = work_mode_from(sim);
-    timeline_.dir   = work_timeline_from(sim);
-    cluster_steps_  = work_mode_clusters_from(sim);
-    work_groups_    = work_groups_from(sim);
+    shape_.tiling   = input_.execution.tiling;
+    shape_.clusters = input_.execution.clusters;
+    work_mode_      = input_.execution.work_mode;
+    timeline_.dir   = input_.execution.timeline;
+    cluster_steps_  = input_.execution.cluster_steps;
+    work_groups_    = input_.execution.groups;
     lag_log_        = damn::mpi::env_flag("PLAMN_LAG_LOG");
     if (work_groups_.finer > 0)
     {

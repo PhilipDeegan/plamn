@@ -67,9 +67,10 @@ timed (the slowest rank's), then the faster for the rest; the first after a regr
 Every rank decides alike. With `work_mode` groups the lagged stages run beside the finer level's
 ([work_mode.md](work_mode.md)).
 
-- `clusters_from(sim)` (`inc/plamn/simulator/clusters.hpp`) reads it into a
-  `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`): `mode` the active
-  one, a mode without its tree, or an unknown mode, throws. The `Simulator` keeps it, each
+- `input::dict::clusters` (`inc/plamn/input/dict/execution.hpp`) reads it into a
+  `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`),
+  `input::Execution::clusters`: `mode` the active one; an unknown mode throws, and a mode without
+  its tree fails `input::check`. The `Simulator` keeps it, each
   patch's layout points at it (`PatchLayout::clusters`) and its tile sets take it
   (`make_particles(layout)`). `cluster_key(spec, box, i)`: patches with equal keys are one
   cluster.
