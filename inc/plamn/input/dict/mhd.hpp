@@ -20,10 +20,21 @@
 // the MHD model's input from simulation/algo (input/dict/reader.hpp)
 namespace plamn::input::dict
 {
-
 // none without algo/fv_method nor algo/time_integrator_type (no MHD level); time_integrator_type
 //  and hyper_mode: their enums' values (pyphare's add_enum_int). pyphare writes gamma, the
 //  resistivities and hyper_mode again for the other MHD operators: the same, or refused
+std::optional<Mhd> mhd(Reader& r);
+
+// the MHD levels' initial state from simulation/mhd_state/{density, velocity, magnetic,
+//  pressure}/initializer, the vectors' {x,y,z}_component; its name the model's
+MhdState mhd_state(Reader& r);
+
+} // namespace plamn::input::dict
+
+
+namespace plamn::input::dict
+{
+
 inline std::optional<Mhd> mhd(Reader& r)
 {
     std::string const a  = simulation + "algo/";
@@ -62,8 +73,6 @@ inline std::optional<Mhd> mhd(Reader& r)
     return mhd;
 }
 
-// the MHD levels' initial state from simulation/mhd_state/{density, velocity, magnetic,
-//  pressure}/initializer, the vectors' {x,y,z}_component; its name the model's
 inline MhdState mhd_state(Reader& r)
 {
     std::string const m = simulation + "mhd_state/";
