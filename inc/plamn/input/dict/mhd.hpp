@@ -7,8 +7,10 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/ohm.hpp"
+#include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
