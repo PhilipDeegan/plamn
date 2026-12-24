@@ -75,6 +75,9 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
             input::detail::fail("AMR: one tagging method for every model, not " + *hybrid + " and "
                                 + *mhd);
         tagging.method = hybrid ? *hybrid : mhd.value_or(tagging.method);
+        if (r.find(t + "params")) // the old tolerances: pyphare refuses them too, now
+            input::detail::fail("AMR/refinement/tagging/params: a quantity's own reltol and "
+                                "ref_magnitude (Q<i>/reltol, Q<i>/ref_magnitude)");
         for (int i = 0, n = r.maybe<int>(t + "nbr_quantities").value_or(0); i < n; ++i)
         {
             auto const q       = t + "Q" + std::to_string(i) + "/";
@@ -106,9 +109,8 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
 }
 
 // AMR/regrid_mode (normal, high, auto), else pyphare's AMR/regrid: always, high (every offer);
-// auto,
-//  pyphare's default, plamn's (normal); AMR/refinement/tagging/{pretag, hybrid_denoise,
-//  mhd_denoise}
+//  auto, pyphare's default, plamn's (normal); AMR/refinement/tagging/{pretag, hybrid_denoise,
+//  mhd_denoise}, denoise both models' where a model's own is not given
 inline Regrid regrid(Reader& r)
 {
     std::string const a = simulation + "AMR/", t = a + "refinement/tagging/";
@@ -121,8 +123,13 @@ inline Regrid regrid(Reader& r)
     if (auto const mode = r.maybe<std::string>(a + "regrid_mode"))
         mkn::kul::dao::parse(*mode, regrid.mode, a + "regrid_mode");
     regrid.pretag         = r.maybe<bool>(t + "pretag").value_or(regrid.pretag);
+    auto const denoise    = r.maybe<int>(t + "denoise"); // both models', a model's own first
     regrid.hybrid_denoise = r.maybe<int>(t + "hybrid_denoise");
     regrid.mhd_denoise    = r.maybe<int>(t + "mhd_denoise");
+    if (!regrid.hybrid_denoise)
+        regrid.hybrid_denoise = denoise;
+    if (!regrid.mhd_denoise)
+        regrid.mhd_denoise = denoise;
     return regrid;
 }
 

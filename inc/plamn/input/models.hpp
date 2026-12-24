@@ -42,6 +42,11 @@ namespace plamn::input
 int mhd_levels(std::vector<Model> const& models, std::optional<int> max_mhd_level, int max_levels,
                bool mhd_alone);
 
+// whether some level may be MHD, before the levels are known: max_mhd_level above 0, else the
+//  models (none: the build's, mhd_alone; unknown: maybe)
+bool mhd_possible(std::vector<Model> const& models, std::optional<int> max_mhd_level,
+                  std::optional<bool> mhd_alone);
+
 inline int mhd_levels(std::vector<Model> const& models, std::optional<int> const max_mhd_level,
                       int const max_levels, bool const mhd_alone)
 {
@@ -58,6 +63,16 @@ inline int mhd_levels(std::vector<Model> const& models, std::optional<int> const
         and ((levels > 0) != has(Model::mhd) or (levels < max_levels) != has(Model::hybrid)))
         detail::fail("models and max_mhd_level disagree");
     return levels;
+}
+
+inline bool mhd_possible(std::vector<Model> const& models, std::optional<int> const max_mhd_level,
+                         std::optional<bool> const mhd_alone)
+{
+    if (max_mhd_level)
+        return *max_mhd_level > 0;
+    if (models.empty())
+        return mhd_alone.value_or(true);
+    return std::ranges::find(models, Model::mhd) != models.end();
 }
 
 } // namespace plamn::input

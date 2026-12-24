@@ -352,6 +352,33 @@ TEST(InputFromDict, harris)
     EXPECT_EQ(sorted(from.unread()), sorted(not_in_schema));
 }
 
+// MHD options with no MHD level: not read (a hybrid build runs a dict that has some), not checked
+//  by resolved; read and refused once a level may be MHD
+TEST(InputFromDict, unusedMhd)
+{
+    std::string const scheme = "simulation/algo/time_integrator_type";
+    auto dict                = dict_of("uniform"); // HybridModel, max_mhd_level 0
+    cppdict::add(scheme, 257, dict);
+    plamn::input::dict::Reader from{dict};
+    auto const sim = resolved(from_dict(from));
+    EXPECT_FALSE(sim.mhd.has_value());
+    EXPECT_EQ(from.unread(), std::vector<std::string>{scheme});
+
+    cppdict::add("simulation/AMR/max_mhd_level", 1, dict);
+    plamn::input::dict::Reader mhd{dict};
+    EXPECT_THROW((void)from_dict(mhd), std::runtime_error);
+
+    auto hybrid = with_functions(uniform());
+    hybrid.mhd  = Mhd{}; // MHDOff: refused by check, a hybrid run's to ignore
+    EXPECT_NO_THROW((void)resolved(hybrid));
+
+    EXPECT_FALSE(mhd_possible({Model::hybrid}, std::nullopt, std::nullopt));
+    EXPECT_TRUE(mhd_possible({Model::hybrid, Model::mhd}, 1, std::nullopt));
+    EXPECT_FALSE(mhd_possible({}, 0, true));
+    EXPECT_FALSE(mhd_possible({}, std::nullopt, false));       // the build's: hybrid
+    EXPECT_TRUE(mhd_possible({}, std::nullopt, std::nullopt)); // unknown: maybe
+}
+
 // tagging's quantities with their criterion's parameters, tag boxes from level 1, the regrid
 TEST(InputDict, taggingAndRegrid)
 {
@@ -396,6 +423,20 @@ TEST(InputDict, taggingAndRegrid)
     EXPECT_EQ(regrid.mhd_denoise, 0);
     EXPECT_THROW(check(Regrid{.hybrid_denoise = 10}, 2), std::runtime_error); // past 3^2
 
+    Dict common; // denoise: both models' where a model's own is not given
+    cppdict::add(t + "denoise", 1, common);
+    cppdict::add(t + "mhd_denoise", 2, common);
+    plamn::input::dict::Reader both{common};
+    auto const fallback = plamn::input::dict::regrid(both);
+    EXPECT_EQ(fallback.hybrid_denoise, 1);
+    EXPECT_EQ(fallback.mhd_denoise, 2);
+    EXPECT_TRUE(both.unread().empty());
+
+    auto old = dict; // the old tolerances, refused as pyphare refuses them
+    cppdict::add(t + "params/reltol", .1, old);
+    plamn::input::dict::Reader tolerances{old};
+    EXPECT_THROW((void)plamn::input::dict::amr(tolerances, 2), std::runtime_error);
+
     cppdict::add(t + "mhd_method", std::string{"default"}, dict);
     plamn::input::dict::Reader two{dict};
     EXPECT_THROW(plamn::input::dict::amr(two, 2), std::runtime_error); // one method
@@ -411,6 +452,7 @@ TEST(InputDict, taggingAndRegrid)
     cppdict::add("simulation/AMR/regrid", std::string{"sometimes"}, dict);
     plamn::input::dict::Reader bad{dict};
     EXPECT_THROW(plamn::input::dict::regrid(bad), std::runtime_error);
+    cppdict::add("simulation/AMR/regrid", std::string{"auto"}, dict); // valid: only "low" refused
     cppdict::add("simulation/AMR/regrid_mode", std::string{"low"}, dict);
     plamn::input::dict::Reader low{dict};
     EXPECT_THROW(plamn::input::dict::regrid(low), std::runtime_error);

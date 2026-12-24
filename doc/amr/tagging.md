@@ -29,15 +29,16 @@ indicator = sqrt(sum_d n^2 / sum_d D^2)
 
 ## Input
 
-`tagging_from(dict, method_key)` reads the input's `simulation/AMR/refinement/tagging` node:
+`tagging_from(tagging, denoise)` takes the input's `damn::input::Tagging` (`input/dict/amr.hpp`
+reads it from `simulation/AMR/refinement/tagging`) and a model's denoise (`input::Regrid`):
 
 | Key | What |
 |---|---|
-| `<method_key>` | a model's method (`hybrid_method`, `mhd_method`): `"default"` (the default) or `"lohner-per-direction"` |
+| `hybrid_method`, `mhd_method` | the method, one for both models: `"default"` (the default) or `"lohner-per-direction"` |
 | `nbr_quantities`, `Q<i>/name`, `Q<i>/threshold` | the quantities to tag on: `B`, `Bx`, `By` or `Bz` |
 | `threshold` | without `nbr_quantities`: B at this threshold (default 0.1) |
-| `params/reltol`, `params/abstol` | Lohner's tolerances (default 0.01, 1e-8) |
-| `denoise` | a tag kept only if at least this many tags are in its 3^dim block (itself included), 0: every tag kept. Hybrid levels' default 2, 4, 7 (1D, 2D, 3D: a band's tip kept), MHD levels' 0 |
+| `Q<i>/reltol`, `Q<i>/ref_magnitude` | Lohner's tolerances (`reltol`, `abstol`: default 0.01, 1e-8), as pyphare writes them: one value for every quantity. The old `params/reltol`, `params/abstol` are refused, as pyphare refuses them |
+| `hybrid_denoise`, `mhd_denoise`, `denoise` | a tag kept only if at least this many tags are in its 3^dim block (itself included), 0: every tag kept; `denoise` for a model without its own. Hybrid levels' default 2, 4, 7 (1D, 2D, 3D: a band's tip kept), MHD levels' 0; checked in [0, 3^dim] |
 
 Quantity names are model free: they map to `B_x`.. resource names (an MHD level's); a hybrid
 level's resources are `EM_B_x`.., which the caller's resource lookup resolves.
