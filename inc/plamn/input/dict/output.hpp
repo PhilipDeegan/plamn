@@ -25,12 +25,6 @@ Diagnostics diagnostics(Reader& r);
 // restarts/{filePath, write_timestamps, elapsed_timestamps, serialized_simulation, loadPath}
 Restarts restarts(Reader& r);
 
-} // namespace plamn::input::dict
-
-
-namespace plamn::input::dict
-{
-
 inline Diagnostics diagnostics(Reader& r)
 {
     std::string const d = simulation + "diagnostics/";
