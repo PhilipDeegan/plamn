@@ -6,6 +6,7 @@
 #include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/def.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/dict/amr.hpp"
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
@@ -16,6 +17,7 @@
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
 #include "plamn/input/dict/ohm.hpp"
+#include "plamn/input/dict/output.hpp"
 #include "plamn/input/dict/population.hpp"
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
@@ -25,6 +27,7 @@
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/input/time_stepper.hpp"
 
@@ -79,6 +82,8 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.grid                 = dict::grid(r, dim);
     sim.boundaries           = dict::boundaries(r);
     sim.execution            = dict::execution(r);
+    sim.diagnostics          = dict::diagnostics(r);
+    sim.restarts             = dict::restarts(r);
     sim.time_stepper         = dict::time_stepper(r);
     sim.amr                  = dict::amr(r, dim);
     sim.models               = dict::models(r);

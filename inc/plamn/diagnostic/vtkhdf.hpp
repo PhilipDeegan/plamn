@@ -4,8 +4,6 @@
 // pharevtkhdf diagnostics (the file: damn/hdf5/vtkhdf.hpp), and what both
 // formats share: the declared diagnostics, their schedule: doc/diagnostic/vtkhdf.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
@@ -14,19 +12,19 @@
 
 #include "plamn/diagnostic/quantities.hpp" // IWYU pragma: export
 
+#include "plamn/input/diagnostics.hpp"
+
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
 
-#include "dict.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -47,41 +45,20 @@ struct Diagnostic
     std::vector<std::pair<std::string, std::variant<std::string, double>>> attributes{};
 };
 
-// pyphare's diagnostics plamn writes: electromag, fluid, mhd, particle (phareh5 only)
-MKN_KUL_FN_SIG_RET inline std::vector<Diagnostic> diagnostics_from(initializer::Dict const& dict)
+// the input's diagnostics (input/diagnostics.hpp), each with its schedule's state
+MKN_KUL_FN_SIG_RET inline std::vector<Diagnostic> diagnostics_from(input::Diagnostics const& in)
 {
     std::vector<Diagnostic> out;
-    if (!dict["simulation"].contains("diagnostics"))
-        return out;
-    auto const& diags = dict["simulation"]["diagnostics"];
-    for (auto const* type : {"electromag", "fluid", "mhd", "particle"})
+    for (auto const& d : in.list)
     {
-        if (!diags.contains(type))
-            continue;
-        for (std::size_t n = 0;; ++n)
-        {
-            auto const key = std::string{type} + std::to_string(n);
-            if (!diags[type].contains(key))
-                break;
-            auto const& d = diags[type][key];
-            Diagnostic diag{.type = type, .quantity = d["quantity"].template to<std::string>()};
-            if (d.contains("write_timestamps"))
-                diag.timestamps = d["write_timestamps"].template to<std::vector<double>>();
-            if (d.contains("flush_every"))
-                diag.flush_every = d["flush_every"].template to<std::size_t>();
-            if (d.contains("n_attributes"))
-                for (std::size_t i = 0; i < d["n_attributes"].template to<std::size_t>(); ++i)
-                {
-                    auto const at     = "attribute_" + std::to_string(i);
-                    auto const& value = d[at + "_value"];
-                    auto const key    = d[at + "_key"].template to<std::string>();
-                    if (auto const* number = std::get_if<double>(&value.data))
-                        diag.attributes.emplace_back(key, *number);
-                    else
-                        diag.attributes.emplace_back(key, std::get<std::string>(value.data));
-                }
-            out.push_back(diag);
-        }
+        Diagnostic diag{.type        = std::string{mkn::kul::dao::names<
+                            input::DiagnosticType>::of[static_cast<std::size_t>(d.type)]},
+                        .quantity    = d.quantity,
+                        .timestamps  = d.timestamps,
+                        .flush_every = d.flush_every};
+        for (auto const& [key, value] : d.attributes)
+            diag.attributes.emplace_back(key, value);
+        out.push_back(std::move(diag));
     }
     return out;
 }

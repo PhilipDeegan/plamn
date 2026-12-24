@@ -228,9 +228,8 @@ TEST(SimulatorModels, mhdRestartContinuesTheRun)
     for (std::size_t i = 0; i < 5; ++i)
         first.advance();
 
-    auto from                                      = mhd_input({"MHDModel"}, function(wave), 8);
-    from["simulation"]["restarts"]["loadPath"]     = restarts::restart_dir_for_time(dir, t_write);
-    from["simulation"]["restarts"]["restart_time"] = t_write;
+    auto from                                  = mhd_input({"MHDModel"}, function(wave), 8);
+    from["simulation"]["restarts"]["loadPath"] = restarts::restart_dir_for_time(dir, t_write);
     Simulator<mhd_only> second{from};
     second.initialize();
     EXPECT_DOUBLE_EQ(second.currentTime(), t_write);
