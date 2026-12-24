@@ -92,6 +92,7 @@ void Simulator<opts>::setup_()
     //  is MHD: a hybrid only run ignores them
     input::check(input_.coupling);
     input::check(input_.decoupling);
+    input::check(input_.regrid, dimension);
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);

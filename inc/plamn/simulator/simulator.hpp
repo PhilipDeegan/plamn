@@ -133,7 +133,7 @@ public:
     //  what is read
     explicit Simulator(initializer::Dict const& dict)
         : dict_{dict}
-        , input_{input::from_dict(dict_, dimension)}
+        , input_{input::from_dict(dict_, dimension, !Models_t::hybrid_on)}
     {
         setup_();
     }

@@ -19,6 +19,7 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
 #include "plamn/input/mhd.hpp"
+#include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
@@ -42,9 +43,12 @@ namespace plamn::input
 {
 
 // dimension: a simulator's, compiled for one, used if the dict gives none (one it gives must
-//  match)
-Simulation from_dict(dict::Reader& r, std::optional<std::size_t> dimension = {});
-Simulation from_dict(initializer::Dict const& root, std::optional<std::size_t> dimension = {});
+//  match). mhd_alone: a simulator's build has MHD and no hybrid (its levels' default when the
+//  dict names no models); unknown: either. algo's MHD options are read only if a level may be MHD
+Simulation from_dict(dict::Reader& r, std::optional<std::size_t> dimension = {},
+                     std::optional<bool> mhd_alone = {});
+Simulation from_dict(initializer::Dict const& root, std::optional<std::size_t> dimension = {},
+                     std::optional<bool> mhd_alone = {});
 
 } // namespace plamn::input
 
@@ -52,7 +56,8 @@ Simulation from_dict(initializer::Dict const& root, std::optional<std::size_t> d
 namespace plamn::input
 {
 
-inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const dimension)
+inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const dimension,
+                            std::optional<bool> const mhd_alone)
 {
     std::string const s = dict::simulation;
     Simulation sim;
@@ -75,12 +80,13 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.amr                  = dict::amr(r, dim);
     sim.models               = dict::models(r);
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level");
-    sim.mhd                  = dict::mhd(r);
-    sim.coupling             = dict::coupling(r);
-    sim.decoupling           = dict::decoupling(r);
-    sim.load_balancing       = dict::load_balancing(r);
-    sim.decomposition        = dict::decomposition(r);
-    sim.regrid               = dict::regrid(r);
+    if (mhd_possible(sim.models, sim.max_mhd_level, mhd_alone))
+        sim.mhd = dict::mhd(r);
+    sim.coupling       = dict::coupling(r);
+    sim.decoupling     = dict::decoupling(r);
+    sim.load_balancing = dict::load_balancing(r);
+    sim.decomposition  = dict::decomposition(r);
+    sim.regrid         = dict::regrid(r);
 
     r.maybe<std::string>(s + "algo/ion_updater/pusher/name"); // one hybrid pusher: no choice
     sim.ohm = dict::ohm(r);
@@ -98,10 +104,11 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
 }
 
 inline Simulation from_dict(initializer::Dict const& root,
-                            std::optional<std::size_t> const dimension)
+                            std::optional<std::size_t> const dimension,
+                            std::optional<bool> const mhd_alone)
 {
     dict::Reader r{root};
-    return from_dict(r, dimension);
+    return from_dict(r, dimension, mhd_alone);
 }
 
 } // namespace plamn::input
