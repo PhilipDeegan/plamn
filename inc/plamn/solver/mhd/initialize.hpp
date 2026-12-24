@@ -7,7 +7,6 @@
 //  physical boundary are the level's to fill after
 
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
 #include "plamn/solver/mhd/model.hpp"
@@ -17,6 +16,12 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+
+namespace plamn::core
+{
+enum class Component : std::uint16_t;
+} // namespace plamn::core
 
 namespace plamn::solver::mhd
 {
