@@ -21,42 +21,42 @@
 // how the simulation runs from simulation/{threading, tiling, clusters, work_mode}
 //  (input/dict/reader.hpp); plamn's Python writes them (plamn/tiling.py, clusters.py,
 //  work_mode.py)
+namespace plamn::input::dict::detail
+{
+// a per axis value: 1 to 3 of them, the rest the last given
+inline std::array<std::size_t, 3> per_axis(std::vector<int> const& values, std::string const& key)
+{
+    if (values.empty() or values.size() > 3)
+        input::detail::fail(key + ": 1 to 3 values");
+    std::array<std::size_t, 3> out{};
+    for (std::size_t d = 0; d < 3; ++d)
+    {
+        auto const v = values[std::min(d, values.size() - 1)];
+        if (v < 1)
+            input::detail::fail(key + ": values above 0");
+        out[d] = static_cast<std::size_t>(v);
+    }
+    return out;
+}
+
+// a count at path, 0 or above; otherwise if missing
+inline std::size_t count(Reader& r, std::string const& path, int const otherwise = 0)
+{
+    auto const v = r.maybe<int>(path).value_or(otherwise);
+    if (v < 0)
+        input::detail::fail(path + " " + std::to_string(v) + ": 0 or above");
+    return static_cast<std::size_t>(v);
+}
+inline std::size_t need_count(Reader& r, std::string const& path)
+{
+    r.need<int>(path);
+    return count(r, path);
+}
+} // namespace plamn::input::dict::detail
+
+
 namespace plamn::input::dict
 {
-
-namespace detail
-{
-    // a per axis value: 1 to 3 of them, the rest the last given
-    inline std::array<std::size_t, 3> per_axis(std::vector<int> const& values,
-                                               std::string const& key)
-    {
-        if (values.empty() or values.size() > 3)
-            input::detail::fail(key + ": 1 to 3 values");
-        std::array<std::size_t, 3> out{};
-        for (std::size_t d = 0; d < 3; ++d)
-        {
-            auto const v = values[std::min(d, values.size() - 1)];
-            if (v < 1)
-                input::detail::fail(key + ": values above 0");
-            out[d] = static_cast<std::size_t>(v);
-        }
-        return out;
-    }
-
-    // a count at path, 0 or above; otherwise if missing
-    inline std::size_t count(Reader& r, std::string const& path, int const otherwise = 0)
-    {
-        auto const v = r.maybe<int>(path).value_or(otherwise);
-        if (v < 0)
-            input::detail::fail(path + " " + std::to_string(v) + ": 0 or above");
-        return static_cast<std::size_t>(v);
-    }
-    inline std::size_t need_count(Reader& r, std::string const& path)
-    {
-        r.need<int>(path);
-        return count(r, path);
-    }
-} // namespace detail
 
 // tiling (mode, then a tree per mode): every mode given read, the mode active; none: damn's
 //  default_tiling()
