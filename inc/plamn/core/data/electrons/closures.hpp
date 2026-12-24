@@ -7,6 +7,7 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "plamn/input/electrons.hpp"
+#include "plamn/input/population.hpp"
 
 #include <array>
 #include <cstdint>
@@ -32,6 +33,7 @@ struct PolytropicClosure
 {
     static constexpr char const* name = "polytropic";
     double gamma                      = 5. / 3.;
+    input::Profile s{}; // the initial entropy Pe / n^gamma: seeds a new level at t = 0
 
     // index in a patch's closure storage: doc/core/data/electrons/closures.md
     enum Field : std::uint8_t { step, subcycle, scratch, count };

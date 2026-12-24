@@ -21,7 +21,7 @@ The entropy `s = Pe / Ne^gamma` is carried by the electron flow:
     ds/dt + Ve.grad s = 0
 
 solved first order upwind, sub-stepped past Courant 1. `gamma` is the simulation's. The initial
-`s` is the input's `Pe / n^gamma`, from the analytic densities, so it is free of the deposit's
+`s` is the closure's profile `s` (`Pe / n^gamma`, from the analytic densities), so it is free of the deposit's
 noise.
 
 Its fields, in `electron_fields` order (the index of each in a patch's closure storage, all

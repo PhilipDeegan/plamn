@@ -213,7 +213,7 @@ void Simulator<opts>::initialize_mhd_()
         make_level_(0, {hierarchy_.boxes.domain});
         auto level = mhd_level_(0);
         level.per_patch([&](auto& patch) {
-            solver::mhd::initialize_state(models_.mhd, patch, dict_["simulation"]);
+            solver::mhd::initialize_state(models_.mhd, patch, input_.mhd_state);
         });
         level.fill_state_ghosts(0, stepper_.time().start);
         // a face on a periodic boundary is initialized twice (at 0 and at L): every patch
@@ -631,7 +631,7 @@ void Simulator<opts>::init_moments_(std::size_t const ln, double const t)
         bool const from_fn = fields_from_.at(ln) == InitFrom::functions;
         solver::hybrid::level_moments<opts>(level);
         if (!mhd)
-            solver::hybrid::seed_level(models_.hybrid, level, dict_["simulation"]);
+            solver::hybrid::seed_level(models_.hybrid, level);
         if (from_fn or mhd)
             solver::hybrid::ohm_fields(models_.hybrid, level, t);
         else

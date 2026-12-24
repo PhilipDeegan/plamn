@@ -89,7 +89,10 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.models               = dict::models(r);
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level");
     if (mhd_possible(sim.models, sim.max_mhd_level, mhd_alone))
-        sim.mhd = dict::mhd(r);
+    {
+        sim.mhd       = dict::mhd(r);
+        sim.mhd_state = dict::mhd_state(r);
+    }
     sim.coupling       = dict::coupling(r);
     sim.decoupling     = dict::decoupling(r);
     sim.load_balancing = dict::load_balancing(r);
