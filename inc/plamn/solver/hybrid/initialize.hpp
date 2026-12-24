@@ -19,6 +19,7 @@
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 
+#include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
 #include "damn/amr/copy_dao.hpp"
@@ -29,7 +30,9 @@
 #include "phlop/timing/scope.hpp"
 
 #include <cstddef>
+#include <format>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
