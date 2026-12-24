@@ -3,6 +3,8 @@
 
 #include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 
+#include "plamn/input/coupling.hpp"
+#include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/external_field.hpp"
@@ -95,9 +97,11 @@ struct Simulation
     damn::input::Grid grid{};
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
-    std::vector<Model> models{};                   // none: the build's
-    std::optional<int> max_mhd_level{};            // input/models.hpp: mhd_levels
-    std::optional<Mhd> mhd{};                      // MHD levels need it
+    std::vector<Model> models{};        // none: the build's
+    std::optional<int> max_mhd_level{}; // input/models.hpp: mhd_levels
+    std::optional<Mhd> mhd{};           // MHD levels need it
+    Coupling coupling{};                // a hybrid level over an MHD level
+    Decoupling decoupling = Decoupling::of<DecouplingMode::none>();
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Regrid regrid{};
@@ -119,6 +123,8 @@ struct Simulation
                           dao::kv{"models", self.models},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"mhd", self.mhd},
+                          dao::kv{"coupling", self.coupling},
+                          dao::kv{"decoupling", self.decoupling},
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
@@ -186,6 +192,8 @@ inline Simulation resolved(Simulation sim)
         detail::fail("MHD levels need an mhd input");
     if (sim.mhd)
         check(*sim.mhd);
+    check(sim.coupling);
+    check(sim.decoupling);
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");

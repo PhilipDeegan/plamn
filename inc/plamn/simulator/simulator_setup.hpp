@@ -18,6 +18,7 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/decoupling.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
@@ -29,7 +30,6 @@
 
 #include "plamn/simulator/clusters.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
-#include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/tiling.hpp"
 #include "plamn/simulator/work_mode.hpp"
@@ -88,6 +88,16 @@ void Simulator<opts>::setup_()
     }
     hierarchy_.topology = hierarchy_.n_ranks > 1 ? damn::mpi::topology() : damn::amr::single_node();
 
+    // the input refused before process-wide state is taken. The MHD options only if a level
+    //  is MHD: a hybrid only run ignores them
+    input::check(input_.coupling);
+    input::check(input_.decoupling);
+    auto const grid = damn::input::resolved(input_.grid);
+    auto const amr  = damn::input::resolved(input_.amr, grid);
+    models_.set_levels(input_, amr.max_nbr_levels);
+    if (models_.has_mhd_levels() and input_.mhd)
+        input::check(*input_.mhd);
+
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
         damn::mpi::start_scope_timing(timings_prefix);
@@ -121,8 +131,6 @@ void Simulator<opts>::setup_()
         external_field_.emplace(*input_.external_field);
 
     // the hierarchy: level 0 cells from 0, chopped into the largest patch size
-    auto const grid = damn::input::resolved(input_.grid);
-    auto const amr  = damn::input::resolved(input_.amr, grid);
     std::array<int, dimension> cells{};
     for (std::size_t i = 0; i < dimension; ++i)
     {
@@ -166,7 +174,7 @@ void Simulator<opts>::setup_()
         fan_out_installed_.on = true;
     }
     timeline_.rank = hierarchy_.rank;
-    decoupling_    = decoupling_from(sim["AMR"]);
+    decoupling_    = input_.decoupling;
     {
         auto mode = input_.regrid.mode;
         if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
@@ -180,8 +188,7 @@ void Simulator<opts>::setup_()
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
-    models_.set_levels(input_, hierarchy_.boxes.max_levels);
-    coupling_spec_ = simulator::coupling::spec_from(sim);
+    coupling_spec_              = simulator::coupling::spec_from(input_.coupling);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
         for (std::size_t d = 0; d < dimension; ++d)
