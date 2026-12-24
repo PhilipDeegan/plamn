@@ -24,11 +24,11 @@
 namespace plamn::input::dict
 {
 // tiling (mode, then a tree per mode): every mode given read, the mode active; none: damn's
-//  default_tiling()
+//  default_tiling(); a tree without its mode refused
 damn::core::TilingSpec tiling(Reader& r);
 
 // clusters (mode, then a tree per mode that has params): every mode given read, the mode active;
-//  none: a patch each
+//  none: a patch each; a tree without its mode refused
 core::ClustersSpec clusters(Reader& r);
 
 // threading/{pools, threads_per_pool}, default 1; work_mode: its mode (none: whole_patch), clusters
@@ -61,7 +61,11 @@ inline damn::core::TilingSpec tiling(Reader& r)
     std::string const t = simulation + "tiling/";
     auto const mode     = r.maybe<std::string>(t + "mode");
     if (!mode)
+    {
+        if (r.find(simulation + "tiling"))
+            input::detail::fail(t + "mode: required with a tiling tree");
         return default_tiling();
+    }
     TilingSpec spec;
     std::string const g = t + "greedy/";
     if (r.find(g + "min_tile_size"))
@@ -86,7 +90,11 @@ inline core::ClustersSpec clusters(Reader& r)
     core::ClustersSpec spec = core::ClustersSpec::of<patch>();
     auto const mode         = r.maybe<std::string>(c + "mode");
     if (!mode)
+    {
+        if (r.find(simulation + "clusters"))
+            input::detail::fail(c + "mode: required with a clusters tree");
         return spec;
+    }
     spec.set<all>();
     core::ClustersCoupling coupled;
     coupled.margin = r.maybe<int>(c + "coupling/margin").value_or(coupled.margin);

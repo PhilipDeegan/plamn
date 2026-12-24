@@ -565,6 +565,14 @@ TEST(InputDict, execution)
     cppdict::add(s + "work_mode/groups/finer", -1, negative);
     plamn::input::dict::Reader refused{negative};
     EXPECT_THROW((void)plamn::input::dict::execution(refused), std::runtime_error);
+
+    for (auto const* tree : {"tiling/fit/max_tile_size", "clusters/blocks/side"})
+    { // a tree without its mode: refused, not the default
+        Dict modeless;
+        cppdict::add(std::string{"simulation/"} + tree, std::vector<int>{4}, modeless);
+        plamn::input::dict::Reader unmoded{modeless};
+        EXPECT_THROW((void)plamn::input::dict::execution(unmoded), std::runtime_error) << tree;
+    }
 }
 
 // the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet
