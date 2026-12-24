@@ -7,7 +7,7 @@
 | Operation | When | What |
 |---|---|---|
 | `pressure(closure, level, stage)` | after the electrons' Ve, at a stage of the step (`ClosureStage`) | every patch's Pe from its Ne |
-| `seed(closure, level, sim)` | a new level at t = 0, before its Pe | the closure's state from the input |
+| `seed(closure, level)` | a new level at t = 0, before its Pe | the closure's state from the input (polytropic: its `s` profile) |
 | `refine_state(closure, level, op, t)` | a level made or regridded at t | the state from the coarser level |
 | `restart_loaded(closure, level)` | after a restart load (Pe stored) | the state from Pe |
 | `synchronize(closure, level)` | a synchronization onto the coarser level | what the coarser level takes |

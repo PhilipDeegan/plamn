@@ -817,6 +817,39 @@ TEST(InputMhd, refused)
     }
 }
 
+// the MHD levels' initial state as pyphare writes it (pharein/initialize/mhd.py): each profile,
+//  the vectors' components; check refuses any missing
+TEST(InputDict, mhdState)
+{
+    std::string const m = "simulation/mhd_state/";
+    std::vector<std::string> paths{m + "density/initializer", m + "pressure/initializer"};
+    for (auto const* v : {"velocity", "magnetic"})
+        for (auto const* c : {"x", "y", "z"})
+            paths.push_back(m + v + "/initializer/" + c + "_component");
+    Dict dict;
+    cppdict::add(m + "name", std::string{"mhd_state"}, dict);
+    for (auto const& path : paths)
+        cppdict::add(path, plamn::initializer::InitFunction{Named{path}}, dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const state = plamn::input::dict::mhd_state(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    EXPECT_EQ(named(state.density), paths[0]);
+    EXPECT_EQ(named(state.pressure), paths[1]);
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        EXPECT_EQ(named(state.velocity[c]), paths[2 + c]);
+        EXPECT_EQ(named(state.magnetic[c]), paths[5 + c]);
+    }
+    EXPECT_NO_THROW(check(state));
+
+    auto partial        = state;
+    partial.magnetic[1] = {};
+    EXPECT_THROW(check(partial), std::runtime_error);
+    Dict none;
+    plamn::input::dict::Reader hybrid{none};
+    EXPECT_THROW(check(plamn::input::dict::mhd_state(hybrid)), std::runtime_error);
+}
+
 TEST(InputDict, adaptiveSteps)
 {
     Dict dict;

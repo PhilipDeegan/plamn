@@ -7,7 +7,9 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/ohm.hpp"
+#include "plamn/input/simulation.hpp"
 
+#include <cstddef>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -56,6 +58,24 @@ inline std::optional<Mhd> mhd(Reader& r)
     same(ct + "hyper_resistivity", mhd.hyper_resistivity);
     same(ct + "hyper_mode", static_cast<int>(mhd.hyper_mode));
     return mhd;
+}
+
+// the MHD levels' initial state from simulation/mhd_state/{density, velocity, magnetic,
+//  pressure}/initializer, the vectors' {x,y,z}_component; its name the model's
+inline MhdState mhd_state(Reader& r)
+{
+    std::string const m = simulation + "mhd_state/";
+    r.maybe<std::string>(m + "name");
+    MhdState state;
+    state.density  = r.profile(m + "density/initializer");
+    state.pressure = r.profile(m + "pressure/initializer");
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        std::string const xyz = std::string(1, "xyz"[c]) + "_component";
+        state.velocity[c]     = r.profile(m + "velocity/initializer/" + xyz);
+        state.magnetic[c]     = r.profile(m + "magnetic/initializer/" + xyz);
+    }
+    return state;
 }
 
 } // namespace plamn::input::dict
