@@ -7,9 +7,11 @@
 
 #include "mkn/kul/dao.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -75,6 +77,21 @@ struct Population
                           dao::kv{"basis", self.basis}};
     }
 };
+
+// any of profiles a python callable: called on one thread at a time, holding the GIL
+bool python(std::span<Profile const> profiles);
+bool python(Population const& pop);
+
+inline bool python(std::span<Profile const> const profiles)
+{
+    return std::ranges::any_of(profiles, &Profile::python);
+}
+
+inline bool python(Population const& pop)
+{
+    return pop.density.python or python(pop.bulk_velocity) or python(pop.thermal_velocity)
+           or (pop.basis == core::Basis::Magnetic and python(pop.magnetic));
+}
 
 } // namespace plamn::input
 

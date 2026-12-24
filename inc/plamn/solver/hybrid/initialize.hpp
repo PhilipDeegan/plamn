@@ -32,6 +32,9 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace plamn::solver::hybrid
 {
@@ -40,16 +43,20 @@ namespace plamn::solver::hybrid
 //  or refined from the coarser level
 
 // level 0's B and E from the user's functions (sim: the input), E's to be from Ohm's law
-//  (ohm_fields) once the moments are in
+//  (ohm_fields) once the moments are in. The patches on the pools unless a profile is python
 template<auto opts>
 void fields_from_functions(HybridModel<opts> const&, auto&& level, input::Simulation const& sim)
 {
     DAMN_LOG_SCOPE(1, "hybrid::fields_from_functions");
     if (level.number() > 0)
         throw std::runtime_error("plamn: a refined level's fields from the functions, not yet");
-    level.per_patch([&](auto& patch) {
+    auto const fill = [&](auto& patch) {
         core::ElectromagInitializer<opts.dimension>{sim.electromag}(patch.em, patch.layout);
-    });
+    };
+    if (input::python(sim.electromag.magnetic))
+        level.per_patch(fill);
+    else
+        level.per_patch_threaded(fill, "fields_from_functions");
     level.copy(damn::amr::fill_ghosts, "EM_B");
     // a node on a periodic boundary is initialized twice (at 0 and at L; they differ where the
     //  profile is not periodic): every patch holding it takes the max of its copies, once, after
@@ -59,19 +66,58 @@ void fields_from_functions(HybridModel<opts> const&, auto&& level, input::Simula
     level.check_set("EM_B", "root initialization"); // E: from Ohm's law
 }
 
-// every population's domain particles from its initializer (the input's: Maxwellian)
+// every population's domain particles from its initializer (the input's: Maxwellian), the
+//  draws on the pools. A python profile's patches evaluated first, one after the other on this
+//  thread (it holds the GIL), the draws after; else each patch evaluates its own
 template<auto opts>
 void load_particles(HybridModel<opts> const&, auto&& level)
 {
     DAMN_LOG_SCOPE(1, "hybrid::load_particles");
-    using Patch_t = HybridModel<opts>::Patch_t;
+    using Patch_t    = HybridModel<opts>::Patch_t;
+    using Factory    = Patch_t::Types::ParticleInitializerFactory_t;
+    using Maxwellian = Factory::Maxwellian;
+    using Load       = Maxwellian::PatchLoad;
+
+    bool python = false;
     level.per_patch([&](auto& patch) {
-        for (auto& pop : patch.ions)
+        for (auto const& pop : patch.ions)
+            python = python or input::python(pop.input());
+    });
+    if (!python)
+        return level.per_patch_threaded(
+            [](auto& patch) {
+                for (auto& pop : patch.ions)
+                    Factory::maxwellian(pop.input())
+                        .loadParticles(pop.domainParticles(), patch.layout);
+            },
+            "load_particles");
+
+    struct Prepared
+    {
+        Maxwellian maxwellian;
+        Load load;
+    };
+    std::unordered_map<Patch_t const*, std::vector<Prepared>> prepared;
+    level.per_patch([&](auto& patch) {
+        auto& of = prepared[&patch];
+        of.reserve(patch.ions.size());
+        for (auto const& pop : patch.ions)
         {
-            auto initializer = Patch_t::Types::ParticleInitializerFactory_t::create(pop.input());
-            initializer->loadParticles(pop.domainParticles(), patch.layout);
+            auto maxwellian = Factory::maxwellian(pop.input());
+            auto load       = maxwellian.prepare(patch.layout);
+            of.emplace_back(std::move(maxwellian), std::move(load));
         }
     });
+    level.per_patch_threaded(
+        [&](auto& patch) {
+            auto const* of = prepared.at(&patch).data(); // in the populations' order
+            for (auto& pop : patch.ions)
+            {
+                of->maxwellian.draw(pop.domainParticles(), of->load);
+                ++of;
+            }
+        },
+        "load_particles");
 }
 
 // a level's moments from its particles: the domain's, a refined level's level ghosts too (each
