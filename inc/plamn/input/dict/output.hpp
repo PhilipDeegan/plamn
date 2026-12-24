@@ -17,10 +17,20 @@
 // what the simulation writes: simulation/diagnostics, simulation/restarts (input/dict/reader.hpp)
 namespace plamn::input::dict
 {
-
 // diagnostics/<type>/<type><n>: n from 0 until one is missing; quantity, type (its <type>'s),
 //  write_timestamps, flush_every, n_attributes of attribute_<i>_key and _value; then format,
 //  filePath, mode (overwrite), fine_dump_lvl_max
+Diagnostics diagnostics(Reader& r);
+
+// restarts/{filePath, write_timestamps, elapsed_timestamps, serialized_simulation, loadPath}
+Restarts restarts(Reader& r);
+
+} // namespace plamn::input::dict
+
+
+namespace plamn::input::dict
+{
+
 inline Diagnostics diagnostics(Reader& r)
 {
     std::string const d = simulation + "diagnostics/";
@@ -66,7 +76,6 @@ inline Diagnostics diagnostics(Reader& r)
     return out;
 }
 
-// restarts/{filePath, write_timestamps, elapsed_timestamps, serialized_simulation, loadPath}
 inline Restarts restarts(Reader& r)
 {
     std::string const p = simulation + "restarts/";
