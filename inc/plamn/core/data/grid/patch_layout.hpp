@@ -29,10 +29,7 @@
 namespace plamn::core
 {
 enum class QtyCentering : std::uint8_t;
-} // namespace plamn::core
 
-namespace plamn::core
-{
 template<auto options_>
 struct PatchLayout
 {
@@ -282,7 +279,6 @@ sub_layout(PatchLayout<o> const& L, damn::core::Box<int, PatchLayout<o>::dimensi
     sub.origin         = damn::core::Point<double, PatchLayout<o>::dimension>{L.dx} * box.lower;
     return sub;
 }
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_DATA_GRID_PATCH_LAYOUT_HPP

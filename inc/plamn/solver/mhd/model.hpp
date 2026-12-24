@@ -47,75 +47,75 @@
 
 
 
+namespace plamn::solver::mhd
+{
+// the reconstruction of the simulation's options
+template<auto opts>
+auto constexpr reconstruction()
+{
+    using R = MHDOpts::ReconstructionType;
+    using L = MHDOpts::SlopeLimiterType;
+    if constexpr (opts.reconstruction_type == R::Constant)
+        return core::ConstantReconstruction<>{};
+    else if constexpr (opts.reconstruction_type == R::Linear)
+    {
+        static_assert(opts.slope_limiter_type == L::MinMod or opts.slope_limiter_type == L::VanLeer,
+                      "plamn: the linear MHD reconstruction needs a slope limiter");
+        if constexpr (opts.slope_limiter_type == L::MinMod)
+            return core::LinearReconstruction<core::MinModLimiter>{};
+        else
+            return core::LinearReconstruction<core::VanLeerLimiter>{};
+    }
+    else if constexpr (opts.reconstruction_type == R::WENO3)
+        return core::WENO3Reconstruction<>{};
+    else if constexpr (opts.reconstruction_type == R::WENOZ)
+        return core::WENOZReconstruction<>{};
+    else
+    {
+        static_assert(opts.reconstruction_type == R::MP5, "plamn: no MHD reconstruction");
+        return core::MP5Reconstruction<>{};
+    }
+}
+
+template<auto opts>
+using Reconstruction_t = decltype(reconstruction<opts>());
+
+// the Riemann solver of the simulation's options
+template<auto opts>
+auto constexpr riemann()
+{
+    using S = MHDOpts::RiemannSolverType;
+    static_assert(opts.riemann_solver_type == S::Rusanov or opts.riemann_solver_type == S::HLL
+                      or opts.riemann_solver_type == S::HLLD,
+                  "plamn: Rusanov, HLL and HLLD are the Riemann solvers");
+    if constexpr (opts.riemann_solver_type == S::HLLD)
+        return core::HLLDRiemann{};
+    else if constexpr (opts.riemann_solver_type == S::HLL)
+        return core::HLLRiemann{};
+    else
+        return core::RusanovRiemann{};
+}
+
+template<auto opts>
+using Riemann_t = decltype(riemann<opts>());
+
+// the states (the advanced one and the stages) a scheme uses
+MKN_KUL_FN_SIG_RET inline std::size_t n_states(MHDOpts::TimeIntegratorType const scheme)
+{
+    switch (scheme)
+    {
+        case MHDOpts::TimeIntegratorType::Euler: return 1;
+        case MHDOpts::TimeIntegratorType::TVDRK2: return 2;
+        case MHDOpts::TimeIntegratorType::TVDRK3: return 3;
+        case MHDOpts::TimeIntegratorType::SSPRK4_5: return 5;
+        default: throw std::runtime_error("plamn: no MHD time integration scheme");
+    }
+}
+} // namespace plamn::solver::mhd
+
+
 namespace plamn::solver
 {
-namespace mhd
-{
-    // the reconstruction of the simulation's options
-    template<auto opts>
-    auto constexpr reconstruction()
-    {
-        using R = MHDOpts::ReconstructionType;
-        using L = MHDOpts::SlopeLimiterType;
-        if constexpr (opts.reconstruction_type == R::Constant)
-            return core::ConstantReconstruction<>{};
-        else if constexpr (opts.reconstruction_type == R::Linear)
-        {
-            static_assert(opts.slope_limiter_type == L::MinMod
-                              or opts.slope_limiter_type == L::VanLeer,
-                          "plamn: the linear MHD reconstruction needs a slope limiter");
-            if constexpr (opts.slope_limiter_type == L::MinMod)
-                return core::LinearReconstruction<core::MinModLimiter>{};
-            else
-                return core::LinearReconstruction<core::VanLeerLimiter>{};
-        }
-        else if constexpr (opts.reconstruction_type == R::WENO3)
-            return core::WENO3Reconstruction<>{};
-        else if constexpr (opts.reconstruction_type == R::WENOZ)
-            return core::WENOZReconstruction<>{};
-        else
-        {
-            static_assert(opts.reconstruction_type == R::MP5, "plamn: no MHD reconstruction");
-            return core::MP5Reconstruction<>{};
-        }
-    }
-
-    template<auto opts>
-    using Reconstruction_t = decltype(reconstruction<opts>());
-
-    // the Riemann solver of the simulation's options
-    template<auto opts>
-    auto constexpr riemann()
-    {
-        using S = MHDOpts::RiemannSolverType;
-        static_assert(opts.riemann_solver_type == S::Rusanov or opts.riemann_solver_type == S::HLL
-                          or opts.riemann_solver_type == S::HLLD,
-                      "plamn: Rusanov, HLL and HLLD are the Riemann solvers");
-        if constexpr (opts.riemann_solver_type == S::HLLD)
-            return core::HLLDRiemann{};
-        else if constexpr (opts.riemann_solver_type == S::HLL)
-            return core::HLLRiemann{};
-        else
-            return core::RusanovRiemann{};
-    }
-
-    template<auto opts>
-    using Riemann_t = decltype(riemann<opts>());
-
-    // the states (the advanced one and the stages) a scheme uses
-    MKN_KUL_FN_SIG_RET inline std::size_t n_states(MHDOpts::TimeIntegratorType const scheme)
-    {
-        switch (scheme)
-        {
-            case MHDOpts::TimeIntegratorType::Euler: return 1;
-            case MHDOpts::TimeIntegratorType::TVDRK2: return 2;
-            case MHDOpts::TimeIntegratorType::TVDRK3: return 3;
-            case MHDOpts::TimeIntegratorType::SSPRK4_5: return 5;
-            default: throw std::runtime_error("plamn: no MHD time integration scheme");
-        }
-    }
-} // namespace mhd
-
 template<auto opts, bool enabled = has_mhd_v<opts>>
 struct MHDModel
 {
@@ -188,7 +188,6 @@ struct MHDModel<opts, true>
         return m;
     }
 };
-
 } // namespace plamn::solver
 
 #endif // PLAMN_SOLVER_MHD_MODEL_HPP

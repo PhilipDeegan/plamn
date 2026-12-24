@@ -157,61 +157,66 @@ Simulator<opts>::cluster_(int const ln,
                               damn::amr::tagged_tiles(hierarchy_.boxes, ln, tagged, clustering_),
                               clustering_);
 }
+} // namespace plamn
 
-namespace detail
+
+namespace plamn::detail
 {
-    // whether every tag of a patch (its cells: cells), grown by reach, lies in the union of boxes
-    //  (and their periodic images: shifts) eroded by erode; a cell outside the level's domain
-    //  where it is not periodic counts as covered (nothing to refine there). Over the patch's
-    //  region only: memory as the rank's patches, not the level's domain
-    template<std::size_t dim>
-    bool covers(damn::core::Box<int, dim> const& cells,
-                std::vector<damn::core::Point<int, dim>> const& tags,
-                std::vector<damn::core::Box<int, dim>> const& boxes,
-                std::vector<damn::core::Point<int, dim>> const& shifts,
-                damn::core::Box<int, dim> const& domain, std::array<bool, dim> const& periodic,
-                int const reach, int const erode)
+// whether every tag of a patch (its cells: cells), grown by reach, lies in the union of boxes
+//  (and their periodic images: shifts) eroded by erode; a cell outside the level's domain
+//  where it is not periodic counts as covered (nothing to refine there). Over the patch's
+//  region only: memory as the rank's patches, not the level's domain
+template<std::size_t dim>
+bool covers(damn::core::Box<int, dim> const& cells,
+            std::vector<damn::core::Point<int, dim>> const& tags,
+            std::vector<damn::core::Box<int, dim>> const& boxes,
+            std::vector<damn::core::Point<int, dim>> const& shifts,
+            damn::core::Box<int, dim> const& domain, std::array<bool, dim> const& periodic,
+            int const reach, int const erode)
+{
+    using Box_t       = damn::core::Box<int, dim>;
+    auto const region = damn::core::grow(cells, reach + erode);
+    auto const shape  = region.shape();
+    auto const index  = [&](auto const& p) {
+        std::size_t i = 0;
+        for (std::size_t d = 0; d < dim; ++d)
+            i = i * static_cast<std::size_t>(shape[d])
+                + static_cast<std::size_t>(p[d] - region.lower[d]);
+        return i;
+    };
+    std::vector<char> covered(region.size(), 0);
+    for (auto const& b : boxes)
+        for (auto const& s : shifts)
+            if (auto const in = damn::core::shift(b, s) * region)
+                damn::core::for_each_point(*in, [&](auto const& p) { covered[index(p)] = 1; });
+    damn::core::for_each_point(region, [&](auto const& p) {
+        for (std::size_t d = 0; d < dim; ++d)
+            if (!periodic[d] and (p[d] < domain.lower[d] or p[d] > domain.upper[d]))
+                covered[index(p)] = 1;
+    });
+    auto const kept = [&](auto const& p) { // covered, and so is every cell within erode
+        bool all = true;
+        damn::core::for_each_point(damn::core::grow(Box_t{p, p}, erode),
+                                   [&](auto const& q) { all = all and covered[index(q)]; });
+        return all;
+    };
+    for (auto const& t : tags)
     {
-        using Box_t       = damn::core::Box<int, dim>;
-        auto const region = damn::core::grow(cells, reach + erode);
-        auto const shape  = region.shape();
-        auto const index  = [&](auto const& p) {
-            std::size_t i = 0;
-            for (std::size_t d = 0; d < dim; ++d)
-                i = i * static_cast<std::size_t>(shape[d])
-                    + static_cast<std::size_t>(p[d] - region.lower[d]);
-            return i;
-        };
-        std::vector<char> covered(region.size(), 0);
-        for (auto const& b : boxes)
-            for (auto const& s : shifts)
-                if (auto const in = damn::core::shift(b, s) * region)
-                    damn::core::for_each_point(*in, [&](auto const& p) { covered[index(p)] = 1; });
-        damn::core::for_each_point(region, [&](auto const& p) {
-            for (std::size_t d = 0; d < dim; ++d)
-                if (!periodic[d] and (p[d] < domain.lower[d] or p[d] > domain.upper[d]))
-                    covered[index(p)] = 1;
-        });
-        auto const kept = [&](auto const& p) { // covered, and so is every cell within erode
-            bool all = true;
-            damn::core::for_each_point(damn::core::grow(Box_t{p, p}, erode),
-                                       [&](auto const& q) { all = all and covered[index(q)]; });
-            return all;
-        };
-        for (auto const& t : tags)
-        {
-            if (!isIn(t, cells))
-                continue;
-            bool all = true;
-            damn::core::for_each_point(damn::core::grow(Box_t{t, t}, reach),
-                                       [&](auto const& p) { all = all and kept(p); });
-            if (!all)
-                return false;
-        }
-        return true;
+        if (!isIn(t, cells))
+            continue;
+        bool all = true;
+        damn::core::for_each_point(damn::core::grow(Box_t{t, t}, reach),
+                                   [&](auto const& p) { all = all and kept(p); });
+        if (!all)
+            return false;
     }
-} // namespace detail
+    return true;
+}
+} // namespace plamn::detail
 
+
+namespace plamn
+{
 template<auto opts>
 bool Simulator<opts>::finer_still_covers_(
     int const ln, std::vector<damn::core::Point<int, dimension>> const& tags,
@@ -597,8 +602,6 @@ void Simulator<opts>::initialize_refined_level_(int const ln, double const t)
         solver::hybrid::refine_state_level(models_.hybrid, level, amr::FieldRefiner{}, t);
     }
 }
-
-
 } // namespace plamn
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_REGRID_HPP

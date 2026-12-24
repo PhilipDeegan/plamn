@@ -39,41 +39,40 @@
 #include <utility>
 #include <vector>
 
+namespace plamn::amr::detail
+{
+// one direction's stencil: coarse offsets from the anchor floor(fine / 2), and weights
+struct Row
+{
+    std::array<std::pair<int, double>, 3> points{};
+    std::size_t size = 0;
+};
+
+MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::QtyCentering const centering, int const fine)
+{
+    bool const odd = (fine % 2) != 0;
+    if (centering == core::QtyCentering::primal)
+        return odd ? Row{{{{0, .5}, {1, .5}, {0, 0.}}}, 2} : Row{{{{0, 1.}, {0, 0.}, {0, 0.}}}, 1};
+    double const sign = odd ? 1 : -1; // right, left child
+    return Row{{{{-1, -sign / 8}, {0, 1.}, {1, sign / 8}}}, 3};
+}
+
+// p's offset in box, C order (the last direction contiguous)
+template<std::size_t dim>
+MKN_KUL_FN_SIG_ALL_RET std::size_t c_flat(damn::core::Box<int, dim> const& box,
+                                          damn::core::Point<int, dim> const& p)
+{
+    std::size_t i = 0;
+    for (std::size_t d = 0; d < dim; ++d)
+        i = i * static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1)
+            + static_cast<std::size_t>(p[d] - box.lower[d]);
+    return i;
+}
+} // namespace plamn::amr::detail
+
+
 namespace plamn::amr
 {
-namespace detail
-{
-    // one direction's stencil: coarse offsets from the anchor floor(fine / 2), and weights
-    struct Row
-    {
-        std::array<std::pair<int, double>, 3> points{};
-        std::size_t size = 0;
-    };
-
-    MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::QtyCentering const centering, int const fine)
-    {
-        bool const odd = (fine % 2) != 0;
-        if (centering == core::QtyCentering::primal)
-            return odd ? Row{{{{0, .5}, {1, .5}, {0, 0.}}}, 2}
-                       : Row{{{{0, 1.}, {0, 0.}, {0, 0.}}}, 1};
-        double const sign = odd ? 1 : -1; // right, left child
-        return Row{{{{-1, -sign / 8}, {0, 1.}, {1, sign / 8}}}, 3};
-    }
-
-    // p's offset in box, C order (the last direction contiguous)
-    template<std::size_t dim>
-    MKN_KUL_FN_SIG_ALL_RET std::size_t c_flat(damn::core::Box<int, dim> const& box,
-                                              damn::core::Point<int, dim> const& p)
-    {
-        std::size_t i = 0;
-        for (std::size_t d = 0; d < dim; ++d)
-            i = i * static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1)
-                + static_cast<std::size_t>(p[d] - box.lower[d]);
-        return i;
-    }
-} // namespace detail
-
-
 struct FieldRefiner
 {
     int stencil = 1; // coarse points around the coarsened target
@@ -329,52 +328,56 @@ template<typename Resource, std::size_t dim>
     requires(Resource::on_device)
 void divergence_free_touch_up(std::span<TouchUpPatch<Resource, dim>> const patches,
                               std::array<double, dim> const& dx);
+} // namespace plamn::amr
 
-namespace detail
+
+namespace plamn::amr::detail
 {
-    // a region on the device: B's components along the first dim directions, their ghost
-    //  boxes, its divergences' offset in the level's
-    template<std::size_t dim>
-    struct TouchUpRegion
-    {
-        std::array<double*, dim> b;
-        std::array<damn::core::Box<int, dim>, dim> b_box;
-        damn::core::Box<int, dim> region;
-        std::size_t first;
-        bool operator==(TouchUpRegion const&) const = default;
-    };
+// a region on the device: B's components along the first dim directions, their ghost
+//  boxes, its divergences' offset in the level's
+template<std::size_t dim>
+struct TouchUpRegion
+{
+    std::array<double*, dim> b;
+    std::array<damn::core::Box<int, dim>, dim> b_box;
+    damn::core::Box<int, dim> region;
+    std::size_t first;
+    bool operator==(TouchUpRegion const&) const = default;
+};
 
-    // the point at C order offset i of box
-    template<std::size_t dim>
-    MKN_KUL_FN_SIG_ALL_RET damn::core::Point<int, dim> c_point(damn::core::Box<int, dim> const& box,
-                                                               std::size_t i)
+// the point at C order offset i of box
+template<std::size_t dim>
+MKN_KUL_FN_SIG_ALL_RET damn::core::Point<int, dim> c_point(damn::core::Box<int, dim> const& box,
+                                                           std::size_t i)
+{
+    damn::core::Point<int, dim> p{};
+    for (std::size_t d = dim; d-- > 0;)
     {
-        damn::core::Point<int, dim> p{};
-        for (std::size_t d = dim; d-- > 0;)
-        {
-            auto const n = static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1);
-            p[d]         = box.lower[d] + static_cast<int>(i % n);
-            i /= n;
-        }
-        return p;
+        auto const n = static_cast<std::size_t>(box.upper[d] - box.lower[d] + 1);
+        p[d]         = box.lower[d] + static_cast<int>(i % n);
+        i /= n;
     }
+    return p;
+}
 
-    // the last region whose cells start at or before g
-    template<std::size_t dim>
-    MKN_KUL_FN_SIG_ALL_RET std::size_t region_of(TouchUpRegion<dim> const* const regions,
-                                                 std::size_t const n, std::size_t const g)
-    {
-        std::size_t lo = 0, hi = n;
-        while (hi - lo > 1)
-            if (auto const mid = (lo + hi) / 2; regions[mid].first <= g)
-                lo = mid;
-            else
-                hi = mid;
-        return lo;
-    }
-} // namespace detail
+// the last region whose cells start at or before g
+template<std::size_t dim>
+MKN_KUL_FN_SIG_ALL_RET std::size_t region_of(TouchUpRegion<dim> const* const regions,
+                                             std::size_t const n, std::size_t const g)
+{
+    std::size_t lo = 0, hi = n;
+    while (hi - lo > 1)
+        if (auto const mid = (lo + hi) / 2; regions[mid].first <= g)
+            lo = mid;
+        else
+            hi = mid;
+    return lo;
+}
+} // namespace plamn::amr::detail
 
 
+namespace plamn::amr
+{
 template<typename Resource, std::size_t dim>
     requires(!Resource::on_device)
 void divergence_free_touch_up(std::span<TouchUpPatch<Resource, dim>> const patches,
@@ -509,23 +512,28 @@ MKN_KUL_FN_SIG_RET core::ParticlePosition<dim> to_fine_grid(core::Particle<dim> 
     }
     return fine;
 }
+} // namespace plamn::amr
 
-namespace detail
+
+namespace plamn::amr::detail
 {
-    // a GPU array whose layout splits on the host (core::splits_on_device): marked once
-    template<typename Particles>
-    void host_split()
-    {
-    }
-    template<typename Particles>
-        requires(Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and !core::splits_on_device(Particles::layout_mode))
-    void host_split()
-    {
-        DAMN_SUBOPTIMAL("ParticleSplitter: a GPU array split on the host (core::splits_on_device)");
-    }
-} // namespace detail
+// a GPU array whose layout splits on the host (core::splits_on_device): marked once
+template<typename Particles>
+void host_split()
+{
+}
+template<typename Particles>
+    requires(Particles::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+             and !core::splits_on_device(Particles::layout_mode))
+void host_split()
+{
+    DAMN_SUBOPTIMAL("ParticleSplitter: a GPU array split on the host (core::splits_on_device)");
+}
+} // namespace plamn::amr::detail
 
+
+namespace plamn::amr
+{
 template<typename Splitter>
 struct ParticleSplitter
 {
@@ -600,7 +608,6 @@ private:
         }
     }
 };
-
 } // namespace plamn::amr
 
 #include "plamn/amr/device_split.hpp" // IWYU pragma: export

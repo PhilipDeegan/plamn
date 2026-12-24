@@ -38,19 +38,21 @@ template<typename Field_t, std::size_t rank>
 struct TensorField;
 } // namespace plamn::core::basic
 
+
+namespace plamn::core::detail
+{
+template<typename T>
+constexpr bool is_c_ordered_v = [] {
+    if constexpr (requires { T::is_c_ordered; })
+        return T::is_c_ordered;
+    else
+        return false;
+}();
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-namespace detail
-{
-    template<typename T>
-    constexpr bool is_c_ordered_v = [] {
-        if constexpr (requires { T::is_c_ordered; })
-            return T::is_c_ordered;
-        else
-            return false;
-    }();
-} // namespace detail
-
 // Operator{dst}(src) over two equally shaped local boxes, one contiguous span at a time rather
 // than an ndarray lookup per index
 template<typename Operator, typename Dst, typename Src, std::size_t dim>
@@ -221,8 +223,8 @@ struct FieldTileSetTypes
     using Span_pt    = damn::core::ViewSpan<Tile_vt*, Tile_t*>;
     using value_type = damn::core::TileSetView<Tile_vt, Span_t, Span_pt>;
 };
-
 } // namespace plamn::core
+
 
 namespace plamn::core::basic
 {
@@ -431,13 +433,11 @@ private:
     damn::core::Box<int, dimension> ghost_box_{};
     std::uint32_t max_tile_size_;
 };
-
-
 } // namespace plamn::core::basic
+
 
 namespace plamn::core
 {
-
 template<typename Layout_t, typename Grid_t, typename Field_t>
 class FieldTileSet : public basic::FieldTileSet<Layout_t, Grid_t, Field_t>
 {
@@ -484,13 +484,18 @@ concept has_view_t_c = requires {
     typename std::remove_cvref_t<T>::template view_t<
         typename std::remove_cvref_t<T>::vecfield_type>;
 };
+} // namespace plamn::core
 
-namespace basic
+
+namespace plamn::core::basic
 {
-    template<typename VecFieldT>
-    class Electromag; // IWYU pragma: keep (electromag.hpp)
-} // namespace basic
+template<typename VecFieldT>
+class Electromag; // IWYU pragma: keep (electromag.hpp)
+} // namespace plamn::core::basic
 
+
+namespace plamn::core
+{
 // a (vec)field as plain device copyable views (basic:: types, no names): an untiled one, or a
 //  tiled one as its tile set view (basic::FieldTileSet: pointers to its tiles)
 template<typename T>
@@ -634,8 +639,6 @@ void sync_inner_ghosts(auto& vf, auto const&... tile_idx)
         for (auto& c : vf)
             c.sync_inner_ghosts(tile_idx...);
 }
-
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_DATA_FIELD_FIELD_TILES_HPP

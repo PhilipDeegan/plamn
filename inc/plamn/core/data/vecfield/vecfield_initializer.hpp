@@ -13,55 +13,46 @@
 #include <stdexcept>
 #include <string>
 
-namespace plamn
-{
-namespace core
-{
-    template<std::size_t dimension>
-    class VecFieldInitializer
-    {
-        static bool validate_dict(plamn::initializer::Dict const& dict);
-
-        VecFieldInitializer(plamn::initializer::Dict const& dict, bool)
-            : x_{dict["x_component"].template to<plamn::initializer::InitFunction>()}
-            , y_{dict["y_component"].template to<plamn::initializer::InitFunction>()}
-            , z_{dict["z_component"].template to<plamn::initializer::InitFunction>()}
-        {
-        }
-
-    public:
-        VecFieldInitializer() = default;
-
-        VecFieldInitializer(plamn::initializer::Dict const& dict)
-            : VecFieldInitializer{dict, validate_dict(dict)}
-        {
-        }
-
-
-        template<typename VecField, typename Layout>
-        void initialize(VecField& v, Layout const& layout) const
-        {
-            static_assert(Layout::dimension == VecField::dimension,
-                          "dimension mismatch between vecfield and layout");
-
-            FieldUserFunctionInitializer::initialize(v.getComponent(Component::X), layout, x_);
-            FieldUserFunctionInitializer::initialize(v.getComponent(Component::Y), layout, y_);
-            FieldUserFunctionInitializer::initialize(v.getComponent(Component::Z), layout, z_);
-        }
-
-    private:
-        plamn::initializer::InitFunction x_;
-        plamn::initializer::InitFunction y_;
-        plamn::initializer::InitFunction z_;
-    };
-
-} // namespace core
-
-} // namespace plamn
-
-
 namespace plamn::core
 {
+template<std::size_t dimension>
+class VecFieldInitializer
+{
+    static bool validate_dict(plamn::initializer::Dict const& dict);
+
+    VecFieldInitializer(plamn::initializer::Dict const& dict, bool)
+        : x_{dict["x_component"].template to<plamn::initializer::InitFunction>()}
+        , y_{dict["y_component"].template to<plamn::initializer::InitFunction>()}
+        , z_{dict["z_component"].template to<plamn::initializer::InitFunction>()}
+    {
+    }
+
+public:
+    VecFieldInitializer() = default;
+
+    VecFieldInitializer(plamn::initializer::Dict const& dict)
+        : VecFieldInitializer{dict, validate_dict(dict)}
+    {
+    }
+
+
+    template<typename VecField, typename Layout>
+    void initialize(VecField& v, Layout const& layout) const
+    {
+        static_assert(Layout::dimension == VecField::dimension,
+                      "dimension mismatch between vecfield and layout");
+
+        FieldUserFunctionInitializer::initialize(v.getComponent(Component::X), layout, x_);
+        FieldUserFunctionInitializer::initialize(v.getComponent(Component::Y), layout, y_);
+        FieldUserFunctionInitializer::initialize(v.getComponent(Component::Z), layout, z_);
+    }
+
+private:
+    plamn::initializer::InitFunction x_;
+    plamn::initializer::InitFunction y_;
+    plamn::initializer::InitFunction z_;
+};
+
 template<std::size_t dim>
 bool VecFieldInitializer<dim>::validate_dict(plamn::initializer::Dict const& dict)
 {
@@ -70,7 +61,6 @@ bool VecFieldInitializer<dim>::validate_dict(plamn::initializer::Dict const& dic
             throw std::runtime_error(std::string{"VecFieldInitializer: missing key "} + key);
     return true;
 }
-
 } // namespace plamn::core
 
 #endif // VECFIELD_INITIALIZER_HPP

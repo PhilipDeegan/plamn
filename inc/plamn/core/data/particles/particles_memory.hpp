@@ -32,43 +32,48 @@ struct ArrayMemory
 
 template<auto o>
 ArrayMemory particle_memory(Particles<o> const& particles);
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    template<typename Array>
-    std::size_t particles_of(Array const& arr)
-    {
-        if constexpr (requires { particle_count(arr); })
-            return particle_count(arr);
-        else
-            return arr.size();
-    }
+template<typename Array>
+std::size_t particles_of(Array const& arr)
+{
+    if constexpr (requires { particle_count(arr); })
+        return particle_count(arr);
+    else
+        return arr.size();
+}
 
-    // a leaf array: SoA columns, else one vector of particles
-    template<typename Array>
-    ArrayMemory storage_memory(Array const& arr)
+// a leaf array: SoA columns, else one vector of particles
+template<typename Array>
+ArrayMemory storage_memory(Array const& arr)
+{
+    std::size_t const n = particles_of(arr);
+    if constexpr (requires { arr.as_tuple(); })
     {
-        std::size_t const n = particles_of(arr);
-        if constexpr (requires { arr.as_tuple(); })
-        {
-            std::size_t slot = 0, allocated = 0;
-            auto const add = [&](auto const& column) {
-                auto constexpr bytes
-                    = sizeof(typename std::remove_cvref_t<decltype(column)>::value_type);
-                slot += bytes;
-                allocated += column.capacity() * bytes;
-            };
-            std::apply([&](auto const&... columns) { (add(columns), ...); }, arr.as_tuple());
-            return {n, n * slot, allocated};
-        }
-        else
-        {
-            using Particle_t = std::remove_cvref_t<Array>::value_type;
-            return {n, n * sizeof(Particle_t), arr.capacity() * sizeof(Particle_t)};
-        }
+        std::size_t slot = 0, allocated = 0;
+        auto const add = [&](auto const& column) {
+            auto constexpr bytes
+                = sizeof(typename std::remove_cvref_t<decltype(column)>::value_type);
+            slot += bytes;
+            allocated += column.capacity() * bytes;
+        };
+        std::apply([&](auto const&... columns) { (add(columns), ...); }, arr.as_tuple());
+        return {n, n * slot, allocated};
     }
-} // namespace detail
+    else
+    {
+        using Particle_t = std::remove_cvref_t<Array>::value_type;
+        return {n, n * sizeof(Particle_t), arr.capacity() * sizeof(Particle_t)};
+    }
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<auto o>
 ArrayMemory particle_memory(Particles<o> const& particles)
 {
@@ -90,7 +95,6 @@ ArrayMemory particle_memory(Particles<o> const& particles)
     else
         return detail::storage_memory(particles);
 }
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_PARTICLES_MEMORY_HPP */

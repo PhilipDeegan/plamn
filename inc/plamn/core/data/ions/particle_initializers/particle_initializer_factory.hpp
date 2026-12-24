@@ -14,46 +14,40 @@
 #include <optional>
 #include <string>
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+template<typename Particles, typename Layout>
+class ParticleInitializerFactory
 {
-    template<typename Particles, typename Layout>
-    class ParticleInitializerFactory
+    using ParticleInitializerT      = ParticleInitializer<Particles, Layout>;
+    static constexpr auto dimension = Layout::dimension;
+
+
+public:
+    // a population's initializer from its input: a Maxwellian
+    MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
+    create(input::Population const& pop)
     {
-        using ParticleInitializerT      = ParticleInitializer<Particles, Layout>;
-        static constexpr auto dimension = Layout::dimension;
-
-
-    public:
-        // a population's initializer from its input: a Maxwellian
-        MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
-        create(input::Population const& pop)
+        auto const functions = [](auto const& profiles) {
+            return std::array{profiles[0].function, profiles[1].function, profiles[2].function};
+        };
+        MaxwellianProfiles profiles{pop.density.function, functions(pop.bulk_velocity),
+                                    functions(pop.thermal_velocity)};
+        MaxwellianSpec spec{.nppc              = static_cast<std::uint32_t>(pop.nbr_part_per_cell),
+                            .seed              = pop.seed,
+                            .densityCutOff     = pop.density_cut_off,
+                            .densityBackground = pop.density_background,
+                            .populationName    = pop.name,
+                            .overAlloc         = .05,
+                            .draws             = pop.draws};
+        if (pop.basis == Basis::Magnetic)
         {
-            auto const functions = [](auto const& profiles) {
-                return std::array{profiles[0].function, profiles[1].function, profiles[2].function};
-            };
-            MaxwellianProfiles profiles{pop.density.function, functions(pop.bulk_velocity),
-                                        functions(pop.thermal_velocity)};
-            MaxwellianSpec spec{.nppc          = static_cast<std::uint32_t>(pop.nbr_part_per_cell),
-                                .seed          = pop.seed,
-                                .densityCutOff = pop.density_cut_off,
-                                .densityBackground = pop.density_background,
-                                .populationName    = pop.name,
-                                .overAlloc         = .05,
-                                .draws             = pop.draws};
-            if (pop.basis == Basis::Magnetic)
-            {
-                profiles.magneticField = functions(pop.magnetic);
-                spec.basis             = Basis::Magnetic;
-            }
-            return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(profiles,
-                                                                                      spec);
+            profiles.magneticField = functions(pop.magnetic);
+            spec.basis             = Basis::Magnetic;
         }
-    };
-
-} // namespace core
-
-} // namespace plamn
+        return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(profiles, spec);
+    }
+};
+} // namespace plamn::core
 
 #endif

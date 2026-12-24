@@ -12,140 +12,137 @@
 #include <string>
 #include <tuple>
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+template<typename Particles, typename VecField, typename TensorField>
+class IonPopulation
 {
-    template<typename Particles, typename VecField, typename TensorField>
-    class IonPopulation
+public:
+    using field_type                       = VecField::field_type;
+    static constexpr std::size_t dimension = VecField::dimension;
+    using particles_type                   = Particles;
+    using vecfield_type                    = VecField;
+    using tensorfield_type                 = TensorField;
+
+
+    // input: the population's, outliving it (the simulation's input)
+    explicit IonPopulation(input::Population const& input)
+        : name_{input.name}
+        , mass_{input.mass}
+        , charge_{input.charge}
+        , flux_{name_ + "_flux", HybridQuantity::Vector::V}
+        , momentumTensor_{name_ + "_momentumTensor", HybridQuantity::Tensor::M}
+        , particleDensity_{name_ + "_particleDensity", HybridQuantity::Scalar::rho}
+        , chargeDensity_{name_ + "_chargeDensity", HybridQuantity::Scalar::rho}
+        , input_{&input}
     {
-    public:
-        using field_type                       = VecField::field_type;
-        static constexpr std::size_t dimension = VecField::dimension;
-        using particles_type                   = Particles;
-        using vecfield_type                    = VecField;
-        using tensorfield_type                 = TensorField;
+    }
 
 
-        // input: the population's, outliving it (the simulation's input)
-        explicit IonPopulation(input::Population const& input)
-            : name_{input.name}
-            , mass_{input.mass}
-            , charge_{input.charge}
-            , flux_{name_ + "_flux", HybridQuantity::Vector::V}
-            , momentumTensor_{name_ + "_momentumTensor", HybridQuantity::Tensor::M}
-            , particleDensity_{name_ + "_particleDensity", HybridQuantity::Scalar::rho}
-            , chargeDensity_{name_ + "_chargeDensity", HybridQuantity::Scalar::rho}
-            , input_{&input}
-        {
-        }
+    MKN_KUL_FN_SIG_RET double mass() const { return mass_; }
 
+    //! the charge of every particle of the population
+    MKN_KUL_FN_SIG_RET double charge() const { return charge_; }
 
-        MKN_KUL_FN_SIG_RET double mass() const { return mass_; }
-
-        //! the charge of every particle of the population
-        MKN_KUL_FN_SIG_RET double charge() const { return charge_; }
-
-        MKN_KUL_FN_SIG_RET std::string const& name() const { return name_; }
+    MKN_KUL_FN_SIG_RET std::string const& name() const { return name_; }
 
 
 
 
-        // what it was made from: its particles' initial profiles, seed, draws
-        MKN_KUL_FN_SIG_RET input::Population const& input() const { return *input_; }
+    // what it was made from: its particles' initial profiles, seed, draws
+    MKN_KUL_FN_SIG_RET input::Population const& input() const { return *input_; }
 
 
-        MKN_KUL_FN_SIG_RET bool isUsable() const
-        {
-            // not the momentum tensor: bound only when computed (plamn's computed quantities)
-            return damn::core::isUsable(particles_, particleDensity_, chargeDensity_, flux_);
-        }
+    MKN_KUL_FN_SIG_RET bool isUsable() const
+    {
+        // not the momentum tensor: bound only when computed (plamn's computed quantities)
+        return damn::core::isUsable(particles_, particleDensity_, chargeDensity_, flux_);
+    }
 
-        MKN_KUL_FN_SIG_RET bool isSettable() const
-        {
-            return damn::core::isSettable(particles_, particleDensity_, chargeDensity_, flux_,
-                                          momentumTensor_);
-        }
+    MKN_KUL_FN_SIG_RET bool isSettable() const
+    {
+        return damn::core::isSettable(particles_, particleDensity_, chargeDensity_, flux_,
+                                      momentumTensor_);
+    }
 
-        // its arrays on the patch, in the level's (core::LevelParticles)
-        MKN_KUL_FN_SIG_RET Particles& domainParticles() const
-        {
-            return particles_(ParticleArray::domain);
-        }
-        MKN_KUL_FN_SIG_RET Particles& patchGhostParticles() const
-        {
-            return particles_(ParticleArray::patch_ghost);
-        }
-        MKN_KUL_FN_SIG_RET Particles& levelGhostParticles() const
-        {
-            return particles_(ParticleArray::level_ghost);
-        }
-        MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesOld() const
-        {
-            return particles_(ParticleArray::level_ghost_old);
-        }
-        MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesNew() const
-        {
-            return particles_(ParticleArray::level_ghost_new);
-        }
+    // its arrays on the patch, in the level's (core::LevelParticles)
+    MKN_KUL_FN_SIG_RET Particles& domainParticles() const
+    {
+        return particles_(ParticleArray::domain);
+    }
+    MKN_KUL_FN_SIG_RET Particles& patchGhostParticles() const
+    {
+        return particles_(ParticleArray::patch_ghost);
+    }
+    MKN_KUL_FN_SIG_RET Particles& levelGhostParticles() const
+    {
+        return particles_(ParticleArray::level_ghost);
+    }
+    MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesOld() const
+    {
+        return particles_(ParticleArray::level_ghost_old);
+    }
+    MKN_KUL_FN_SIG_RET Particles& levelGhostParticlesNew() const
+    {
+        return particles_(ParticleArray::level_ghost_new);
+    }
 
-        MKN_KUL_FN_SIG_RET field_type const& particleDensity() const { return particleDensity_; }
-        MKN_KUL_FN_SIG_RET field_type& particleDensity() { return particleDensity_; }
+    MKN_KUL_FN_SIG_RET field_type const& particleDensity() const { return particleDensity_; }
+    MKN_KUL_FN_SIG_RET field_type& particleDensity() { return particleDensity_; }
 
-        MKN_KUL_FN_SIG_RET field_type const& chargeDensity() const { return chargeDensity_; }
-        MKN_KUL_FN_SIG_RET field_type& chargeDensity() { return chargeDensity_; }
+    MKN_KUL_FN_SIG_RET field_type const& chargeDensity() const { return chargeDensity_; }
+    MKN_KUL_FN_SIG_RET field_type& chargeDensity() { return chargeDensity_; }
 
-        MKN_KUL_FN_SIG_RET VecField const& flux() const { return flux_; }
-        MKN_KUL_FN_SIG_RET VecField& flux() { return flux_; }
+    MKN_KUL_FN_SIG_RET VecField const& flux() const { return flux_; }
+    MKN_KUL_FN_SIG_RET VecField& flux() { return flux_; }
 
-        MKN_KUL_FN_SIG_RET TensorField const& momentumTensor() const { return momentumTensor_; }
-        MKN_KUL_FN_SIG_RET TensorField& momentumTensor() { return momentumTensor_; }
-
-
-
-
-        //-------------------------------------------------------------------------
-        //                  start the ResourcesUser interface
-        //-------------------------------------------------------------------------
+    MKN_KUL_FN_SIG_RET TensorField const& momentumTensor() const { return momentumTensor_; }
+    MKN_KUL_FN_SIG_RET TensorField& momentumTensor() { return momentumTensor_; }
 
 
 
 
-        MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
-        {
-            return std::forward_as_tuple(flux_, momentumTensor_, particleDensity_, chargeDensity_,
-                                         particles_);
-        }
-
-
-        //-------------------------------------------------------------------------
-        //                  ends the ResourcesUser interface
-        //-------------------------------------------------------------------------
+    //-------------------------------------------------------------------------
+    //                  start the ResourcesUser interface
+    //-------------------------------------------------------------------------
 
 
 
-        MKN_KUL_FN_SIG_RET std::string to_str()
-        {
-            std::stringstream ss;
-            ss << "Ions Population\n";
-            ss << "------------------------------------\n";
-            ss << "name                : " << name() << "\n";
-            return ss.str();
-        }
 
-    private:
-        std::string name_;
-        double mass_;
-        double charge_;
-        VecField flux_;
-        TensorField momentumTensor_;
-        field_type particleDensity_;
-        field_type chargeDensity_;
-        PopulationParticles<Particles> particles_;
-        input::Population const* input_;
-    };
-} // namespace core
-} // namespace plamn
+    MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
+    {
+        return std::forward_as_tuple(flux_, momentumTensor_, particleDensity_, chargeDensity_,
+                                     particles_);
+    }
+
+
+    //-------------------------------------------------------------------------
+    //                  ends the ResourcesUser interface
+    //-------------------------------------------------------------------------
+
+
+
+    MKN_KUL_FN_SIG_RET std::string to_str()
+    {
+        std::stringstream ss;
+        ss << "Ions Population\n";
+        ss << "------------------------------------\n";
+        ss << "name                : " << name() << "\n";
+        return ss.str();
+    }
+
+private:
+    std::string name_;
+    double mass_;
+    double charge_;
+    VecField flux_;
+    TensorField momentumTensor_;
+    field_type particleDensity_;
+    field_type chargeDensity_;
+    PopulationParticles<Particles> particles_;
+    input::Population const* input_;
+};
+} // namespace plamn::core
 
 
 

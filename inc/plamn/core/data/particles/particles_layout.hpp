@@ -10,7 +10,6 @@
 
 namespace plamn::core
 {
-
 enum class LayoutMode : std::uint16_t {
     AoS = 0,
     AoSMapped,       // 1
@@ -104,57 +103,60 @@ Mutators constexpr without(Mutators ms, Mutator m)
 {
     return {static_cast<std::uint8_t>(ms.bits & ~static_cast<std::uint8_t>(m))};
 }
+} // namespace plamn::core
 
 
-namespace detail
+namespace plamn::core::detail
 {
-    struct LayoutPreset
-    {
-        LayoutMode mode;
-        LayoutParts parts;
-        bool tiled_fields = false;
-        bool device_split = false; // splits_on_device
-    };
+struct LayoutPreset
+{
+    LayoutMode mode;
+    LayoutParts parts;
+    bool tiled_fields = false;
+    bool device_split = false; // splits_on_device
+};
 
-    auto constexpr static layout_presets = std::array{
-        LayoutPreset{LayoutMode::AoS, {Storage::AoS, {}}},
-        LayoutPreset{LayoutMode::AoSMapped, {Storage::AoS, Mutators{} | Mutator::mapped}},
-        LayoutPreset{LayoutMode::AoSCMTS, {Storage::AoS, Mutator::tiled | Mutator::mapped}, true},
-        LayoutPreset{LayoutMode::AoSTS, {Storage::AoS, Mutators{} | Mutator::tiled}, true},
-        LayoutPreset{LayoutMode::AoSPC, {Storage::AoS, Mutators{} | Mutator::per_cell}},
-        LayoutPreset{LayoutMode::SoA, {Storage::SoA, {}}},
-        LayoutPreset{LayoutMode::SoATS, {Storage::SoA, Mutators{} | Mutator::tiled}, true},
-        LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}, true},
-        LayoutPreset{
-            LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}, false, true},
-        LayoutPreset{LayoutMode::AoS4SoAChunked, {Storage::AoS, Mutators{} | Mutator::chunked}},
-        LayoutPreset{LayoutMode::SoAChunkedWinTS,
-                     {Storage::SoA, Mutator::tiled | Mutator::chunked},
-                     false,
-                     true},
-    };
+auto constexpr static layout_presets = std::array{
+    LayoutPreset{LayoutMode::AoS, {Storage::AoS, {}}},
+    LayoutPreset{LayoutMode::AoSMapped, {Storage::AoS, Mutators{} | Mutator::mapped}},
+    LayoutPreset{LayoutMode::AoSCMTS, {Storage::AoS, Mutator::tiled | Mutator::mapped}, true},
+    LayoutPreset{LayoutMode::AoSTS, {Storage::AoS, Mutators{} | Mutator::tiled}, true},
+    LayoutPreset{LayoutMode::AoSPC, {Storage::AoS, Mutators{} | Mutator::per_cell}},
+    LayoutPreset{LayoutMode::SoA, {Storage::SoA, {}}},
+    LayoutPreset{LayoutMode::SoATS, {Storage::SoA, Mutators{} | Mutator::tiled}, true},
+    LayoutPreset{LayoutMode::AoSPCTS, {Storage::AoS, Mutator::tiled | Mutator::per_cell}, true},
+    LayoutPreset{
+        LayoutMode::SoAChunked, {Storage::SoA, Mutators{} | Mutator::chunked}, false, true},
+    LayoutPreset{LayoutMode::AoS4SoAChunked, {Storage::AoS, Mutators{} | Mutator::chunked}},
+    LayoutPreset{LayoutMode::SoAChunkedWinTS,
+                 {Storage::SoA, Mutator::tiled | Mutator::chunked},
+                 false,
+                 true},
+};
 
-    bool consteval presets_round_trip()
-    {
-        for (auto const& preset : layout_presets)
-            for (auto const& other : layout_presets)
-                if (preset.mode != other.mode and preset.parts == other.parts)
-                    return false;
-        return true;
-    }
-    static_assert(presets_round_trip(), "two presets with the same storage and mutators");
-
-    bool consteval tiled_fields_are_tiled()
-    {
-        for (auto const& preset : layout_presets)
-            if (preset.tiled_fields and !preset.parts.mutators.has(Mutator::tiled))
+bool consteval presets_round_trip()
+{
+    for (auto const& preset : layout_presets)
+        for (auto const& other : layout_presets)
+            if (preset.mode != other.mode and preset.parts == other.parts)
                 return false;
-        return true;
-    }
-    static_assert(tiled_fields_are_tiled(), "tiled fields without tiled particles");
-} // namespace detail
+    return true;
+}
+static_assert(presets_round_trip(), "two presets with the same storage and mutators");
+
+bool consteval tiled_fields_are_tiled()
+{
+    for (auto const& preset : layout_presets)
+        if (preset.tiled_fields and !preset.parts.mutators.has(Mutator::tiled))
+            return false;
+    return true;
+}
+static_assert(tiled_fields_are_tiled(), "tiled fields without tiled particles");
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 LayoutParts constexpr parts_of(LayoutMode lm)
 {
     for (auto const& preset : detail::layout_presets)
@@ -231,7 +233,6 @@ bool constexpr splits_on_device(LayoutMode lm)
             return preset.device_split;
     throw "LayoutMode without a preset";
 }
-
 } // namespace plamn::core
 
 

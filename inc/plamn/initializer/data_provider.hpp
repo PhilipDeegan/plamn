@@ -49,20 +49,25 @@ using Coordinates = std::span<Coordinate const>;
 // a function of space, of space and time: the simulation's dimension is the coordinates' count
 using InitFunction      = std::function<FunctionResult(Coordinates)>;
 using SpaceTimeFunction = std::function<FunctionResult(Coordinates, double)>;
+} // namespace plamn::initializer
+
 
 // a C++ function of x[, y[, z]] (dim coordinates), of x[, y[, z]], t: as an InitFunction, a
 //  SpaceTimeFunction
-namespace detail
+namespace plamn::initializer::detail
 {
-    // a function of dim coordinates called with another count: no type carries it any more
-    inline void check_dimension(Coordinates const xyz, std::size_t const dim)
-    {
-        if (xyz.size() != dim)
-            throw std::runtime_error("plamn: a function of " + std::to_string(dim)
-                                     + " coordinates called with " + std::to_string(xyz.size()));
-    }
-} // namespace detail
+// a function of dim coordinates called with another count: no type carries it any more
+inline void check_dimension(Coordinates const xyz, std::size_t const dim)
+{
+    if (xyz.size() != dim)
+        throw std::runtime_error("plamn: a function of " + std::to_string(dim)
+                                 + " coordinates called with " + std::to_string(xyz.size()));
+}
+} // namespace plamn::initializer::detail
 
+
+namespace plamn::initializer
+{
 template<std::size_t dim>
 InitFunction init_function(auto f)
 {
@@ -87,7 +92,6 @@ SpaceTimeFunction space_time_function(auto f)
 using Dict = cppdict::Dict<bool, int, std::vector<int>, double, std::vector<double>, std::size_t,
                            std::optional<std::size_t>, std::string, std::vector<std::string>,
                            InitFunction, SpaceTimeFunction>;
-
 } // namespace plamn::initializer
 
 #endif // PLAMN_INITIALIZER_DATA_PROVIDER_HPP

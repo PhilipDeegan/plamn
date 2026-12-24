@@ -71,6 +71,7 @@ namespace damn::mpi
 enum class Lane : std::uint8_t;
 } // namespace damn::mpi
 
+
 namespace plamn::solver::hybrid
 {
 // fn(level) on each of its clusters (HybridLevel::clusters, cluster_of) in turn, else on the level:
@@ -92,53 +93,58 @@ void fill_ion_borders(auto&& level)
     DAMN_LOG_SCOPE(1, "Simulator::fill_ion_borders_");
     level.copy(damn::amr::sum_borders, "IonPopBorderSum");
 }
+} // namespace plamn::solver::hybrid
 
-namespace detail
+
+namespace plamn::solver::hybrid::detail
 {
-    // J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
-    //  one launch on the device)
-    template<auto electromag, auto opts>
-    void ampere_level(auto& level)
-    {
-        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::HybridAmpereTransformer{}, level,
-            [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
-    }
-    // the electrons' Ve on every tile of the level, from its sets' layouts (their Pe: the
-    //  model's closure, pressure_level)
-    template<auto opts>
-    void electrons_level(auto& level)
-    {
-        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::ElectronVelocityTransformer{}, level, [](auto& patch) {
-                auto& electrons = patch.electrons();
-                return std::tie(electrons.density(), patch.J, patch.ions.chargeFlux(),
-                                electrons.velocity());
-            });
-    }
+// J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
+//  one launch on the device)
+template<auto electromag, auto opts>
+void ampere_level(auto& level)
+{
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        core::HybridAmpereTransformer{}, level,
+        [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
+}
+// the electrons' Ve on every tile of the level, from its sets' layouts (their Pe: the
+//  model's closure, pressure_level)
+template<auto opts>
+void electrons_level(auto& level)
+{
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        core::ElectronVelocityTransformer{}, level, [](auto& patch) {
+            auto& electrons = patch.electrons();
+            return std::tie(electrons.density(), patch.J, patch.ions.chargeFlux(),
+                            electrons.velocity());
+        });
+}
 
-    // Bnew = B - dt curl E on every tile of the level, from its sets' layouts
-    template<auto B_to, auto opts>
-    void faraday_level(auto& level, auto const& E_of, double const dt)
-    {
-        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::FaradayTransformer{dt}, level,
-            [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
-    }
+// Bnew = B - dt curl E on every tile of the level, from its sets' layouts
+template<auto B_to, auto opts>
+void faraday_level(auto& level, auto const& E_of, double const dt)
+{
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        core::FaradayTransformer{dt}, level,
+        [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
+}
 
-    // E from Ohm's law on every tile of the level, from its sets' layouts
-    template<auto electromag, auto opts>
-    void ohm_level(HybridModel<opts> const& model, auto& level)
-    {
-        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
-                auto& em = patch.*electromag;
-                return std::tie(patch.electrons().density(), patch.electrons().velocity(),
-                                patch.electrons().pressure(), em.B, patch.J, em.E);
-            });
-    }
-} // namespace detail
+// E from Ohm's law on every tile of the level, from its sets' layouts
+template<auto electromag, auto opts>
+void ohm_level(HybridModel<opts> const& model, auto& level)
+{
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
+            auto& em = patch.*electromag;
+            return std::tie(patch.electrons().density(), patch.electrons().velocity(),
+                            patch.electrons().pressure(), em.B, patch.J, em.E);
+        });
+}
+} // namespace plamn::solver::hybrid::detail
 
+
+namespace plamn::solver::hybrid
+{
 // J from B (Ampere, on the physical box + 1: what Ohm reads, so J is never exchanged), the
 // electrons from the ions and J, then E from Ohm's law; electromag: the HybridPatch member
 // holding the B used and the E computed, the model's (em) or the predicted one (emPred)
@@ -172,8 +178,8 @@ void finish_lagged(HybridModel<opts>& model, auto&& level);
 // with an executor, n more of them (the same points on every rank)
 template<auto opts>
 void progress_lagged(auto&& level, std::size_t n);
-
 } // namespace plamn::solver::hybrid
+
 
 namespace plamn::solver::hybrid::detail
 {
@@ -233,147 +239,145 @@ void deposit_level_ghosts(auto& level, double const t)
         [&](auto& patch) { deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha); },
         "deposit_level_ghosts");
 }
+} // namespace plamn::solver::hybrid::detail
 
-namespace detail
+
+namespace plamn::solver::hybrid::detail::detail
 {
-    // emAvg = average(em, emPred), over the level's regions component by component
-    template<auto opts>
-    void average_electromag(auto& level)
-    {
-        auto const average = [&](auto const get) {
-            models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
-                level,
-                [&](auto& patch) {
-                    return std::tie(get(patch.emAvg), get(patch.em), get(patch.emPred));
-                },
-                [] DAMN_ALL(double& avg, double const a, double const b) { avg = (a + b) * .5; });
-        };
-        for (std::size_t i = 0; i < 3; ++i)
-        {
-            average([i](auto& em) -> auto& { return em.B[i]; });
-            average([i](auto& em) -> auto& { return em.E[i]; });
-        }
-    }
-} // namespace detail
-
-namespace detail
+// emAvg = average(em, emPred), over the level's regions component by component
+template<auto opts>
+void average_electromag(auto& level)
 {
-    // every patch's domain particles deposited (after the exchange), their patch ghosts dropped:
-    //  AoSMapped on the host a patch a pool (per_patch_threaded), the others as the level's
-    //  depositor does (deposit_level: device memory one kernel a patch, host SoAChunked one work
-    //  graph)
-    template<auto opts>
-    void deposit_domains(auto& level)
+    auto const average = [&](auto const get) {
+        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+            level,
+            [&](auto& patch) {
+                return std::tie(get(patch.emAvg), get(patch.em), get(patch.emPred));
+            },
+            [] DAMN_ALL(double& avg, double const a, double const b) { avg = (a + b) * .5; });
+    };
+    for (std::size_t i = 0; i < 3; ++i)
     {
-        using Patch_t   = HybridModel<opts>::Patch_t;
-        bool const keep = level.keep_leavers;
-        if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
-            level.per_patch_threaded(
-                [keep](auto& patch) {
-                    if (!keep)
-                        for (auto& pop : patch.ions)
-                            pop.patchGhostParticles().clear();
-                    hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-                },
-                "deposit_domains");
-        else
-        {
-            level.per_patch([keep](auto& patch) {
-                if (keep)
-                    return;
-                for (auto& pop : patch.ions)
-                    if constexpr (core::is_tiled(opts.layout_mode)
-                                  and requires { pop.patchGhostParticles().empty_in_place(); })
-                        pop.patchGhostParticles().empty_in_place(); // the next sync's room
-                    else
-                        pop.patchGhostParticles().clear();
-            });
-            deposit_level<opts, core::ParticleType::Domain>(level);
-        }
+        average([i](auto& em) -> auto& { return em.B[i]; });
+        average([i](auto& em) -> auto& { return em.E[i]; });
     }
+}
 
-    // host memory, per patch movers: a patch's deposits (its domain particles' if domains, their
-    //  patch ghosts dropped first; its level ghosts' at t) in one task, per patch the same
-    //  deposits in the same order whatever runs them
-    template<auto opts>
-    auto deposit_patch_fn(auto& level, double const t, bool const domains)
-    {
-        bool const ghosts  = level.number() != 0;
-        double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
-        bool const keep    = level.keep_leavers;
-        return [=](auto& patch) {
-            if (domains)
-            {
+// every patch's domain particles deposited (after the exchange), their patch ghosts dropped:
+//  AoSMapped on the host a patch a pool (per_patch_threaded), the others as the level's
+//  depositor does (deposit_level: device memory one kernel a patch, host SoAChunked one work
+//  graph)
+template<auto opts>
+void deposit_domains(auto& level)
+{
+    using Patch_t   = HybridModel<opts>::Patch_t;
+    bool const keep = level.keep_leavers;
+    if constexpr (opts.alloc_mode == damn::AllocatorMode::CPU and Patch_t::per_patch_mover)
+        level.per_patch_threaded(
+            [keep](auto& patch) {
                 if (!keep)
                     for (auto& pop : patch.ions)
                         pop.patchGhostParticles().clear();
                 hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-            }
-            if (ghosts)
-                hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha);
-        };
+            },
+            "deposit_domains");
+    else
+    {
+        level.per_patch([keep](auto& patch) {
+            if (keep)
+                return;
+            for (auto& pop : patch.ions)
+                if constexpr (core::is_tiled(opts.layout_mode)
+                              and requires { pop.patchGhostParticles().empty_in_place(); })
+                    pop.patchGhostParticles().empty_in_place(); // the next sync's room
+                else
+                    pop.patchGhostParticles().clear();
+        });
+        deposit_level<opts, core::ParticleType::Domain>(level);
     }
-} // namespace detail
+}
 
-
-namespace detail
+// host memory, per patch movers: a patch's deposits (its domain particles' if domains, their
+//  patch ghosts dropped first; its level ghosts' at t) in one task, per patch the same
+//  deposits in the same order whatever runs them
+template<auto opts>
+auto deposit_patch_fn(auto& level, double const t, bool const domains)
 {
-    // the particles the push left in other tiles' cells (SoAChunkedWinTS's halos, deposited where
-    //  they are) to the tiles owning them, on the push's accessor (its graph). With graph threads:
-    //  on a thread of its own over k of the rank's T threads (it and graph threads 1 .. k - 1;
-    //  PLAMN_SETTLE_THREADS, default T - 1), the calling thread kept to the others (rest: itself
-    //  and threads k + 1 ..) while the moments' borders sum, the settle's future to wait on. One
-    //  thread a rank, or PLAMN_SETTLE_THREADS=0: now, no future
-    template<auto opts>
-    std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& rest)
-    {
-        using Patch_t     = HybridModel<opts>::Patch_t;
-        using LevelData_t = HybridModel<opts>::LevelData_t;
-        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-        using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
-        if constexpr (!Mover_t::settles)
-            return {};
-        else
+    bool const ghosts  = level.number() != 0;
+    double const alpha = ghosts ? level_ghost_alpha(level, t) : 0.;
+    bool const keep    = level.keep_leavers;
+    return [=](auto& patch) {
+        if (domains)
         {
-            Accessor_t accessor{level.data(), level.only};
-            auto run            = Mover_t{accessor}.settler(); // its graph: this thread's
-            std::size_t const T = damn::core::GraphWorkers::INSTANCE().all();
-            static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
-                "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
-            if (T == 1 or wanted == 0)
-            {
-                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
-                run();
-                return {};
-            }
-            std::size_t const k = std::clamp<std::size_t>(wanted, 1, T - 1);
-            rest.emplace(damn::core::WorkerRange{k + 1, T - 1 - k});
-            return std::async(std::launch::async, [run, k]() mutable {
-                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
-                damn::core::WorkersScope const scope{{1, k - 1}};
-                run();
-            });
+            if (!keep)
+                for (auto& pop : patch.ions)
+                    pop.patchGhostParticles().clear();
+            hybrid::detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
         }
-    }
+        if (ghosts)
+            hybrid::detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, alpha);
+    };
+}
 
-    // a cluster's settle, on the calling thread (an executor task's, or the cluster's loop)
-    template<auto opts>
-    void settle_cluster(auto& level)
+// the particles the push left in other tiles' cells (SoAChunkedWinTS's halos, deposited where
+//  they are) to the tiles owning them, on the push's accessor (its graph). With graph threads:
+//  on a thread of its own over k of the rank's T threads (it and graph threads 1 .. k - 1;
+//  PLAMN_SETTLE_THREADS, default T - 1), the calling thread kept to the others (rest: itself
+//  and threads k + 1 ..) while the moments' borders sum, the settle's future to wait on. One
+//  thread a rank, or PLAMN_SETTLE_THREADS=0: now, no future
+template<auto opts>
+std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& rest)
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    using LevelData_t = HybridModel<opts>::LevelData_t;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    if constexpr (!Mover_t::settles)
+        return {};
+    else
     {
-        using Patch_t     = HybridModel<opts>::Patch_t;
-        using LevelData_t = HybridModel<opts>::LevelData_t;
-        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
-        using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
-        if constexpr (!Patch_t::per_patch_mover)
-            if constexpr (Mover_t::settles)
-            {
-                DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
-                Accessor_t accessor{level.data(), level.only};
-                Mover_t{accessor}.settle();
-            }
+        Accessor_t accessor{level.data(), level.only};
+        auto run                        = Mover_t{accessor}.settler(); // its graph: this thread's
+        std::size_t const T             = damn::core::GraphWorkers::INSTANCE().all();
+        static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
+            "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
+        if (T == 1 or wanted == 0)
+        {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+            run();
+            return {};
+        }
+        std::size_t const k = std::clamp<std::size_t>(wanted, 1, T - 1);
+        rest.emplace(damn::core::WorkerRange{k + 1, T - 1 - k});
+        return std::async(std::launch::async, [run, k]() mutable {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+            damn::core::WorkersScope const scope{{1, k - 1}};
+            run();
+        });
     }
-} // namespace detail
+}
 
+// a cluster's settle, on the calling thread (an executor task's, or the cluster's loop)
+template<auto opts>
+void settle_cluster(auto& level)
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    using LevelData_t = HybridModel<opts>::LevelData_t;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
+    if constexpr (!Patch_t::per_patch_mover)
+        if constexpr (Mover_t::settles)
+        {
+            DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
+            Accessor_t accessor{level.data(), level.only};
+            Mover_t{accessor}.settle();
+        }
+}
+} // namespace plamn::solver::hybrid::detail::detail
+
+
+namespace plamn::solver::hybrid::detail
+{
 // a level's (cluster's) particles pushed by dt with emAvg on the mover: mode domain_only its
 //  predictor's copies (deposited by the updater), all the particles themselves
 template<auto opts>
@@ -1216,9 +1220,8 @@ void lag_chunks(auto& level)
         }
     }
 }
-
-
 } // namespace plamn::solver::hybrid::detail
+
 
 namespace plamn::solver::hybrid
 {
@@ -1264,9 +1267,9 @@ void finish_lagged(HybridModel<opts>& model, auto&& level)
 }
 } // namespace plamn::solver::hybrid
 
+
 namespace plamn::solver::hybrid::detail
 {
-
 template<auto opts>
 bool holds_stage_copies(auto const& level)
 {
@@ -1300,8 +1303,8 @@ std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, a
     }
     throw std::logic_error("plamn held_stage_copy: no stage");
 }
-
 } // namespace plamn::solver::hybrid::detail
+
 
 namespace plamn::solver
 {
@@ -1335,7 +1338,6 @@ void advance(HybridModel<opts>& model, auto&& level, double const t, double cons
         DAMN_SUPER_DEBUG_DO(level.sums(h::step_stage_names[k].data(), t);)
     }
 }
-
 } // namespace plamn::solver
 
 #endif // PLAMN_SOLVER_HYBRID_ADVANCE_HPP

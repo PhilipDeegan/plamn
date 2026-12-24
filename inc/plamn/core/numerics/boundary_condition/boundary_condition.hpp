@@ -11,33 +11,30 @@ template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
 
-namespace plamn
+
+namespace plamn::core
 {
-namespace core
+template<std::size_t dim, std::size_t interpOrder>
+class BoundaryCondition
 {
-    template<std::size_t dim, std::size_t interpOrder>
-    class BoundaryCondition
+public:
+    void setBoundaryBoxes(std::vector<damn::core::Box<int, dim>> boxes)
     {
-    public:
-        void setBoundaryBoxes(std::vector<damn::core::Box<int, dim>> boxes)
-        {
-            boundaryBoxes_ = std::move(boxes);
-        }
+        boundaryBoxes_ = std::move(boxes);
+    }
 
-        template<typename ParticleIterator>
-        ParticleIterator applyOutgoingParticleBC(ParticleIterator begin, ParticleIterator /*end*/)
-        {
-            // TODO
-            return ParticleIterator{begin}; // place holder
-        }
+    template<typename ParticleIterator>
+    ParticleIterator applyOutgoingParticleBC(ParticleIterator begin, ParticleIterator /*end*/)
+    {
+        // TODO
+        return ParticleIterator{begin}; // place holder
+    }
 
 
-    private:
-        std::vector<damn::core::Box<int, dim>> boundaryBoxes_;
-    };
-
-} // namespace core
-} // namespace plamn
+private:
+    std::vector<damn::core::Box<int, dim>> boundaryBoxes_;
+};
+} // namespace plamn::core
 
 
 

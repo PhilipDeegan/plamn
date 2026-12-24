@@ -86,24 +86,27 @@ void flush_diagnostics(Diagnostics& diags);
 // setup_diagnostics, fine dumps on sim's substeps: diags outlives sim's advances
 template<auto opts>
 void attach_diagnostics(Simulator<opts>& sim, Diagnostics& diags);
+} // namespace plamn::simulator
 
-namespace detail
+
+namespace plamn::simulator::detail
 {
-    template<auto opts>
-    void dump(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag, double time,
-              int only = -1); // the format's
-    // only >= 0: that level only, the others written empty
-    template<auto opts>
-    void dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
-                     double time, int only = -1);
-    // only >= 0: that level only (the time holds that level)
-    template<auto opts>
-    void dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
-                      double time, int only = -1);
-} // namespace detail
+template<auto opts>
+void dump(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag, double time,
+          int only = -1); // the format's
+// only >= 0: that level only, the others written empty
+template<auto opts>
+void dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                 double time, int only = -1);
+// only >= 0: that level only (the time holds that level)
+template<auto opts>
+void dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::Diagnostic& diag,
+                  double time, int only = -1);
+} // namespace plamn::simulator::detail
 
 
-
+namespace plamn::simulator
+{
 inline void flush_diagnostics([[maybe_unused]] Diagnostics& diags)
 {
 #if DAMN_HAS_HIGHFIVE
@@ -118,51 +121,56 @@ void attach_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
     sim.on_substep_end
         = [&sim, &diags](std::size_t const ln, double const t) { fine_dump(sim, diags, ln, t); };
 }
+} // namespace plamn::simulator
 
-namespace detail
+
+namespace plamn::simulator::detail
 {
-    // whether the model's levels have the field quantity
-    template<typename Model>
-        requires solver::is_mhd_model_v<Model>
-    bool provides(Model const& model, std::string const& quantity)
-    {
-        return model.quantities.contains(quantity);
-    }
-    template<typename Model>
-        requires solver::is_hybrid_model_v<Model>
-    bool provides(Model const& model, std::string const& quantity)
-    {
-        return model.computed.contains(quantity) or model.quantities.contains(quantity);
-    }
+// whether the model's levels have the field quantity
+template<typename Model>
+    requires solver::is_mhd_model_v<Model>
+bool provides(Model const& model, std::string const& quantity)
+{
+    return model.quantities.contains(quantity);
+}
+template<typename Model>
+    requires solver::is_hybrid_model_v<Model>
+bool provides(Model const& model, std::string const& quantity)
+{
+    return model.computed.contains(quantity) or model.quantities.contains(quantity);
+}
 
-    // fn(the quantity's fields on a patch of the model's): MHD's V and P (and the bulk velocity,
-    //  its V) from the conservative state first; a hybrid computed quantity's
-    //  scratch grids (computed(patch, quantity): computed per level first), else the view's
-    template<typename Model>
-        requires solver::is_mhd_model_v<Model>
-    void quantity_fields(Model const& model, auto& patch, std::string const& quantity, auto&&,
-                         auto&& fn)
+// fn(the quantity's fields on a patch of the model's): MHD's V and P (and the bulk velocity,
+//  its V) from the conservative state first; a hybrid computed quantity's
+//  scratch grids (computed(patch, quantity): computed per level first), else the view's
+template<typename Model>
+    requires solver::is_mhd_model_v<Model>
+void quantity_fields(Model const& model, auto& patch, std::string const& quantity, auto&&,
+                     auto&& fn)
+{
+    if (quantity == "/mhd/V" or quantity == "/mhd/P" or quantity == "/ions/bulkVelocity")
     {
-        if (quantity == "/mhd/V" or quantity == "/mhd/P" or quantity == "/ions/bulkVelocity")
-        {
-            auto& u = patch.states[0];
-            core::PrimitiveConservativeTransformer{model.gamma}.to_primitive(
-                patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
-        }
-        fn(diagnostic::quantity_for(model.quantities, quantity)(patch));
+        auto& u = patch.states[0];
+        core::PrimitiveConservativeTransformer{model.gamma}.to_primitive(
+            patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
     }
-    template<typename Model>
-        requires solver::is_hybrid_model_v<Model>
-    void quantity_fields(Model const& model, auto& patch, std::string const& quantity,
-                         auto&& computed, auto&& fn)
-    {
-        if (model.computed.contains(quantity))
-            fn(computed(patch, quantity));
-        else
-            fn(diagnostic::quantity_for(model.quantities, quantity)(models::view(patch)));
-    }
-} // namespace detail
+    fn(diagnostic::quantity_for(model.quantities, quantity)(patch));
+}
+template<typename Model>
+    requires solver::is_hybrid_model_v<Model>
+void quantity_fields(Model const& model, auto& patch, std::string const& quantity, auto&& computed,
+                     auto&& fn)
+{
+    if (model.computed.contains(quantity))
+        fn(computed(patch, quantity));
+    else
+        fn(diagnostic::quantity_for(model.quantities, quantity)(models::view(patch)));
+}
+} // namespace plamn::simulator::detail
 
+
+namespace plamn::simulator
+{
 template<auto opts>
 void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
 {
@@ -611,7 +619,6 @@ void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::
                              + " at " + std::to_string(time));
 #endif
 }
-
 } // namespace plamn::simulator
 
 #endif // PLAMN_SIMULATOR_DIAGNOSTICS_HPP

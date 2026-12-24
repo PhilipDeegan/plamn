@@ -62,25 +62,31 @@ struct LevelStep
 using Mode = input::TimeStepper::Mode;
 
 struct Spec;
+} // namespace plamn::timestepper
 
-namespace constant
+
+namespace plamn::timestepper::constant
 {
-    double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
-    double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
-    double end_step(Stepping& s);
-    bool finished(Spec const& spec, Stepping const& s);
-    bool resumes(Spec const& spec, State const& saved);
-} // namespace constant
+double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
+double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
+double end_step(Stepping& s);
+bool finished(Spec const& spec, Stepping const& s);
+bool resumes(Spec const& spec, State const& saved);
+} // namespace plamn::timestepper::constant
 
-namespace adaptive
+
+namespace plamn::timestepper::adaptive
 {
-    double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
-    double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
-    double end_step(Stepping& s);
-    bool finished(Spec const& spec, Stepping const& s);
-    bool resumes(Spec const& spec, State const& saved);
-} // namespace adaptive
+double next_dt(Spec const& spec, Stepping const& s, Stable const& stable);
+double level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const& stable);
+double end_step(Stepping& s);
+bool finished(Spec const& spec, Stepping const& s);
+bool resumes(Spec const& spec, State const& saved);
+} // namespace plamn::timestepper::adaptive
 
+
+namespace plamn::timestepper
+{
 // the input's steps: constant, dt each; adaptive, each level's stable dt up to final_time
 struct Spec
 {
@@ -203,7 +209,6 @@ inline bool adaptive::resumes(Spec const&, State const& saved)
 {
     return saved.mode == static_cast<int>(Mode::adaptive);
 }
-
 } // namespace plamn::timestepper
 
 #endif // PLAMN_TIMESTEPPER_TIMESTEPPER_HPP

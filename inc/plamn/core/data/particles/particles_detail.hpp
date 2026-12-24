@@ -40,76 +40,77 @@ struct ParticlesTypeOptions
     damn::AllocatorMode alloc_mode;
     ParticleSpec particle{}; // the storage's component encodings: particle_spec.hpp
 };
+} // namespace plamn::core
 
 
-namespace detail
+namespace plamn::core::detail
 {
-    // void == layout has no impl for this storage mode
-    template<auto opts, typename Vector, typename Span>
-    using by_storage = std::conditional_t<
-        opts.storage_mode == StorageMode::VECTOR, Vector,
-        std::conditional_t<opts.storage_mode == StorageMode::SPAN, Span, void>>;
+// void == layout has no impl for this storage mode
+template<auto opts, typename Vector, typename Span>
+using by_storage
+    = std::conditional_t<opts.storage_mode == StorageMode::VECTOR, Vector,
+                         std::conditional_t<opts.storage_mode == StorageMode::SPAN, Span, void>>;
 
-    // tiled / per-cell layouts: a container of Particles of an inner layout
-    template<auto opts, LayoutMode inner, template<typename> typename Wrap,
-             template<typename> typename Vector, template<typename> typename Span,
-             typename Inner = Particles<opts.with_layout(inner)>>
-    using nested = std::conditional_t<opts.storage_mode == StorageMode::ARRAY, void,
-                                      Wrap<by_storage<opts, Vector<Inner>, Span<Inner>>>>;
+// tiled / per-cell layouts: a container of Particles of an inner layout
+template<auto opts, LayoutMode inner, template<typename> typename Wrap,
+         template<typename> typename Vector, template<typename> typename Span,
+         typename Inner = Particles<opts.with_layout(inner)>>
+using nested = std::conditional_t<opts.storage_mode == StorageMode::ARRAY, void,
+                                  Wrap<by_storage<opts, Vector<Inner>, Span<Inner>>>>;
 
-    template<typename T>
-    auto constexpr static id = std::type_identity<T>{};
+template<typename T>
+auto constexpr static id = std::type_identity<T>{};
 
-    // one array: its storage and index mutator (mapped / chunked / none)
-    template<auto opts, auto o>
-    consteval auto resolve_flat()
+// one array: its storage and index mutator (mapped / chunked / none)
+template<auto opts, auto o>
+consteval auto resolve_flat()
+{
+    auto constexpr parts = parts_of(opts.layout_mode);
+    auto constexpr d     = opts.dim;
+    auto constexpr am    = opts.alloc_mode;
+    using enum Mutator;
+
+    if constexpr (parts.storage == Storage::AoS and parts.mutators.has(mapped))
+        return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
+                             AoSMappedParticles<AoSMappedSpan, o>>>;
+    else if constexpr (parts.storage == Storage::AoS and parts.mutators.has(chunked))
+        return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
+                             AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
+    else if constexpr (parts.storage == Storage::AoS)
+        return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
+    else if constexpr (parts.mutators.has(chunked))
+        return id<by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am, o.particle>>,
+                             SoAChunkedParticles<SoAChunkedSpan<d, am, /*const*/ 0, o.particle>>>>;
+    else
+        return id<
+            by_storage<opts, SoAParticles<SoAVector<d, am, /*cells=*/true, o.particle>>,
+                       SoAParticles<SoASpan<d, am, /*const*/ 0, /*cells=*/true, o.particle>>>>;
+}
+
+// the outermost mutator first: containers (tiled, per_cell) hold Particles of the layout
+//  without it
+template<auto opts, auto o>
+consteval auto resolve()
+{
+    auto constexpr lm = opts.layout_mode;
+    using enum Mutator;
+
+    if constexpr (is_tiled(lm))
     {
-        auto constexpr parts = parts_of(opts.layout_mode);
-        auto constexpr d     = opts.dim;
-        auto constexpr am    = opts.alloc_mode;
-        using enum Mutator;
-
-        if constexpr (parts.storage == Storage::AoS and parts.mutators.has(mapped))
-            return id<by_storage<opts, AoSMappedParticles<AoSMappedVector, o>,
-                                 AoSMappedParticles<AoSMappedSpan, o>>>;
-        else if constexpr (parts.storage == Storage::AoS and parts.mutators.has(chunked))
-            return id<by_storage<opts, AoS4SoAChunkedParticles<AoS4SoAChunkedVector, o>,
-                                 AoS4SoAChunkedParticles<AoS4SoAChunkedSpan, o>>>;
-        else if constexpr (parts.storage == Storage::AoS)
-            return id<by_storage<opts, AoSParticles<AoSVector, o>, AoSParticles<AoSSpan, o>>>;
-        else if constexpr (parts.mutators.has(chunked))
-            return id<
-                by_storage<opts, SoAChunkedParticles<SoAChunkedVector<d, am, o.particle>>,
-                           SoAChunkedParticles<SoAChunkedSpan<d, am, /*const*/ 0, o.particle>>>>;
-        else
-            return id<
-                by_storage<opts, SoAParticles<SoAVector<d, am, /*cells=*/true, o.particle>>,
-                           SoAParticles<SoASpan<d, am, /*const*/ 0, /*cells=*/true, o.particle>>>>;
+        auto constexpr inner = without(lm, tiled);
+        return id<nested<opts, inner, TileSetParticles, TileSetVector, TileSetSpan>>;
     }
-
-    // the outermost mutator first: containers (tiled, per_cell) hold Particles of the layout
-    //  without it
-    template<auto opts, auto o>
-    consteval auto resolve()
-    {
-        auto constexpr lm = opts.layout_mode;
-        using enum Mutator;
-
-        if constexpr (is_tiled(lm))
-        {
-            auto constexpr inner = without(lm, tiled);
-            return id<nested<opts, inner, TileSetParticles, TileSetVector, TileSetSpan>>;
-        }
-        else if constexpr (is_per_cell(lm))
-            return id<
-                nested<opts, without(lm, per_cell), PerCellParticles, PerCellVector, PerCellSpan>>;
-        else
-            return resolve_flat<opts, o>();
-    }
-
-} // namespace detail
+    else if constexpr (is_per_cell(lm))
+        return id<
+            nested<opts, without(lm, per_cell), PerCellParticles, PerCellVector, PerCellSpan>>;
+    else
+        return resolve_flat<opts, o>();
+}
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 template<auto opts, auto o = ParticlesTypeOptions{opts.dim, opts.alloc_mode, opts.particle}>
 class ParticlesResolver
 {
@@ -165,8 +166,6 @@ void per_particle(Particles_t& particles, auto const& fn)
         for (auto& p : particles)
             fn(p);
 }
-
-
 } // namespace plamn::core
 
 

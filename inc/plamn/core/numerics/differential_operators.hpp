@@ -44,7 +44,6 @@ constexpr QtyCentering flipped(QtyCentering const centering)
 } // namespace plamn::core::detail
 
 
-
 namespace plamn::core
 {
 template<auto dir, std::size_t dim>
@@ -130,62 +129,65 @@ public:
 private:
     std::array<QtyCentering, dim> centering_;
 };
+} // namespace plamn::core
 
 
-namespace detail
+namespace plamn::core::detail
 {
-    template<Component c, std::size_t dim>
-    class CurlComponent
+template<Component c, std::size_t dim>
+class CurlComponent
+{
+    static constexpr auto i = vector_component_index<c>();
+    static constexpr auto j = (i + 1) % damn::core::NBR_COMPO;
+    static constexpr auto k = (i + 2) % damn::core::NBR_COMPO;
+
+public:
+    using expr_tag = void;
+
+    CurlComponent(std::array<double, dim> const& dx,
+                  std::array<std::array<QtyCentering, dim>, 3> const& cs, auto const& v)
+        : dj_vk_{dx, cs[k], v[k]}
+        , dk_vj_{dx, cs[j], v[j]}
     {
-        static constexpr auto i = vector_component_index<c>();
-        static constexpr auto j = (i + 1) % damn::core::NBR_COMPO;
-        static constexpr auto k = (i + 2) % damn::core::NBR_COMPO;
+        check_();
+    }
 
-    public:
-        using expr_tag = void;
+    CurlComponent(auto const& layout, auto const& v)
+        : dj_vk_{layout, v[k]}
+        , dk_vj_{layout, v[j]}
+    {
+        check_();
+    }
 
-        CurlComponent(std::array<double, dim> const& dx,
-                      std::array<std::array<QtyCentering, dim>, 3> const& cs, auto const& v)
-            : dj_vk_{dx, cs[k], v[k]}
-            , dk_vj_{dx, cs[j], v[j]}
-        {
-            check_();
-        }
+    MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
+    {
+        return dj_vk_.centering();
+    }
 
-        CurlComponent(auto const& layout, auto const& v)
-            : dj_vk_{layout, v[k]}
-            , dk_vj_{layout, v[j]}
-        {
-            check_();
-        }
+    template<typename T>
+    MKN_KUL_FN_SIG_RET double operator()(damn::core::Point<T, dim> const& idx) const DAMN_ALL
+    {
+        if constexpr (j >= dim && k < dim)
+            return -dk_vj_(idx);
+        else
+            return dj_vk_(idx) - dk_vj_(idx);
+    }
 
-        MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
-        {
-            return dj_vk_.centering();
-        }
+private:
+    void check_() const
+    {
+        if (dj_vk_.centering() != dk_vj_.centering())
+            throw std::runtime_error("curl: the two derivatives land on different centerings");
+    }
 
-        template<typename T>
-        MKN_KUL_FN_SIG_RET double operator()(damn::core::Point<T, dim> const& idx) const DAMN_ALL
-        {
-            if constexpr (j >= dim && k < dim)
-                return -dk_vj_(idx);
-            else
-                return dj_vk_(idx) - dk_vj_(idx);
-        }
-
-    private:
-        void check_() const
-        {
-            if (dj_vk_.centering() != dk_vj_.centering())
-                throw std::runtime_error("curl: the two derivatives land on different centerings");
-        }
-
-        Partial<static_cast<Direction>(j), dim> dj_vk_;
-        Partial<static_cast<Direction>(k), dim> dk_vj_;
-    };
-} // namespace detail
+    Partial<static_cast<Direction>(j), dim> dj_vk_;
+    Partial<static_cast<Direction>(k), dim> dk_vj_;
+};
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 template<std::size_t dim>
 struct Curl
 {
@@ -306,7 +308,6 @@ laplacian(Layout const& layout, Src const& f,
     });
     return lap;
 }
-
 } // namespace plamn::core
 
 #endif

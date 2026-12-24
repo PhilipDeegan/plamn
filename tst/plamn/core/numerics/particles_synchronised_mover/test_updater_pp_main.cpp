@@ -35,7 +35,6 @@
 
 namespace plamn::core
 {
-
 template<auto opts> // used by gtest
 void PrintTo(Particles<opts> const& arr, std::ostream* os)
 {
@@ -95,15 +94,18 @@ auto get_updater_for(Ions& ions, EM const& em, Layout_t const& layout)
     else
         return construct_<ParticlesSynchronisedMoverPP<Ions, EM, Layout_t>>(ions, em, layout);
 }
+} // namespace plamn::core
 
 
-namespace detail::strings
+namespace plamn::core::detail::strings
 {
-    constexpr static std::string_view update = "update,";
-    constexpr static std::string_view cma    = ",";
-} // namespace detail::strings
+constexpr static std::string_view update = "update,";
+constexpr static std::string_view cma    = ",";
+} // namespace plamn::core::detail::strings
 
 
+namespace plamn::core
+{
 template<typename Layout_t>
 void udpate(auto& ions, auto const& em, Layout_t const& layout)
 {
@@ -447,8 +449,6 @@ TYPED_TEST(ParticlesSynchronisedMoverPPTest, updater)
             *this->ref.ions, //
             evolve(*cmp_ions, *this->layout));
 }
-
-
 } // namespace plamn::core
 
 
