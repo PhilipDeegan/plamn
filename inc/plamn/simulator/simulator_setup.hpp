@@ -58,7 +58,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
