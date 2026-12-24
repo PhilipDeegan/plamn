@@ -21,45 +21,39 @@
 // how the simulation runs from simulation/{threading, tiling, clusters, work_mode}
 //  (input/dict/reader.hpp); plamn's Python writes them (plamn/tiling.py, clusters.py,
 //  work_mode.py)
+namespace plamn::input::dict
+{
+// tiling (mode, then a tree per mode): every mode given read, the mode active; none: damn's
+//  default_tiling()
+damn::core::TilingSpec tiling(Reader& r);
+
+// clusters (mode, then a tree per mode that has params): every mode given read, the mode active;
+//  none: a patch each
+core::ClustersSpec clusters(Reader& r);
+
+// threading/{pools, threads_per_pool}, default 1; work_mode: its mode (none: whole_patch), clusters
+//  (cluster_steps), groups and timeline
+Execution execution(Reader& r);
+
+} // namespace plamn::input::dict
+
+
 namespace plamn::input::dict::detail
 {
 // a per axis value: 1 to 3 of them, the rest the last given
-inline std::array<std::size_t, 3> per_axis(std::vector<int> const& values, std::string const& key)
-{
-    if (values.empty() or values.size() > 3)
-        input::detail::fail(key + ": 1 to 3 values");
-    std::array<std::size_t, 3> out{};
-    for (std::size_t d = 0; d < 3; ++d)
-    {
-        auto const v = values[std::min(d, values.size() - 1)];
-        if (v < 1)
-            input::detail::fail(key + ": values above 0");
-        out[d] = static_cast<std::size_t>(v);
-    }
-    return out;
-}
+std::array<std::size_t, 3> per_axis(std::vector<int> const& values, std::string const& key);
 
 // a count at path, 0 or above; otherwise if missing
-inline std::size_t count(Reader& r, std::string const& path, int const otherwise = 0)
-{
-    auto const v = r.maybe<int>(path).value_or(otherwise);
-    if (v < 0)
-        input::detail::fail(path + " " + std::to_string(v) + ": 0 or above");
-    return static_cast<std::size_t>(v);
-}
-inline std::size_t need_count(Reader& r, std::string const& path)
-{
-    r.need<int>(path);
-    return count(r, path);
-}
+std::size_t count(Reader& r, std::string const& path, int otherwise = 0);
+// count, the path required
+std::size_t need_count(Reader& r, std::string const& path);
+
 } // namespace plamn::input::dict::detail
 
 
 namespace plamn::input::dict
 {
 
-// tiling (mode, then a tree per mode): every mode given read, the mode active; none: damn's
-//  default_tiling()
 inline damn::core::TilingSpec tiling(Reader& r)
 {
     using namespace damn::core;
@@ -85,8 +79,6 @@ inline damn::core::TilingSpec tiling(Reader& r)
     return spec;
 }
 
-// clusters (mode, then a tree per mode that has params): every mode given read, the mode active;
-//  none: a patch each
 inline core::ClustersSpec clusters(Reader& r)
 {
     using enum core::ClustersMode;
@@ -111,8 +103,6 @@ inline core::ClustersSpec clusters(Reader& r)
     return spec;
 }
 
-// threading/{pools, threads_per_pool}, default 1; work_mode: its mode (none: whole_patch), clusters
-//  (cluster_steps), groups and timeline
 inline Execution execution(Reader& r)
 {
     using enum solver::WorkMode;
@@ -143,5 +133,40 @@ inline Execution execution(Reader& r)
 }
 
 } // namespace plamn::input::dict
+
+
+namespace plamn::input::dict::detail
+{
+
+inline std::array<std::size_t, 3> per_axis(std::vector<int> const& values, std::string const& key)
+{
+    if (values.empty() or values.size() > 3)
+        input::detail::fail(key + ": 1 to 3 values");
+    std::array<std::size_t, 3> out{};
+    for (std::size_t d = 0; d < 3; ++d)
+    {
+        auto const v = values[std::min(d, values.size() - 1)];
+        if (v < 1)
+            input::detail::fail(key + ": values above 0");
+        out[d] = static_cast<std::size_t>(v);
+    }
+    return out;
+}
+
+inline std::size_t count(Reader& r, std::string const& path, int const otherwise)
+{
+    auto const v = r.maybe<int>(path).value_or(otherwise);
+    if (v < 0)
+        input::detail::fail(path + " " + std::to_string(v) + ": 0 or above");
+    return static_cast<std::size_t>(v);
+}
+
+inline std::size_t need_count(Reader& r, std::string const& path)
+{
+    r.need<int>(path);
+    return count(r, path);
+}
+
+} // namespace plamn::input::dict::detail
 
 #endif /* PLAMN_INPUT_DICT_EXECUTION_HPP */
