@@ -6,10 +6,13 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
+#include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
@@ -176,6 +179,8 @@ Simulation uniform()
                    .max_mhd_level = 0,
                    // no LoadBalancer, no tagging: not registered (pyphare: active false)
                    .ohm = {.hyper_resistivity = .001}};
+    sim.boundaries.x = sim.boundaries.y // pyphare declares none on a periodic grid's faces
+        = {.lower = Boundary{}, .upper = Boundary{}};
     sim.ions.push_back({.name = "protons", .seed = 1});
     sim.electrons.set<Closure::isothermal>({.Te = .1});
     return sim;
@@ -192,18 +197,15 @@ Simulation harris()
                    .ohm            = {.resistivity = .001, .hyper_resistivity = .002}};
     sim.amr.refinement.set<damn::input::Refinement::tagging>(
         {.threshold = .5, .quantities = {{.name = "B", .threshold = .5}}});
+    sim.boundaries.x = sim.boundaries.y // pyphare declares none on a periodic grid's faces
+        = {.lower = Boundary{}, .upper = Boundary{}};
     sim.ions.push_back({.name = "protons", .seed = 2});
     sim.electrons.set<Closure::isothermal>({.Te = 0});
     return sim;
 }
 
 // what the schema does not cover yet: read by the simulator from the dict
-std::vector<std::string> const not_in_schema{
-    "simulation/grid/domain_boundaries/xlower/type",
-    "simulation/grid/domain_boundaries/xupper/type",
-    "simulation/grid/domain_boundaries/ylower/type",
-    "simulation/grid/domain_boundaries/yupper/type",
-};
+std::vector<std::string> const not_in_schema{};
 void expect_same(Simulation const& read, Simulation const& cpp)
 {
     EXPECT_EQ(read.name, cpp.name);
@@ -213,6 +215,16 @@ void expect_same(Simulation const& read, Simulation const& cpp)
     EXPECT_EQ(read.grid.dl, cpp.grid.dl);
     EXPECT_EQ(read.grid.origin, cpp.grid.origin);
     EXPECT_EQ(read.grid.periodic, cpp.grid.periodic);
+    for (std::size_t f = 0; f < 6; ++f)
+    {
+        auto const location = static_cast<plamn::core::BoundaryLocation>(f);
+        auto const &rb = read.boundaries[location], &cb = cpp.boundaries[location];
+        ASSERT_EQ(rb.has_value(), cb.has_value()) << f;
+        if (rb)
+        {
+            EXPECT_EQ(rb->type, cb->type) << f;
+        }
+    }
 
     auto const &ra = read.amr, &ca = cpp.amr;
     EXPECT_EQ(ra.max_nbr_levels, ca.max_nbr_levels);
@@ -428,6 +440,40 @@ TEST(InputDict, models)
     EXPECT_EQ(mhd_levels({Model::mhd, Model::hybrid}, 1, 3, false), 1);
     EXPECT_THROW((void)mhd_levels({Model::hybrid}, 1, 3, false), std::runtime_error);
     EXPECT_THROW((void)mhd_levels({}, 4, 3, false), std::runtime_error);
+}
+
+// pyphare's domain_boundaries: a type each face, an inflow's state beside it
+TEST(InputDict, boundaries)
+{
+    std::string const b = "simulation/grid/domain_boundaries/";
+    using Type          = plamn::core::BoundaryType;
+    Dict dict;
+    cppdict::add(b + "xlower/type", static_cast<int>(Type::SuperMagnetofastInflow), dict);
+    cppdict::add(b + "xlower/density", 1.5, dict);
+    cppdict::add(b + "xlower/pressure", .2, dict);
+    for (auto const* xyz : {"x", "y", "z"})
+    {
+        cppdict::add(b + "xlower/velocity/" + xyz, 2., dict);
+        cppdict::add(b + "xlower/B/" + xyz, .5, dict);
+    }
+    cppdict::add(b + "xupper/type", static_cast<int>(Type::Open), dict);
+    plamn::input::dict::Reader reader{dict};
+    auto const boundaries = plamn::input::dict::boundaries(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    auto const& inflow = boundaries[plamn::core::BoundaryLocation::XLower];
+    ASSERT_TRUE(inflow and inflow->inflow);
+    EXPECT_EQ(inflow->type, Type::SuperMagnetofastInflow);
+    EXPECT_DOUBLE_EQ(inflow->inflow->density, 1.5);
+    EXPECT_DOUBLE_EQ(inflow->inflow->B[2], .5);
+    EXPECT_EQ(boundaries[plamn::core::BoundaryLocation::XUpper]->type, Type::Open);
+    EXPECT_FALSE(boundaries[plamn::core::BoundaryLocation::YLower].has_value());
+    EXPECT_NO_THROW(
+        check(boundaries, damn::input::Grid{.cells = {10}, .dl = {1.}, .periodic = {false}}));
+
+    Dict wide;
+    cppdict::add(b + "xlower/type", 9, wide);
+    plamn::input::dict::Reader refused{wide};
+    EXPECT_THROW((void)plamn::input::dict::boundaries(refused), std::runtime_error);
 }
 
 // the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet

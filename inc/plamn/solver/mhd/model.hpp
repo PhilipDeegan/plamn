@@ -4,8 +4,6 @@
 // the MHD model of a simulation: its patch data per level number, and what its levels' advance
 //  needs that is not the levels' data: doc/solver/mhd/model.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
@@ -27,18 +25,21 @@
 
 #include "plamn/solver/model_def.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/mhd.hpp"
+#include "plamn/input/simulation.hpp"
 
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
-
-#include "dict.hpp"
+#include "damn/input/amr.hpp"
+#include "damn/input/grid.hpp"
 
 #include <cstddef>
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -152,10 +153,13 @@ struct MHDModel<opts, true>
         levels.erase(levels.lower_bound(static_cast<int>(n)), levels.end());
     }
 
-    // from the MHD input (checked: input::check, and its fv_method the build's); sim, the
-    //  simulation dict: its grid's boundaries
-    MKN_KUL_FN_SIG_RET static MHDModel from(input::Mhd const& mhd, initializer::Dict const& sim)
+    // from the input's mhd (checked: input::check, and its fv_method the build's) and its
+    //  boundaries (checked against its grid)
+    MKN_KUL_FN_SIG_RET static MHDModel from(input::Simulation const& sim)
     {
+        if (!sim.mhd)
+            throw std::runtime_error("plamn: the MHD model without an MHD input");
+        auto const& mhd = *sim.mhd;
         input::check(mhd);
         auto const build = [](auto const& given, auto const built, char const* what) {
             using E = std::remove_cvref_t<decltype(built)>;
@@ -175,14 +179,12 @@ struct MHDModel<opts, true>
         m.hyper_resistivity = mhd.hyper_resistivity;
         m.hyper_mode        = mhd.hyper_mode;
         m.hall              = mhd.hall;
-        auto const& grid    = sim["grid"];
-        core::validate_physical_boundaries<opts.dimension>(grid);
-        if (grid.contains("domain_boundaries"))
-            m.boundaries = core::BoundaryManager<Quantity>{
-                grid["domain_boundaries"],
-                {Quantity::Scalar::rho, Quantity::Scalar::Etot},
-                {Quantity::Vector::rhoV, Quantity::Vector::B, Quantity::Vector::E},
-                m.gamma};
+        input::check(sim.boundaries, damn::input::resolved(sim.grid));
+        m.boundaries = core::BoundaryManager<Quantity>{
+            sim.boundaries,
+            {Quantity::Scalar::rho, Quantity::Scalar::Etot},
+            {Quantity::Vector::rhoV, Quantity::Vector::B, Quantity::Vector::E},
+            m.gamma};
         return m;
     }
 };

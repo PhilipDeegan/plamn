@@ -3,6 +3,7 @@
 
 #include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
@@ -95,6 +96,7 @@ struct Simulation
     int interp_order = 1;
     std::optional<int> refined_particle_nbr{}; // the first valid for dimension and interp_order
     damn::input::Grid grid{};
+    Boundaries boundaries{}; // the grid's physical boundaries
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
     std::vector<Model> models{};        // none: the build's
@@ -118,6 +120,7 @@ struct Simulation
                           dao::kv{"interp_order", self.interp_order},
                           dao::kv{"refined_particle_nbr", self.refined_particle_nbr},
                           dao::kv{"grid", self.grid, dao::required},
+                          dao::kv{"boundaries", self.boundaries},
                           dao::kv{"amr", self.amr},
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
                           dao::kv{"models", self.models},
@@ -169,6 +172,7 @@ inline Simulation resolved(Simulation sim)
 {
     sim.grid              = damn::input::resolved(sim.grid);
     std::size_t const dim = sim.grid.dimension();
+    check(sim.boundaries, sim.grid);
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);

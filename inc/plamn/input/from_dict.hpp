@@ -3,9 +3,11 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
+#include "plamn/input/boundaries.hpp"
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/def.hpp"
 #include "plamn/input/dict/amr.hpp"
+#include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/electrons.hpp"
 #include "plamn/input/dict/external_field.hpp"
@@ -68,6 +70,7 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.interp_order         = r.maybe<int>(s + "interp_order").value_or(sim.interp_order);
     sim.refined_particle_nbr = r.maybe<int>(s + "refined_particle_nbr");
     sim.grid                 = dict::grid(r, dim);
+    sim.boundaries           = dict::boundaries(r);
     sim.time_stepper         = dict::time_stepper(r);
     sim.amr                  = dict::amr(r, dim);
     sim.models               = dict::models(r);
