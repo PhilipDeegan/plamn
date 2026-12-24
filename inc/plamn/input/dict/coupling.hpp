@@ -45,26 +45,22 @@ inline Coupling coupling(Reader& r)
 }
 
 // mode, then band's band and edge (plamn/decoupling.py), as the python writes them: a band tree
-//  both, any of it the mode; none given: none
+//  (whatever is in it) both leaves and the mode; none given: none
 inline Decoupling decoupling(Reader& r)
 {
     std::string const d = simulation + "AMR/decoupling/";
     auto decoupling     = Decoupling::of<DecouplingMode::none>();
-    auto const band     = r.maybe<int>(d + "band/band");
-    auto const edge     = r.maybe<int>(d + "band/edge");
+    bool const banded   = r.find(d + "band") != nullptr;
     auto const mode     = r.maybe<std::string>(d + "mode");
     if (!mode)
     {
-        if (band or edge)
+        if (banded)
             input::detail::fail(d + "mode: required with a band tree");
         return decoupling;
     }
-    if (band or edge)
-    {
-        if (!band or !edge)
-            input::detail::fail(d + "band: both band and edge");
-        decoupling.set<DecouplingMode::band>({.band = *band, .edge = *edge});
-    }
+    if (banded)
+        decoupling.set<DecouplingMode::band>(
+            {.band = r.need<int>(d + "band/band"), .edge = r.need<int>(d + "band/edge")});
     decoupling.select(*mode);
     return decoupling;
 }

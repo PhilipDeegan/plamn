@@ -497,6 +497,14 @@ TEST(InputDict, couplingAndDecoupling)
     plamn::input::dict::Reader unmoded{modeless};
     EXPECT_THROW((void)plamn::input::dict::decoupling(unmoded), std::runtime_error);
 
+    Dict misnamed; // a band tree without its leaves, with or without the mode: refused
+    cppdict::add(d + "band/width", 3, misnamed);
+    plamn::input::dict::Reader widthless{misnamed};
+    EXPECT_THROW((void)plamn::input::dict::decoupling(widthless), std::runtime_error);
+    cppdict::add(d + "mode", std::string{"band"}, misnamed);
+    plamn::input::dict::Reader widthed{misnamed};
+    EXPECT_THROW((void)plamn::input::dict::decoupling(widthed), std::runtime_error);
+
     Dict unknown;
     cppdict::add(d + "mode", std::string{"stripes"}, unknown);
     plamn::input::dict::Reader refused{unknown};
