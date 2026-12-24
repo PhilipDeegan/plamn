@@ -29,12 +29,6 @@ std::optional<Mhd> mhd(Reader& r);
 //  pressure}/initializer, the vectors' {x,y,z}_component; its name the model's
 MhdState mhd_state(Reader& r);
 
-} // namespace plamn::input::dict
-
-
-namespace plamn::input::dict
-{
-
 inline std::optional<Mhd> mhd(Reader& r)
 {
     std::string const a  = simulation + "algo/";
