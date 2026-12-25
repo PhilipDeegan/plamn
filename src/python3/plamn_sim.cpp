@@ -15,6 +15,7 @@
 #include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
+#include "damn/core/exec/thread_pool.hpp"
 #include "damn/session.hpp"
 
 #include <nanobind/stl/array.h>
@@ -182,6 +183,11 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
             },
             nb::arg("level") = 0)
         .def("ranks", &Simulator::ranks)
+        .def("thread_pools", // damn's pools as the setup configured them: (pools, threads each)
+             [](Simulator&) {
+                 using Pool = damn::core::ThreadPool;
+                 return std::pair{Pool::n_pools, Pool::threads_per_pool};
+             })
         .def_prop_ro_static("dims", [](nb::handle) { return Simulator::dimension; })
         .def_prop_ro_static("interp_order", [](nb::handle) { return Simulator::interp_order; })
         .def_prop_ro_static("refined_particle_nbr",

@@ -64,6 +64,7 @@ def simulation(args, out):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
+        threading={"pools": args.pools[0]},  # plamn's knob (plamn/threads.py): run mode, one
         time_step_nbr=args.dumps,  # the timestamps within the run; it never advances
         time_step=0.001,
         cells=[args.cells] * 2,
@@ -252,7 +253,7 @@ def run(args):
     med = lambda key: statistics.median(d[key] for d in per_dump)
     result = dict(
         ranks=size,
-        pools=int(os.environ.get("PHARE_THREAD_POOLS", "1")),
+        pools=args.pools[0],
         mb=mb,
         dump_ms=med("ms"),
         posix_mbs=mb / posix_s,
@@ -324,11 +325,11 @@ def sweep(args):
             ).items()
         ]
         cmd += ["--momentum"] if args.momentum else []
-        cmd += [f"--flush-every={args.flush_every}"]
+        cmd += [f"--flush-every={args.flush_every}", f"--pools={pools}"]
         p = subprocess.run(
             cmd,
             cwd=d,
-            env=dict(env, PHARE_THREAD_POOLS=str(pools), **driver_env),
+            env=dict(env, **driver_env),
             capture_output=True,
             text=True,
             check=False,

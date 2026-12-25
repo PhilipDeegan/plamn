@@ -151,6 +151,9 @@ def child(args):
 
             mode, _, side = args.clusters.partition(":")
             sim.clusters = clusters(mode=mode, **({"side": int(side)} if side else {}))
+        from plamn.threads import threading
+
+        sim.threading = threading(pools=args.threads, threads_per_pool=args.pool_threads)
         if args.work_mode or args.timeline or args.clusters:
             from plamn.work_mode import work_mode
 
@@ -280,12 +283,14 @@ def parent(args):
             env.pop("PHARE_SCOPE_TIMING", None)
         else:
             env["PHARE_SCOPE_TIMING"] = "1"
-        # --threads pools of --pool-threads threads each (a pool works a patch), set for 1 too:
-        #  the environment's would win
-        env.update(PHARE_THREAD_POOLS=str(args.threads), PHARE_THREADS_PER_POOL=str(args.pool_threads))
+        # --threads pools of --pool-threads threads each (a pool works a patch): plamn's input
+        #  (the child's threading knob); a PHARE build's own environment, set for 1 too
+        threading = ["PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL"] if not is_plamn(code) else []
+        if threading:
+            env.update(dict(zip(threading, (str(args.threads), str(args.pool_threads)))))
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         if args.exec:
-            names = ["PYTHONPATH", "PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL", *counters, *extra]
+            names = ["PYTHONPATH", *threading, *counters, *extra]
             names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
             mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, cores)
         else:
@@ -310,6 +315,7 @@ def parent(args):
         cmd += ["--interp", str(args.interp)] if args.interp else []
         cmd += ["--lb-every", str(args.lb_every)] if args.lb_every else []
         cmd += ["--warmup", str(args.warmup)]
+        cmd += ["--threads", str(args.threads), "--pool-threads", str(args.pool_threads)]
         cmd += ["--cells", *map(str, args.cells)] if args.cells else []
         cmd += (
             ["--largest-patch-size", str(args.largest_patch_size)]
@@ -390,13 +396,14 @@ def main(argv):
         "--tiling-gpu", default=str(TILING_GPU), help="checkout holding the harris tests"
     )
     p.add_argument(
-        "--threads", type=positive_int, default=1, help="thread pools per rank (PHARE_THREAD_POOLS)"
+        "--threads", type=positive_int, default=1, help="thread pools per rank (plamn: threading pools; PHARE: PHARE_THREAD_POOLS)"
     )
     p.add_argument(
         "--pool-threads",
         type=positive_int,
         default=1,
-        help="threads per pool (PHARE_THREADS_PER_POOL): a rank's threads are --threads times it",
+        help="threads per pool (plamn: threading threads_per_pool; PHARE: PHARE_THREADS_PER_POOL): "
+        "a rank's threads are --threads times it",
     )
     p.add_argument(
         "--no-timers",

@@ -32,7 +32,8 @@ decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
 ## On the thread pools
 
 From the functions, the patches run on damn's pools (`per_patch_threaded`: whole patches, serial
-under scope timing or with one pool). A python profile holds the GIL, so it is never called from a
+under scope timing or with one pool). Their number and threads are the input's:
+`Simulation(threading=ph.threading(pools=2, threads_per_pool=2))` ([knobs.md](knobs.md)). A python profile holds the GIL, so it is never called from a
 pool:
 
 - `init_fields`: B's patches on the pools when every B profile is C++, else one after the other.

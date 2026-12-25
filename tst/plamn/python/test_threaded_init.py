@@ -1,30 +1,29 @@
 """the initialization on the thread pools (solver/hybrid/initialize.hpp: load_particles,
 fields_from_functions) gives the run it gives on one thread: a 2D level and a refined one on
 AoSMapped (a per patch mover), seeded, each level's fields, ion density and particles after
-initialize the same bits with 1 pool x 1 thread and with 2 pools x 2 threads. The profiles are
-python's: evaluated on the calling thread, the draws on the pools
+initialize the same bits with 1 pool x 1 thread and with 2 pools x 2 threads (the input's,
+Simulation(threading=ph.threading(...))). The profiles are python's: evaluated on the calling
+thread, the draws on the pools
 """
 
-import os
 import unittest
 
 import numpy as np
 
 import plamn.backend.phare as ph
-
 from tst.plamn.python.test_work_modes import state
 
 CELLS = (40, 40)
 DL = (0.2, 0.2)
 PATCH = (10, 10)
-ENV = ("PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL")
 
 
-def config():
+def config(pools, threads):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
         model_layout="AoSMapped",
+        threading=ph.threading(pools=pools, threads_per_pool=threads),
         time_step_nbr=1,
         time_step=0.005,
         cells=CELLS,
@@ -64,21 +63,10 @@ def config():
 
 
 class ThreadedInitTest(unittest.TestCase):
-    def setUp(self):
-        self.env = {k: os.environ.get(k) for k in ENV}
-
-    def tearDown(self):
-        for k, v in self.env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-
     def initialized(self, pools, threads):
-        os.environ["PHARE_THREAD_POOLS"] = str(pools)
-        os.environ["PHARE_THREADS_PER_POOL"] = str(threads)
-        simulator = ph.Simulator(config(), log_to_file=False).setup().initialize()
-        try:
+        simulator = ph.Simulator(config(pools, threads), log_to_file=False).setup().initialize()
+        try:  # the input's threading, not a default: the pools as asked
+            self.assertEqual(tuple(simulator.cpp_sim.thread_pools()), (pools, threads))
             return state(simulator)
         finally:
             simulator.reset()
@@ -91,6 +79,16 @@ class ThreadedInitTest(unittest.TestCase):
         self.assertIn("L1_particles", serial)  # the refined level made
         for k in serial:
             np.testing.assert_array_equal(serial[k], pooled[k], err_msg=k)
+
+
+class ThreadingKnobTest(unittest.TestCase):
+    def test_counts_below_one_refused(self):
+        for bad in (dict(pools=0), dict(threads_per_pool=-1), dict(pools=1.5), dict(pools=True)):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                ph.threading(**bad)
+        with self.assertRaises(ValueError):  # not one of its parameters
+            ph.threading(cores=2)
+        self.assertEqual(ph.threading(pools=3).threads_per_pool, 1)
 
 
 if __name__ == "__main__":

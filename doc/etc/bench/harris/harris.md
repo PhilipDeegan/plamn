@@ -28,11 +28,13 @@ threading on PHARE master) are dropped, and said so.
 One process per code: each has its own pyphare on PYTHONPATH (a PHARE checkout's `build/` and
 `pyphare/`; plamn: its root (the plamn package) and PHARE master's pyphare, patched).
 
-`--threads N`: N thread pools per rank (`PHARE_THREAD_POOLS`): a level's patches a pool each.
-`--pool-threads M`: M threads per pool (`PHARE_THREADS_PER_POOL`, default 1): a pool's patch over
+`--threads N`: N thread pools per rank: a level's patches a pool each.
+`--pool-threads M`: M threads per pool (default 1): a pool's patch over
 its threads (a tiled layout's tiles), and N x M graph workers (a level's patches at once); a rank
-gets N x M cores. `--no-timers`: no scope timers, as plamn runs a level's patches serially while they
-time (threads against ranks need it). `--plamn DIR`: the plamn checkout run (its `plamn` package),
+gets N x M cores. plamn takes them as its input (the child's `threading` knob,
+`ph.threading(pools=N, threads_per_pool=M)`); a PHARE build as `PHARE_THREAD_POOLS` and
+`PHARE_THREADS_PER_POOL` in its environment. `--no-timers`: no scope timers, as plamn runs a
+level's patches serially while they time (threads against ranks need it). `--plamn DIR`: the plamn checkout run (its `plamn` package),
 to compare branches.
 
 `--lb-every N`: the input's load balancer every N coarse steps (the input's is every step, with a

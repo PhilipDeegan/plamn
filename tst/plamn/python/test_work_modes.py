@@ -6,7 +6,6 @@ copies are in flight on more than one rank only:
     mpirun -n 3 python3 -m tst.plamn.python.test_work_modes   (phlop: --tags mpi)
 """
 
-import os
 import unittest
 
 import numpy as np
@@ -24,6 +23,7 @@ def config(mode):
     ph.clearDict()
     sim = ph.Simulation(
         model_layout="AoSMapped",
+        threading=ph.threading(pools=2),  # the patch work on the pools
         time_step_nbr=STEPS,
         time_step=0.005,
         cells=CELLS,
@@ -87,16 +87,6 @@ def state(simulator):
 
 
 class WorkModesTest(unittest.TestCase):
-    def setUp(self):
-        self.pools = os.environ.get("PHARE_THREAD_POOLS")
-        os.environ["PHARE_THREAD_POOLS"] = "2"  # the patch work on the pools
-
-    def tearDown(self):
-        if self.pools is None:
-            os.environ.pop("PHARE_THREAD_POOLS")
-        else:
-            os.environ["PHARE_THREAD_POOLS"] = self.pools
-
     def run_(self, mode):
         simulator = ph.Simulator(config(mode), log_to_file=False).setup().initialize()
         try:
