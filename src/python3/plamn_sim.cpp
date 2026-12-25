@@ -126,6 +126,7 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("coupled", &Simulator::coupled, nb::arg("level"))
         .def("startTime", &Simulator::startTime)
         .def("currentTime", &Simulator::currentTime)
+        .def("time_ratio", &Simulator::time_ratio) // a finer level's steps a coarser one's
         .def("endTime", &Simulator::endTime)
         .def("finished", &Simulator::finished)
         .def("timeStep", &Simulator::timeStep)

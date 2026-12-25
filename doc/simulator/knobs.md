@@ -13,6 +13,15 @@ by the simulator (`plamn/knobs.py` lists them):
 | `coupling` | `ph.coupling` (`coupling.py`) | the feedback: none, sync, reflux, sync_and_reflux | [coupling.md](coupling.md) |
 | `work_mode` | `ph.work_mode` (`work_mode.py`) | [work_mode.md](work_mode.md) | [work_mode.md](work_mode.md) |
 | `threading` | `ph.threading` (`threads.py`) | (none: `pools`, `threads_per_pool`, each 1 or above, default 1) | [initialization.md](initialization.md#on-the-thread-pools) |
+| `regrid` | `ph.regrid` (`regrid.py`) | `mode`: normal, high, auto; `pretag`; `hybrid_denoise`, `mhd_denoise` | [simulator.md](simulator.md#regrid-modes) |
+
+Two plain keywords beside the knobs (`PLAMN_KEYWORDS` in `plamn/__init__.py`), checked when the
+dict is written:
+
+| Keyword | Value | Dict |
+|---|---|---|
+| `time_ratio` | an int, 1 or above: a finer level's steps per coarser step (none: the refinement ratio squared) | `simulation/time_ratio` |
+| `init_sync` | a bool (none: true): false keeps each level's own moments until the first synchronization, as PHARE | `simulation/init_sync` |
 
 A knob takes its spec, built and checked by its builder, or a dict of the builder's arguments,
 `{"mode": ..., **params}`, made into the same spec and checked the same way (without `mode`, the

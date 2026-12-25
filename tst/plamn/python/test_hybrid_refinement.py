@@ -103,6 +103,7 @@ def harris(
     partition=None,  # ph.partition(...)
     decomposition=None,  # ph.decomposition(...)
     decoupling=None,  # ph.decoupling(...)
+    regrid=None,  # ph.regrid(...)
 ):
     ph.global_vars.sim = None
     ph.clearDict()
@@ -127,7 +128,10 @@ def harris(
         **{
             k: v
             for k, v in dict(
-                partition=partition, decomposition=decomposition, decoupling=decoupling
+                partition=partition,
+                decomposition=decomposition,
+                decoupling=decoupling,
+                regrid=regrid,
             ).items()
             if v
         },
@@ -526,13 +530,11 @@ class HybridRefinementTest(unittest.TestCase):
         # made knowing all of them: the same levels, fields and particles as tagging level by
         # level with the particles
         runs = {}
-        for pretag in ("0", "1"):
-            os.environ["PLAMN_PRETAG"] = pretag
-            try:
-                runs[pretag] = harris(0, tagging=True, levels=3, measure=init_fields)
-            finally:
-                del os.environ["PLAMN_PRETAG"]
-        off, on = runs["0"], runs["1"]
+        for pretag in (False, True):
+            runs[pretag] = harris(
+                0, tagging=True, levels=3, measure=init_fields, regrid=ph.regrid(pretag=pretag)
+            )
+        off, on = runs[False], runs[True]
         self.assertEqual(on["levels"], 3)
         self.assertEqual(on["levels"], off["levels"])
         self.assertEqual(on["initial"], off["initial"])
@@ -671,13 +673,10 @@ class HybridRefinementTest(unittest.TestCase):
             path = Path("phare_outputs") / f"partition_pretag_{mode}_n{size}.jsonl"
             path.parent.mkdir(parents=True, exist_ok=True)
             logs[mode] = path
-            os.environ["PLAMN_PRETAG"] = "1"
-            try:
-                out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
-                                   by_node=True, partition=partition(mode, 0.2),
-                                   decomposition=ph.decomposition(path))
-            finally:
-                os.environ.pop("PLAMN_PRETAG")
+            out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
+                               by_node=True, partition=partition(mode, 0.2),
+                               decomposition=ph.decomposition(path),
+                               regrid=ph.regrid(pretag=True))
         self.assertEqual(out["finest"]["levels"], 3)
         self.assertEqual(out["finest"]["levels"], out["levels"]["levels"])
         plamn.etc.mpi_barrier()

@@ -284,6 +284,7 @@ def _patch_populate_amr():
 
         knobs.write(sim, dp)  # each knob's spec (a dict given: made into it), plamn/knobs.py
         dp.add_string("simulation/log", _log)  # the simulator's log_to_file: _patch_log
+        _write_level_steps(sim, dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -293,6 +294,21 @@ def _patch_populate_amr():
                     dp.add_int(path + f"B{i}/upper/{k}", upper[d])
 
     general.populate_amr = populate_amr_with_plamn
+
+
+def _write_level_steps(sim, dp):
+    """the Simulation(time_ratio=..., init_sync=...) keywords, checked here: simulation/time_ratio
+    (an int, 1 or above), simulation/init_sync (a bool); not given: not written, the defaults"""
+    ratio = getattr(sim, "time_ratio", None)
+    if ratio is not None:
+        if isinstance(ratio, bool) or not isinstance(ratio, int) or ratio < 1:
+            raise ValueError(f"Simulation time_ratio: an int, 1 or above, not {ratio!r}")
+        dp.add_int("simulation/time_ratio", ratio)
+    sync = getattr(sim, "init_sync", None)
+    if sync is not None:
+        if not isinstance(sync, bool):
+            raise ValueError(f"Simulation init_sync: a bool, not {sync!r}")
+        dp.add_bool("simulation/init_sync", sync)
 
 
 def _patch_layout_for():
@@ -425,7 +441,13 @@ def _patch_live_simulators():
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout, allocator and particle precision (cpp_lib reads them; default AoSMapped, CPU, doubles),
 #  and the knobs (plamn/knobs.py)
-PLAMN_KEYWORDS = ("model_layout", "allocator", "particle_precision")
+PLAMN_KEYWORDS = (
+    "model_layout",
+    "allocator",
+    "particle_precision",
+    "time_ratio",  # a finer level's steps per coarser step (None: the refinement ratio squared)
+    "init_sync",  # False: each level's own moments until the first synchronization (PHARE's)
+)
 
 
 def _patch_keywords():

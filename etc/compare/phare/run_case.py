@@ -93,13 +93,6 @@ def main(argv=None):
 
     start = time.monotonic()
     if a.code == "plamn":
-        # PHARE's regrids: at SAMRAI's regrid points where its tags ask for another hierarchy
-        #  (PHARE's regrid="auto", rules 1 to 4); a regrid refills the level ghost fields after
-        #  the synchronization, plamn's default skips it where the boxes do not change
-        os.environ.setdefault("PLAMN_REGRID_MODE", "auto")
-        # a case's own plamn settings for PHARE's behaviour (cases.py's plamn_env)
-        for k, v in cases.CASES[a.case].get("plamn_env", {}).items():
-            os.environ.setdefault(k, v)
         import plamn
 
         plamn.patch()
@@ -114,6 +107,13 @@ def main(argv=None):
     if a.code == "plamn":  # its layout and allocator (test_ladder.py: LADDER_LAYOUT, ...)
         sim.model_layout = os.environ.get("LADDER_LAYOUT", "AoSMapped")
         sim.allocator = os.environ.get("LADDER_ALLOCATOR", "CPU")
+        # PHARE's regrids: at SAMRAI's regrid points where its tags ask for another hierarchy
+        #  (PHARE's regrid="auto", rules 1 to 4); a regrid refills the level ghost fields after
+        #  the synchronization, plamn's default skips it where the boxes do not change
+        sim.regrid = {"mode": "auto"}
+        # a case's own plamn settings for PHARE's behaviour (cases.py's plamn: Simulation keywords)
+        for k, v in cases.CASES[a.case].get("plamn", {}).items():
+            setattr(sim, k, v)
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
     every = cases.dump_every(a.case)
     if live:
