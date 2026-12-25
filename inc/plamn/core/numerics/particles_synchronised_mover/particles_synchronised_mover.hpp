@@ -22,38 +22,39 @@
 #include <cassert>
 #include <type_traits>
 
+namespace plamn::core::detail
+{
+// layouts in unified memory update on the device: mkn_xyz::ParallelParticlesSynchronisedMover
+template<typename Particles_t, typename Layout>
+using TiledParticlesSynchronisedMoverFor_t =
+#if DAMN_HAVE_MKN_GPU
+    std::conditional_t<Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
+                       mkn_xyz::ParallelParticlesSynchronisedMover<Particles_t, Layout>,
+                       ParallelParticlesSynchronisedMover<Particles_t, Layout>>;
+#else
+    ParallelParticlesSynchronisedMover<Particles_t, Layout>;
+#endif
+// the movers not on MoverSpec yet: unified memory on the device
+//  (mkn_xyz::ParallelParticlesSynchronisedMover), tiled fields or not (tiled particles over
+//  untiled fields, SoAChunkedWinTS: windows, the flat mover)
+template<typename Particles_t, typename Layout>
+using LevelMoverFor_t
+    = std::conditional_t<tiles_fields(Particles_t::layout_mode)
+                             or Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
+                         TiledParticlesSynchronisedMoverFor_t<Particles_t, Layout>,
+                         FlatParallelParticlesSynchronisedMover<Particles_t, Layout>>;
+
+// serial: damn's pools run one task at a time
+inline bool serial_pools()
+{
+    using Pool = damn::core::ThreadPool;
+    return Pool::synchronous or (Pool::n_pools == 1 and Pool::threads_per_pool == 1);
+}
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-namespace detail
-{
-    // layouts in unified memory update on the device: mkn_xyz::ParallelParticlesSynchronisedMover
-    template<typename Particles_t, typename Layout>
-    using TiledParticlesSynchronisedMoverFor_t =
-#if DAMN_HAVE_MKN_GPU
-        std::conditional_t<Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
-                           mkn_xyz::ParallelParticlesSynchronisedMover<Particles_t, Layout>,
-                           ParallelParticlesSynchronisedMover<Particles_t, Layout>>;
-#else
-        ParallelParticlesSynchronisedMover<Particles_t, Layout>;
-#endif
-    // the movers not on MoverSpec yet: unified memory on the device
-    //  (mkn_xyz::ParallelParticlesSynchronisedMover), tiled fields or not (tiled particles over
-    //  untiled fields, SoAChunkedWinTS: windows, the flat mover)
-    template<typename Particles_t, typename Layout>
-    using LevelMoverFor_t
-        = std::conditional_t<tiles_fields(Particles_t::layout_mode)
-                                 or Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED,
-                             TiledParticlesSynchronisedMoverFor_t<Particles_t, Layout>,
-                             FlatParallelParticlesSynchronisedMover<Particles_t, Layout>>;
-
-    // serial: damn's pools run one task at a time
-    inline bool serial_pools()
-    {
-        using Pool = damn::core::ThreadPool;
-        return Pool::synchronous or (Pool::n_pools == 1 and Pool::threads_per_pool == 1);
-    }
-} // namespace detail
-
 // the other layouts: a level's patches on damn's pools (or mkn.gpu's streams), by the movers not
 //  on MoverSpec yet
 template<MoverSpec spec, typename Accessor_t>
@@ -114,7 +115,6 @@ public:
 private:
     Accessor_t& accessor;
 };
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_PARTICLES_SYNCHRONISED_MOVER_HPP

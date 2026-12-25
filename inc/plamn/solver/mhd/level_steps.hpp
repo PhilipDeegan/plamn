@@ -19,55 +19,53 @@
 #include <type_traits>
 #include <vector>
 
+namespace plamn::solver::mhd::detail
+{
+// a patch whose states are {old, states[0]}: the reflux redoes its step from old
+template<typename Patch>
+struct RefluxPatch
+{
+    struct States
+    {
+        Patch& p;
+        auto& operator[](std::size_t const s) { return s == 0 ? p.old : p.states[0]; }
+        auto const& operator[](std::size_t const s) const { return s == 0 ? p.old : p.states[0]; }
+    };
+
+    Patch& patch;
+    Patch::Layout_t const& layout;
+    States states;
+};
+
+template<typename Level>
+struct RefluxLevel
+{
+    Level& level;
+
+    void per_patch(auto&& fn)
+    {
+        level.per_patch([&](auto& p) {
+            RefluxPatch<std::remove_cvref_t<decltype(p)>> r{p, p.layout, {p}};
+            fn(r);
+        });
+    }
+    void fill_state_ghosts(std::size_t, double const t) { level.fill_state_ghosts(0, t); }
+    void fill_electric_ghosts(double const t) { level.fill_electric_ghosts(t); }
+};
+
+// dst += coef src, every point
+void axpy(auto& dst, auto const& src, double const coef)
+{
+    auto* d       = dst.data();
+    auto const* s = src.data();
+    for (std::size_t i = 0; i < dst.size(); ++i)
+        d[i] += s[i] * coef;
+}
+} // namespace plamn::solver::mhd::detail
+
+
 namespace plamn::solver::mhd
 {
-namespace detail
-{
-    // a patch whose states are {old, states[0]}: the reflux redoes its step from old
-    template<typename Patch>
-    struct RefluxPatch
-    {
-        struct States
-        {
-            Patch& p;
-            auto& operator[](std::size_t const s) { return s == 0 ? p.old : p.states[0]; }
-            auto const& operator[](std::size_t const s) const
-            {
-                return s == 0 ? p.old : p.states[0];
-            }
-        };
-
-        Patch& patch;
-        Patch::Layout_t const& layout;
-        States states;
-    };
-
-    template<typename Level>
-    struct RefluxLevel
-    {
-        Level& level;
-
-        void per_patch(auto&& fn)
-        {
-            level.per_patch([&](auto& p) {
-                RefluxPatch<std::remove_cvref_t<decltype(p)>> r{p, p.layout, {p}};
-                fn(r);
-            });
-        }
-        void fill_state_ghosts(std::size_t, double const t) { level.fill_state_ghosts(0, t); }
-        void fill_electric_ghosts(double const t) { level.fill_electric_ghosts(t); }
-    };
-
-    // dst += coef src, every point
-    void axpy(auto& dst, auto const& src, double const coef)
-    {
-        auto* d       = dst.data();
-        auto const* s = src.data();
-        for (std::size_t i = 0; i < dst.size(); ++i)
-            d[i] += s[i] * coef;
-    }
-} // namespace detail
-
 template<auto opts>
 void first_step(MHDModel<opts> const&, auto&& level)
 {
@@ -138,7 +136,6 @@ void redo_step(MHDModel<opts> const& model, auto&& level, double const t)
     if (level.number() > 0)
         accumulate_flux_sum(model, level, level.substep_weight());
 }
-
 } // namespace plamn::solver::mhd
 
 #endif // PLAMN_SOLVER_MHD_LEVEL_STEPS_HPP

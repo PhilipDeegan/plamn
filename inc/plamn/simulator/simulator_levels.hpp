@@ -286,53 +286,57 @@ void Simulator<opts>::initialize_refined_(std::size_t const ln, double const t)
         init_moments_(ln, t);
     }
 }
+} // namespace plamn
 
-namespace detail
+
+namespace plamn::detail
 {
-    // a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
-    //  leased untiled temporary, else its storage
-    template<std::uint32_t gw>
-    auto coupling_field(amr::TiledFieldsPatch auto& patch, std::string const& name,
-                        auto const& cells)
-    {
-        auto* const f = patch.untiled.find(name);
-        if (!f)
-            throw std::logic_error("plamn coupling: " + name + " not leased");
-        using F = std::remove_pointer_t<decltype(f)>;
-        return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
-    }
-    template<std::uint32_t gw>
-    auto coupling_field(auto& patch, std::string const& name, auto const& cells)
-        requires(!amr::TiledFieldsPatch<decltype(patch)>)
-    {
-        using S = std::decay_t<decltype(patch)>::Storage_t;
-        S* f    = nullptr;
-        models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
-            if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
-                if (n == name)
-                    f = std::addressof(grid);
-        });
-        if (!f)
-            throw std::logic_error("plamn coupling: no field " + name);
-        return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
-    }
-    // a computed scratch grid (not a named resource): leased here if tiled
-    template<std::uint32_t gw>
-    auto coupling_scratch(amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
-                          auto const& cells)
-    {
-        auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
-        using F = std::decay_t<decltype(f)>;
-        return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
-    }
-    template<std::uint32_t gw>
-    auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
-        requires(!amr::TiledFieldsPatch<decltype(patch)>)
-    {
-        return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
-    }
-} // namespace detail
+// a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
+//  leased untiled temporary, else its storage
+template<std::uint32_t gw>
+auto coupling_field(amr::TiledFieldsPatch auto& patch, std::string const& name, auto const& cells)
+{
+    auto* const f = patch.untiled.find(name);
+    if (!f)
+        throw std::logic_error("plamn coupling: " + name + " not leased");
+    using F = std::remove_pointer_t<decltype(f)>;
+    return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
+}
+template<std::uint32_t gw>
+auto coupling_field(auto& patch, std::string const& name, auto const& cells)
+    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+{
+    using S = std::decay_t<decltype(patch)>::Storage_t;
+    S* f    = nullptr;
+    models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
+            if (n == name)
+                f = std::addressof(grid);
+    });
+    if (!f)
+        throw std::logic_error("plamn coupling: no field " + name);
+    return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
+}
+// a computed scratch grid (not a named resource): leased here if tiled
+template<std::uint32_t gw>
+auto coupling_scratch(amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
+                      auto const& cells)
+{
+    auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
+    using F = std::decay_t<decltype(f)>;
+    return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
+}
+template<std::uint32_t gw>
+auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
+    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+{
+    return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
+}
+} // namespace plamn::detail
 
+
+namespace plamn
+{
 template<auto opts>
 void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
                                           std::vector<std::string> const& outputs, auto&& fn)
@@ -823,7 +827,6 @@ std::vector<std::vector<typename Simulator<opts>::Box_t>> Simulator<opts>::preta
     hierarchy_.boxes.levels.clear();
     return boxes;
 }
-
 } // namespace plamn
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_LEVELS_HPP

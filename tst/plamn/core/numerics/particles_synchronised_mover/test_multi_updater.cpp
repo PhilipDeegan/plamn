@@ -87,16 +87,19 @@ auto const session = damn::make_session();
 // mkn_parallel = mkn_xyz::ParallelParticlesSynchronisedMover, all patches via mkn.gpu
 // ThreadedStreamLauncher
 enum class UpdaterVersion : std::uint16_t { serial = 0, parallel, mkn_parallel };
+} // namespace plamn::core
 
 
-namespace detail::strings
+namespace plamn::core::detail::strings
 {
-    constexpr static std::string_view update  = "update,";
-    constexpr static std::string_view compare = "compare,";
-    constexpr static std::string_view cma     = ",";
-} // namespace detail::strings
+constexpr static std::string_view update  = "update,";
+constexpr static std::string_view compare = "compare,";
+constexpr static std::string_view cma     = ",";
+} // namespace plamn::core::detail::strings
 
 
+namespace plamn::core
+{
 // a push of every patch: serial and parallel through ParticlesSynchronisedMover<spec>,
 //  mkn_parallel the mkn.gpu mover
 template<UpdaterVersion version, typename Particles, typename Layout_t>
@@ -638,7 +641,6 @@ void PrintTo(Particles<opts> const& arr, std::ostream* os)
 {
     *os << arr;
 }
-
 } // namespace plamn::core
 
 

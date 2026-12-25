@@ -5,50 +5,46 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+// whole fields, or only tile tile_idx of tiled fields; the fills done before a host deposit
+template<typename Ions>
+void resetMoments(Ions& ions, auto const&... tile_idx)
 {
-    // whole fields, or only tile tile_idx of tiled fields; the fills done before a host deposit
-    template<typename Ions>
-    void resetMoments(Ions& ions, auto const&... tile_idx)
+    for (auto& pop : ions)
     {
-        for (auto& pop : ions)
-        {
-            maybe_tile_at(pop.particleDensity(), tile_idx...).zero();
-            maybe_tile_at(pop.flux(), tile_idx...).zero();
-        }
-        host_waits_for_device<Ions::particles_type::alloc_mode>();
+        maybe_tile_at(pop.particleDensity(), tile_idx...).zero();
+        maybe_tile_at(pop.flux(), tile_idx...).zero();
     }
+    host_waits_for_device<Ions::particles_type::alloc_mode>();
+}
 
 
-    // the domain particles or the (old) level ghosts, whole patch, or only into tile tile_idx of
-    //  tiled moments
-    template<ParticleType type>
-        requires(type == ParticleType::Domain or type == ParticleType::LevelGhost)
-    void depositParticles(auto& ions, auto& layout, auto interpolate, auto const&... tile_idx)
+// the domain particles or the (old) level ghosts, whole patch, or only into tile tile_idx of
+//  tiled moments
+template<ParticleType type>
+    requires(type == ParticleType::Domain or type == ParticleType::LevelGhost)
+void depositParticles(auto& ions, auto& layout, auto interpolate, auto const&... tile_idx)
+{
+    for (auto& pop : ions)
     {
-        for (auto& pop : ions)
-        {
-            auto& particleDensity = pop.particleDensity();
-            auto& flux            = pop.flux();
-            auto& particles       = [&]() -> auto& {
-                if constexpr (type == ParticleType::Domain)
-                    return pop.domainParticles();
-                else
-                    return pop.levelGhostParticlesOld();
-            }();
-
-            if constexpr (sizeof...(tile_idx) > 0)
-                interpolate.template particleToMesh_tile<type>(tile_idx..., particles,
-                                                               particleDensity, flux);
+        auto& particleDensity = pop.particleDensity();
+        auto& flux            = pop.flux();
+        auto& particles       = [&]() -> auto& {
+            if constexpr (type == ParticleType::Domain)
+                return pop.domainParticles();
             else
-                interpolate.template particleToMesh<type>(particles, layout, particleDensity, flux);
-        }
-    }
+                return pop.levelGhostParticlesOld();
+        }();
 
-} // namespace core
-} // namespace plamn
+        if constexpr (sizeof...(tile_idx) > 0)
+            interpolate.template particleToMesh_tile<type>(tile_idx..., particles, particleDensity,
+                                                           flux);
+        else
+            interpolate.template particleToMesh<type>(particles, layout, particleDensity, flux);
+    }
+}
+} // namespace plamn::core
 
 
 

@@ -23,169 +23,165 @@ struct Population;
 #include <type_traits>
 #include <vector>
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+template<typename IonPopulation, typename Layout>
+class Ions
 {
-    template<typename IonPopulation, typename Layout>
-    class Ions
+public:
+    using value_type                = IonPopulation;
+    using field_type                = IonPopulation::field_type;
+    using vecfield_type             = IonPopulation::vecfield_type;
+    using Float                     = field_type::type;
+    using tensorfield_type          = IonPopulation::tensorfield_type;
+    using particles_type            = IonPopulation::particles_type;
+    using layout_type               = Layout;
+    static constexpr auto dimension = Layout::dimension;
+
+
+    Ions(Ions const&) = default;
+    Ions(Ions&&)      = default;
+
+
+    // populations: the input's, outliving the ions (the simulation's input)
+    explicit Ions(std::vector<input::Population> const& populations)
+        : massDensity_{massDensityName(), HybridQuantity::Scalar::rho}
+        , chargeDensity_{chargeDensityName(), HybridQuantity::Scalar::rho}
+        , bulkVelocity_{"bulkVel", HybridQuantity::Vector::V}
+        , populations_{populations.begin(), populations.end()}
+        , momentumTensor_{"momentumTensor", HybridQuantity::Tensor::M}
+        , chargeFlux_{"chargeFlux", HybridQuantity::Vector::V}
     {
-    public:
-        using value_type                = IonPopulation;
-        using field_type                = IonPopulation::field_type;
-        using vecfield_type             = IonPopulation::vecfield_type;
-        using Float                     = field_type::type;
-        using tensorfield_type          = IonPopulation::tensorfield_type;
-        using particles_type            = IonPopulation::particles_type;
-        using layout_type               = Layout;
-        static constexpr auto dimension = Layout::dimension;
+    }
 
 
-        Ions(Ions const&) = default;
-        Ions(Ions&&)      = default;
+    MKN_KUL_FN_SIG_RET auto nbrPopulations() const { return populations_.size(); }
+    MKN_KUL_FN_SIG_RET auto size() const { return nbrPopulations(); }
 
+    MKN_KUL_FN_SIG_RET field_type const& massDensity() const { return massDensity_; }
+    MKN_KUL_FN_SIG_RET field_type& massDensity() { return massDensity_; }
 
-        // populations: the input's, outliving the ions (the simulation's input)
-        explicit Ions(std::vector<input::Population> const& populations)
-            : massDensity_{massDensityName(), HybridQuantity::Scalar::rho}
-            , chargeDensity_{chargeDensityName(), HybridQuantity::Scalar::rho}
-            , bulkVelocity_{"bulkVel", HybridQuantity::Vector::V}
-            , populations_{populations.begin(), populations.end()}
-            , momentumTensor_{"momentumTensor", HybridQuantity::Tensor::M}
-            , chargeFlux_{"chargeFlux", HybridQuantity::Vector::V}
+    MKN_KUL_FN_SIG_RET field_type const& chargeDensity() const { return chargeDensity_; }
+    MKN_KUL_FN_SIG_RET field_type& chargeDensity() { return chargeDensity_; }
+
+    MKN_KUL_FN_SIG_RET vecfield_type const& velocity() const { return bulkVelocity_; }
+    MKN_KUL_FN_SIG_RET vecfield_type& velocity() { return bulkVelocity_; }
+
+    MKN_KUL_FN_SIG_RET vecfield_type const& chargeFlux() const { return chargeFlux_; }
+    MKN_KUL_FN_SIG_RET vecfield_type& chargeFlux() { return chargeFlux_; }
+
+    MKN_KUL_FN_SIG_RET std::string static chargeDensityName() { return "chargeDensity"; }
+    MKN_KUL_FN_SIG_RET std::string static massDensityName() { return "massDensity"; }
+
+    tensorfield_type const& momentumTensor() const { return momentumTensor_; }
+    tensorfield_type& momentumTensor() { return momentumTensor_; }
+
+    // drops the domain particles of all populations located in `boxes`
+    void eraseDomainParticlesIn(auto const& boxes)
+    {
+        if (boxes.empty())
+            return;
+
+        for (auto& pop : populations_)
         {
+            delete_particles_in(pop.domainParticles(), boxes);
+            using Particles_t = std::decay_t<decltype(pop.domainParticles())>;
+            if constexpr (is_chunked(Particles_t::layout_mode))
+                pop.domainParticles().template on_moved<ParticleType::Domain>();
         }
+    }
 
 
-        MKN_KUL_FN_SIG_RET auto nbrPopulations() const { return populations_.size(); }
-        MKN_KUL_FN_SIG_RET auto size() const { return nbrPopulations(); }
+    MKN_KUL_FN_SIG_RET auto begin() { return std::begin(populations_); }
+    MKN_KUL_FN_SIG_RET auto end() { return std::end(populations_); }
+    MKN_KUL_FN_SIG_RET auto begin() const { return std::begin(populations_); }
+    MKN_KUL_FN_SIG_RET auto end() const { return std::end(populations_); }
 
-        MKN_KUL_FN_SIG_RET field_type const& massDensity() const { return massDensity_; }
-        MKN_KUL_FN_SIG_RET field_type& massDensity() { return massDensity_; }
+    MKN_KUL_FN_SIG_RET auto& population(std::size_t const i)
+    {
+        if (i >= populations_.size())
+            throw std::out_of_range("Ions population index out of range");
+        return populations_[i];
+    }
 
-        MKN_KUL_FN_SIG_RET field_type const& chargeDensity() const { return chargeDensity_; }
-        MKN_KUL_FN_SIG_RET field_type& chargeDensity() { return chargeDensity_; }
+    MKN_KUL_FN_SIG_RET auto const& population(std::size_t const i) const
+    {
+        if (i >= populations_.size())
+            throw std::out_of_range("Ions population index out of range");
+        return populations_[i];
+    }
 
-        MKN_KUL_FN_SIG_RET vecfield_type const& velocity() const { return bulkVelocity_; }
-        MKN_KUL_FN_SIG_RET vecfield_type& velocity() { return bulkVelocity_; }
-
-        MKN_KUL_FN_SIG_RET vecfield_type const& chargeFlux() const { return chargeFlux_; }
-        MKN_KUL_FN_SIG_RET vecfield_type& chargeFlux() { return chargeFlux_; }
-
-        MKN_KUL_FN_SIG_RET std::string static chargeDensityName() { return "chargeDensity"; }
-        MKN_KUL_FN_SIG_RET std::string static massDensityName() { return "massDensity"; }
-
-        tensorfield_type const& momentumTensor() const { return momentumTensor_; }
-        tensorfield_type& momentumTensor() { return momentumTensor_; }
-
-        // drops the domain particles of all populations located in `boxes`
-        void eraseDomainParticlesIn(auto const& boxes)
-        {
-            if (boxes.empty())
-                return;
-
-            for (auto& pop : populations_)
-            {
-                delete_particles_in(pop.domainParticles(), boxes);
-                using Particles_t = std::decay_t<decltype(pop.domainParticles())>;
-                if constexpr (is_chunked(Particles_t::layout_mode))
-                    pop.domainParticles().template on_moved<ParticleType::Domain>();
-            }
-        }
-
-
-        MKN_KUL_FN_SIG_RET auto begin() { return std::begin(populations_); }
-        MKN_KUL_FN_SIG_RET auto end() { return std::end(populations_); }
-        MKN_KUL_FN_SIG_RET auto begin() const { return std::begin(populations_); }
-        MKN_KUL_FN_SIG_RET auto end() const { return std::end(populations_); }
-
-        MKN_KUL_FN_SIG_RET auto& population(std::size_t const i)
-        {
-            if (i >= populations_.size())
-                throw std::out_of_range("Ions population index out of range");
-            return populations_[i];
-        }
-
-        MKN_KUL_FN_SIG_RET auto const& population(std::size_t const i) const
-        {
-            if (i >= populations_.size())
-                throw std::out_of_range("Ions population index out of range");
-            return populations_[i];
-        }
-
-        MKN_KUL_FN_SIG_RET bool isUsable() const
-        {
-            // not the momentum tensor: bound only when computed (plamn's computed quantities)
-            auto usable
-                = damn::core::isUsable(chargeDensity_, bulkVelocity_, massDensity_, chargeFlux_);
-            for (auto const& pop : populations_)
-                usable &= usable and pop.isUsable();
-            return usable;
-        }
+    MKN_KUL_FN_SIG_RET bool isUsable() const
+    {
+        // not the momentum tensor: bound only when computed (plamn's computed quantities)
+        auto usable
+            = damn::core::isUsable(chargeDensity_, bulkVelocity_, massDensity_, chargeFlux_);
+        for (auto const& pop : populations_)
+            usable &= usable and pop.isUsable();
+        return usable;
+    }
 
 
 
-        MKN_KUL_FN_SIG_RET bool isSettable() const
-        {
-            auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
-                                                   massDensity_, chargeFlux_);
-            for (auto const& pop : populations_)
-                settable = settable and pop.isSettable();
-            return settable;
-        }
+    MKN_KUL_FN_SIG_RET bool isSettable() const
+    {
+        auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
+                                               massDensity_, chargeFlux_);
+        for (auto const& pop : populations_)
+            settable = settable and pop.isSettable();
+        return settable;
+    }
 
 
 
-        //-------------------------------------------------------------------------
-        //                  start the ResourcesUser interface
-        //-------------------------------------------------------------------------
+    //-------------------------------------------------------------------------
+    //                  start the ResourcesUser interface
+    //-------------------------------------------------------------------------
 
 
 
-        MKN_KUL_FN_SIG_RET std::vector<IonPopulation>& getRunTimeResourcesViewList()
-        {
-            return populations_;
-        }
+    MKN_KUL_FN_SIG_RET std::vector<IonPopulation>& getRunTimeResourcesViewList()
+    {
+        return populations_;
+    }
 
-        MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
-        {
-            return std::forward_as_tuple(bulkVelocity_, momentumTensor_, chargeDensity_,
-                                         massDensity_, chargeFlux_);
-        }
-
-
-
-        //-------------------------------------------------------------------------
-        //                  ends the ResourcesUser interface
-        //-------------------------------------------------------------------------
+    MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
+    {
+        return std::forward_as_tuple(bulkVelocity_, momentumTensor_, chargeDensity_, massDensity_,
+                                     chargeFlux_);
+    }
 
 
-        MKN_KUL_FN_SIG_RET std::string to_str()
-        {
-            std::stringstream ss;
-            ss << "Ions\n";
-            ss << "------------------------------------\n";
-            ss << "number of populations  : " << nbrPopulations() << "\n";
-            for (auto& pop : populations_)
-                ss << core::to_str(pop);
-            return ss.str();
-        }
+
+    //-------------------------------------------------------------------------
+    //                  ends the ResourcesUser interface
+    //-------------------------------------------------------------------------
 
 
-        auto& operator[](std::size_t const i) const { return population(i); }
-        auto& operator[](std::size_t const i) { return population(i); }
+    MKN_KUL_FN_SIG_RET std::string to_str()
+    {
+        std::stringstream ss;
+        ss << "Ions\n";
+        ss << "------------------------------------\n";
+        ss << "number of populations  : " << nbrPopulations() << "\n";
+        for (auto& pop : populations_)
+            ss << core::to_str(pop);
+        return ss.str();
+    }
 
-    private:
-        field_type massDensity_;
-        field_type chargeDensity_;
-        vecfield_type bulkVelocity_;
-        std::vector<IonPopulation> populations_;
-        tensorfield_type momentumTensor_;
-        vecfield_type chargeFlux_;
-    };
 
-} // namespace core
-} // namespace plamn
+    auto& operator[](std::size_t const i) const { return population(i); }
+    auto& operator[](std::size_t const i) { return population(i); }
+
+private:
+    field_type massDensity_;
+    field_type chargeDensity_;
+    vecfield_type bulkVelocity_;
+    std::vector<IonPopulation> populations_;
+    tensorfield_type momentumTensor_;
+    vecfield_type chargeFlux_;
+};
+} // namespace plamn::core
 
 
 

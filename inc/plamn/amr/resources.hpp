@@ -48,6 +48,7 @@ template<size_t dim>
 struct Particle;
 } // namespace plamn::core
 
+
 namespace plamn::amr
 {
 template<typename Field, std::uint32_t gw>
@@ -227,49 +228,54 @@ void append(ParticleResource<Particles, gw>& r, typename Particles::value_type p
 template<typename Particles>
 concept ParticleColumns = core::HasComponents<std::remove_const_t<Particles>>
                           and Particles::layout_mode == core::LayoutMode::SoAChunked;
+} // namespace plamn::amr
 
-namespace detail
+
+namespace plamn::amr::detail
 {
-    // box in the particles' own cells
-    template<std::size_t dim>
-    auto unshifted(damn::core::Box<int, dim> const& box, damn::core::Point<int, dim> const& shift)
-    {
-        damn::core::Point<int, dim> back;
-        for (std::size_t d = 0; d < dim; ++d)
-            back[d] = -shift[d];
-        return damn::core::shift(box, back);
-    }
+// box in the particles' own cells
+template<std::size_t dim>
+auto unshifted(damn::core::Box<int, dim> const& box, damn::core::Point<int, dim> const& shift)
+{
+    damn::core::Point<int, dim> back;
+    for (std::size_t d = 0; d < dim; ++d)
+        back[d] = -shift[d];
+    return damn::core::shift(box, back);
+}
 
-    template<typename Particles>
-    void for_each_selected(Particles const& particles,
+template<typename Particles>
+void for_each_selected(Particles const& particles,
+                       damn::core::Box<int, Particles::dimension> const& box,
+                       damn::core::Point<int, Particles::dimension> const& shift, auto&& fn)
+{
+    core::for_each_range_in(particles, unshifted(box, shift), fn);
+}
+
+template<typename Particles>
+std::size_t count_selected(Particles const& particles,
                            damn::core::Box<int, Particles::dimension> const& box,
-                           damn::core::Point<int, Particles::dimension> const& shift, auto&& fn)
-    {
-        core::for_each_range_in(particles, unshifted(box, shift), fn);
-    }
+                           damn::core::Point<int, Particles::dimension> const& shift)
+{
+    return core::nbr_particles_in(particles, unshifted(box, shift));
+}
 
-    template<typename Particles>
-    std::size_t count_selected(Particles const& particles,
-                               damn::core::Box<int, Particles::dimension> const& box,
-                               damn::core::Point<int, Particles::dimension> const& shift)
-    {
-        return core::nbr_particles_in(particles, unshifted(box, shift));
-    }
+// fn(dst span, src span) for each component pair, the iCells with their direction
+template<std::size_t dim>
+void for_each_column_pair(auto const& dst, auto const& src, auto&& fn)
+{
+    fn(dst.weight, src.weight, -1);
+    for (std::size_t d = 0; d < dim; ++d)
+        fn(dst.iCell[d], src.iCell[d], static_cast<int>(d));
+    for (std::size_t d = 0; d < dim; ++d)
+        fn(dst.delta[d], src.delta[d], -1);
+    for (std::size_t d = 0; d < 3; ++d)
+        fn(dst.v[d], src.v[d], -1);
+}
+} // namespace plamn::amr::detail
 
-    // fn(dst span, src span) for each component pair, the iCells with their direction
-    template<std::size_t dim>
-    void for_each_column_pair(auto const& dst, auto const& src, auto&& fn)
-    {
-        fn(dst.weight, src.weight, -1);
-        for (std::size_t d = 0; d < dim; ++d)
-            fn(dst.iCell[d], src.iCell[d], static_cast<int>(d));
-        for (std::size_t d = 0; d < dim; ++d)
-            fn(dst.delta[d], src.delta[d], -1);
-        for (std::size_t d = 0; d < 3; ++d)
-            fn(dst.v[d], src.v[d], -1);
-    }
-} // namespace detail
 
+namespace plamn::amr
+{
 template<typename Particles, std::uint32_t gw>
     requires ParticleColumns<Particles>
 void pack_items(ParticleResource<Particles, gw> const& r,
@@ -449,49 +455,54 @@ template<typename Particles>
 concept ParticleStructs
     = mkn::kul::any_in(std::remove_const_t<Particles>::layout_mode, core::LayoutMode::AoSMapped,
                        core::LayoutMode::AoS4SoAChunked);
+} // namespace plamn::amr
 
-namespace detail
+
+namespace plamn::amr::detail
 {
-    bool has_gaps(auto const&)
-    {
-        return false;
-    }
+bool has_gaps(auto const&)
+{
+    return false;
+}
 
-    template<typename Particles>
-        requires(core::is_chunked(Particles::layout_mode))
-    bool has_gaps(Particles const& particles)
-    {
-        return particles.sorted() and particles.has_slack();
-    }
+template<typename Particles>
+    requires(core::is_chunked(Particles::layout_mode))
+bool has_gaps(Particles const& particles)
+{
+    return particles.sorted() and particles.has_slack();
+}
 
-    template<typename Particles>
-    auto shifted(typename Particles::value_type p,
-                 damn::core::Point<int, Particles::dimension> const& shift)
-    {
-        for (std::size_t d = 0; d < Particles::dimension; ++d)
-            p.iCell()[d] += shift[d];
-        return p;
-    }
+template<typename Particles>
+auto shifted(typename Particles::value_type p,
+             damn::core::Point<int, Particles::dimension> const& shift)
+{
+    for (std::size_t d = 0; d < Particles::dimension; ++d)
+        p.iCell()[d] += shift[d];
+    return p;
+}
 
-    template<typename Particles>
-    void arrive(Particles& dst, typename Particles::value_type const& p,
-                damn::core::Point<int, Particles::dimension> const& shift, bool /*gaps*/)
-    {
-        dst.push_back(shifted<Particles>(p, shift));
-    }
+template<typename Particles>
+void arrive(Particles& dst, typename Particles::value_type const& p,
+            damn::core::Point<int, Particles::dimension> const& shift, bool /*gaps*/)
+{
+    dst.push_back(shifted<Particles>(p, shift));
+}
 
-    // its chunk's gaps if it can, else appended
-    template<typename Particles>
-        requires(core::is_chunked(Particles::layout_mode))
-    void arrive(Particles& dst, typename Particles::value_type const& p,
-                damn::core::Point<int, Particles::dimension> const& shift, bool const gaps)
-    {
-        auto const q = shifted<Particles>(p, shift);
-        if (!gaps or !dst.insert(q))
-            dst.push_back(q);
-    }
-} // namespace detail
+// its chunk's gaps if it can, else appended
+template<typename Particles>
+    requires(core::is_chunked(Particles::layout_mode))
+void arrive(Particles& dst, typename Particles::value_type const& p,
+            damn::core::Point<int, Particles::dimension> const& shift, bool const gaps)
+{
+    auto const q = shifted<Particles>(p, shift);
+    if (!gaps or !dst.insert(q))
+        dst.push_back(q);
+}
+} // namespace plamn::amr::detail
 
+
+namespace plamn::amr
+{
 template<typename Particles, std::uint32_t gw>
     requires ParticleStructs<Particles>
 void pack_items(ParticleResource<Particles, gw> const& r,
@@ -654,29 +665,32 @@ void adopt_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Par
     DAMN_ASSERT((shift == damn::core::Point<int, Particles::dimension>{}));
     dst.particles->adopt(*src.particles, box);
 }
+} // namespace plamn::amr
 
-namespace detail
+
+namespace plamn::amr::detail
 {
-    // what a refine's pieces staged for it (ParticleSplitter): appended together
-    template<typename Particles, std::uint32_t gw>
-    void append_staged_children(ParticleResource<Particles, gw>& r)
+// what a refine's pieces staged for it (ParticleSplitter): appended together
+template<typename Particles, std::uint32_t gw>
+void append_staged_children(ParticleResource<Particles, gw>& r)
+{
+    if constexpr (requires(std::vector<typename Particles::value_type>& v) {
+                      r.particles->append_all(v);
+                  })
     {
-        if constexpr (requires(std::vector<typename Particles::value_type>& v) {
-                          r.particles->append_all(v);
-                      })
+        auto* const staged = staged_children<typename Particles::value_type>().find(r.particles);
+        if (staged and !staged->empty())
         {
-            auto* const staged
-                = staged_children<typename Particles::value_type>().find(r.particles);
-            if (staged and !staged->empty())
-            {
-                r.particles->append_all(*staged);
-                staged->clear(); // its capacity kept for the next refine
-            }
+            r.particles->append_all(*staged);
+            staged->clear(); // its capacity kept for the next refine
         }
     }
+}
+} // namespace plamn::amr::detail
 
-} // namespace detail
 
+namespace plamn::amr
+{
 // after a copy or a regrid appended to it: a chunked array's offsets rebuilt, once
 template<typename Particles, std::uint32_t gw>
     requires(core::is_chunked(Particles::layout_mode))
@@ -755,7 +769,6 @@ void resize_columns(ParticleResource<Particles, gw> const& r, std::size_t const 
     r.particles->resize(n);
     r.particles->empty_chunks(); // the counts read next, then adopt_counts
 }
-
 } // namespace plamn::amr
 
 

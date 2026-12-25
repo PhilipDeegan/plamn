@@ -1,23 +1,19 @@
 #ifndef PLAMN_PHYSICAL_STATE_HPP
 #define PLAMN_PHYSICAL_STATE_HPP
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+enum class Model { MHD, Hybrid };
+
+class PhysicalStateInitializer
 {
-    enum class Model { MHD, Hybrid };
-
-    class PhysicalStateInitializer
-    {
-    };
+};
 
 
-    class IPhysicalState
-    {
-    };
-
-} // namespace core
-} // namespace plamn
+class IPhysicalState
+{
+};
+} // namespace plamn::core
 
 
 

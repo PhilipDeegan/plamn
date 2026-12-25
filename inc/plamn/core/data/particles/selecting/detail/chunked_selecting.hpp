@@ -17,38 +17,40 @@ template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
 
+
+namespace plamn::core::detail
+{
+// the chunk offsets are stale once the array is appended to, until its next sort: no scan
+//  of the particles instead
+void check_sorted(auto const& src)
+{
+    if (!src.sorted())
+        throw std::runtime_error("plamn: particles selected from an unsorted chunked array");
+}
+
+template<typename Src, std::size_t dim, typename Fn>
+void visit_by_chunks(Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn)
+{
+    if (src.size() == 0) // nothing, its offsets whatever they are (none yet if never sorted)
+        return;
+    check_sorted(src);
+    if (auto const cells = box * src.shell())
+        src.for_each_range(*cells, fn);
+}
+
+template<typename Src, std::size_t dim>
+std::size_t count_by_chunks(Src const& src, damn::core::Box<int, dim> const& box)
+{
+    if (src.size() == 0)
+        return 0;
+    check_sorted(src);
+    return src.nbr_particles_in(box);
+}
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-namespace detail
-{
-    // the chunk offsets are stale once the array is appended to, until its next sort: no scan
-    //  of the particles instead
-    void check_sorted(auto const& src)
-    {
-        if (!src.sorted())
-            throw std::runtime_error("plamn: particles selected from an unsorted chunked array");
-    }
-
-    template<typename Src, std::size_t dim, typename Fn>
-    void visit_by_chunks(Src const& src, damn::core::Box<int, dim> const& box, Fn&& fn)
-    {
-        if (src.size() == 0) // nothing, its offsets whatever they are (none yet if never sorted)
-            return;
-        check_sorted(src);
-        if (auto const cells = box * src.shell())
-            src.for_each_range(*cells, fn);
-    }
-
-    template<typename Src, std::size_t dim>
-    std::size_t count_by_chunks(Src const& src, damn::core::Box<int, dim> const& box)
-    {
-        if (src.size() == 0)
-            return 0;
-        check_sorted(src);
-        return src.nbr_particles_in(box);
-    }
-} // namespace detail
-
 template<>
 template<typename Src, std::size_t dim, typename Fn>
 void ParticlesSelector<LayoutMode::SoAChunked, damn::AllocatorMode::CPU>::operator()(
@@ -112,7 +114,6 @@ std::size_t ParticlesSelector<LayoutMode::AoS4SoAChunked, damn::AllocatorMode::G
 {
     return detail::count_by_chunks(src, box);
 }
-
 } // namespace plamn::core
 
 

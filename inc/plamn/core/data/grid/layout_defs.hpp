@@ -16,253 +16,248 @@
 #include <utility>
 #include <variant>
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+enum class Direction : std::uint8_t { X = 0, Y, Z };
+enum class Side { Lower = -1, Upper = 1 };
+
+
+template<std::size_t dim>
+struct WeightPoint
 {
-    enum class Direction : std::uint8_t { X = 0, Y, Z };
-    enum class Side { Lower = -1, Upper = 1 };
+    static constexpr std::size_t dimension = dim;
+
+    damn::core::Point<int, dim> indexes{};
+    double coef{0.0};
+};
+
+// using LinearCombination = std::vector<WeightPoint>;
 
 
-    template<std::size_t dim>
-    struct WeightPoint
+
+template<typename T, std::size_t dim>
+MKN_KUL_FN_SIG_RET damn::core::Box<T, dim>
+toCenteredBox(damn::core::Box<T, dim> box, std::array<QtyCentering, dim> const& centerings)
+{
+    for (std::size_t i = 0; i < dim; ++i)
+        if (centerings[i] == QtyCentering::primal)
+            ++box.upper[i];
+
+    return box;
+}
+
+
+template<auto src, auto dst, std::size_t order = 2>
+MKN_KUL_FN_SIG_RET consteval auto recenteringStencil();
+
+
+// src, dst: centerings; for quantities see patch_layout.hpp
+template<auto src, auto dst, std::size_t order = 2, typename Field>
+    requires(not std::is_enum_v<decltype(src)>)
+MKN_KUL_FN_SIG_RET inline auto
+project(Field const& field, damn::core::Point<std::size_t, Field::dimension> const& index) DAMN_ALL
+{
+    constexpr auto stencil = recenteringStencil<src, dst, order>();
+
+    typename Field::type result = 0.;
+    for (auto const& wp : stencil)
+        result += wp.coef * field(index + wp.indexes);
+    return result;
+}
+
+
+enum class InterpDir { DualToPrimal = 0, PrimalToDual = 1 };
+
+
+MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(QtyCentering source)
+{
+    if (source == QtyCentering::primal)
+        return {0, 1};
+    return {-1, 0};
+}
+
+
+template<std::size_t dim, auto dir, InterpDir interpDir, std::size_t order = 2>
+MKN_KUL_FN_SIG_RET consteval auto directionalInterp()
+{
+    if constexpr (dir >= dim)
     {
-        static constexpr std::size_t dimension = dim;
-
-        damn::core::Point<int, dim> indexes{};
-        double coef{0.0};
-    };
-
-    // using LinearCombination = std::vector<WeightPoint>;
-
-
-
-    template<typename T, std::size_t dim>
-    MKN_KUL_FN_SIG_RET damn::core::Box<T, dim>
-    toCenteredBox(damn::core::Box<T, dim> box, std::array<QtyCentering, dim> const& centerings)
-    {
-        for (std::size_t i = 0; i < dim; ++i)
-            if (centerings[i] == QtyCentering::primal)
-                ++box.upper[i];
-
-        return box;
+        return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
     }
-
-
-    template<auto src, auto dst, std::size_t order = 2>
-    MKN_KUL_FN_SIG_RET consteval auto recenteringStencil();
-
-
-    // src, dst: centerings; for quantities see patch_layout.hpp
-    template<auto src, auto dst, std::size_t order = 2, typename Field>
-        requires(not std::is_enum_v<decltype(src)>)
-    MKN_KUL_FN_SIG_RET inline auto
-    project(Field const& field,
-            damn::core::Point<std::size_t, Field::dimension> const& index) DAMN_ALL
+    else
     {
-        constexpr auto stencil = recenteringStencil<src, dst, order>();
+        constexpr int baseidx = linearRecenteringOffsets(
+            interpDir == InterpDir::PrimalToDual ? QtyCentering::primal : QtyCentering::dual)[1];
 
-        typename Field::type result = 0.;
-        for (auto const& wp : stencil)
-            result += wp.coef * field(index + wp.indexes);
-        return result;
-    }
+        auto make_p = [](auto offset) {
+            damn::core::Point<int, dim> p{};
+            p[dir] = offset;
+            return p;
+        };
 
-
-    enum class InterpDir { DualToPrimal = 0, PrimalToDual = 1 };
-
-
-    MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(QtyCentering source)
-    {
-        if (source == QtyCentering::primal)
-            return {0, 1};
-        return {-1, 0};
-    }
-
-
-    template<std::size_t dim, auto dir, InterpDir interpDir, std::size_t order = 2>
-    MKN_KUL_FN_SIG_RET consteval auto directionalInterp()
-    {
-        if constexpr (dir >= dim)
+        if constexpr (order == 2)
         {
-            return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
+            auto w = 0.5;
+            return std::array{WeightPoint<dim>{make_p(baseidx - 1), w},
+                              WeightPoint<dim>{make_p(baseidx), w}};
+        }
+        else if constexpr (order == 4)
+        {
+            auto w1 = -1.0 / 16.0;
+            auto w2 = 9.0 / 16.0;
+
+            return std::array{WeightPoint<dim>{make_p(baseidx - 2), w1},
+                              WeightPoint<dim>{make_p(baseidx - 1), w2},
+                              WeightPoint<dim>{make_p(baseidx), w2},
+                              WeightPoint<dim>{make_p(baseidx + 1), w1}};
+        }
+        else if constexpr (order == 6)
+        {
+            auto w1 = 3.0 / 256.0;
+            auto w2 = -25.0 / 256.0;
+            auto w3 = 150.0 / 256.0;
+
+            return std::array{WeightPoint<dim>{make_p(baseidx - 3), w1},
+                              WeightPoint<dim>{make_p(baseidx - 2), w2},
+                              WeightPoint<dim>{make_p(baseidx - 1), w3},
+                              WeightPoint<dim>{make_p(baseidx), w3},
+                              WeightPoint<dim>{make_p(baseidx + 1), w2},
+                              WeightPoint<dim>{make_p(baseidx + 2), w1}};
         }
         else
-        {
-            constexpr int baseidx = linearRecenteringOffsets(interpDir == InterpDir::PrimalToDual
-                                                                 ? QtyCentering::primal
-                                                                 : QtyCentering::dual)[1];
-
-            auto make_p = [](auto offset) {
-                damn::core::Point<int, dim> p{};
-                p[dir] = offset;
-                return p;
-            };
-
-            if constexpr (order == 2)
-            {
-                auto w = 0.5;
-                return std::array{WeightPoint<dim>{make_p(baseidx - 1), w},
-                                  WeightPoint<dim>{make_p(baseidx), w}};
-            }
-            else if constexpr (order == 4)
-            {
-                auto w1 = -1.0 / 16.0;
-                auto w2 = 9.0 / 16.0;
-
-                return std::array{WeightPoint<dim>{make_p(baseidx - 2), w1},
-                                  WeightPoint<dim>{make_p(baseidx - 1), w2},
-                                  WeightPoint<dim>{make_p(baseidx), w2},
-                                  WeightPoint<dim>{make_p(baseidx + 1), w1}};
-            }
-            else if constexpr (order == 6)
-            {
-                auto w1 = 3.0 / 256.0;
-                auto w2 = -25.0 / 256.0;
-                auto w3 = 150.0 / 256.0;
-
-                return std::array{WeightPoint<dim>{make_p(baseidx - 3), w1},
-                                  WeightPoint<dim>{make_p(baseidx - 2), w2},
-                                  WeightPoint<dim>{make_p(baseidx - 1), w3},
-                                  WeightPoint<dim>{make_p(baseidx), w3},
-                                  WeightPoint<dim>{make_p(baseidx + 1), w2},
-                                  WeightPoint<dim>{make_p(baseidx + 2), w1}};
-            }
-            else
-                static_assert(order == 2 || order == 4 || order == 6, "unsupported order");
-        }
+            static_assert(order == 2 || order == 4 || order == 6, "unsupported order");
     }
+}
 
 
-    // dual-direction prolongation (coarse to fine, ratio 2), conservative at every order:
-    //  doc/core/data/grid/layout_defs.md
-    template<std::size_t dim, auto dir, int sign, std::size_t order = 2>
-    MKN_KUL_FN_SIG_RET consteval auto directionalProlongation()
+// dual-direction prolongation (coarse to fine, ratio 2), conservative at every order:
+//  doc/core/data/grid/layout_defs.md
+template<std::size_t dim, auto dir, int sign, std::size_t order = 2>
+MKN_KUL_FN_SIG_RET consteval auto directionalProlongation()
+{
+    static_assert(sign == 1 || sign == -1, "child sign σ must be ±1");
+    static_assert(order == 2, "dual prolongation ladder is order 2 (degree-2 skipped)");
+
+    if constexpr (dir >= dim)
     {
-        static_assert(sign == 1 || sign == -1, "child sign σ must be ±1");
-        static_assert(order == 2, "dual prolongation ladder is order 2 (degree-2 skipped)");
-
-        if constexpr (dir >= dim)
-        {
-            return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
-        }
-        else
-        {
-            auto make_p = [](int offset) {
-                damn::core::Point<int, dim> p{};
-                p[dir] = offset;
-                return p;
-            };
-
-            // ū_I + σ·(ū_{I+1} − ū_{I−1})/8: the two neighbours enter with the same magnitude
-            // and opposite signs, so the children mean back to ū_I.
-            constexpr double slopeWeight = 1. / 8.;
-
-            return std::array{WeightPoint<dim>{make_p(-1), -sign * slopeWeight},
-                              WeightPoint<dim>{make_p(0), 1.0},
-                              WeightPoint<dim>{make_p(1), sign * slopeWeight}};
-        }
+        return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
     }
-
-
-    template<auto... dirs>
-    MKN_KUL_FN_SIG_RET consteval auto tensorProduct(auto const&... rows)
+    else
     {
-        static_assert(sizeof...(dirs) == sizeof...(rows) && sizeof...(rows) > 0);
-        static_assert(
-            []() {
-                constexpr std::array<std::size_t, sizeof...(dirs)> ds{
-                    static_cast<std::size_t>(dirs)...};
-                for (std::size_t i = 0; i < ds.size(); ++i)
-                    for (std::size_t j = i + 1; j < ds.size(); ++j)
-                        if (ds[i] == ds[j])
-                            return false;
-                return true;
-            }(),
-            "tensorProduct directions must be pairwise distinct");
+        auto make_p = [](int offset) {
+            damn::core::Point<int, dim> p{};
+            p[dir] = offset;
+            return p;
+        };
 
-        using Row0 = std::tuple_element_t<0, std::tuple<std::decay_t<decltype(rows)>...>>;
-        constexpr std::size_t dim   = Row0::value_type::dimension;
-        constexpr std::size_t total = (std::tuple_size_v<std::decay_t<decltype(rows)>> * ...);
+        // ū_I + σ·(ū_{I+1} − ū_{I−1})/8: the two neighbours enter with the same magnitude
+        // and opposite signs, so the children mean back to ū_I.
+        constexpr double slopeWeight = 1. / 8.;
 
-        std::array<WeightPoint<dim>, total> result{};
-        for (std::size_t k = 0; k < total; ++k)
-        {
-            damn::core::Point<int, dim> pt{};
-            double coef        = 1.0;
-            std::size_t stride = total;
-
-            auto accumulate = [&](auto const& row, auto dirConstant) {
-                stride /= row.size();
-                auto const& wp = row[(k / stride) % row.size()];
-                coef *= wp.coef;
-                if constexpr (decltype(dirConstant)::value < dim)
-                    pt[decltype(dirConstant)::value] = wp.indexes[decltype(dirConstant)::value];
-            };
-
-            (accumulate(rows, std::integral_constant<std::decay_t<decltype(dirs)>, dirs>{}), ...);
-            result[k] = {pt, coef};
-        }
-        return result;
+        return std::array{WeightPoint<dim>{make_p(-1), -sign * slopeWeight},
+                          WeightPoint<dim>{make_p(0), 1.0},
+                          WeightPoint<dim>{make_p(1), sign * slopeWeight}};
     }
+}
 
 
-    namespace detail
+template<auto... dirs>
+MKN_KUL_FN_SIG_RET consteval auto tensorProduct(auto const&... rows)
+{
+    static_assert(sizeof...(dirs) == sizeof...(rows) && sizeof...(rows) > 0);
+    static_assert(
+        []() {
+            constexpr std::array<std::size_t, sizeof...(dirs)> ds{
+                static_cast<std::size_t>(dirs)...};
+            for (std::size_t i = 0; i < ds.size(); ++i)
+                for (std::size_t j = i + 1; j < ds.size(); ++j)
+                    if (ds[i] == ds[j])
+                        return false;
+            return true;
+        }(),
+        "tensorProduct directions must be pairwise distinct");
+
+    using Row0 = std::tuple_element_t<0, std::tuple<std::decay_t<decltype(rows)>...>>;
+    constexpr std::size_t dim   = Row0::value_type::dimension;
+    constexpr std::size_t total = (std::tuple_size_v<std::decay_t<decltype(rows)>> * ...);
+
+    std::array<WeightPoint<dim>, total> result{};
+    for (std::size_t k = 0; k < total; ++k)
     {
-        template<auto src, auto dst, std::size_t order, auto diff, std::size_t... k>
-        MKN_KUL_FN_SIG_RET consteval auto recenteringStencilImpl(std::index_sequence<k...>)
-        {
-            constexpr std::size_t dim = src.size();
-            return tensorProduct<diff[k]...>(
-                directionalInterp<dim, diff[k],
-                                  (src[diff[k]] == QtyCentering::primal ? InterpDir::PrimalToDual
-                                                                        : InterpDir::DualToPrimal),
-                                  order>()...);
-        }
+        damn::core::Point<int, dim> pt{};
+        double coef        = 1.0;
+        std::size_t stride = total;
 
-        template<auto src, auto dst>
-        MKN_KUL_FN_SIG_RET consteval std::size_t differingDirections()
-        {
-            std::size_t count = 0;
-            for (std::size_t d = 0; d < src.size(); ++d)
-                count += (src[d] != dst[d]);
-            return count;
-        }
+        auto accumulate = [&](auto const& row, auto dirConstant) {
+            stride /= row.size();
+            auto const& wp = row[(k / stride) % row.size()];
+            coef *= wp.coef;
+            if constexpr (decltype(dirConstant)::value < dim)
+                pt[decltype(dirConstant)::value] = wp.indexes[decltype(dirConstant)::value];
+        };
 
-        template<auto src, auto dst, std::size_t p>
-        MKN_KUL_FN_SIG_RET consteval auto differingDirectionsArray()
-        {
-            std::array<std::size_t, p> diff{};
-            std::size_t k = 0;
-            for (std::size_t d = 0; d < src.size(); ++d)
-                if (src[d] != dst[d])
-                    diff[k++] = d;
-            return diff;
-        }
-    } // namespace detail
-
-
-    template<auto src, auto dst, std::size_t order>
-    MKN_KUL_FN_SIG_RET consteval auto recenteringStencil()
-    {
-        static_assert(src.size() == dst.size());
-        constexpr std::size_t dim = src.size();
-        constexpr std::size_t p   = detail::differingDirections<src, dst>();
-
-        if constexpr (p == 0)
-        {
-            return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
-        }
-        else
-        {
-            constexpr auto diff = detail::differingDirectionsArray<src, dst, p>();
-            return detail::recenteringStencilImpl<src, dst, order, diff>(
-                std::make_index_sequence<p>{});
-        }
+        (accumulate(rows, std::integral_constant<std::decay_t<decltype(dirs)>, dirs>{}), ...);
+        result[k] = {pt, coef};
     }
+    return result;
+}
+} // namespace plamn::core
 
 
-} // namespace core
-} // namespace plamn
+namespace plamn::core::detail
+{
+template<auto src, auto dst, std::size_t order, auto diff, std::size_t... k>
+MKN_KUL_FN_SIG_RET consteval auto recenteringStencilImpl(std::index_sequence<k...>)
+{
+    constexpr std::size_t dim = src.size();
+    return tensorProduct<diff[k]...>(
+        directionalInterp<dim, diff[k],
+                          (src[diff[k]] == QtyCentering::primal ? InterpDir::PrimalToDual
+                                                                : InterpDir::DualToPrimal),
+                          order>()...);
+}
+
+template<auto src, auto dst>
+MKN_KUL_FN_SIG_RET consteval std::size_t differingDirections()
+{
+    std::size_t count = 0;
+    for (std::size_t d = 0; d < src.size(); ++d)
+        count += (src[d] != dst[d]);
+    return count;
+}
+
+template<auto src, auto dst, std::size_t p>
+MKN_KUL_FN_SIG_RET consteval auto differingDirectionsArray()
+{
+    std::array<std::size_t, p> diff{};
+    std::size_t k = 0;
+    for (std::size_t d = 0; d < src.size(); ++d)
+        if (src[d] != dst[d])
+            diff[k++] = d;
+    return diff;
+}
+} // namespace plamn::core::detail
+
+
+namespace plamn::core
+{
+template<auto src, auto dst, std::size_t order>
+MKN_KUL_FN_SIG_RET consteval auto recenteringStencil()
+{
+    static_assert(src.size() == dst.size());
+    constexpr std::size_t dim = src.size();
+    constexpr std::size_t p   = detail::differingDirections<src, dst>();
+
+    if constexpr (p == 0)
+    {
+        return std::array{WeightPoint<dim>{damn::core::Point<int, dim>{}, 1.0}};
+    }
+    else
+    {
+        constexpr auto diff = detail::differingDirectionsArray<src, dst, p>();
+        return detail::recenteringStencilImpl<src, dst, order, diff>(std::make_index_sequence<p>{});
+    }
+}
+} // namespace plamn::core
 
 #endif // GRIDLAYOUTDEFS_HPP

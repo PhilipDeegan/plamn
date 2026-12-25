@@ -32,50 +32,39 @@
 #include <type_traits>
 #include <vector>
 
-namespace plamn
-{
-namespace core
-{
-    template<std::uint32_t lhs, std::uint32_t rhs>
-    MKN_KUL_FN_SIG_RET constexpr std::uint32_t max()
-    {
-        if constexpr (lhs < rhs)
-        {
-            return rhs;
-        }
-        else if constexpr (lhs >= rhs)
-        {
-            return lhs;
-        }
-    }
-
-
-    template<typename T>
-    MKN_KUL_FN_SIG_RET std::string to_str(T&& t)
-    {
-        return t.to_str();
-    }
-
-
-
-    template<typename Container, typename ContainedT = Container::value_type>
-    MKN_KUL_FN_SIG_RET bool notIn(ContainedT& obj, Container& list)
-    {
-        auto sameItem = std::find_if(std::begin(list), std::end(list), [&obj](auto& currentItem) {
-            return obj->name() == currentItem->name();
-        });
-
-        return sameItem == std::end(list);
-    }
-
-
-
-} // namespace core
-} // namespace plamn
-
-
 namespace plamn::core
 {
+template<std::uint32_t lhs, std::uint32_t rhs>
+MKN_KUL_FN_SIG_RET constexpr std::uint32_t max()
+{
+    if constexpr (lhs < rhs)
+    {
+        return rhs;
+    }
+    else if constexpr (lhs >= rhs)
+    {
+        return lhs;
+    }
+}
+
+
+template<typename T>
+MKN_KUL_FN_SIG_RET std::string to_str(T&& t)
+{
+    return t.to_str();
+}
+
+
+
+template<typename Container, typename ContainedT = Container::value_type>
+MKN_KUL_FN_SIG_RET bool notIn(ContainedT& obj, Container& list)
+{
+    auto sameItem = std::find_if(std::begin(list), std::end(list), [&obj](auto& currentItem) {
+        return obj->name() == currentItem->name();
+    });
+
+    return sameItem == std::end(list);
+}
 
 template<damn::core::Spannable Span>
 void average(Span const& f1, Span const& f2, Span& avg)
@@ -176,34 +165,37 @@ void transform(FieldTileSet<GL, ND, PQ> const& in0, FieldTileSet<GL, ND, PQ> con
         std::transform(in0[i]().begin(), in0[i]().end(), in1[i]().begin(), out[i]().begin(), fn);
     }
 }
+} // namespace plamn::core
 
 
 // average as jobs: (x0, x1, avg, size) over contiguous buffers, an untiled field is one buffer, a
 //  tile set one per tile. Collected per field, patch or level, then run once: a device launch for
 //  GPU_UNIFIED (a block per job), else on the host
-namespace detail
+namespace plamn::core::detail
 {
-    template<typename T>
-    struct AverageJob
-    {
-        T const* x0;
-        T const* x1;
-        T* avg;
-        std::size_t size;
-    };
+template<typename T>
+struct AverageJob
+{
+    T const* x0;
+    T const* x1;
+    T* avg;
+    std::size_t size;
+};
 
-    // buffers are split so a whole patch isn't one block
-    std::size_t constexpr static average_job_chunk = 1 << 12;
+// buffers are split so a whole patch isn't one block
+std::size_t constexpr static average_job_chunk = 1 << 12;
 
-    void append_average_jobs(auto const* x0, auto const* x1, auto* avg, std::size_t const size,
-                             auto& jobs)
-    {
-        for (std::size_t off = 0; off < size; off += average_job_chunk)
-            jobs.push_back(
-                {x0 + off, x1 + off, avg + off, std::min(average_job_chunk, size - off)});
-    }
-} // namespace detail
+void append_average_jobs(auto const* x0, auto const* x1, auto* avg, std::size_t const size,
+                         auto& jobs)
+{
+    for (std::size_t off = 0; off < size; off += average_job_chunk)
+        jobs.push_back({x0 + off, x1 + off, avg + off, std::min(average_job_chunk, size - off)});
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<auto opts>
 void average_jobs(basic::Field<opts> const& f1, basic::Field<opts> const& f2,
                   basic::Field<opts>& avg, auto& jobs)
@@ -443,8 +435,6 @@ void operate_on_fields(Fn&& fn, Field_t& dst, Fields&... fields)
     for (std::size_t i = 0; i < dst_tiles.size(); ++i)
         operate_on_fields(fn, dst_tiles[i](), fields()[i]()...);
 }
-
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_DATA_FIELD_FIELD_ALGORITHM_HPP

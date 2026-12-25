@@ -92,21 +92,26 @@ void ion_moments(auto const& pops, auto const& visit)
     ion_moments_of<alloc_mode, charge>(
         pops, [&](auto const get) { return core::fields_of<alloc_mode>(visit, get); });
 }
+} // namespace plamn::solver::hybrid
 
-namespace detail
+
+namespace plamn::solver::hybrid::detail
 {
-    // over the level's sets: a set's regions, one buffer a field
-    template<auto opts, bool charge>
-    void ion_moments_level(auto& level)
-    {
-        using Patch_t = HybridModel<opts>::Patch_t;
-        models::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
-            ion_moments_of<opts.alloc_mode, charge>(
-                patch.ions, [&](auto const get) { return region(get(patch.ions)); });
-        });
-    }
-} // namespace detail
+// over the level's sets: a set's regions, one buffer a field
+template<auto opts, bool charge>
+void ion_moments_level(auto& level)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    models::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
+        ion_moments_of<opts.alloc_mode, charge>(
+            patch.ions, [&](auto const get) { return region(get(patch.ions)); });
+    });
+}
+} // namespace plamn::solver::hybrid::detail
 
+
+namespace plamn::solver::hybrid
+{
 // charge and mass density, bulk velocity, charge flux: what the step reads
 template<auto opts>
 void compute_moments(auto&& level)
@@ -121,7 +126,6 @@ void compute_bulk_velocity(auto&& level)
 {
     detail::ion_moments_level<opts, /*charge=*/false>(level);
 }
-
 } // namespace plamn::solver::hybrid
 
 #endif // PLAMN_SOLVER_HYBRID_MOMENTS_HPP

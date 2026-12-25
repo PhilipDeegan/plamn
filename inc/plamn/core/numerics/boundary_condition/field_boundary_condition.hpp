@@ -24,6 +24,7 @@ template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
 
+
 namespace plamn::core
 {
 enum class QtyCentering : std::uint8_t;
@@ -47,72 +48,69 @@ struct FieldCondition
     std::array<double, 3> value          = {0., 0., 0.}; // Dirichlet: one per component
     DirichletExtrapolation extrapolation = DirichletExtrapolation::Linear;
 };
+} // namespace plamn::core
 
-namespace boundary::detail
+
+namespace plamn::core::boundary::detail
 {
-    // the index mirroring `index` across the boundary, along d (local index space)
-    template<typename Layout, std::size_t dim>
-    MKN_KUL_FN_SIG_RET auto mirrored(Layout const& layout, Direction const d, Side const side,
-                                     QtyCentering const c,
-                                     damn::core::Point<std::uint32_t, dim> index)
-    {
-        auto const i = static_cast<std::size_t>(d);
-        auto const n
-            = static_cast<std::uint32_t>(layout.cells.upper[i] - layout.cells.lower[i] + 1);
-        index[i] = boundary_mirrored(c, side, n, Layout::ghost_width, index[i]);
-        return index;
-    }
-
-    // the field's nodes over the ghost cells, at its centering
-    template<std::size_t dim>
-    MKN_KUL_FN_SIG_RET auto field_box(damn::core::Box<std::uint32_t, dim> const& ghost_cells,
-                                      auto const& field)
-    {
-        return toCenteredBox(ghost_cells, centering<dim>(field.physicalQuantity()));
-    }
-} // namespace boundary::detail
-
-
-namespace boundary::detail
+// the index mirroring `index` across the boundary, along d (local index space)
+template<typename Layout, std::size_t dim>
+MKN_KUL_FN_SIG_RET auto mirrored(Layout const& layout, Direction const d, Side const side,
+                                 QtyCentering const c, damn::core::Point<std::uint32_t, dim> index)
 {
-    // B's normal component past the boundary, given its tangential ones there: face by face away
-    //  from the domain (the boundary face is the domain's), each ghost cell's discrete divergence
-    //  zero: Bn(next face) = Bn(face) - dn * sum over tangential directions of dBt/dt
-    template<typename VecField, typename Layout>
-    void
-    divergence_free_normal(VecField& B, BoundaryLocation const location,
-                           damn::core::Box<std::uint32_t, Layout::dimension> const& ghost_cells,
-                           Layout const& layout)
-    {
-        auto constexpr dim = Layout::dimension;
-        auto const n       = static_cast<std::size_t>(direction_of(location));
-        auto const side    = side_of(location);
-        auto& Bn           = B[n];
-        auto const one     = [&](auto const& cell) {
-            double div = 0.;
-            for (std::size_t t = 0; t < dim; ++t)
-                if (t != n)
-                {
-                    auto up = cell;
-                    ++up[t];
-                    div += (B[t](up) - B[t](cell)) / layout.dx[t];
-                }
-            auto outer = cell; // the cell's face away from the domain, and the inner one
-            auto inner = cell;
-            if (side == Side::Upper)
-                ++outer[n];
-            else
-                ++inner[n];
-            Bn(outer) = Bn(inner) + (side == Side::Upper ? -1. : 1.) * layout.dx[n] * div;
-        };
-        if (side == Side::Upper) // nearest the domain first: each face reads one already set
-            damn::core::for_each_point(ghost_cells, one);
+    auto const i = static_cast<std::size_t>(d);
+    auto const n = static_cast<std::uint32_t>(layout.cells.upper[i] - layout.cells.lower[i] + 1);
+    index[i]     = boundary_mirrored(c, side, n, Layout::ghost_width, index[i]);
+    return index;
+}
+
+// the field's nodes over the ghost cells, at its centering
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET auto field_box(damn::core::Box<std::uint32_t, dim> const& ghost_cells,
+                                  auto const& field)
+{
+    return toCenteredBox(ghost_cells, centering<dim>(field.physicalQuantity()));
+}
+
+// B's normal component past the boundary, given its tangential ones there: face by face away
+//  from the domain (the boundary face is the domain's), each ghost cell's discrete divergence
+//  zero: Bn(next face) = Bn(face) - dn * sum over tangential directions of dBt/dt
+template<typename VecField, typename Layout>
+void divergence_free_normal(VecField& B, BoundaryLocation const location,
+                            damn::core::Box<std::uint32_t, Layout::dimension> const& ghost_cells,
+                            Layout const& layout)
+{
+    auto constexpr dim = Layout::dimension;
+    auto const n       = static_cast<std::size_t>(direction_of(location));
+    auto const side    = side_of(location);
+    auto& Bn           = B[n];
+    auto const one     = [&](auto const& cell) {
+        double div = 0.;
+        for (std::size_t t = 0; t < dim; ++t)
+            if (t != n)
+            {
+                auto up = cell;
+                ++up[t];
+                div += (B[t](up) - B[t](cell)) / layout.dx[t];
+            }
+        auto outer = cell; // the cell's face away from the domain, and the inner one
+        auto inner = cell;
+        if (side == Side::Upper)
+            ++outer[n];
         else
-            damn::core::for_each_point_reverse(ghost_cells, one);
-    }
-} // namespace boundary::detail
+            ++inner[n];
+        Bn(outer) = Bn(inner) + (side == Side::Upper ? -1. : 1.) * layout.dx[n] * div;
+    };
+    if (side == Side::Upper) // nearest the domain first: each face reads one already set
+        damn::core::for_each_point(ghost_cells, one);
+    else
+        damn::core::for_each_point_reverse(ghost_cells, one);
+}
+} // namespace plamn::core::boundary::detail
 
 
+namespace plamn::core
+{
 // zero gradient: ghosts take their mirrors' values
 template<typename Field, typename Layout>
 void neumann(Field& field, BoundaryLocation const location,
@@ -218,7 +216,6 @@ void apply_vector(FieldCondition const& condition, VecField& vecfield,
         or condition.type == DivergenceFreeTransverseDirichlet)
         boundary::detail::divergence_free_normal(vecfield, location, ghost_cells, layout);
 }
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_NUMERICS_BOUNDARY_CONDITION_FIELD_BOUNDARY_CONDITION_HPP

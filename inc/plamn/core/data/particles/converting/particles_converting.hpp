@@ -42,13 +42,6 @@ Dst ParticlesConverter<src_layout_mde, src_alloc_mde, dst_layout_mde, dst_alloc_
     return dst;
 }
 
-
-} // namespace plamn::core
-
-namespace plamn::core
-{
-
-
 template<typename Dst, typename Src, typename Layout>
 auto static convert_particles_from(Src const& src, Layout const& layout)
 {
@@ -90,7 +83,6 @@ auto convert_to(Particles<O> const& src, Layout const& layout)
 
     return convert_particles<Parts>(src, layout);
 }
-
 } // namespace plamn::core
 
 

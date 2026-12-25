@@ -89,20 +89,25 @@ struct Dipole
     std::array<double, dim> moment;
     double radius2;
 };
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // the E components of a field's quantity kind: A0's centering
-    MKN_KUL_FN_SIG_RET constexpr auto e_components(HybridQuantity::Scalar)
-    {
-        return HybridQuantity::E();
-    }
-    MKN_KUL_FN_SIG_RET constexpr auto e_components(MHDQuantity::Scalar)
-    {
-        return MHDQuantity::E();
-    }
-} // namespace detail
+// the E components of a field's quantity kind: A0's centering
+MKN_KUL_FN_SIG_RET constexpr auto e_components(HybridQuantity::Scalar)
+{
+    return HybridQuantity::E();
+}
+MKN_KUL_FN_SIG_RET constexpr auto e_components(MHDQuantity::Scalar)
+{
+    return MHDQuantity::E();
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<std::size_t dim>
 class ExternalField
 {
@@ -243,7 +248,6 @@ private:
     std::variant<Dipole<dim>, Functions> potential_;
     std::optional<Functions> derivative_;
 };
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_MODELS_EXTERNAL_FIELD_HPP

@@ -3,16 +3,10 @@
 
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
-{
-    template<typename Field_t, typename PhysicalQuantity>
-    using VecField = TensorField<Field_t, PhysicalQuantity, /*rank=*/1>;
-
-
-
-} // namespace core
-} // namespace plamn
+template<typename Field_t, typename PhysicalQuantity>
+using VecField = TensorField<Field_t, PhysicalQuantity, /*rank=*/1>;
+} // namespace plamn::core
 
 #endif

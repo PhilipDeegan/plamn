@@ -28,7 +28,6 @@
 
 namespace plamn::core
 {
-
 // a chunked array's iCell_: the cell is its chunk's (doc/core/data/particles/mutators/chunked.md)
 struct NoCells
 {
@@ -219,31 +218,34 @@ struct SoAArray : public SoAColumns<dim, ArrayColumn<size_>>
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
     auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 };
+} // namespace plamn::core
 
 
-namespace detail
+namespace plamn::core::detail
 {
-    // a column's first element: the pointer itself, or a container's data()
-    auto column_data(auto& column) DAMN_ALL
-    {
-        if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
-            return column;
-        else
-            return column.data();
-    }
+// a column's first element: the pointer itself, or a container's data()
+auto column_data(auto& column) DAMN_ALL
+{
+    if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
+        return column;
+    else
+        return column.data();
+}
 
-    template<std::size_t dim>
-    void write_particle(auto& columns, std::size_t const dst, double const weight, auto const& cell,
-                        auto const& delta, auto const& v) DAMN_ALL
-    {
-        columns.weight_[dst] = weight;
-        mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { store_delta(columns.delta_[vi][dst], delta[vi]); });
-        mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
-    }
-} // namespace detail
+template<std::size_t dim>
+void write_particle(auto& columns, std::size_t const dst, double const weight, auto const& cell,
+                    auto const& delta, auto const& v) DAMN_ALL
+{
+    columns.weight_[dst] = weight;
+    mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
+    mkn::kul::for_N<dim>([&](auto vi) { store_delta(columns.delta_[vi][dst], delta[vi]); });
+    mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
+}
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 template<typename Columns, auto alloc_mode_>
 template<typename Src>
 ColumnsSpan<Columns, alloc_mode_>::ColumnsSpan(Src&& src, std::size_t const& beg,
@@ -537,10 +539,6 @@ using SoAConstSpanParticles
 
 template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;
-
-
-
-
 } // namespace plamn::core
 
 

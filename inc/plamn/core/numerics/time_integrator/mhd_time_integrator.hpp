@@ -30,58 +30,57 @@
 // MHD time integration on one level in a fixed operation order, for bit equal comparisons
 //  (etc/compare/phare) in the same floating point context:
 //  doc/core/numerics/time_integrator/mhd_time_integrator.md
+namespace plamn::core::detail
+{
+// fn(layout, views...) once per tile of tiled fields, or once with the patch layout
+void on_views(auto const& layout, auto&& fn, auto& field0, auto&... fields)
+{
+    if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
+        tile_exec_with_layout(
+            [&](auto const& tile_layout, auto&&... views) { fn(tile_layout, views...); }, field0,
+            fields...);
+    else
+        fn(layout, field0, fields...);
+}
+
+// every point of the arrays, ghosts included: tiles one by one
+void on_arrays(auto&& fn, auto& field0, auto&... fields)
+{
+    auto const one = [&](auto&& f0, auto&&... fs) {
+        auto const n = f0.size();
+        fn(n, f0.data(), fs.data()...);
+    };
+    if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
+        for (std::size_t ti = 0; ti < tile_count(field0); ++ti)
+            one(tile_at(field0, ti), tile_at(fields, ti)...);
+    else
+        one(field0, fields...);
+}
+
+// fn(field) for each (scalar) field of an MHDFaceFluxes
+void for_each_flux_field(auto&& fn, auto& f0, auto&... f)
+{
+    fn(f0.F_rho, f.F_rho...);
+    for (std::size_t c = 0; c < 3; ++c)
+        fn(f0.F_rhoV[c], f.F_rhoV[c]...);
+    fn(f0.F_Etot, f.F_Etot...);
+}
+
+// fn(field) for each evolved field of an MHDState
+void for_each_state_field(auto&& fn, auto& s0, auto&... s)
+{
+    fn(s0.rho, s.rho...);
+    for (std::size_t c = 0; c < 3; ++c)
+        fn(s0.rhoV[c], s.rhoV[c]...);
+    for (std::size_t c = 0; c < 3; ++c)
+        fn(s0.B[c], s.B[c]...);
+    fn(s0.Etot, s.Etot...);
+}
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-
-namespace detail
-{
-    // fn(layout, views...) once per tile of tiled fields, or once with the patch layout
-    void on_views(auto const& layout, auto&& fn, auto& field0, auto&... fields)
-    {
-        if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
-            tile_exec_with_layout(
-                [&](auto const& tile_layout, auto&&... views) { fn(tile_layout, views...); },
-                field0, fields...);
-        else
-            fn(layout, field0, fields...);
-    }
-
-    // every point of the arrays, ghosts included: tiles one by one
-    void on_arrays(auto&& fn, auto& field0, auto&... fields)
-    {
-        auto const one = [&](auto&& f0, auto&&... fs) {
-            auto const n = f0.size();
-            fn(n, f0.data(), fs.data()...);
-        };
-        if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
-            for (std::size_t ti = 0; ti < tile_count(field0); ++ti)
-                one(tile_at(field0, ti), tile_at(fields, ti)...);
-        else
-            one(field0, fields...);
-    }
-
-    // fn(field) for each (scalar) field of an MHDFaceFluxes
-    void for_each_flux_field(auto&& fn, auto& f0, auto&... f)
-    {
-        fn(f0.F_rho, f.F_rho...);
-        for (std::size_t c = 0; c < 3; ++c)
-            fn(f0.F_rhoV[c], f.F_rhoV[c]...);
-        fn(f0.F_Etot, f.F_Etot...);
-    }
-
-    // fn(field) for each evolved field of an MHDState
-    void for_each_state_field(auto&& fn, auto& s0, auto&... s)
-    {
-        fn(s0.rho, s.rho...);
-        for (std::size_t c = 0; c < 3; ++c)
-            fn(s0.rhoV[c], s.rhoV[c]...);
-        for (std::size_t c = 0; c < 3; ++c)
-            fn(s0.B[c], s.B[c]...);
-        fn(s0.Etot, s.Etot...);
-    }
-} // namespace detail
-
-
 // the steps the integrators are made of (fluxes, Euler updates, butcher sums, RK
 //  blends), each over the level
 template<typename Reconstruction, typename Riemann = RusanovRiemann>
@@ -456,7 +455,6 @@ struct SSPRK4_5Integrator
         steps.euler_using(level, 0, 0, S::butcher_E, S::butcher_fluxes, t1, dt);
     }
 };
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_NUMERICS_TIME_INTEGRATOR_MHD_TIME_INTEGRATOR_HPP */
