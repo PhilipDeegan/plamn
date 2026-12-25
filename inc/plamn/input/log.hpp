@@ -4,10 +4,14 @@
 // where a simulator's std::cout goes (doc/simulator/simulator.md): the input's, no environment
 //  variable. Python's: pyphare's Simulator(log_to_file=...), plamn writing it as simulation/log
 
-#include "mkn/kul/dao.hpp"
-
 #include <cstdint>
 #include <string_view>
+
+namespace mkn::kul::dao
+{
+template<typename E>
+struct names;
+} // namespace mkn::kul::dao
 
 namespace plamn::input
 {
