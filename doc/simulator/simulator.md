@@ -38,8 +38,8 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one, since whistler
-waves need `dt ~ dx^2`; `PLAMN_TIME_RATIO` overrides that for
-experiments.
+waves need `dt ~ dx^2`; the input's `time_ratio` (`Simulation(time_ratio=...)`) overrides that
+for experiments.
 
 ### Level ghosts
 
@@ -61,7 +61,7 @@ After a finer level's substeps:
 
 ## Regrid modes
 
-When levels are regridded, by `simulation/AMR/regrid_mode` or `PLAMN_REGRID_MODE`:
+When levels are regridded, by `simulation/AMR/regrid_mode` (`Simulation(regrid=ph.regrid(mode=...))`):
 
 | Mode | Tagging | Refinement boxes |
 |---|---|---|

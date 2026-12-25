@@ -131,6 +131,11 @@ struct Simulation
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
     Regrid regrid{};
+    // a finer level's steps per coarser step; none: the refinement ratio squared (dt ~ dx^2)
+    std::optional<int> time_ratio{};
+    // the totals under a finer level the finer one's at initialization; false: each level's own
+    //  deposit until the first synchronization (PHARE's, etc/compare/phare)
+    bool init_sync = true;
     Execution execution{}; // how it runs: threads, tiles, clusters, work mode
     Diagnostics diagnostics{};
     Restarts restarts{};
@@ -159,6 +164,8 @@ struct Simulation
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
+                          dao::kv{"time_ratio", self.time_ratio},
+                          dao::kv{"init_sync", self.init_sync},
                           dao::kv{"execution", self.execution},
                           dao::kv{"diagnostics", self.diagnostics},
                           dao::kv{"restarts", self.restarts},
@@ -209,6 +216,8 @@ inline Simulation resolved(Simulation sim, bool const mhd_alone)
     check(sim.execution);
     check(sim.diagnostics);
     check(sim.restarts);
+    if (sim.time_ratio and *sim.time_ratio < 1)
+        detail::fail("time_ratio: a finer level's steps a coarser one's, 1 or above");
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);

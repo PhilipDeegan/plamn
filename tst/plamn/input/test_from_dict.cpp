@@ -220,6 +220,8 @@ void expect_same(Simulation const& read, Simulation const& cpp)
 {
     EXPECT_EQ(read.name, cpp.name);
     EXPECT_EQ(read.log, cpp.log);
+    EXPECT_EQ(read.time_ratio, cpp.time_ratio);
+    EXPECT_EQ(read.init_sync, cpp.init_sync);
     EXPECT_EQ(read.interp_order, cpp.interp_order);
     EXPECT_EQ(read.refined_particle_nbr, cpp.refined_particle_nbr);
     EXPECT_EQ(read.grid.cells, cpp.grid.cells);
@@ -912,6 +914,23 @@ TEST(InputFromDict, log)
     EXPECT_EQ(from_dict(dict).log, plamn::input::Log::rank_files);
     cppdict::add("simulation/log", std::string{"RANK_FILES"}, dict); // PHARE_LOG's spelling
     EXPECT_THROW((void)from_dict(dict), std::exception);
+}
+
+// a finer level's steps a coarser one's, and the moments at initialization: the input's
+//  simulation/time_ratio (none: the ratio squared, 1 or above) and simulation/init_sync (true)
+TEST(InputFromDict, levelSteps)
+{
+    auto dict = dict_of("uniform");
+    auto sim  = from_dict(dict);
+    EXPECT_FALSE(sim.time_ratio);
+    EXPECT_TRUE(sim.init_sync);
+    cppdict::add("simulation/time_ratio", 2, dict);
+    cppdict::add("simulation/init_sync", false, dict);
+    sim = resolved(from_dict(dict));
+    EXPECT_EQ(sim.time_ratio, 2);
+    EXPECT_FALSE(sim.init_sync);
+    cppdict::add("simulation/time_ratio", 0, dict);
+    EXPECT_THROW((void)resolved(from_dict(dict)), std::runtime_error);
 }
 
 TEST(InputFromDict, magneticBasis)

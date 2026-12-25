@@ -286,7 +286,7 @@ public:
     //  a neighbour (or a periodic image) has them
     MKN_KUL_FN_SIG_RET std::string summary();
 
-    // whistler waves need dt ~ dx^2; PLAMN_TIME_RATIO overrides it
+    // whistler waves need dt ~ dx^2; the input's time_ratio overrides it
     //  for experiments on the fine levels' ghosts' time interpolation
     MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy_); }
 
@@ -661,7 +661,7 @@ private:
                            std::optional<solver::hybrid::LagSteps<dimension>>>>
         lag_steps_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
-    //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
+    //  (simulation/AMR/refinement/tagging/pretag: Python's ph.regrid(pretag=True))
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};
