@@ -92,6 +92,25 @@ struct Electromag
     std::array<Profile, 3> magnetic{};
 };
 
+// the MHD levels' initial state, primitive (the model takes it to conservative); every profile
+//  given if a level is MHD
+struct MhdState
+{
+    Profile density{}, pressure{};
+    std::array<Profile, 3> velocity{}, magnetic{};
+};
+
+void check(MhdState const& state);
+
+inline void check(MhdState const& state)
+{
+    auto const given = [](auto const& ps) {
+        return std::ranges::all_of(ps, [](auto const& p) { return static_cast<bool>(p); });
+    };
+    if (!state.density or !state.pressure or !given(state.velocity) or !given(state.magnetic))
+        detail::fail("mhd_state: density, velocity, magnetic and pressure, each component");
+}
+
 
 struct Simulation
 {
@@ -116,6 +135,7 @@ struct Simulation
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
+    MhdState mhd_state{}; // MHD levels'
     std::optional<ExternalField> external_field{};
     Electrons electrons = Electrons::of<Closure::isothermal>();
 
@@ -203,13 +223,14 @@ inline Simulation resolved(Simulation sim)
     check(sim.time_stepper);
     check(sim.regrid, dim);
     // without models the build's: if they are MHD alone, every level by default; unknown here,
-    //  checked as hybrid (no MHD level unless max_mhd_level says). The MHD options only if a
-    //  level is MHD: a hybrid only run ignores them, as the setup does
+    //  checked as hybrid (no MHD level unless max_mhd_level says). The MHD options and state only
+    //  if a level is MHD: a hybrid only run ignores them, as the setup does
     if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, false) > 0)
     {
         if (!sim.mhd)
             detail::fail("MHD levels need an mhd input");
         check(*sim.mhd);
+        check(sim.mhd_state);
     }
     check(sim.coupling);
     check(sim.decoupling);

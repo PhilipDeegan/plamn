@@ -28,3 +28,18 @@ coarser level's, not the input's).
 With the `finest` and `aligned` partitions every level of the initial hierarchy is decomposed
 together before the first is made: their boxes must all be known then (pretag, tag boxes). With
 decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
+
+## On the thread pools
+
+From the functions, the patches run on damn's pools (`per_patch_threaded`: whole patches, serial
+under scope timing or with one pool). A python profile holds the GIL, so it is never called from a
+pool:
+
+- `init_fields`: B's patches on the pools when every B profile is C++, else one after the other.
+- `init_particles`: the Maxwellian load is in two (`MaxwellianParticleInitializer::prepare`, the
+  profiles over a patch, then `draw`). With a python profile every patch is prepared on the calling
+  thread first, and the draws run on the pools; else each patch prepares and draws on the pools.
+
+The draws are keyed by cell (seed, population, level, global cell), so the particles are the same
+bits on any number of pools and threads (`tst/plamn/python/test_threaded_init.py`). A dict's
+profiles are python's (`input/dict/reader.hpp`); C++ ones come with a C++ input (#308's item 8).

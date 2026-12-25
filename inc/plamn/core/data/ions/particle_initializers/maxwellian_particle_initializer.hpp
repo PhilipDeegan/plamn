@@ -358,16 +358,6 @@ public:
 
     virtual ~MaxwellianParticleInitializer() = default;
 
-
-    MKN_KUL_FN_SIG_RET static std::uint64_t baseSeed(std::optional<std::size_t> const& seed)
-    {
-        if (seed.has_value())
-            return *seed;
-        std::random_device randSeed;
-        return (std::uint64_t{randSeed()} << 32) ^ std::uint64_t{randSeed()};
-    }
-
-private:
     // a patch's load: its layout, its cells' centres, the profiles there (n: the density with the
     //  background) and the streams' base seed
     struct PatchLoad
@@ -379,7 +369,9 @@ private:
         std::uint64_t seed;
     };
 
-    PatchLoad patch_load_(Layout const& layout) const
+    // loadParticles in two: prepare evaluates the profiles over the patch (a python profile
+    //  holds the GIL: on the calling thread), draw touches none (on any thread)
+    PatchLoad prepare(Layout const& layout) const
     {
         auto cells
             = coordinate_vectors(layout.dx, layout.cells,
@@ -391,6 +383,17 @@ private:
         for (auto& v : n)
             v += densityBackground_;
         return {layout, std::move(cells), std::move(fns), std::move(n), baseSeed(rngSeed_)};
+    }
+
+    void draw(Particles& particles, PatchLoad const& load) const;
+
+private:
+    MKN_KUL_FN_SIG_RET static std::uint64_t baseSeed(std::optional<std::size_t> const& seed)
+    {
+        if (seed.has_value())
+            return *seed;
+        std::random_device randSeed;
+        return (std::uint64_t{randSeed()} << 32) ^ std::uint64_t{randSeed()};
     }
 
     bool populated_(PatchLoad const& load, std::size_t const c) const
@@ -473,14 +476,22 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
 }
 
 
-// the patch's profiles, room for its particles, then each populated cell's particles
+// the patch's profiles, then its particles
 template<typename Particles_t, typename Layout>
 void MaxwellianParticleInitializer<Particles_t, Layout>::loadParticles(Particles_t& particles,
                                                                        Layout const& layout) const
 {
-    DAMN_LOG_SCOPE(2, "MaxwellianParticleInitializer::loadParticles");
-    auto const load   = patch_load_(layout);
-    auto const counts = counts_(load);
+    draw(particles, prepare(layout));
+}
+
+// room for the patch's particles, then each populated cell's particles
+template<typename Particles_t, typename Layout>
+void MaxwellianParticleInitializer<Particles_t, Layout>::draw(Particles_t& particles,
+                                                              PatchLoad const& load) const
+{
+    DAMN_LOG_SCOPE(2, "MaxwellianParticleInitializer::draw");
+    auto const& layout = load.layout;
+    auto const counts  = counts_(load);
     CellParticles<std::decay_t<decltype(layout.cells)>> const in{
         layout.cells, counts, nbrParticlePerCell_, over_alloc_factor_};
     if constexpr (maxwellian_on_device<Particles_t>)

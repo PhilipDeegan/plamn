@@ -104,8 +104,12 @@ void Simulator<opts>::setup_()
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
-    if (models_.has_mhd_levels() and input_.mhd)
-        input::check(*input_.mhd);
+    if (models_.has_mhd_levels())
+    {
+        if (input_.mhd)
+            input::check(*input_.mhd);
+        input::check(input_.mhd_state);
+    }
 
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {

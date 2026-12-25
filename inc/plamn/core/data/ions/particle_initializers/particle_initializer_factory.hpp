@@ -1,7 +1,7 @@
 #ifndef PLAMN_PARTICLE_INITIALIZER_FACTORY_HPP
 #define PLAMN_PARTICLE_INITIALIZER_FACTORY_HPP
 
-#include "maxwellian_particle_initializer.hpp" // IWYU pragma: keep (create makes one)
+#include "maxwellian_particle_initializer.hpp"
 #include "maxwellian_spec.hpp"
 #include "particle_initializer.hpp"
 #include "plamn/core/def.hpp"
@@ -26,9 +26,16 @@ namespace core
 
 
     public:
+        using Maxwellian = MaxwellianParticleInitializer<Particles, Layout>;
+
         // a population's initializer from its input: a Maxwellian
         MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
         create(input::Population const& pop)
+        {
+            return std::make_unique<Maxwellian>(maxwellian(pop));
+        }
+
+        MKN_KUL_FN_SIG_RET static Maxwellian maxwellian(input::Population const& pop)
         {
             auto const functions = [](auto const& profiles) {
                 return std::array{profiles[0].function, profiles[1].function, profiles[2].function};
@@ -47,8 +54,7 @@ namespace core
                 profiles.magneticField = functions(pop.magnetic);
                 spec.basis             = Basis::Magnetic;
             }
-            return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(profiles,
-                                                                                      spec);
+            return Maxwellian{profiles, spec};
         }
     };
 
