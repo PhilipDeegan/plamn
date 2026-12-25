@@ -34,6 +34,7 @@
 #include "plamn/solver/work_mode.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/log.hpp"
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
@@ -71,7 +72,6 @@
 #include <memory>
 #include <numeric>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -99,19 +99,17 @@ struct CFL;
 
 namespace plamn
 {
-// std::cout to a file per rank by PHARE_LOG: doc/simulator/simulator.md
-MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file()
+// std::cout's file as the input's log asks (doc/simulator/simulator.md): none for cli
+MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file(input::Log const log)
 {
-    auto const* const env  = std::getenv("PHARE_LOG");
-    std::string const mode = env ? env : "CLI";
-    if (mode == "CLI")
-        return nullptr;
-    if (mode == "NULL")
+    if (log == input::Log::null)
         return std::make_unique<std::ofstream>("/dev/null");
-    int const rank = damn::comm::initialized() ? damn::comm::rank() : 0;
-    if (mode == "RANK_FILES")
+    if (log == input::Log::rank_files)
+    {
+        int const rank = damn::comm::initialized() ? damn::comm::rank() : 0;
         return std::make_unique<std::ofstream>(".log/" + std::to_string(rank) + ".out");
-    throw std::runtime_error("PHARE_LOG: RANK_FILES, NULL or CLI, not " + mode);
+    }
+    return nullptr;
 }
 
 template<auto opts>
@@ -142,7 +140,7 @@ public:
     // writes the scope timer files if timing (collective: every rank's simulator goes together)
     ~Simulator();
 
-    // PHARE_SCOPE_TIMING=1 at setup: a file per rank, written when the simulator goes
+    // PLAMN_SCOPE_TIMING=1 at setup: a file per rank, written when the simulator goes
     inline static std::string const timings_prefix = ".phare/timings/rank.";
 
     MKN_KUL_FN_SIG_RET double startTime() { return stepper_.time().start; }
@@ -288,7 +286,7 @@ public:
     //  a neighbour (or a periodic image) has them
     MKN_KUL_FN_SIG_RET std::string summary();
 
-    // whistler waves need dt ~ dx^2; PLAMN_TIME_RATIO overrides it
+    // whistler waves need dt ~ dx^2; the input's time_ratio overrides it
     //  for experiments on the fine levels' ghosts' time interpolation
     MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy_); }
 
@@ -617,10 +615,11 @@ private:
         on_substep_end(ln, t);
     }
 
-    damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
-    input::Simulation input_;                           // what the components are built from
-    hierarchy::Hierarchy<dimension> hierarchy_;         // the levels: boxes, links, ranks
-    std::vector<std::vector<Box_t>> refinement_boxes_;  // per level, in that level's cells
+    input::Simulation input_; // what the components are built from
+    // std::cout as the input's log asks, for the lifetime of the members after it
+    damn::CoutRedirect cout_redirect_{rank_log_file(input_.log)};
+    hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, ranks
+    std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
     std::optional<amr::Tagging> mhd_tagging_; // MHD levels' (mhd_method)
@@ -662,7 +661,7 @@ private:
                            std::optional<solver::hybrid::LagSteps<dimension>>>>
         lag_steps_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
-    //  (simulation/AMR/refinement/tagging/pretag, or PLAMN_PRETAG=1)
+    //  (simulation/AMR/refinement/tagging/pretag: Python's ph.regridding(pretag=True))
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};

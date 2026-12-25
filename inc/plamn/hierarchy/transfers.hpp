@@ -25,7 +25,6 @@
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/inter_level.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <any>
@@ -71,7 +70,7 @@ void coarsen(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET double alpha(Hierarchy<dim> const& h, std::size_t ln, double t);
 // a level's substeps in its coarser level's step: the refinement ratio squared (the time step
-//  scales as dx squared), PLAMN_TIME_RATIO when set
+//  scales as dx squared), the input's time_ratio when given
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET int time_ratio(Hierarchy<dim> const& h);
 } // namespace plamn::hierarchy
@@ -283,8 +282,7 @@ double alpha(Hierarchy<dim> const& h, std::size_t const ln, double const t)
 template<std::size_t dim>
 int time_ratio(Hierarchy<dim> const& h)
 {
-    static int const forced = mkn::kul::env::get_as("PLAMN_TIME_RATIO", 0);
-    return forced > 0 ? forced : h.boxes.ratio * h.boxes.ratio;
+    return h.time_ratio > 0 ? h.time_ratio : h.boxes.ratio * h.boxes.ratio;
 }
 } // namespace plamn::hierarchy
 

@@ -2,8 +2,9 @@
 
 `etc/bench/harris/harris.py` times one coarse step of PHARE tiling_gpu's harris
 (`tests/simulator/layouts/test_harris_{2,3}d_layouts.py`) on each code: the wall clock of the
-setup + initialization and of the step, and the scope timers (`PHARE_SCOPE_TIMING=1`,
-`.phare/timings/rank.<r>.txt` in each code's directory).
+setup + initialization and of the step, and the scope timers (`.phare/timings/rank.<r>.txt` in
+each code's directory), under each code's switch: `PLAMN_SCOPE_TIMING=1` for plamn,
+`PHARE_SCOPE_TIMING=1` for a PHARE build (set per run).
 
 ```
 etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
