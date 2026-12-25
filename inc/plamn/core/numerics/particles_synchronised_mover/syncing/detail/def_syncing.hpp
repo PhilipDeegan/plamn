@@ -9,20 +9,20 @@
 
 #include "damn/core/geometry/point.hpp"
 
-namespace plamn::core
-{
-
 // particles by cell after a REF move: doc/core/numerics/particles_synchronised_mover/
 //  particles_synchronised_mover.md
 // a level ghost lives in one patch only: one in another patch's cell is handed to it as a patch
 //  ghost, no other patch has a copy of it to keep instead
-namespace detail
+namespace plamn::core::detail
 {
-    template<typename Particles_t>
-    void post_move_sync_all(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
-                            auto const& boxing);
-} // namespace detail
+template<typename Particles_t>
+void post_move_sync_all(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
+                        auto const& boxing);
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<typename Particles_t>
 void post_move_sync(Particles_t& domain, Particles_t& patchGhost, Particles_t& levelGhost,
                     auto const& boxing)
@@ -68,7 +68,6 @@ struct PostMoveSyncCells
 
 template<typename Boxing_t>
 PostMoveSyncCells(Boxing_t const&) -> PostMoveSyncCells<Boxing_t>;
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_SYNCING_DETAIL_DEF_SYNCING_HPP

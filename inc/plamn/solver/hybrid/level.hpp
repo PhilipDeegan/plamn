@@ -60,28 +60,36 @@ namespace damn::amr
 template<std::size_t dim>
 struct Neighbours;
 } // namespace damn::amr
+
+
 namespace damn::mpi
 {
 enum class Lane : std::uint8_t;
 } // namespace damn::mpi
 
+
 namespace plamn::solver::hybrid
 {
 struct StageDriver;
+} // namespace plamn::solver::hybrid
 
-namespace detail
+
+namespace plamn::solver::hybrid::detail
 {
-    // in a task of a level's executor: its patch work serial (a task does not wait on others)
-    inline thread_local bool in_task = false;
-    struct TaskScope
-    {
-        TaskScope() { in_task = true; }
-        ~TaskScope() { in_task = false; }
-        TaskScope(TaskScope const&)            = delete;
-        TaskScope& operator=(TaskScope const&) = delete;
-    };
-} // namespace detail
+// in a task of a level's executor: its patch work serial (a task does not wait on others)
+inline thread_local bool in_task = false;
+struct TaskScope
+{
+    TaskScope() { in_task = true; }
+    ~TaskScope() { in_task = false; }
+    TaskScope(TaskScope const&)            = delete;
+    TaskScope& operator=(TaskScope const&) = delete;
+};
+} // namespace plamn::solver::hybrid::detail
 
+
+namespace plamn::solver::hybrid
+{
 // clusters coupling lag: per cluster (the first, the rest) the level's neighbours its lagged
 //  stages copy over (between the first's patches, into the rest's) and its local patches (none on
 //  some ranks: their part in the copies still), then the links from the rest into the first
@@ -616,7 +624,6 @@ void HybridLevel<opts>::coarsen(auto const& op, std::vector<damn::amr::LevelPair
     auto const in = whole_("coarsen");
     hierarchy::coarsen(hierarchy, models, ln, op, pairs);
 }
-
 } // namespace plamn::solver::hybrid
 
 #endif // PLAMN_SOLVER_HYBRID_LEVEL_HPP

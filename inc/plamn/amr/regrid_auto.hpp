@@ -15,7 +15,6 @@
 
 namespace plamn::amr
 {
-
 // where a level's tags sit (this rank's): any at all (none near its edge), any outside the finer
 //  level, any near its own edge
 struct LevelProbe
@@ -53,12 +52,6 @@ LevelProbe probe(std::vector<damn::core::Point<int, dim>> const& tags,
 //  the finer level has a tag near its edge (ratchet: level j + 2 cannot follow it) or nothing
 //  is tagged (the finer levels go)
 std::optional<int> first_to_rebuild(std::vector<LevelProbe> const& probes, int offered, int finest);
-
-} // namespace plamn::amr
-
-
-namespace plamn::amr
-{
 
 template<std::size_t dim>
 LevelProbe probe(std::vector<damn::core::Point<int, dim>> const& tags,
@@ -116,7 +109,6 @@ inline std::optional<int> first_to_rebuild(std::vector<LevelProbe> const& probes
     }
     return std::nullopt;
 }
-
 } // namespace plamn::amr
 
 #endif // PLAMN_AMR_REGRID_AUTO_HPP

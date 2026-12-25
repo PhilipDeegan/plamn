@@ -74,8 +74,8 @@ MKN_KUL_FN_SIG_RET double alpha(Hierarchy<dim> const& h, std::size_t ln, double 
 //  scales as dx squared), PLAMN_TIME_RATIO when set
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET int time_ratio(Hierarchy<dim> const& h);
-
 } // namespace plamn::hierarchy
+
 
 namespace plamn::hierarchy::detail
 {
@@ -147,11 +147,9 @@ auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                          std::vector<damn::amr::LevelPair> const& pairs);
 } // namespace plamn::hierarchy::detail
 
+
 namespace plamn::hierarchy
 {
-
-
-
 void with_copy(auto& models, std::size_t const ln, auto const how, std::string const& key,
                auto&& body)
 {
@@ -183,23 +181,28 @@ void with_copy(auto& models, std::size_t const ln, auto const how, Copies const&
     leases.add(ld, src, amr::Lease::read);
     body(copies.pairs, copies.access, ld);
 }
+} // namespace plamn::hierarchy
 
-namespace detail
+
+namespace plamn::hierarchy::detail
 {
-    // level ln's copy: damn::mpi's over ranks, damn::amr's on one
-    template<std::size_t dim>
-    auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
-    {
-        return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
-            auto& n = h.levels[ln].links.neighbours;
-            if (h.mpi())
-                damn::mpi::copy(how, n, pairs, ld, access);
-            else
-                damn::amr::copy(how, n, pairs, ld, access);
-        };
-    }
-} // namespace detail
+// level ln's copy: damn::mpi's over ranks, damn::amr's on one
+template<std::size_t dim>
+auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
+{
+    return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
+        auto& n = h.levels[ln].links.neighbours;
+        if (h.mpi())
+            damn::mpi::copy(how, n, pairs, ld, access);
+        else
+            damn::amr::copy(how, n, pairs, ld, access);
+    };
+}
+} // namespace plamn::hierarchy::detail
 
+
+namespace plamn::hierarchy
+{
 template<std::size_t dim>
 void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
           std::string const& key)
@@ -283,8 +286,8 @@ int time_ratio(Hierarchy<dim> const& h)
     static int const forced = mkn::kul::env::get_as("PLAMN_TIME_RATIO", 0);
     return forced > 0 ? forced : h.boxes.ratio * h.boxes.ratio;
 }
-
 } // namespace plamn::hierarchy
+
 
 namespace plamn::hierarchy::detail
 {
@@ -430,7 +433,6 @@ auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
     auto const& cached = std::any_cast<Cached_t const&>(it->second);
     return cached ? &*cached : static_cast<Access_t const*>(nullptr);
 }
-
 } // namespace plamn::hierarchy::detail
 
 #endif // PLAMN_HIERARCHY_TRANSFERS_HPP

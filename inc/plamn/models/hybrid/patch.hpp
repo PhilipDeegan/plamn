@@ -552,26 +552,31 @@ private:
 
     std::optional<Electrons_t> electrons_;
 };
+} // namespace plamn::models
 
-namespace detail
+
+namespace plamn::models::detail
 {
-    // after the fills: a deposit that is a host loop over device memory (tiled GPU) waits for
-    //  them, a device deposit follows them on the stream
-    template<auto opts>
-    void before_host_deposit()
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and core::tiles_fields(opts.layout_mode))
-    {
-        core::host_waits_for_device<opts.alloc_mode>();
-    }
-    template<auto opts>
-    void before_host_deposit()
-        requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                   and core::tiles_fields(opts.layout_mode)))
-    {
-    }
-} // namespace detail
+// after the fills: a deposit that is a host loop over device memory (tiled GPU) waits for
+//  them, a device deposit follows them on the stream
+template<auto opts>
+void before_host_deposit()
+    requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+             and core::tiles_fields(opts.layout_mode))
+{
+    core::host_waits_for_device<opts.alloc_mode>();
+}
+template<auto opts>
+void before_host_deposit()
+    requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+               and core::tiles_fields(opts.layout_mode)))
+{
+}
+} // namespace plamn::models::detail
 
+
+namespace plamn::models
+{
 // what a domain deposit sums into, of a level's patches (pointers), zeroed per sets object (a
 //  cluster of patches: a level's, and a regrid's new patches' when they did not fit it), not per
 //  patch: every population set, one fill each
@@ -617,7 +622,6 @@ void HybridPatch<opts>::zero_domain_moments(auto const& patches)
 {
     models::zero_domain_moments<opts>(patches);
 }
-
 } // namespace plamn::models
 
 #endif // PLAMN_MODELS_HYBRID_PATCH_HPP

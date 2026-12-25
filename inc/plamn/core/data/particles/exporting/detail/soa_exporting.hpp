@@ -37,47 +37,51 @@ struct Box;
 
 namespace plamn::core
 {
-
 template<auto layout_mde, auto alloc_mde>
 struct ParticlesExporter;
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // a box list a predicate can read where it runs: copied into the allocator's memory (unified
-    //  for GPU_UNIFIED), read through pointer and size
-    template<typename Box_t>
-    struct BoxListView
-    {
-        Box_t const* boxes;
-        std::size_t size;
+// a box list a predicate can read where it runs: copied into the allocator's memory (unified
+//  for GPU_UNIFIED), read through pointer and size
+template<typename Box_t>
+struct BoxListView
+{
+    Box_t const* boxes;
+    std::size_t size;
 
-        bool contains(auto const& cell) const DAMN_ALL
-        {
-            for (std::size_t i = 0; i < size; ++i)
-                if (isIn(cell, boxes[i]))
-                    return true;
-            return false;
-        }
-    };
-
-    template<auto alloc_mode, typename Boxes>
-    auto box_list(Boxes const& boxes)
+    bool contains(auto const& cell) const DAMN_ALL
     {
-        using Box_t    = std::ranges::range_value_t<Boxes>; // a vector, Box::remove's pieces
-        using Vector_t = damn::Vector<Box_t, alloc_mode>;
-        struct List
-        {
-            Vector_t boxes;
-            auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
-        };
-        List list{};
-        list.boxes.reserve(boxes.size());
-        for (auto const& box : boxes)
-            list.boxes.push_back(box);
-        return list;
+        for (std::size_t i = 0; i < size; ++i)
+            if (isIn(cell, boxes[i]))
+                return true;
+        return false;
     }
-} // namespace detail
+};
 
+template<auto alloc_mode, typename Boxes>
+auto box_list(Boxes const& boxes)
+{
+    using Box_t    = std::ranges::range_value_t<Boxes>; // a vector, Box::remove's pieces
+    using Vector_t = damn::Vector<Box_t, alloc_mode>;
+    struct List
+    {
+        Vector_t boxes;
+        auto view() const { return BoxListView<Box_t>{boxes.data(), boxes.size()}; }
+    };
+    List list{};
+    list.boxes.reserve(boxes.size());
+    for (auto const& box : boxes)
+        list.boxes.push_back(box);
+    return list;
+}
+} // namespace plamn::core::detail
+
+
+namespace plamn::core
+{
 template<auto alloc_mde>
 struct ParticlesExporter<LayoutMode::SoA, alloc_mde>
 {
@@ -345,7 +349,6 @@ private:
         return isIn(point_(cell), box);
     }
 };
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_EXPORTING_DETAIL_SOA_EXPORTING */

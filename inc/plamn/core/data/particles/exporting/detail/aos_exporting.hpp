@@ -31,67 +31,65 @@
 #include <type_traits>
 #include <vector>
 
+namespace plamn::core::detail
+{
+// tiles of a tile set whose particles can be outside of box: their tile box grown by reach
+//  isn't inside box. Interior tiles have nothing to export. The thread's buffer (patches
+//  export concurrently), valid until its next call
+template<typename Particles, typename Box_t>
+std::vector<std::size_t> const& tiles_not_inside(Particles const& ps, Box_t const& box,
+                                                 int const reach)
+{
+    static thread_local std::vector<std::size_t> tiles;
+    tiles.clear();
+    for (std::size_t ti = 0; ti < ps().size(); ++ti)
+    {
+        auto const& tile = ps()[ti];
+        if (tile().size() == 0)
+            continue;
+        auto const gbox = damn::core::grow(*tile, reach);
+        if (auto const overlap = gbox * box; !overlap or *overlap != gbox)
+            tiles.push_back(ti);
+    }
+    return tiles;
+}
+
+// tiles of a tile set whose box grown by reach touches any of boxes: as tiles_not_inside's
+template<typename Particles, typename Boxes>
+std::vector<std::size_t> const& tiles_touching(Particles const& ps, Boxes const& boxes,
+                                               int const reach)
+{
+    static thread_local std::vector<std::size_t> tiles;
+    tiles.clear();
+    for (std::size_t ti = 0; ti < ps().size(); ++ti)
+    {
+        auto const& tile = ps()[ti];
+        if (tile().size() == 0)
+            continue;
+        auto const gbox = damn::core::grow(*tile, reach);
+        for (auto const& box : boxes)
+            if (gbox * box)
+            {
+                tiles.push_back(ti);
+                break;
+            }
+    }
+    return tiles;
+}
+
+// how far from its tile box a tile's particles can be: the ghost layer width, plus the
+//  cell a particle can move past it before the exporters run (move_check leaves particles
+//  leaving the ghost box in place)
+template<typename Particles>
+int tile_reach(Particles const& ps)
+{
+    return (ps.ghost_box().shape()[0] - ps.box().shape()[0]) / 2 + 1;
+}
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-
-namespace detail
-{
-    // tiles of a tile set whose particles can be outside of box: their tile box grown by reach
-    //  isn't inside box. Interior tiles have nothing to export. The thread's buffer (patches
-    //  export concurrently), valid until its next call
-    template<typename Particles, typename Box_t>
-    std::vector<std::size_t> const& tiles_not_inside(Particles const& ps, Box_t const& box,
-                                                     int const reach)
-    {
-        static thread_local std::vector<std::size_t> tiles;
-        tiles.clear();
-        for (std::size_t ti = 0; ti < ps().size(); ++ti)
-        {
-            auto const& tile = ps()[ti];
-            if (tile().size() == 0)
-                continue;
-            auto const gbox = damn::core::grow(*tile, reach);
-            if (auto const overlap = gbox * box; !overlap or *overlap != gbox)
-                tiles.push_back(ti);
-        }
-        return tiles;
-    }
-
-    // tiles of a tile set whose box grown by reach touches any of boxes: as tiles_not_inside's
-    template<typename Particles, typename Boxes>
-    std::vector<std::size_t> const& tiles_touching(Particles const& ps, Boxes const& boxes,
-                                                   int const reach)
-    {
-        static thread_local std::vector<std::size_t> tiles;
-        tiles.clear();
-        for (std::size_t ti = 0; ti < ps().size(); ++ti)
-        {
-            auto const& tile = ps()[ti];
-            if (tile().size() == 0)
-                continue;
-            auto const gbox = damn::core::grow(*tile, reach);
-            for (auto const& box : boxes)
-                if (gbox * box)
-                {
-                    tiles.push_back(ti);
-                    break;
-                }
-        }
-        return tiles;
-    }
-
-    // how far from its tile box a tile's particles can be: the ghost layer width, plus the
-    //  cell a particle can move past it before the exporters run (move_check leaves particles
-    //  leaving the ghost box in place)
-    template<typename Particles>
-    int tile_reach(Particles const& ps)
-    {
-        return (ps.ghost_box().shape()[0] - ps.box().shape()[0]) / 2 + 1;
-    }
-
-} // namespace detail
-
-
 using enum LayoutMode;
 using enum damn::AllocatorMode;
 
@@ -726,146 +724,146 @@ void ParticlesExporter<AoSPCTS, CPU>::move_in_ghost_layer(
     for (auto const& gb : ghost_boxes)
         this->move_in_ghost_layer(dst, src, domain_box, gb);
 }
+} // namespace plamn::core
 
 
 // AoSPCTS GPU_UNIFIED: a cell's bucket only holds that cell's particles, so the exporters
 //  decide per cell. Deleting clears buckets (no particle data is touched): the CPU versions.
 //  Moving copies whole buckets on the device, see detail::pc_gpu::move_cells
-
-namespace detail::pc_gpu
+namespace plamn::core::detail::pc_gpu
 {
-    template<typename Particle_t>
-    struct CellCopy
+template<typename Particle_t>
+struct CellCopy
+{
+    Particle_t const* src;
+    Particle_t* dst;
+    std::size_t n;
+};
+
+// moves the buckets of the src cells that pred(amr cell) selects into the dst bucket of the
+//  same cell (in the dst tile owning it): buckets are sized on the host, particles copied on
+//  the device, one block per cell
+template<typename Dst, typename Src>
+void move_cells(Dst& dst, Src& src, auto&& pred)
+{
+#if DAMN_HAVE_MKN_GPU
+    auto constexpr dim = Src::dimension;
+    using Particle_t   = typename Src::Particle_t;
+    using Launcher     = damn::core::gpu::BlockPerLauncher<true>;
+
+    struct Job
     {
-        Particle_t const* src;
-        Particle_t* dst;
+        void* src_tile;
+        void* dst_tile;
+        void* src_bucket;
+        void* dst_bucket;
         std::size_t n;
     };
-
-    // moves the buckets of the src cells that pred(amr cell) selects into the dst bucket of the
-    //  same cell (in the dst tile owning it): buckets are sized on the host, particles copied on
-    //  the device, one block per cell
-    template<typename Dst, typename Src>
-    void move_cells(Dst& dst, Src& src, auto&& pred)
+    struct Buffers // the thread's, kept between moves (patches move concurrently)
     {
-#if DAMN_HAVE_MKN_GPU
-        auto constexpr dim = Src::dimension;
-        using Particle_t   = typename Src::Particle_t;
-        using Launcher     = damn::core::gpu::BlockPerLauncher<true>;
+        std::vector<Job> jobs;
+        std::vector<std::size_t> by_bucket; // jobs' indices, by dst bucket then job
+        std::vector<std::size_t> at;        // per job, its place in its dst bucket
+        std::vector<void*> tiles;           // src and dst tiles to refresh
+        std::vector<CellCopy<Particle_t>> host_copies;
+        damn::core::gpu::Vec_t<CellCopy<Particle_t>> copies;
+    };
+    static thread_local Buffers buffers;
+    auto& jobs = buffers.jobs;
+    jobs.clear();
 
-        struct Job
-        {
-            void* src_tile;
-            void* dst_tile;
-            void* src_bucket;
-            void* dst_bucket;
-            std::size_t n;
-        };
-        struct Buffers // the thread's, kept between moves (patches move concurrently)
-        {
-            std::vector<Job> jobs;
-            std::vector<std::size_t> by_bucket; // jobs' indices, by dst bucket then job
-            std::vector<std::size_t> at;        // per job, its place in its dst bucket
-            std::vector<void*> tiles;           // src and dst tiles to refresh
-            std::vector<CellCopy<Particle_t>> host_copies;
-            damn::core::gpu::Vec_t<CellCopy<Particle_t>> copies;
-        };
-        static thread_local Buffers buffers;
-        auto& jobs = buffers.jobs;
-        jobs.clear();
-
-        for (auto& tile : src())
-        {
-            auto& cps      = tile();
-            auto const& gb = cps.ghost_box();
-            damn::core::for_each_point(cps.local_box(gb), [&](auto const& bix) {
-                auto& bucket = cps(bix);
-                if (bucket.size() == 0)
-                    return;
-                std::array<int, dim> amr;
-                for (std::size_t d = 0; d < dim; ++d)
-                    amr[d] = gb.lower[d] + static_cast<int>(bix[d]);
-                if (!pred(amr))
-                    return;
-                auto* dst_tile = dst().at(damn::core::Point<int, dim>{amr});
-                assert(dst_tile);
-                auto& dcps       = (*dst_tile)();
-                auto& dst_bucket = dcps(dcps.local_cell(amr));
-                jobs.push_back({&cps, &dcps, &bucket, &dst_bucket, bucket.size()});
-            });
-        }
-        if (jobs.empty())
-            return;
-
-        using PC_t     = std::decay_t<decltype(src()[0]())>;
-        using Bucket_t = std::decay_t<decltype(src()[0]()(std::array<std::uint32_t, dim>{}))>;
-
-        // a dst bucket's jobs together, in job order: it grows once, before copying, its jobs'
-        //  particles after its own in job order
-        auto& by_bucket = buffers.by_bucket;
-        by_bucket.resize(jobs.size());
-        std::iota(by_bucket.begin(), by_bucket.end(), std::size_t{0});
-        std::sort(by_bucket.begin(), by_bucket.end(), [&](auto const a, auto const b) {
-            auto const pa = std::less<void*>{}(jobs[a].dst_bucket, jobs[b].dst_bucket);
-            auto const pb = std::less<void*>{}(jobs[b].dst_bucket, jobs[a].dst_bucket);
-            return pa or (!pb and a < b);
+    for (auto& tile : src())
+    {
+        auto& cps      = tile();
+        auto const& gb = cps.ghost_box();
+        damn::core::for_each_point(cps.local_box(gb), [&](auto const& bix) {
+            auto& bucket = cps(bix);
+            if (bucket.size() == 0)
+                return;
+            std::array<int, dim> amr;
+            for (std::size_t d = 0; d < dim; ++d)
+                amr[d] = gb.lower[d] + static_cast<int>(bix[d]);
+            if (!pred(amr))
+                return;
+            auto* dst_tile = dst().at(damn::core::Point<int, dim>{amr});
+            assert(dst_tile);
+            auto& dcps       = (*dst_tile)();
+            auto& dst_bucket = dcps(dcps.local_cell(amr));
+            jobs.push_back({&cps, &dcps, &bucket, &dst_bucket, bucket.size()});
         });
-        auto& at = buffers.at;
-        at.resize(jobs.size());
-        for (std::size_t first = 0; first < by_bucket.size();)
-        {
-            auto* const bucket = jobs[by_bucket[first]].dst_bucket;
-            auto& db           = *static_cast<Bucket_t*>(bucket);
-            std::size_t end    = db.size();
-            for (; first < by_bucket.size() and jobs[by_bucket[first]].dst_bucket == bucket;
-                 ++first)
-            {
-                at[by_bucket[first]] = end;
-                end += jobs[by_bucket[first]].n;
-            }
-            PC_t::resize(db, end);
-        }
+    }
+    if (jobs.empty())
+        return;
 
-        auto& host_copies = buffers.host_copies;
-        host_copies.clear();
-        for (std::size_t j = 0; j < jobs.size(); ++j) // every bucket grown: their data final
-        {
-            auto& sb = *static_cast<Bucket_t*>(jobs[j].src_bucket);
-            auto& db = *static_cast<Bucket_t*>(jobs[j].dst_bucket);
-            host_copies.push_back({sb.data(), db.data() + at[j], jobs[j].n});
-        }
+    using PC_t     = std::decay_t<decltype(src()[0]())>;
+    using Bucket_t = std::decay_t<decltype(src()[0]()(std::array<std::uint32_t, dim>{}))>;
 
-        auto& copies = buffers.copies;
-        copies.assign(host_copies.begin(), host_copies.end());
-        auto const* const cp = copies.data();
-        Launcher{copies.size()}([=] DAMN_ALL() {
-            auto const& c = cp[Launcher::block_idx()];
-            for (std::size_t i = Launcher::thread_idx(); i < c.n; i += Launcher::threads())
-                c.dst[i] = c.src[i];
-        });
-
-        auto& tiles = buffers.tiles;
-        tiles.clear();
-        for (auto const& job : jobs)
+    // a dst bucket's jobs together, in job order: it grows once, before copying, its jobs'
+    //  particles after its own in job order
+    auto& by_bucket = buffers.by_bucket;
+    by_bucket.resize(jobs.size());
+    std::iota(by_bucket.begin(), by_bucket.end(), std::size_t{0});
+    std::sort(by_bucket.begin(), by_bucket.end(), [&](auto const a, auto const b) {
+        auto const pa = std::less<void*>{}(jobs[a].dst_bucket, jobs[b].dst_bucket);
+        auto const pb = std::less<void*>{}(jobs[b].dst_bucket, jobs[a].dst_bucket);
+        return pa or (!pb and a < b);
+    });
+    auto& at = buffers.at;
+    at.resize(jobs.size());
+    for (std::size_t first = 0; first < by_bucket.size();)
+    {
+        auto* const bucket = jobs[by_bucket[first]].dst_bucket;
+        auto& db           = *static_cast<Bucket_t*>(bucket);
+        std::size_t end    = db.size();
+        for (; first < by_bucket.size() and jobs[by_bucket[first]].dst_bucket == bucket; ++first)
         {
-            static_cast<Bucket_t*>(job.src_bucket)->clear();
-            tiles.push_back(job.src_tile);
-            tiles.push_back(job.dst_tile);
+            at[by_bucket[first]] = end;
+            end += jobs[by_bucket[first]].n;
         }
-        std::sort(tiles.begin(), tiles.end(), std::less<void*>{});
-        tiles.erase(std::unique(tiles.begin(), tiles.end()), tiles.end());
-        for (auto* const tile : tiles)
-            static_cast<PC_t*>(tile)->template on_appended<ParticleType::Ghost>();
-        src.template on_appended<ParticleType::Domain>();
-        dst.template on_appended<ParticleType::Domain>();
-#else
-        throw std::runtime_error("AoSPCTS GPU particle moves need mkn.gpu");
-#endif
+        PC_t::resize(db, end);
     }
 
-} // namespace detail::pc_gpu
+    auto& host_copies = buffers.host_copies;
+    host_copies.clear();
+    for (std::size_t j = 0; j < jobs.size(); ++j) // every bucket grown: their data final
+    {
+        auto& sb = *static_cast<Bucket_t*>(jobs[j].src_bucket);
+        auto& db = *static_cast<Bucket_t*>(jobs[j].dst_bucket);
+        host_copies.push_back({sb.data(), db.data() + at[j], jobs[j].n});
+    }
+
+    auto& copies = buffers.copies;
+    copies.assign(host_copies.begin(), host_copies.end());
+    auto const* const cp = copies.data();
+    Launcher{copies.size()}([=] DAMN_ALL() {
+        auto const& c = cp[Launcher::block_idx()];
+        for (std::size_t i = Launcher::thread_idx(); i < c.n; i += Launcher::threads())
+            c.dst[i] = c.src[i];
+    });
+
+    auto& tiles = buffers.tiles;
+    tiles.clear();
+    for (auto const& job : jobs)
+    {
+        static_cast<Bucket_t*>(job.src_bucket)->clear();
+        tiles.push_back(job.src_tile);
+        tiles.push_back(job.dst_tile);
+    }
+    std::sort(tiles.begin(), tiles.end(), std::less<void*>{});
+    tiles.erase(std::unique(tiles.begin(), tiles.end()), tiles.end());
+    for (auto* const tile : tiles)
+        static_cast<PC_t*>(tile)->template on_appended<ParticleType::Ghost>();
+    src.template on_appended<ParticleType::Domain>();
+    dst.template on_appended<ParticleType::Domain>();
+#else
+    throw std::runtime_error("AoSPCTS GPU particle moves need mkn.gpu");
+#endif
+}
+} // namespace plamn::core::detail::pc_gpu
 
 
+namespace plamn::core
+{
 template<>
 template<typename Src, std::size_t dim>
 void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::delete_particles_not_in(
@@ -915,8 +913,6 @@ void ParticlesExporter<AoSPCTS, GPU_UNIFIED>::move_in_ghost_layer(
         return isIn(amr, ghost_boxes) and !isIn(amr, domain_box);
     });
 }
-
-
 } // namespace plamn::core
 
 

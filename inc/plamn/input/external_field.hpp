@@ -36,7 +36,6 @@ struct mkn::kul::dao::names<plamn::core::ExternalFieldType>
 
 namespace plamn::input
 {
-
 // what gives a quantity in time: a function of the coordinates, x[, y[, z]], and t
 struct TimeProfile
 {
@@ -77,12 +76,6 @@ using ExternalField = damn::core::OneOf<core::ExternalFieldType, Dipole, Potenti
 // ef checked for a simulation of dim dimensions
 void check(ExternalField const& ef, std::size_t dim);
 
-} // namespace plamn::input
-
-
-namespace plamn::input
-{
-
 inline void check(ExternalField const& ef, std::size_t const dim)
 {
     auto const fail = [](std::string const& what) {
@@ -111,7 +104,6 @@ inline void check(ExternalField const& ef, std::size_t const dim)
         }
     });
 }
-
 } // namespace plamn::input
 
 #endif /* PLAMN_INPUT_EXTERNAL_FIELD_HPP */

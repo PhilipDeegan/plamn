@@ -24,7 +24,6 @@
 //  not cover yet is known (unread)
 namespace plamn::input::dict
 {
-
 struct Reader
 {
     initializer::Dict const& root;
@@ -50,12 +49,6 @@ struct Reader
 
 // "simulation/": every key's root
 inline std::string const simulation = "simulation/";
-
-} // namespace plamn::input::dict
-
-
-namespace plamn::input::dict
-{
 
 inline initializer::Dict* Reader::find(std::string const& path)
 {
@@ -134,7 +127,6 @@ inline std::vector<std::string> Reader::unread() const
     walk(walk, root, "");
     return out;
 }
-
 } // namespace plamn::input::dict
 
 #endif /* PLAMN_INPUT_DICT_READER_HPP */

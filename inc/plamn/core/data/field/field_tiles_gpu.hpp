@@ -14,44 +14,43 @@
 #include <stdexcept>
 #include <type_traits>
 
+namespace plamn::core::detail
+{
+// the components of a tiled field or vecfield, for fn(component)
+void for_each_tiled_component(auto& tiled, auto&& fn)
+{
+    if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(tiled)>>)
+        fn(tiled);
+    else
+        for (auto& c : tiled)
+            fn(c);
+}
+
+template<typename View_t, typename Box_t>
+struct GhostCopyJob
+{
+    View_t dst, src;
+    Box_t dst_box, src_box;
+};
+
+// fn(job) on the device, a block per job
+void launch_jobs([[maybe_unused]] auto const& jobs, [[maybe_unused]] auto&& fn)
+{
+#if DAMN_HAVE_GPU
+    if (jobs.empty())
+        return;
+    using Launcher = damn::core::gpu::TileLauncher</*sync=*/true>;
+    auto* const jp = jobs.data();
+    Launcher{jobs.size()}([=] DAMN_ALL() mutable { fn(jp[Launcher::tile_idx()]); });
+#else
+    throw std::runtime_error("field tiles: GPU_UNIFIED needs a GPU build");
+#endif
+}
+} // namespace plamn::core::detail
+
+
 namespace plamn::core
 {
-
-namespace detail
-{
-    // the components of a tiled field or vecfield, for fn(component)
-    void for_each_tiled_component(auto& tiled, auto&& fn)
-    {
-        if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(tiled)>>)
-            fn(tiled);
-        else
-            for (auto& c : tiled)
-                fn(c);
-    }
-
-    template<typename View_t, typename Box_t>
-    struct GhostCopyJob
-    {
-        View_t dst, src;
-        Box_t dst_box, src_box;
-    };
-
-    // fn(job) on the device, a block per job
-    void launch_jobs([[maybe_unused]] auto const& jobs, [[maybe_unused]] auto&& fn)
-    {
-#if DAMN_HAVE_GPU
-        if (jobs.empty())
-            return;
-        using Launcher = damn::core::gpu::TileLauncher</*sync=*/true>;
-        auto* const jp = jobs.data();
-        Launcher{jobs.size()}([=] DAMN_ALL() mutable { fn(jp[Launcher::tile_idx()]); });
-#else
-        throw std::runtime_error("field tiles: GPU_UNIFIED needs a GPU build");
-#endif
-    }
-} // namespace detail
-
-
 // device version of sync_inner_ghosts: every tile's ghosts from its neighbours' domains, for every
 //  component, a block per (tile, neighbour) overlap, threads stride its points
 void sync_inner_ghosts_on_device(auto& tiled)
@@ -94,7 +93,6 @@ void sync_inner_ghosts_on_device(auto& tiled)
     throw std::runtime_error("sync_inner_ghosts_on_device: needs a GPU build");
 #endif
 }
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_FIELD_FIELD_TILES_GPU_HPP */

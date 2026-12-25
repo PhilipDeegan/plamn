@@ -28,41 +28,42 @@
 #include <utility>
 #include <vector>
 
+namespace plamn::models::detail
+{
+std::array<char const*, 3> constexpr inline xyz{"_x", "_y", "_z"};
+
+void vector_grids(std::string const& name, auto& grids, auto&& fn)
+{
+    for (std::size_t i = 0; i < 3; ++i)
+        fn(name + xyz[i], grids[i]);
+}
+
+// a resource over flat of resource's ghost width
+template<typename Flat, typename Particles, std::uint32_t gw>
+auto flat_resource(amr::ParticleResource<Particles, gw> const&, Flat& flat)
+{
+    return amr::particle_resource<gw>(flat);
+}
+
+// src's chunks of the cells of box into dst's, whole, column by column: their sizes
+//  expected, room reserved once, the chunks taken (a range each, not particle by particle)
+void take_chunks(auto& dst, auto const& src, auto const& box)
+{
+    auto const cells = box * src.shell();
+    if (!cells)
+        return;
+    damn::core::for_each_point(*cells, [&](auto const& cell) {
+        if (auto const k = src.chunk_size(cell))
+            dst.expect_arrivals(cell, k);
+    });
+    dst.reserve_arrivals();
+    damn::core::for_each_point(*cells, [&](auto const& cell) { dst.take_chunk(src, cell); });
+}
+} // namespace plamn::models::detail
+
+
 namespace plamn::models
 {
-namespace detail
-{
-    std::array<char const*, 3> constexpr inline xyz{"_x", "_y", "_z"};
-
-    void vector_grids(std::string const& name, auto& grids, auto&& fn)
-    {
-        for (std::size_t i = 0; i < 3; ++i)
-            fn(name + xyz[i], grids[i]);
-    }
-
-    // a resource over flat of resource's ghost width
-    template<typename Flat, typename Particles, std::uint32_t gw>
-    auto flat_resource(amr::ParticleResource<Particles, gw> const&, Flat& flat)
-    {
-        return amr::particle_resource<gw>(flat);
-    }
-
-    // src's chunks of the cells of box into dst's, whole, column by column: their sizes
-    //  expected, room reserved once, the chunks taken (a range each, not particle by particle)
-    void take_chunks(auto& dst, auto const& src, auto const& box)
-    {
-        auto const cells = box * src.shell();
-        if (!cells)
-            return;
-        damn::core::for_each_point(*cells, [&](auto const& cell) {
-            if (auto const k = src.chunk_size(cell))
-                dst.expect_arrivals(cell, k);
-        });
-        dst.reserve_arrivals();
-        damn::core::for_each_point(*cells, [&](auto const& cell) { dst.take_chunk(src, cell); });
-    }
-} // namespace detail
-
 // fn(name, grid) for each of the patch's own field grids (scratch grids apart), in a fixed
 //  order: the same on every patch of the model (grid_table)
 template<auto opts>
@@ -215,13 +216,18 @@ void for_each_resource(FlatParticlesPatch<Patch>& r, auto&& fn)
 }
 
 enum class RestartIO : std::uint8_t { write, read };
+} // namespace plamn::models
 
-namespace detail
+
+namespace plamn::models::detail
 {
-    template<typename PatchData>
-    using patch_of_t = std::decay_t<decltype(*std::declval<PatchData&>())>;
-} // namespace detail
+template<typename PatchData>
+using patch_of_t = std::decay_t<decltype(*std::declval<PatchData&>())>;
+} // namespace plamn::models::detail
 
+
+namespace plamn::models
+{
 // a level's patches' particles: tiles
 template<typename PatchData>
 concept TiledData = requires { typename detail::patch_of_t<PatchData>::Particles_t; }
@@ -311,7 +317,6 @@ void with_restart_data(damn::amr::LevelData<dim, PatchData>& ld, RestartIO const
 {
     fn(ld);
 }
-
 } // namespace plamn::models
 
 #endif // PLAMN_MODELS_HYBRID_RESOURCES_HPP

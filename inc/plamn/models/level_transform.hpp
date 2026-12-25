@@ -38,96 +38,99 @@ struct Vector
 {
     std::string name;
 };
+} // namespace plamn::models::level_transform
 
-namespace detail
+
+namespace plamn::models::level_transform::detail
 {
-    // a level with the decomposition log's busy time (the hybrid's): whether it is timing, and
-    //  seconds[i] its patch i's work; others (MHD) none
-    template<typename Level>
-    concept busy_timed = requires(Level& level, std::span<double const> const seconds) {
-        { level.timing() } -> std::convertible_to<bool>;
+// a level with the decomposition log's busy time (the hybrid's): whether it is timing, and
+//  seconds[i] its patch i's work; others (MHD) none
+template<typename Level>
+concept busy_timed = requires(Level& level, std::span<double const> const seconds) {
+    { level.timing() } -> std::convertible_to<bool>;
+    level.busy(seconds);
+};
+bool timing(busy_timed auto& level)
+{
+    return level.timing();
+}
+bool timing(auto&)
+{
+    return false;
+}
+void report_busy(busy_timed auto& level, std::span<double const> const seconds)
+{
+    if (!seconds.empty())
         level.busy(seconds);
-    };
-    bool timing(busy_timed auto& level)
-    {
-        return level.timing();
-    }
-    bool timing(auto&)
-    {
-        return false;
-    }
-    void report_busy(busy_timed auto& level, std::span<double const> const seconds)
-    {
-        if (!seconds.empty())
-            level.busy(seconds);
-    }
-    void report_busy(auto&, std::span<double const> const) {}
+}
+void report_busy(auto&, std::span<double const> const) {}
 
-    template<typename Sets>
-    using View_t = core::basic::Field<core::FieldOpts<typename Sets::Scalar_t, double>{
-        Sets::dimension, Sets::alloc_mode}>;
+template<typename Sets>
+using View_t = core::basic::Field<core::FieldOpts<typename Sets::Scalar_t, double>{
+    Sets::dimension, Sets::alloc_mode}>;
 
-    // a field resolved once per run: its values as its centering's layout, its quantity
-    template<typename Sets>
-    struct Field
+// a field resolved once per run: its values as its centering's layout, its quantity
+template<typename Sets>
+struct Field
+{
+    Sets::Spans spans;
+    Sets::Scalar_t qty;
+    Sets::Centering centering;
+
+    Field(Sets& sets, std::string const& name)
+        : spans{sets.spans(name)}
+        , qty{sets.specs()[sets.where(name).set].fields[sets.where(name).field].qty}
+        , centering{core::centering<Sets::dimension>(qty)}
     {
-        Sets::Spans spans;
-        Sets::Scalar_t qty;
-        Sets::Centering centering;
-
-        Field(Sets& sets, std::string const& name)
-            : spans{sets.spans(name)}
-            , qty{sets.specs()[sets.where(name).set].fields[sets.where(name).field].qty}
-            , centering{core::centering<Sets::dimension>(qty)}
-        {
-        }
-
-        // its view on the patch at slot's tile t, of that tile's layout
-        auto view(Sets const& sets, std::size_t const slot, std::size_t const t,
-                  auto const& layout) const
-        {
-            auto const span = Sets::Resolver::span(spans, sets.node(slot, centering), t);
-            return View_t<Sets>{qty, span.data(), alloc_shape(layout, qty)};
-        }
-    };
-
-    template<typename Sets>
-    auto resolve(Sets& sets, Scalar const& s)
-    {
-        return Field<Sets>{sets, s.name};
-    }
-    template<typename Sets>
-    auto resolve(Sets& sets, Vector const& v)
-    {
-        return std::array{Field<Sets>{sets, v.name + "_x"}, Field<Sets>{sets, v.name + "_y"},
-                          Field<Sets>{sets, v.name + "_z"}};
     }
 
-    template<typename Sets>
-    auto view(Sets const& sets, Field<Sets> const& f, std::size_t const slot, std::size_t const t,
-              auto const& layout)
+    // its view on the patch at slot's tile t, of that tile's layout
+    auto view(Sets const& sets, std::size_t const slot, std::size_t const t,
+              auto const& layout) const
     {
-        return f.view(sets, slot, t, layout);
+        auto const span = Sets::Resolver::span(spans, sets.node(slot, centering), t);
+        return View_t<Sets>{qty, span.data(), alloc_shape(layout, qty)};
     }
-    template<typename Sets>
-    auto view(Sets const& sets, std::array<Field<Sets>, 3> const& v, std::size_t const slot,
-              std::size_t const t, auto const& layout)
-    {
-        using Component_t = View_t<Sets>;
-        return core::basic::VecField<Component_t>{std::array{v[0].view(sets, slot, t, layout),
-                                                             v[1].view(sets, slot, t, layout),
-                                                             v[2].view(sets, slot, t, layout)}};
-    }
+};
 
-    // what t's item is on a tile of these fields
-    template<typename T, typename Sets, typename Layout, typename... Fields>
-    using item_t = decltype(std::declval<T const&>().item(std::declval<Layout const&>(),
-                                                          view(std::declval<Sets const&>(),
-                                                               std::declval<Fields const&>(), 0, 0,
-                                                               std::declval<Layout const&>())...));
+template<typename Sets>
+auto resolve(Sets& sets, Scalar const& s)
+{
+    return Field<Sets>{sets, s.name};
+}
+template<typename Sets>
+auto resolve(Sets& sets, Vector const& v)
+{
+    return std::array{Field<Sets>{sets, v.name + "_x"}, Field<Sets>{sets, v.name + "_y"},
+                      Field<Sets>{sets, v.name + "_z"}};
+}
 
-} // namespace detail
+template<typename Sets>
+auto view(Sets const& sets, Field<Sets> const& f, std::size_t const slot, std::size_t const t,
+          auto const& layout)
+{
+    return f.view(sets, slot, t, layout);
+}
+template<typename Sets>
+auto view(Sets const& sets, std::array<Field<Sets>, 3> const& v, std::size_t const slot,
+          std::size_t const t, auto const& layout)
+{
+    using Component_t = View_t<Sets>;
+    return core::basic::VecField<Component_t>{std::array{v[0].view(sets, slot, t, layout),
+                                                         v[1].view(sets, slot, t, layout),
+                                                         v[2].view(sets, slot, t, layout)}};
+}
 
+// what t's item is on a tile of these fields
+template<typename T, typename Sets, typename Layout, typename... Fields>
+using item_t = decltype(std::declval<T const&>().item(
+    std::declval<Layout const&>(), view(std::declval<Sets const&>(), std::declval<Fields const&>(),
+                                        0, 0, std::declval<Layout const&>())...));
+} // namespace plamn::models::level_transform::detail
+
+
+namespace plamn::models::level_transform
+{
 // t over every tile of every patch of the level's sets, operands its fields (Scalar, Vector) in
 //  its item's order; layout_of(slot): the patch at slot's layout, null for a slot that is not the
 //  level's patch. Device memory: one launch for the level; host memory: the items in turn
@@ -164,36 +167,41 @@ void on_sets(T const& t, Sets& sets, auto&& layout_of, std::span<double> const s
     else
         core::field_transform::run_timed<Sets::alloc_mode>(t, items, slot_of, slot_seconds);
 }
+} // namespace plamn::models::level_transform
 
-namespace detail
+
+namespace plamn::models::level_transform::detail
 {
-    // a patch's view as an operand: a vector's (components [0..2]) or a scalar's
-    template<typename View>
-    using operand_t = std::conditional_t<requires(View& v) { v[0].name(); }, Vector, Scalar>;
+// a patch's view as an operand: a vector's (components [0..2]) or a scalar's
+template<typename View>
+using operand_t = std::conditional_t<requires(View& v) { v[0].name(); }, Vector, Scalar>;
 
-    // a field the patch has no view of, by its set field name
-    Scalar operand(auto const&, Scalar const& field)
-    {
-        return field;
-    }
-    auto operand(auto const& patch, auto const& view)
-    {
-        if constexpr (std::is_same_v<operand_t<std::remove_cvref_t<decltype(view)>>, Vector>)
-            return Vector{patch.vector_field(view)};
-        else
-            return Scalar{patch.set_field(view.name())};
-    }
+// a field the patch has no view of, by its set field name
+Scalar operand(auto const&, Scalar const& field)
+{
+    return field;
+}
+auto operand(auto const& patch, auto const& view)
+{
+    if constexpr (std::is_same_v<operand_t<std::remove_cvref_t<decltype(view)>>, Vector>)
+        return Vector{patch.vector_field(view)};
+    else
+        return Scalar{patch.set_field(view.name())};
+}
 
-    template<typename Tuple>
-    struct operands;
+template<typename Tuple>
+struct operands;
 
-    template<typename... Views>
-    struct operands<std::tuple<Views...>>
-    {
-        using type = std::tuple<operand_t<std::remove_cvref_t<Views>>...>;
-    };
-} // namespace detail
+template<typename... Views>
+struct operands<std::tuple<Views...>>
+{
+    using type = std::tuple<operand_t<std::remove_cvref_t<Views>>...>;
+};
+} // namespace plamn::models::level_transform::detail
 
+
+namespace plamn::models::level_transform
+{
 // t over every tile of a level's patches, fields_of(patch) their fields as
 //  field_transform::on_level's (a tuple of references, or Scalar{set field}: the same fields on
 //  every patch): their sets' fields by name, the views made from the sets' layouts; per sets
@@ -304,7 +312,6 @@ void on_regions(auto& level, auto&& fields_of, auto const op)
             fields_of(patch));
     });
 }
-
 } // namespace plamn::models::level_transform
 
 #endif // PLAMN_MODELS_LEVEL_TRANSFORM_HPP

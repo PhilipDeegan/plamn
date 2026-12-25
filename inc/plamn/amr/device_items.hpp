@@ -29,66 +29,67 @@
 #include <type_traits>
 #include <vector>
 
+namespace plamn::amr::detail
+{
+template<typename P>
+bool constexpr is_device_chunked = P::layout_mode == core::LayoutMode::SoAChunked
+                                   and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+template<typename P>
+bool constexpr is_device_wints = P::layout_mode == core::LayoutMode::SoAChunkedWinTS
+                                 and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
+// the layouts' matrix (core::splits_on_device), a GPU allocator its precondition
+template<typename P>
+bool constexpr splits_on_device
+    = P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED and core::splits_on_device(P::layout_mode);
+
+// weight, delta.., v..: an item's columns, iCell left out (its chunk's cell), each as spec
+//  stores it (particle_spec.hpp)
+template<std::size_t dim, core::ParticleSpec spec>
+damn::amr::ItemColumns constexpr columns_layout()
+{
+    damn::amr::ItemColumns layout;
+    layout.bytes[layout.n++] = sizeof(double);
+    for (std::size_t d = 0; d < dim; ++d)
+        layout.bytes[layout.n++] = sizeof(core::component_t<spec.delta>);
+    for (std::size_t d = 0; d < 3; ++d)
+        layout.bytes[layout.n++] = sizeof(core::component_t<spec.v>);
+    return layout;
+}
+
+// addresses only: nothing read on the host
+template<std::size_t dim>
+void columns_of(auto const& c, auto& columns)
+{
+    using byte_t = std::remove_pointer_t<std::remove_cvref_t<decltype(columns[0])>>;
+    columns[0]   = reinterpret_cast<byte_t*>(&c.weight[0]);
+    for (std::size_t k = 0; k < dim; ++k)
+        columns[1 + k] = reinterpret_cast<byte_t*>(&c.delta[k][0]);
+    for (std::size_t k = 0; k < 3; ++k)
+        columns[1 + dim + k] = reinterpret_cast<byte_t*>(&c.v[k][0]);
+}
+
+// n arriving items into staged columns and their cells (no iCell column), from item was
+template<std::size_t dim>
+damn::amr::DeviceItemsOut<dim> staged_out(auto& staged, auto& cells, std::size_t const was,
+                                          std::size_t const now)
+{
+    std::apply([&](auto&... col) { (col.resize(now), ...); }, staged.as_tuple());
+    for (auto& c : cells)
+        c.resize(now);
+    damn::amr::DeviceItemsOut<dim> out{
+        {}, columns_layout<dim, std::decay_t<decltype(staged)>::spec>(), {}};
+    columns_of<dim>(core::chunked::device_columns(staged), out.columns);
+    for (std::size_t k = 0; k < out.layout.n; ++k)
+        out.columns[k] += was * out.layout.bytes[k];
+    for (std::size_t d = 0; d < dim; ++d)
+        out.cell[d] = cells[d].data() + was;
+    return out;
+}
+} // namespace plamn::amr::detail
+
+
 namespace plamn::amr
 {
-namespace detail
-{
-    template<typename P>
-    bool constexpr is_device_chunked = P::layout_mode == core::LayoutMode::SoAChunked
-                                       and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    template<typename P>
-    bool constexpr is_device_wints = P::layout_mode == core::LayoutMode::SoAChunkedWinTS
-                                     and P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    // the layouts' matrix (core::splits_on_device), a GPU allocator its precondition
-    template<typename P>
-    bool constexpr splits_on_device = P::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                                      and core::splits_on_device(P::layout_mode);
-
-    // weight, delta.., v..: an item's columns, iCell left out (its chunk's cell), each as spec
-    //  stores it (particle_spec.hpp)
-    template<std::size_t dim, core::ParticleSpec spec>
-    damn::amr::ItemColumns constexpr columns_layout()
-    {
-        damn::amr::ItemColumns layout;
-        layout.bytes[layout.n++] = sizeof(double);
-        for (std::size_t d = 0; d < dim; ++d)
-            layout.bytes[layout.n++] = sizeof(core::component_t<spec.delta>);
-        for (std::size_t d = 0; d < 3; ++d)
-            layout.bytes[layout.n++] = sizeof(core::component_t<spec.v>);
-        return layout;
-    }
-
-    // addresses only: nothing read on the host
-    template<std::size_t dim>
-    void columns_of(auto const& c, auto& columns)
-    {
-        using byte_t = std::remove_pointer_t<std::remove_cvref_t<decltype(columns[0])>>;
-        columns[0]   = reinterpret_cast<byte_t*>(&c.weight[0]);
-        for (std::size_t k = 0; k < dim; ++k)
-            columns[1 + k] = reinterpret_cast<byte_t*>(&c.delta[k][0]);
-        for (std::size_t k = 0; k < 3; ++k)
-            columns[1 + dim + k] = reinterpret_cast<byte_t*>(&c.v[k][0]);
-    }
-
-    // n arriving items into staged columns and their cells (no iCell column), from item was
-    template<std::size_t dim>
-    damn::amr::DeviceItemsOut<dim> staged_out(auto& staged, auto& cells, std::size_t const was,
-                                              std::size_t const now)
-    {
-        std::apply([&](auto&... col) { (col.resize(now), ...); }, staged.as_tuple());
-        for (auto& c : cells)
-            c.resize(now);
-        damn::amr::DeviceItemsOut<dim> out{
-            {}, columns_layout<dim, std::decay_t<decltype(staged)>::spec>(), {}};
-        columns_of<dim>(core::chunked::device_columns(staged), out.columns);
-        for (std::size_t k = 0; k < out.layout.n; ++k)
-            out.columns[k] += was * out.layout.bytes[k];
-        for (std::size_t d = 0; d < dim; ++d)
-            out.cell[d] = cells[d].data() + was;
-        return out;
-    }
-} // namespace detail
-
 template<typename Particles, std::uint32_t gw>
     requires(detail::is_device_chunked<std::remove_const_t<Particles>>)
 damn::amr::DeviceItems<Particles::dimension> device_items(ParticleResource<Particles, gw> const& r)
@@ -210,7 +211,6 @@ device_items_appended(ParticleResource<Particles, gw>& r, std::size_t const n)
     di.incoming += n;
     return detail::staged_out<Particles::dimension>(di.staged, di.cells, was, di.incoming);
 }
-
 } // namespace plamn::amr
 
 #endif // DAMN_HAVE_GPU

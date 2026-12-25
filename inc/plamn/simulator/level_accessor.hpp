@@ -11,32 +11,33 @@
 #include <tuple>
 #include <vector>
 
+namespace plamn::simulator::detail
+{
+// what a mover takes of a patch
+template<typename Patch>
+struct AccessorTypes
+{
+    using Layout_t = Patch::Layout_t;
+    struct Model_t
+    {
+        using particles_type  = Patch::Particles_t;
+        using electromag_type = Patch::Electromag_t;
+    };
+
+    struct View
+    {
+        std::string id;
+        Layout_t layout;
+        std::tuple<typename Patch::Ions_t&, typename Patch::Electromag_t&> args;
+
+        auto& patchID() const { return id; }
+    };
+};
+} // namespace plamn::simulator::detail
+
+
 namespace plamn::simulator
 {
-namespace detail
-{
-    // what a mover takes of a patch
-    template<typename Patch>
-    struct AccessorTypes
-    {
-        using Layout_t = Patch::Layout_t;
-        struct Model_t
-        {
-            using particles_type  = Patch::Particles_t;
-            using electromag_type = Patch::Electromag_t;
-        };
-
-        struct View
-        {
-            std::string id;
-            Layout_t layout;
-            std::tuple<typename Patch::Ions_t&, typename Patch::Electromag_t&> args;
-
-            auto& patchID() const { return id; }
-        };
-    };
-} // namespace detail
-
 template<typename LevelData, typename Patch, auto electromag>
 struct LevelAccessor
 {
@@ -96,7 +97,6 @@ struct PatchAccessor
 
     Patch& patch;
 };
-
 } // namespace plamn::simulator
 
 #endif // PLAMN_SIMULATOR_LEVEL_ACCESSOR_HPP

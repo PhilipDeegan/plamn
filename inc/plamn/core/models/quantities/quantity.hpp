@@ -55,23 +55,22 @@ MKN_KUL_FN_SIG_RET constexpr auto centering(Quantity const& q) DAMN_ALL
         c[i] = q.centering[i];
     return c;
 }
-
-
-namespace centered
-{
-    auto constexpr static p = QtyCentering::primal;
-    auto constexpr static d = QtyCentering::dual;
-
-    auto constexpr static ppp = std::array{p, p, p};
-    auto constexpr static ddd = std::array{d, d, d};
-    auto constexpr static pdd = std::array{p, d, d}; // x face
-    auto constexpr static dpd = std::array{d, p, d}; // y face
-    auto constexpr static ddp = std::array{d, d, p}; // z face
-    auto constexpr static dpp = std::array{d, p, p}; // x edge
-    auto constexpr static pdp = std::array{p, d, p}; // y edge
-    auto constexpr static ppd = std::array{p, p, d}; // z edge
-} // namespace centered
-
 } // namespace plamn::core
+
+
+namespace plamn::core::centered
+{
+auto constexpr static p = QtyCentering::primal;
+auto constexpr static d = QtyCentering::dual;
+
+auto constexpr static ppp = std::array{p, p, p};
+auto constexpr static ddd = std::array{d, d, d};
+auto constexpr static pdd = std::array{p, d, d}; // x face
+auto constexpr static dpd = std::array{d, p, d}; // y face
+auto constexpr static ddp = std::array{d, d, p}; // z face
+auto constexpr static dpp = std::array{d, p, p}; // x edge
+auto constexpr static pdp = std::array{p, d, p}; // y edge
+auto constexpr static ppd = std::array{p, p, d}; // z edge
+} // namespace plamn::core::centered
 
 #endif // PLAMN_CORE_MODELS_QUANTITIES_QUANTITY_HPP

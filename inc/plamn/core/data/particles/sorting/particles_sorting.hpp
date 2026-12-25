@@ -37,8 +37,6 @@ class ParticleSorter<damn::AllocatorMode::GPU_UNIFIED, Particles>;
 
 namespace plamn::core
 {
-
-
 template<typename Particles>
 struct ParticlesSorter
 {
@@ -73,12 +71,6 @@ struct ParticlesSorter
     box_t box;
 };
 
-} // namespace plamn::core
-
-
-namespace plamn::core
-{
-
 struct Sortings // to be used in constexpr fashion
 {
     bool by_delta = true;
@@ -107,8 +99,6 @@ auto& sort_particles(Particles_t&& ps, Box_t const& box)
 
     return ps;
 }
-
-
 } // namespace plamn::core
 
 

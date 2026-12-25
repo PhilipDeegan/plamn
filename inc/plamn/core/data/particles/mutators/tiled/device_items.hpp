@@ -81,17 +81,22 @@ struct tile_set_device_items<Array_t, true>
 {
     using type = TileSetDeviceItems<Array_t>;
 };
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // a tile set's view, as kernels take it (tile_of)
-    template<typename View>
-    TileSetSpan<View> tile_set_view(TileSetSpan<View> const& s)
-    {
-        return s;
-    }
-} // namespace detail
+// a tile set's view, as kernels take it (tile_of)
+template<typename View>
+TileSetSpan<View> tile_set_view(TileSetSpan<View> const& s)
+{
+    return s;
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 // the runs of a tile set's ghost box cells (its cache, device_items_): on the host, once
 template<typename TileSet_t>
 void build_tile_runs(TileSet_t const& set);
@@ -141,50 +146,55 @@ void build_tile_runs(TileSet_t const& set)
     di.groups.copy_values_from(groups);
     di.local.copy_values_from(local);
 }
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // a cluster's receiving set: its view (tile_of), its staged arrivals and their cells, its
-    //  first arrival and first tile of the cluster's
-    template<typename View, std::size_t dim, ParticleSpec spec>
-    struct ClusterSet
-    {
-        View view;
-        chunked::DeviceColumns<dim, spec> from;
-        std::array<int const*, dim> cells;
-        std::size_t first, first_tile;
-    };
-    // a cluster's tile: its chunks' layout (arrivals ranked in, room reserved, adopted) and columns
-    template<std::size_t dim, ParticleSpec spec>
-    struct ClusterTile
-    {
-        damn::core::Box<int, dim> shell;
-        mkn::kul::FloatingSpanView<chunk_offset_t> layout;
-        chunk_offset_t* arrivals;
-        chunked::DeviceColumns<dim, spec> to;
-        std::size_t first_cell; // among the receiving tiles' cells (adopt)
-    };
-    // the last of n starting at or before g (firsts ascending)
-    MKN_KUL_FN_SIG_ALL_RET std::size_t last_at(auto const* const items, std::size_t const n,
-                                               std::size_t const g, auto const& first)
-    {
-        std::size_t lo = 0, hi = n;
-        while (hi - lo > 1)
-            if (auto const mid = (lo + hi) / 2; first(items[mid]) <= g)
-                lo = mid;
-            else
-                hi = mid;
-        return lo;
-    }
-    void cluster_tile_into(auto& t, auto& arr) // t: a ClusterTile, arr: a tile's array
-    {
-        t.shell    = arr.shell();
-        t.layout   = arr.layout_.view();
-        t.arrivals = arr.layout_.state().arrivals;
-        t.to       = chunked::device_columns(arr);
-    }
-} // namespace detail
+// a cluster's receiving set: its view (tile_of), its staged arrivals and their cells, its
+//  first arrival and first tile of the cluster's
+template<typename View, std::size_t dim, ParticleSpec spec>
+struct ClusterSet
+{
+    View view;
+    chunked::DeviceColumns<dim, spec> from;
+    std::array<int const*, dim> cells;
+    std::size_t first, first_tile;
+};
+// a cluster's tile: its chunks' layout (arrivals ranked in, room reserved, adopted) and columns
+template<std::size_t dim, ParticleSpec spec>
+struct ClusterTile
+{
+    damn::core::Box<int, dim> shell;
+    mkn::kul::FloatingSpanView<chunk_offset_t> layout;
+    chunk_offset_t* arrivals;
+    chunked::DeviceColumns<dim, spec> to;
+    std::size_t first_cell; // among the receiving tiles' cells (adopt)
+};
+// the last of n starting at or before g (firsts ascending)
+MKN_KUL_FN_SIG_ALL_RET std::size_t last_at(auto const* const items, std::size_t const n,
+                                           std::size_t const g, auto const& first)
+{
+    std::size_t lo = 0, hi = n;
+    while (hi - lo > 1)
+        if (auto const mid = (lo + hi) / 2; first(items[mid]) <= g)
+            lo = mid;
+        else
+            hi = mid;
+    return lo;
+}
+void cluster_tile_into(auto& t, auto& arr) // t: a ClusterTile, arr: a tile's array
+{
+    t.shell    = arr.shell();
+    t.layout   = arr.layout_.view();
+    t.arrivals = arr.layout_.state().arrivals;
+    t.to       = chunked::device_columns(arr);
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<typename TileSet_t>
 void place_incoming_in_tiles(std::span<TileSet_t* const> sets)
 {
@@ -350,7 +360,6 @@ void place_incoming_in_tiles(TileSet_t& set)
     TileSet_t* const one[] = {&set};
     place_incoming_in_tiles(std::span<TileSet_t* const>{one});
 }
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_DEVICE_ITEMS_HPP */

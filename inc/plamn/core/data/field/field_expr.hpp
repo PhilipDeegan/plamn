@@ -27,105 +27,93 @@ concept Expr = requires { typename std::remove_cvref_t<T>::expr_tag; };
 
 template<typename T>
 concept ExprOperand = Expr<T> or std::is_arithmetic_v<std::remove_cvref_t<T>>;
+} // namespace plamn::core
 
 
-namespace expr
+namespace plamn::core::expr
 {
-    template<std::size_t dim, typename T>
-    struct Leaf
+template<std::size_t dim, typename T>
+struct Leaf
+{
+    using expr_tag = void;
+
+    damn::core::NdArrayView<dim, T const> view;
+
+    template<typename I>
+    MKN_KUL_FN_SIG_RET auto operator()(damn::core::Point<I, dim> const& i) const DAMN_ALL
     {
-        using expr_tag = void;
-
-        damn::core::NdArrayView<dim, T const> view;
-
-        template<typename I>
-        MKN_KUL_FN_SIG_RET auto operator()(damn::core::Point<I, dim> const& i) const DAMN_ALL
-        {
-            return mkn::kul::for_N_fold<dim>([&](auto... d) { return view(i[d]...); });
-        }
-    };
-
-    struct Scalar
-    {
-        using expr_tag = void;
-
-        double value;
-
-        MKN_KUL_FN_SIG_RET double operator()(auto const&) const DAMN_ALL { return value; }
-    };
-
-    struct Plus
-    {
-        MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL
-        {
-            return a + b;
-        }
-    };
-    struct Minus
-    {
-        MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL
-        {
-            return a - b;
-        }
-    };
-    struct Times
-    {
-        MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL
-        {
-            return a * b;
-        }
-    };
-    struct Divides
-    {
-        MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL
-        {
-            return a / b;
-        }
-    };
-
-    template<typename Op, typename L, typename R>
-    struct Binary
-    {
-        using expr_tag = void;
-
-        L l;
-        R r;
-
-        MKN_KUL_FN_SIG_RET auto operator()(auto const& i) const DAMN_ALL
-        {
-            return Op{}(l(i), r(i));
-        }
-    };
-
-    template<typename E>
-    struct Negate
-    {
-        using expr_tag = void;
-
-        E e;
-
-        MKN_KUL_FN_SIG_RET auto operator()(auto const& i) const DAMN_ALL { return -e(i); }
-    };
-
-    template<typename T>
-    MKN_KUL_FN_SIG_RET auto lift(T const& t)
-    {
-        if constexpr (Expr<T>)
-            return t;
-        else
-            return Scalar{static_cast<double>(t)};
+        return mkn::kul::for_N_fold<dim>([&](auto... d) { return view(i[d]...); });
     }
+};
 
-    template<typename Op>
-    MKN_KUL_FN_SIG_RET auto binary(auto const& a, auto const& b)
-    {
-        using L = decltype(lift(a));
-        using R = decltype(lift(b));
-        return Binary<Op, L, R>{lift(a), lift(b)};
-    }
-} // namespace expr
+struct Scalar
+{
+    using expr_tag = void;
+
+    double value;
+
+    MKN_KUL_FN_SIG_RET double operator()(auto const&) const DAMN_ALL { return value; }
+};
+
+struct Plus
+{
+    MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL { return a + b; }
+};
+struct Minus
+{
+    MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL { return a - b; }
+};
+struct Times
+{
+    MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL { return a * b; }
+};
+struct Divides
+{
+    MKN_KUL_FN_SIG_RET auto operator()(auto const a, auto const b) const DAMN_ALL { return a / b; }
+};
+
+template<typename Op, typename L, typename R>
+struct Binary
+{
+    using expr_tag = void;
+
+    L l;
+    R r;
+
+    MKN_KUL_FN_SIG_RET auto operator()(auto const& i) const DAMN_ALL { return Op{}(l(i), r(i)); }
+};
+
+template<typename E>
+struct Negate
+{
+    using expr_tag = void;
+
+    E e;
+
+    MKN_KUL_FN_SIG_RET auto operator()(auto const& i) const DAMN_ALL { return -e(i); }
+};
+
+template<typename T>
+MKN_KUL_FN_SIG_RET auto lift(T const& t)
+{
+    if constexpr (Expr<T>)
+        return t;
+    else
+        return Scalar{static_cast<double>(t)};
+}
+
+template<typename Op>
+MKN_KUL_FN_SIG_RET auto binary(auto const& a, auto const& b)
+{
+    using L = decltype(lift(a));
+    using R = decltype(lift(b));
+    return Binary<Op, L, R>{lift(a), lift(b)};
+}
+} // namespace plamn::core::expr
 
 
+namespace plamn::core
+{
 // a field as an expression leaf (a view, no ownership)
 template<typename Field>
 MKN_KUL_FN_SIG_RET auto of(Field const& f)
@@ -181,7 +169,6 @@ void assign(Dst& dst, auto const& box, E const& e)
     else
         gpu::eval_on_box(fn, box, dst, e);
 }
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_DATA_FIELD_FIELD_EXPR_HPP

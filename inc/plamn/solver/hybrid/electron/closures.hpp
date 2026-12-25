@@ -69,184 +69,189 @@ template<auto opts>
 void seed(core::hybrid::IsothermalClosure const&, auto&)
 { // no state
 }
+} // namespace plamn::solver::hybrid
 
-namespace polytropic
+
+namespace plamn::solver::hybrid::polytropic
 {
-    using C = core::hybrid::PolytropicClosure;
+using C = core::hybrid::PolytropicClosure;
 
-    // the plain views a polytropic kernel works on, one tile (untiled: patch; device copyable:
-    //  basic:: views, arrays), and the box its points run over
-    template<typename F, typename Box, std::size_t dim>
-    struct Item
+// the plain views a polytropic kernel works on, one tile (untiled: patch; device copyable:
+//  basic:: views, arrays), and the box its points run over
+template<typename F, typename Box, std::size_t dim>
+struct Item
+{
+    F Ne, Pe, s_old, s, tmp;
+    std::array<F, 3> Ve;
+    std::array<double, dim> inv_dx;
+    std::array<Box, 1> boxes;
+};
+template<typename F, typename Box, std::size_t dim>
+Item(F, F, F, F, F, std::array<F, 3>, std::array<double, dim>, std::array<Box, 1>)
+    -> Item<F, Box, dim>;
+
+// an Item of fields (Ne, Pe, s_old, s, tmp) and Ve's components over box
+auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields);
+
+// kernel(item, point) as a field transformer (models/level_transform.hpp): over a tile's
+//  domain, or (ghosts) all its nodes
+template<typename Kernel>
+struct Transformer
+{
+    bool ghosts;
+    Kernel k;
+
+    auto item(auto const& layout, auto const& Ne, auto const& Pe, auto const& s_old, auto const& s,
+              auto const& tmp, auto const& Ve) const
     {
-        F Ne, Pe, s_old, s, tmp;
-        std::array<F, 3> Ve;
-        std::array<double, dim> inv_dx;
-        std::array<Box, 1> boxes;
+        return make_item(Ve, core::inverse_mesh_size(layout),
+                         ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe), Ne, Pe, s_old, s,
+                         tmp);
+    }
+
+    void kernel(auto&& run) const
+    {
+        run([k = k] DAMN_ALL(auto& it, auto const, auto const& p) { k(it, p); });
+    }
+};
+
+auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
+{
+    using core::Component;
+    return Item{std::forward<decltype(fields)>(fields)...,
+                std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
+                std::array{box}};
+}
+
+// kernel(item, point) at every point of every tile of the level, over the domains (or, with
+//  ghosts, every node), from the level's sets
+template<auto opts>
+void run(auto& level, bool const ghosts, auto const kernel)
+{
+    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+        Transformer<decltype(kernel)>{ghosts, kernel}, level, [](auto& patch) {
+            using models::level_transform::Scalar;
+            auto& electrons = patch.electrons();
+            return std::tuple_cat(std::tie(electrons.density(), electrons.pressure()),
+                                  std::make_tuple(Scalar{C::names[C::step]},
+                                                  Scalar{C::names[C::subcycle]},
+                                                  Scalar{C::names[C::scratch]}),
+                                  std::tie(electrons.velocity()));
+        });
+}
+
+// patch ghosts, then (refined levels) level ghosts: the coarser level's Se_old and Se
+//  interpolated at t (its step's start and end; alpha 1 out of a coarser step)
+void fill_ghosts(auto& level, C::Field const field, double const t)
+{
+    static auto const pairs = [] { // per field, the same every step: built once
+        std::array<std::vector<damn::amr::LevelPair>, C::count> out;
+        for (std::size_t f = 0; f < C::count; ++f)
+            out[f] = {{C::names[C::step], C::names[f], C::names[C::subcycle]}};
+        return out;
+    }();
+    std::string const key = C::names[field];
+    level.copy(damn::amr::fill_ghosts, key);
+    if (level.number() > 0)
+        level.refine(amr::FieldRefiner{}, damn::amr::LevelRegion::LevelGhosts, pairs[field],
+                     level.alpha(t));
+}
+
+// the kernels, at a point p of a patch's item
+// Se_old = Pe / Ne^gamma, where Ne > 0
+auto begin_step(double const gamma)
+{
+    return [=] DAMN_ALL(auto& it, auto const& p) {
+        if (auto const n = it.Ne(p); n > 0)
+            it.s_old(p) = it.Pe(p) / std::pow(n, gamma);
     };
-    template<typename F, typename Box, std::size_t dim>
-    Item(F, F, F, F, F, std::array<F, 3>, std::array<double, dim>, std::array<Box, 1>)
-        -> Item<F, Box, dim>;
-
-    // an Item of fields (Ne, Pe, s_old, s, tmp) and Ve's components over box
-    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields);
-
-    // kernel(item, point) as a field transformer (models/level_transform.hpp): over a tile's
-    //  domain, or (ghosts) all its nodes
-    template<typename Kernel>
-    struct Transformer
-    {
-        bool ghosts;
-        Kernel k;
-
-        auto item(auto const& layout, auto const& Ne, auto const& Pe, auto const& s_old,
-                  auto const& s, auto const& tmp, auto const& Ve) const
-        {
-            return make_item(Ve, core::inverse_mesh_size(layout),
-                             ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe), Ne, Pe, s_old,
-                             s, tmp);
-        }
-
-        void kernel(auto&& run) const
-        {
-            run([k = k] DAMN_ALL(auto& it, auto const, auto const& p) { k(it, p); });
-        }
+}
+// Se = Se_old (every node: a stage's start)
+auto start_stage()
+{
+    return [] DAMN_ALL(auto& it, auto const& p) { it.s(p) = it.s_old(p); };
+}
+// the largest sum over the directions of |Ve_d| dt / dx_d (Ne > 0) into *word, its bits (a
+//  non negative double's order is its bits'): the upwind update is a convex combination
+//  (stable, monotone, positive) only up to 1
+template<bool gpu>
+auto max_courant(double const dt, unsigned long long* const word)
+{
+    return [=] DAMN_ALL(auto& it, auto const& p) {
+        if (it.Ne(p) <= 0)
+            return;
+        double c = 0;
+        for (std::size_t d = 0; d < it.inv_dx.size(); ++d)
+            c += std::abs(it.Ve[d](p)) * dt * it.inv_dx[d];
+        damn::core::Operators<unsigned long long, true, gpu>{*word}.max_return_old(
+            std::bit_cast<unsigned long long>(c));
     };
-
-    auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
-    {
-        using core::Component;
-        return Item{std::forward<decltype(fields)>(fields)...,
-                    std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
-                    std::array{box}};
-    }
-
-    // kernel(item, point) at every point of every tile of the level, over the domains (or, with
-    //  ghosts, every node), from the level's sets
-    template<auto opts>
-    void run(auto& level, bool const ghosts, auto const kernel)
-    {
-        models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-            Transformer<decltype(kernel)>{ghosts, kernel}, level, [](auto& patch) {
-                using models::level_transform::Scalar;
-                auto& electrons = patch.electrons();
-                return std::tuple_cat(std::tie(electrons.density(), electrons.pressure()),
-                                      std::make_tuple(Scalar{C::names[C::step]},
-                                                      Scalar{C::names[C::subcycle]},
-                                                      Scalar{C::names[C::scratch]}),
-                                      std::tie(electrons.velocity()));
-            });
-    }
-
-    // patch ghosts, then (refined levels) level ghosts: the coarser level's Se_old and Se
-    //  interpolated at t (its step's start and end; alpha 1 out of a coarser step)
-    void fill_ghosts(auto& level, C::Field const field, double const t)
-    {
-        static auto const pairs = [] { // per field, the same every step: built once
-            std::array<std::vector<damn::amr::LevelPair>, C::count> out;
-            for (std::size_t f = 0; f < C::count; ++f)
-                out[f] = {{C::names[C::step], C::names[f], C::names[C::subcycle]}};
-            return out;
-        }();
-        std::string const key = C::names[field];
-        level.copy(damn::amr::fill_ghosts, key);
-        if (level.number() > 0)
-            level.refine(amr::FieldRefiner{}, damn::amr::LevelRegion::LevelGhosts, pairs[field],
-                         level.alpha(t));
-    }
-
-    // the kernels, at a point p of a patch's item
-    // Se_old = Pe / Ne^gamma, where Ne > 0
-    auto begin_step(double const gamma)
-    {
-        return [=] DAMN_ALL(auto& it, auto const& p) {
-            if (auto const n = it.Ne(p); n > 0)
-                it.s_old(p) = it.Pe(p) / std::pow(n, gamma);
-        };
-    }
-    // Se = Se_old (every node: a stage's start)
-    auto start_stage()
-    {
-        return [] DAMN_ALL(auto& it, auto const& p) { it.s(p) = it.s_old(p); };
-    }
-    // the largest sum over the directions of |Ve_d| dt / dx_d (Ne > 0) into *word, its bits (a
-    //  non negative double's order is its bits'): the upwind update is a convex combination
-    //  (stable, monotone, positive) only up to 1
-    template<bool gpu>
-    auto max_courant(double const dt, unsigned long long* const word)
-    {
-        return [=] DAMN_ALL(auto& it, auto const& p) {
-            if (it.Ne(p) <= 0)
-                return;
-            double c = 0;
-            for (std::size_t d = 0; d < it.inv_dx.size(); ++d)
-                c += std::abs(it.Ve[d](p)) * dt * it.inv_dx[d];
-            damn::core::Operators<unsigned long long, true, gpu>{*word}.max_return_old(
-                std::bit_cast<unsigned long long>(c));
-        };
-    }
-    // Se_tmp = Se advanced over dt, upwind (each direction from the side the flow comes from);
-    //  Ne <= 0: Se kept
-    auto advance(double const dt)
-    {
-        return [=] DAMN_ALL(auto& it, auto const& p) {
-            auto const s = it.s(p);
-            if (it.Ne(p) <= 0)
+}
+// Se_tmp = Se advanced over dt, upwind (each direction from the side the flow comes from);
+//  Ne <= 0: Se kept
+auto advance(double const dt)
+{
+    return [=] DAMN_ALL(auto& it, auto const& p) {
+        auto const s = it.s(p);
+        if (it.Ne(p) <= 0)
+        {
+            it.tmp(p) = s;
+            return;
+        }
+        double adv = 0;
+        for (std::size_t d = 0; d < it.inv_dx.size(); ++d)
+        {
+            auto const v = it.Ve[d](p);
+            auto q       = p;
+            if (v > 0)
             {
-                it.tmp(p) = s;
-                return;
+                --q[d];
+                adv += v * it.inv_dx[d] * (s - it.s(q));
             }
-            double adv = 0;
-            for (std::size_t d = 0; d < it.inv_dx.size(); ++d)
+            else
             {
-                auto const v = it.Ve[d](p);
-                auto q       = p;
-                if (v > 0)
-                {
-                    --q[d];
-                    adv += v * it.inv_dx[d] * (s - it.s(q));
-                }
-                else
-                {
-                    ++q[d];
-                    adv += v * it.inv_dx[d] * (it.s(q) - s);
-                }
+                ++q[d];
+                adv += v * it.inv_dx[d] * (it.s(q) - s);
             }
-            it.tmp(p) = s - dt * adv;
-        };
-    }
-    // Se = Se_tmp
-    auto store()
-    {
-        return [] DAMN_ALL(auto& it, auto const& p) { it.s(p) = it.tmp(p); };
-    }
-    // Se = Se_tmp, Pe = Se Ne^gamma (Ne > 0)
-    auto store_pressure(double const gamma)
-    {
-        return [=] DAMN_ALL(auto& it, auto const& p) {
-            it.s(p) = it.tmp(p);
-            if (auto const n = it.Ne(p); n > 0)
-                it.Pe(p) = it.s(p) * std::pow(n, gamma);
-        };
-    }
-    // Pe = Se_old Ne^gamma (Ne > 0)
-    auto pressure_from_old(double const gamma)
-    {
-        return [=] DAMN_ALL(auto& it, auto const& p) {
-            if (auto const n = it.Ne(p); n > 0)
-                it.Pe(p) = it.s_old(p) * std::pow(n, gamma);
-        };
-    }
+        }
+        it.tmp(p) = s - dt * adv;
+    };
+}
+// Se = Se_tmp
+auto store()
+{
+    return [] DAMN_ALL(auto& it, auto const& p) { it.s(p) = it.tmp(p); };
+}
+// Se = Se_tmp, Pe = Se Ne^gamma (Ne > 0)
+auto store_pressure(double const gamma)
+{
+    return [=] DAMN_ALL(auto& it, auto const& p) {
+        it.s(p) = it.tmp(p);
+        if (auto const n = it.Ne(p); n > 0)
+            it.Pe(p) = it.s(p) * std::pow(n, gamma);
+    };
+}
+// Pe = Se_old Ne^gamma (Ne > 0)
+auto pressure_from_old(double const gamma)
+{
+    return [=] DAMN_ALL(auto& it, auto const& p) {
+        if (auto const n = it.Ne(p); n > 0)
+            it.Pe(p) = it.s_old(p) * std::pow(n, gamma);
+    };
+}
 
-    // a new level's Pe from its Se_old (Se as Se_old: a stage's state before any)
-    template<auto opts>
-    void pressure_from_state(C const& closure, auto& level)
-    {
-        run<opts>(level, /*ghosts=*/true, start_stage());
-        run<opts>(level, /*ghosts=*/false, pressure_from_old(closure.gamma));
-    }
-} // namespace polytropic
+// a new level's Pe from its Se_old (Se as Se_old: a stage's state before any)
+template<auto opts>
+void pressure_from_state(C const& closure, auto& level)
+{
+    run<opts>(level, /*ghosts=*/true, start_stage());
+    run<opts>(level, /*ghosts=*/false, pressure_from_old(closure.gamma));
+}
+} // namespace plamn::solver::hybrid::polytropic
 
+
+namespace plamn::solver::hybrid
+{
 template<auto opts>
 void pressure(core::hybrid::PolytropicClosure const& closure, auto& level,
               ClosureStage const& stage)
@@ -396,7 +401,6 @@ void synchronize_level(HybridModel<opts> const& model, auto& level)
     std::visit([&](auto const& closure) { synchronize<opts>(closure, level); },
                *model.electron_closure);
 }
-
 } // namespace plamn::solver::hybrid
 
 #endif // PLAMN_SOLVER_HYBRID_ELECTRON_CLOSURES_HPP
