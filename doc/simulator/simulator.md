@@ -38,8 +38,8 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one, since whistler
-waves need `dt ~ dx^2`; `PLAMN_TIME_RATIO` overrides that for
-experiments.
+waves need `dt ~ dx^2`; the input's `time_ratio` (`Simulation(time_ratio=...)`) overrides that
+for experiments.
 
 ### Level ghosts
 
@@ -61,7 +61,7 @@ After a finer level's substeps:
 
 ## Regrid modes
 
-When levels are regridded, by `simulation/AMR/regrid_mode` or `PLAMN_REGRID_MODE`:
+When levels are regridded, by `simulation/AMR/regrid_mode` (`Simulation(regridding=ph.regridding(mode=...))`):
 
 | Mode | Tagging | Refinement boxes |
 |---|---|---|
@@ -145,19 +145,22 @@ patch as above.
 
 ## Rank logs and timing
 
-`std::cout` goes to a file per rank, chosen by `PHARE_LOG`:
+Where `std::cout` goes is the input's `log` (`simulation/log`, `input/log.hpp`), not an
+environment variable:
 
-| `PHARE_LOG` | Output |
+| `log` | Output |
 |---|---|
-| `RANK_FILES` | `.log/<rank>.out`; pyphare sets it (`log_to_file`, its default) after making `.log/` |
-| `NULL` | discarded |
-| `CLI`, or unset | the terminal |
+| `rank_files` | `.log/<rank>.out`: pyphare's `Simulator(log_to_file=True)`, its default (plamn makes `.log/` and writes the key) |
+| `null` | discarded |
+| `cli`, or none given | the terminal: `log_to_file=False` |
 
 With `-DDAMN_LOG_SCOPE_PRINT` (`mkn.py --scope-print`, a build without `NDEBUG`) every scope's
 name is printed: a rank stuck in a collective is the one whose file stops.
 
-`PHARE_SCOPE_TIMING=1` at setup turns on phlop's `DAMN_LOG_SCOPE` timers, a file per rank under
-`.phare/timings/`, written when the simulator goes (pyphare's reset; collective). Read them with
+`PLAMN_SCOPE_TIMING=1` at setup turns on phlop's `DAMN_LOG_SCOPE` timers, a file per rank under
+`.phare/timings/` (made by the setup), written when the simulator goes (pyphare's reset;
+collective). It stays an environment variable as a performance opt in: the timers change no
+result. Read them with
 `python3 -m phlop.timing.scope_timer`.
 
 ## Work modes

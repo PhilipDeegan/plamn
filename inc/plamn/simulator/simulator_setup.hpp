@@ -52,14 +52,15 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
+#include <cstddef>
+#include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
@@ -93,6 +94,9 @@ void Simulator<opts>::setup_()
     input::check(input_.execution);
     input::check(input_.diagnostics);
     input::check(input_.restarts);
+    if (input_.time_ratio and *input_.time_ratio < 1)
+        throw std::runtime_error(
+            "plamn: time_ratio, a finer level's steps a coarser one's, 1 or above");
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
@@ -106,8 +110,12 @@ void Simulator<opts>::setup_()
             input::check(input_.mhd_state);
     }
 
-    if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
+    // a performance opt in, an environment variable: the timers change no result
+    if (mpi_on and damn::mpi::env_flag("PLAMN_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
+        std::error_code ec; // every rank's, written when the simulator goes: no rank 0 first
+        std::filesystem::create_directories(std::filesystem::path{timings_prefix}.parent_path(),
+                                            ec);
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
     }
@@ -175,18 +183,11 @@ void Simulator<opts>::setup_()
                .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
         fan_out_installed_.on = true;
     }
-    timeline_.rank = hierarchy_.rank;
-    decoupling_    = input_.decoupling;
-    {
-        auto mode = input_.regrid.mode;
-        if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
-            mkn::kul::dao::parse(std::string{env}, mode, "PLAMN_REGRID_MODE");
-        regrid_mode_ = mode;
-    }
-
-    pretag_enabled_ = input_.regrid.pretag;
-    if (auto const* env = std::getenv("PLAMN_PRETAG"))
-        pretag_enabled_ = std::string_view{env} == "1";
+    timeline_.rank        = hierarchy_.rank;
+    decoupling_           = input_.decoupling;
+    regrid_mode_          = input_.regrid.mode;
+    pretag_enabled_       = input_.regrid.pretag;
+    hierarchy_.time_ratio = input_.time_ratio.value_or(0); // 0: the refinement ratio squared
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);

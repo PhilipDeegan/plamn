@@ -1,7 +1,7 @@
 """the initialization in phases from python (plamn.hier): level by level it is initialize(), and a
 level's particles set from python are the run's (its moments and the finer levels follow them)
 
-    PYTHONPATH=.:$PHARE_WRANGLER/pyphare:tst/plamn/python \
+    PYTHONPATH=.:<pyphare wrangler>/pyphare:tst/plamn/python \
         python3 -m phlop.run.test_cases -i tst/plamn/python/test_init_phases.py
 
 PLAMN_TEST_PERMUTATION=ndim,layout,allocator picks the simulator module (default 1,AoSMapped,CPU);

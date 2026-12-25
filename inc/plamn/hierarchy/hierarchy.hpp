@@ -38,8 +38,9 @@ struct Hierarchy
 
     damn::amr::Hierarchy<dim> boxes;
     std::vector<Level> levels;
-    int rank    = 0;
-    int n_ranks = 1;
+    int rank       = 0;
+    int n_ranks    = 1;
+    int time_ratio = 0; // a finer level's steps a coarser one's; 0: boxes.ratio squared
     // the last level generation given out (Level::generation): never one twice in the
     //  hierarchy's life, a level made again included
     std::uint64_t generations = 0;

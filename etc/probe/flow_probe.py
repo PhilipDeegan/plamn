@@ -18,7 +18,7 @@ its model declared, no simulation run).
   fraction of a cell on every level: dt and dl both halve), and are compared with their own
   probes at their resolution (--check-levels).
 
-  PYTHONPATH=.:$PHARE_WRANGLER/pyphare:etc/bench/stock python3 etc/probe/flow_probe.py \
+  PYTHONPATH=.:<pyphare wrangler>/pyphare:etc/bench/stock python3 etc/probe/flow_probe.py \
       [--k 5] [--seed 12] [--layout SoAChunked] [--allocator CPU] [--check-levels]
   (the 3D module of that layout and allocator built)
 """
