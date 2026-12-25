@@ -90,14 +90,6 @@ void Simulator<opts>::setup_()
     input::check(input_.coupling);
     input::check(input_.decoupling);
     input::check(input_.regrid, dimension);
-    { // PHARE_THREAD_POOLS and PHARE_THREADS_PER_POOL first if set: the threading run, checked
-        auto& threading = input_.execution.threading;
-        for (auto const& [env, count] :
-             {std::pair{"PHARE_THREAD_POOLS", &threading.pools},
-              std::pair{"PHARE_THREADS_PER_POOL", &threading.threads_per_pool}})
-            if (auto const* v = std::getenv(env); v and *v)
-                *count = static_cast<std::size_t>(std::stoul(v));
-    }
     input::check(input_.execution);
     input::check(input_.diagnostics);
     input::check(input_.restarts);
@@ -120,10 +112,10 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
-    // damn's thread pools (process wide): the input's threading (its environment overrides in,
-    //  above). A pool works a patch, its threads the patch's tiles; reconfigured only when it
-    //  differs. The work graphs' workers (a level's patches at once: damn::core::WorkGraph) as
-    //  many threads in all, the calling thread one
+    // damn's thread pools (process wide): the input's threading. A pool works a patch, its
+    //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
+    //  level's patches at once: damn::core::WorkGraph) as many threads in all, the calling thread
+    //  one
     {
         auto const pools   = input_.execution.threading.pools;
         auto const threads = input_.execution.threading.threads_per_pool;

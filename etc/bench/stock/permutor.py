@@ -11,7 +11,7 @@ a directory of its own:
                     descriptors, the GPU's), the diagnostics' directory
 
 A run is `mpirun -n <ranks> python3 <script> --permutation <record json>`: MPI ranks and thread
-pools vary per run (PHARE_THREAD_POOLS / PHARE_THREADS_PER_POOL), a crash ends only its own run.
+pools vary per run (the simulation's threading knob: pools, threads), a crash ends only its own run.
 Keys starting with PHARE_ or PLAMN_ are environment variables of the run, the others the config's
 arguments. skip(record) -> True drops a combination (a layout a context does not support).
 """
@@ -109,8 +109,6 @@ def _run(script, record, run_dir, mpirun, extra_env):
         "PHARE_SCOPE_TIMING": "1",
         "PHLOP_SCOPE_IO": "1",  # scopes built with io (harris.py --builds) record it
         **{k: str(v) for k, v in record.items() if is_env(k)},
-        "PHARE_THREAD_POOLS": str(record["pools"]),
-        "PHARE_THREADS_PER_POOL": str(record["threads"]),
     }
     # the child runs in its run directory (its .phare there, no other sweep's): the parent's
     #  relative module paths resolved first
@@ -162,6 +160,8 @@ def _child(config_fn, monitoring, simulator_of):
         Simulator = ph.Simulator
     kwargs = {k: v for k, v in record.items() if k not in LAUNCH_KEYS and not is_env(k)}
     sim = config_fn(**kwargs)
+    # plamn's input (plamn/threads.py, a dict made into its spec); PHARE's pyphare never reads it
+    sim.threading = {"pools": record["pools"], "threads_per_pool": record["threads"]}
     mon.setup_monitoring(monitoring)
     t0 = time.time()
     simulator = Simulator(sim, log_to_file=False).setup().initialize()

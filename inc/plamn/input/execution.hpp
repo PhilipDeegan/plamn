@@ -20,8 +20,8 @@
 namespace plamn::input
 {
 
-// damn's thread pools: a pool works a patch, its threads the patch's tiles (the setup's
-//  PHARE_THREAD_POOLS, PHARE_THREADS_PER_POOL first)
+// damn's thread pools: a pool works a patch, its threads the patch's tiles (Python's
+//  Simulation(threading=ph.threading(...)): plamn/threads.py)
 struct Threading
 {
     std::size_t pools = 1, threads_per_pool = 1;

@@ -215,13 +215,15 @@ def harris(
     return out
 
 
-def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=None, after=None):
+def drift(
+    load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=None, after=None, pools=1
+):
     """level 0's rank imbalance (max / mean - 1 of the particles per rank) after each step, and
     B at the end: uniform protons and a drifting beam blob, refinement="tagging" (2 levels).
     diag_dir: the beam's pressure tensor (a computed quantity: scratch grids on the patches it
     is computed on) dumped there at t0, before the rebalances move patches between ranks.
     before_step(simulator, k): called before step k; after(simulator): its result as "after",
-    called after the last step
+    called after the last step. pools: the thread pools (a level's patches a pool each)
     """
     ph.global_vars.sim = None
     ph.clearDict()
@@ -236,6 +238,7 @@ def drift(load_balancer, steps=120, patch=(10, 10), diag_dir=None, before_step=N
         refinement="tagging",
         max_nbr_levels=2,
         strict=True,
+        threading=ph.threading(pools=pools),
         **(
             dict(diag_options={"format": "phareh5", "options": {"dir": diag_dir, "mode": "overwrite"}})
             if diag_dir
@@ -459,11 +462,7 @@ class HybridRefinementTest(unittest.TestCase):
         """pools taking a level's patches (untiled layouts): B at the end as on one pool, to
         rounding (another thread count is another context)"""
         def run(pools):
-            os.environ["PHARE_THREAD_POOLS"] = str(pools)
-            try:
-                return drift(None, steps=20)["B"]
-            finally:
-                os.environ.pop("PHARE_THREAD_POOLS")
+            return drift(None, steps=20, pools=pools)["B"]
 
         np.testing.assert_allclose(run(3), run(1), rtol=1e-14, atol=1e-14)
 
