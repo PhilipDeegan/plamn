@@ -16,6 +16,8 @@
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "plamn/input/diagnostics.hpp"
+
 #include "plamn/simulator/simulator.hpp"
 
 #include "damn/amr/hierarchy.hpp"
@@ -26,7 +28,6 @@
 #include "damn/core/vector.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 
-#include "dict.hpp"
 #include "phlop/timing/scope.hpp"
 
 #if DAMN_HAS_HIGHFIVE
@@ -167,22 +168,17 @@ template<auto opts>
 void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
 {
     using Models_t = Simulator<opts>::Models_t;
-    diags.list = ::plamn::diagnostic::diagnostics_from(sim.dict()); // a member is named diagnostic
+    auto const& in = sim.input().diagnostics;
+    input::check(in);
+    diags.list = ::plamn::diagnostic::diagnostics_from(in); // a member is named diagnostic
     if (diags.list.empty())
         return;
-    auto const get = [&](std::string const& key, auto const fallback) {
-        return cppdict::get_value(sim.dict(), "simulation/diagnostics/" + key, fallback);
-    };
-    auto const format = get("format", std::string{"phareh5"});
-    if (format != "pharevtkhdf" and format != "phareh5")
-        throw std::runtime_error("plamn diagnostics: format " + format
-                                 + " not supported (phareh5, pharevtkhdf)");
-    diags.phareh5 = format == "phareh5";
+    diags.phareh5 = in.format == input::DiagnosticFormat::phareh5;
     if (!diags.phareh5) // pharevtkhdf has no particles
         std::erase_if(diags.list, [](auto const& d) { return d.type == "particle"; });
-    diags.dir               = get("filePath", std::string{"phare_output"});
-    diags.overwrite         = get("mode", std::string{}) == "overwrite";
-    diags.fine_dump_lvl_max = get("fine_dump_lvl_max", 0);
+    diags.dir               = in.dir;
+    diags.overwrite         = in.overwrite;
+    diags.fine_dump_lvl_max = in.fine_dump_lvl_max;
     if constexpr (Models_t::mhd_on)
         sim.models().mhd.quantities
             = diagnostic::mhd_quantities<typename solver::MHDModel<opts>::Patch_t>();
@@ -318,16 +314,14 @@ void detail::dump_vtkhdf(Simulator<opts>& sim, Diagnostics& diags, diagnostic::D
         file->write_attribute("/", "periodicities", periodic);
         if constexpr (Models_t::hybrid_on)
         {
-            auto const& ions = sim.dict()["simulation"]["ions"];
+            auto const& ions = sim.input().ions;
             for (std::size_t i = 0; i < sim.models().hybrid.population_names.size(); ++i)
                 if (diag.quantity.starts_with("/ions/pop/" + sim.models().hybrid.population_names[i]
                                               + "/"))
                 {
-                    auto const& pop = ions["pop" + std::to_string(i)];
-                    file->write_attribute("/", "pop_mass", pop["mass"].template to<double>());
-                    file->write_attribute(
-                        "/", "pop_charge",
-                        pop["particle_initializer"]["charge"].template to<double>());
+                    auto const& pop = ions[i];
+                    file->write_attribute("/", "pop_mass", pop.mass);
+                    file->write_attribute("/", "pop_charge", pop.charge);
                 }
         }
 
@@ -589,15 +583,14 @@ void detail::dump_phareh5(Simulator<opts>& sim, Diagnostics& diags, diagnostic::
     file->write_attribute("/", "periodicities", periodic);
     if constexpr (Models_t::hybrid_on)
     {
-        auto const& ions = sim.dict()["simulation"]["ions"];
+        auto const& ions = sim.input().ions;
         for (std::size_t i = 0; i < sim.models().hybrid.population_names.size(); ++i)
             if (diag.quantity.starts_with("/ions/pop/" + sim.models().hybrid.population_names[i]
                                           + "/"))
             {
-                auto const& pop = ions["pop" + std::to_string(i)];
-                file->write_attribute("/", "pop_mass", pop["mass"].template to<double>());
-                file->write_attribute("/", "pop_charge",
-                                      pop["particle_initializer"]["charge"].template to<double>());
+                auto const& pop = ions[i];
+                file->write_attribute("/", "pop_mass", pop.mass);
+                file->write_attribute("/", "pop_charge", pop.charge);
             }
     }
     for (auto const& [key, value] : diag.attributes)

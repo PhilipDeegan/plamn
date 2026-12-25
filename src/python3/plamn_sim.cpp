@@ -1,17 +1,21 @@
 // plamn_cpp_<id>: one simulator build permutation, as pyphare's cpp_<id> modules, from the
 //  plamn_sim_opts.hpp ./mkn.py writes for it: doc/src/python3/plamn_sim.md
 
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn_data_wrangler.hpp"
 #include "plamn_dict.hpp"
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
 #include "plamn_step_hooks.hpp"
 
+#include "plamn/input/from_dict.hpp"
 #include "plamn/reset.hpp"
 
 #include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 
+#include "damn/core/exec/thread_pool.hpp"
 #include "damn/session.hpp"
 
 #include <nanobind/stl/array.h>
@@ -37,8 +41,10 @@ static_assert(opts.mhd_axes_consistent(),
 template<auto o>
 struct SimulatorOf : plamn::Simulator<o>
 {
+    // dict: pyphare's, read as this build reads it (its dimension; its models, a dict naming none)
     explicit SimulatorOf(plamn::initializer::Dict const& dict)
-        : plamn::Simulator<o>{dict}
+        : plamn::Simulator<o>{
+              plamn::input::from_dict(dict, o.dimension, !plamn::Simulator<o>::Models_t::hybrid_on)}
     {
         plamn::simulator::attach_diagnostics(*this, diagnostics);
     }
@@ -177,6 +183,11 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
             },
             nb::arg("level") = 0)
         .def("ranks", &Simulator::ranks)
+        .def("thread_pools", // damn's pools as the setup configured them: (pools, threads each)
+             [](Simulator&) {
+                 using Pool = damn::core::ThreadPool;
+                 return std::pair{Pool::n_pools, Pool::threads_per_pool};
+             })
         .def_prop_ro_static("dims", [](nb::handle) { return Simulator::dimension; })
         .def_prop_ro_static("interp_order", [](nb::handle) { return Simulator::interp_order; })
         .def_prop_ro_static("refined_particle_nbr",

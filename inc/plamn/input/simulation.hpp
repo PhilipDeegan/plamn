@@ -3,11 +3,20 @@
 
 #include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 
+#include "plamn/input/boundaries.hpp"
+#include "plamn/input/coupling.hpp"
+#include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/electrons.hpp"
+#include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/mhd.hpp"
+#include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
+#include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/time_stepper.hpp"
 
 #include "damn/input/amr.hpp"
@@ -83,6 +92,25 @@ struct Electromag
     std::array<Profile, 3> magnetic{};
 };
 
+// the MHD levels' initial state, primitive (the model takes it to conservative); every profile
+//  given if a level is MHD
+struct MhdState
+{
+    Profile density{}, pressure{};
+    std::array<Profile, 3> velocity{}, magnetic{};
+};
+
+void check(MhdState const& state);
+
+inline void check(MhdState const& state)
+{
+    auto const given = [](auto const& ps) {
+        return std::ranges::all_of(ps, [](auto const& p) { return static_cast<bool>(p); });
+    };
+    if (!state.density or !state.pressure or !given(state.velocity) or !given(state.magnetic))
+        detail::fail("mhd_state: density, velocity, magnetic and pressure, each component");
+}
+
 
 struct Simulation
 {
@@ -90,14 +118,24 @@ struct Simulation
     int interp_order = 1;
     std::optional<int> refined_particle_nbr{}; // the first valid for dimension and interp_order
     damn::input::Grid grid{};
+    Boundaries boundaries{}; // the grid's physical boundaries
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
-    int max_mhd_level = 0;
+    std::vector<Model> models{};        // none: the build's
+    std::optional<int> max_mhd_level{}; // input/models.hpp: mhd_levels
+    std::optional<Mhd> mhd{};           // MHD levels need it
+    Coupling coupling{};                // a hybrid level over an MHD level
+    Decoupling decoupling = Decoupling::of<DecouplingMode::none>();
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
+    Regrid regrid{};
+    Execution execution{}; // how it runs: threads, tiles, clusters, work mode
+    Diagnostics diagnostics{};
+    Restarts restarts{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
+    MhdState mhd_state{}; // MHD levels'
     std::optional<ExternalField> external_field{};
     Electrons electrons = Electrons::of<Closure::isothermal>();
 
@@ -108,11 +146,20 @@ struct Simulation
                           dao::kv{"interp_order", self.interp_order},
                           dao::kv{"refined_particle_nbr", self.refined_particle_nbr},
                           dao::kv{"grid", self.grid, dao::required},
+                          dao::kv{"boundaries", self.boundaries},
                           dao::kv{"amr", self.amr},
                           dao::kv{"time_stepper", self.time_stepper, dao::required},
+                          dao::kv{"models", self.models},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
+                          dao::kv{"mhd", self.mhd},
+                          dao::kv{"coupling", self.coupling},
+                          dao::kv{"decoupling", self.decoupling},
                           dao::kv{"load_balancing", self.load_balancing},
                           dao::kv{"decomposition", self.decomposition},
+                          dao::kv{"regrid", self.regrid},
+                          dao::kv{"execution", self.execution},
+                          dao::kv{"diagnostics", self.diagnostics},
+                          dao::kv{"restarts", self.restarts},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -121,8 +168,9 @@ struct Simulation
 };
 
 // sim with every derived member set (grid, AMR, time steps, refined_particle_nbr, load balancing)
-//  and checked
-Simulation resolved(Simulation sim);
+//  and checked. mhd_alone: the build has MHD and no hybrid (its levels' default when sim names no
+//  models), as from_dict's
+Simulation resolved(Simulation sim, bool mhd_alone = false);
 
 } // namespace plamn::input
 
@@ -150,10 +198,14 @@ inline std::vector<int> const& refined_particle_nbrs(std::size_t const dim, int 
 namespace plamn::input
 {
 
-inline Simulation resolved(Simulation sim)
+inline Simulation resolved(Simulation sim, bool const mhd_alone)
 {
     sim.grid              = damn::input::resolved(sim.grid);
     std::size_t const dim = sim.grid.dimension();
+    check(sim.boundaries, sim.grid);
+    check(sim.execution);
+    check(sim.diagnostics);
+    check(sim.restarts);
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);
@@ -170,8 +222,21 @@ inline Simulation resolved(Simulation sim)
                      + " is not one for this dimension and interp_order");
 
     check(sim.time_stepper);
-    if (sim.max_mhd_level < 0 or sim.max_mhd_level > sim.amr.max_nbr_levels)
-        detail::fail("max_mhd_level must be in [0, max_nbr_levels]");
+    check(sim.regrid, dim);
+    // without models the build's (mhd_alone): MHD alone, every level by default. The MHD options
+    //  and state only
+    //  if a level is MHD: a hybrid only run ignores them, as the setup does; the state not for a
+    //  restart, whose levels come from its file
+    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, mhd_alone) > 0)
+    {
+        if (!sim.mhd)
+            detail::fail("MHD levels need an mhd input");
+        check(*sim.mhd);
+        if (sim.restarts.load_path.empty())
+            check(sim.mhd_state);
+    }
+    check(sim.coupling);
+    check(sim.decoupling);
 
     if (sim.ohm.resistivity < 0 or sim.ohm.hyper_resistivity < 0)
         detail::fail("resistivities must be >= 0");

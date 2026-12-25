@@ -1,10 +1,12 @@
-// the simulation's clusters from its dict (simulation/clusters), and the patches each groups
+// the simulation's clusters from its dict (simulation/clusters, input/dict/execution.hpp), and the
+// patches each groups
 
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/data/clusters.hpp"
 
-#include "plamn/simulator/clusters.hpp"
+#include "plamn/input/dict/execution.hpp"
+#include "plamn/input/dict/reader.hpp"
 
 #include "damn/core/geometry/box.hpp"
 
@@ -19,6 +21,16 @@ namespace plamn
 {
 namespace
 {
+    // the dict's clusters (input/dict/execution.hpp), its active mode's DAO held and valid, as the
+    //  setup's input::check
+    auto clusters_from(initializer::Dict& root)
+    {
+        input::dict::Reader reader{root};
+        auto spec = input::dict::clusters(reader);
+        spec([](auto const& dao) { dao.validate(); });
+        return spec;
+    }
+
     using core::ClustersMode;
     using core::ClustersSpec;
     using Box2 = damn::core::Box<int, 2>;
@@ -40,8 +52,8 @@ namespace
 
 TEST(Clusters, noTreeIsAPatchEach)
 {
-    initializer::Dict sim;
-    auto const spec = clusters_from(sim);
+    initializer::Dict root;
+    auto const spec = clusters_from(root);
     EXPECT_EQ(spec.mode, ClustersMode::patch);
     EXPECT_EQ(clusters_of(&spec), 16u);
     EXPECT_EQ(clusters_of(nullptr), 16u);
@@ -49,10 +61,11 @@ TEST(Clusters, noTreeIsAPatchEach)
 
 TEST(Clusters, theTreesModeIsActive)
 {
-    initializer::Dict sim;
+    initializer::Dict root;
+    auto& sim                         = root["simulation"];
     sim["clusters"]["mode"]           = std::string{"blocks"};
     sim["clusters"]["blocks"]["side"] = 2;
-    auto spec                         = clusters_from(sim);
+    auto spec                         = clusters_from(root);
 
     EXPECT_EQ(spec.mode, ClustersMode::blocks);
     EXPECT_EQ(spec.get<ClustersMode::blocks>().side, 2u);
@@ -66,13 +79,15 @@ TEST(Clusters, theTreesModeIsActive)
 
 TEST(Clusters, unknownModesAndMissingTreesThrow)
 {
-    initializer::Dict sim;
+    initializer::Dict root;
+    auto& sim               = root["simulation"];
     sim["clusters"]["mode"] = std::string{"blocks"};
-    EXPECT_THROW(clusters_from(sim), std::runtime_error);
+    EXPECT_THROW(clusters_from(root), std::runtime_error);
     sim["clusters"]["blocks"]["side"] = 0;
-    EXPECT_THROW(clusters_from(sim), std::runtime_error);
-    sim["clusters"]["mode"] = std::string{"spiral"};
-    EXPECT_THROW(clusters_from(sim), std::exception);
+    EXPECT_THROW(clusters_from(root), std::runtime_error);
+    sim["clusters"]["blocks"]["side"] = 1; // valid: the unknown mode alone refused
+    sim["clusters"]["mode"]           = std::string{"spiral"};
+    EXPECT_THROW(clusters_from(root), std::exception);
 }
 
 } // namespace plamn

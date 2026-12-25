@@ -26,6 +26,7 @@
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
+#include "plamn/input/regrid.hpp"
 #include "plamn/load_balancer/rebalance.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 

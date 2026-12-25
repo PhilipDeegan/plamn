@@ -22,9 +22,10 @@ arguments made into it ([knobs.md](knobs.md)).
 - Per axis values: one for every axis, or one per axis; fewer than three repeat the last.
 - A spec writes itself into the dict when called with a populator, `spec(dp, path)`: the
   simulation's is written under `simulation/tiling`.
-- `tiling_from(sim)` (`inc/plamn/simulator/tiling.hpp`) reads it into a `damn::core::TilingSpec`:
-  every mode's tree given is held, `mode` the active one; a mode without its tree, or an unknown
-  mode, throws. The `Simulator` keeps it, and each patch's layout points at it
+- `input::dict::tiling` (`inc/plamn/input/dict/execution.hpp`) reads it into a
+  `damn::core::TilingSpec`, `input::Execution::tiling`: every mode's tree given is held, `mode`
+  the active one; an unknown mode throws, and a mode without its tree fails `input::check`. The
+  `Simulator` keeps it, and each patch's layout points at it
   (`PatchLayout::tiling`): fields (`GridTileSet`), particles (`make_particles(layout)`) and level
   sets (`LevelTileSet`) are tiled from the layout.
 - Without `tiling`: damn's `default_tiling()`, greedy with tiles of 4 to 10 cells. Layouts made

@@ -6,6 +6,8 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
+#include "plamn/input/from_dict.hpp"
+#include "plamn/input/simulation.hpp"
 #include "plamn/restarts/paths.hpp"
 
 #include "plamn/simulator/diagnostics.hpp"
@@ -48,6 +50,12 @@ namespace
                                       .riemann_solver_type = MHDOpts::RiemannSolverType::Rusanov};
 
     using InitFunction = initializer::InitFunction;
+
+    // a dict's input as the python module reads it: the build's dimension, MHD alone
+    input::Simulation input_of(initializer::Dict const& dict)
+    {
+        return input::from_dict(dict, mhd_only.dimension, true);
+    }
 
     // f(x) at every point
     InitFunction function(double (*f)(double))
@@ -113,7 +121,7 @@ namespace
     // rho's values after n steps
     std::vector<double> run(initializer::Dict const& input, std::size_t const n)
     {
-        Simulator<mhd_only> sim{input};
+        Simulator<mhd_only> sim{input_of(input)};
         sim.initialize();
         for (std::size_t i = 0; i < n; ++i)
             sim.advance();
@@ -139,7 +147,7 @@ TEST(SimulatorModels, mhdIndependentOfThePatches)
 TEST(SimulatorModels, mhdMassStaysBetweenWalls)
 {
     auto const input = mhd_input({"MHDModel"}, function(wave), 8, /*walls=*/true);
-    Simulator<mhd_only> sim{input};
+    Simulator<mhd_only> sim{input_of(input)};
     sim.initialize();
     auto const total = [&]() {
         auto const rho = sim.domain_values("rho");
@@ -170,7 +178,7 @@ TEST(SimulatorModels, mhdDiagnosticsAsPhare)
     add("mhd", 0, "/mhd/rho");
     add("mhd", 1, "/mhd/V");
     add("electromag", 0, "/EM_B");
-    Simulator<mhd_only> sim{input};
+    Simulator<mhd_only> sim{input_of(input)};
     plamn::simulator::Diagnostics diagnostics;
     plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
@@ -220,7 +228,7 @@ TEST(SimulatorModels, mhdRestartContinuesTheRun)
 
     input["simulation"]["restarts"]["filePath"]         = dir;
     input["simulation"]["restarts"]["write_timestamps"] = std::vector<double>{t_write};
-    Simulator<mhd_only> first{input};
+    Simulator<mhd_only> first{input_of(input)};
     first.initialize();
     for (std::size_t i = 0; i < 5; ++i)
         first.advance();
@@ -228,10 +236,9 @@ TEST(SimulatorModels, mhdRestartContinuesTheRun)
     for (std::size_t i = 0; i < 5; ++i)
         first.advance();
 
-    auto from                                      = mhd_input({"MHDModel"}, function(wave), 8);
-    from["simulation"]["restarts"]["loadPath"]     = restarts::restart_dir_for_time(dir, t_write);
-    from["simulation"]["restarts"]["restart_time"] = t_write;
-    Simulator<mhd_only> second{from};
+    auto from                                  = mhd_input({"MHDModel"}, function(wave), 8);
+    from["simulation"]["restarts"]["loadPath"] = restarts::restart_dir_for_time(dir, t_write);
+    Simulator<mhd_only> second{input_of(from)};
     second.initialize();
     EXPECT_DOUBLE_EQ(second.currentTime(), t_write);
     for (std::size_t i = 0; i < 5; ++i)
@@ -276,7 +283,7 @@ TEST(SimulatorModels, mhdRefinedLevelFromTheCoarser)
     box["nbr_boxes"]        = 1;
     box["B0"]["lower"]["x"] = 8;
     box["B0"]["upper"]["x"] = 23;
-    Simulator<mhd_only> sim{input};
+    Simulator<mhd_only> sim{input_of(input)};
     sim.initialize();
     ASSERT_EQ(sim.n_levels(), 2u);
     for (auto const* name : {"rho", "Etot", "rhoV_x", "B_y"})
@@ -296,7 +303,8 @@ TEST(SimulatorModels, mhdRefinedLevelFromTheCoarser)
 TEST(SimulatorModels, mhdRefinedLevelAdvanced)
 {
     {
-        Simulator<mhd_only> sim{with_level_1(mhd_input({"MHDModel"}, constant(1.3), 8), 8, 23)};
+        Simulator<mhd_only> sim{
+            input_of(with_level_1(mhd_input({"MHDModel"}, constant(1.3), 8), 8, 23))};
         sim.initialize();
         for (std::size_t i = 0; i < 5; ++i)
             sim.advance();
@@ -304,7 +312,8 @@ TEST(SimulatorModels, mhdRefinedLevelAdvanced)
             for (auto const rho : sim.level_values("rho", ln))
                 EXPECT_NEAR(rho, 1.3, 1e-13) << ln;
     }
-    Simulator<mhd_only> sim{with_level_1(mhd_input({"MHDModel"}, function(wave), 8), 8, 23)};
+    Simulator<mhd_only> sim{
+        input_of(with_level_1(mhd_input({"MHDModel"}, function(wave), 8), 8, 23))};
     sim.initialize();
     auto const mass = [&]() {
         auto const rho = sim.level_values("rho", 0);
@@ -334,7 +343,7 @@ TEST(SimulatorModels, mhdTaggedLevels)
     amr["refinement"]["tagging"]["threshold"]  = 0.01;
     amr["refinement"]["tagging"]["mhd_method"] = std::string{"default"};
     sim_["mhd_state"]["magnetic"]["initializer"]["y_component"] = function(wave);
-    Simulator<mhd_only> sim{input};
+    Simulator<mhd_only> sim{input_of(input)};
     sim.initialize();
     ASSERT_EQ(sim.n_levels(), 2u);
     auto const mass = [&]() {
@@ -352,7 +361,7 @@ TEST(SimulatorModels, mhdTaggedLevels)
 
 TEST(SimulatorModels, modelsTheBuildLacksRefused)
 {
-    EXPECT_THROW((Simulator<mhd_only>{mhd_input({"HybridModel"}, constant(1.))}),
+    EXPECT_THROW((Simulator<mhd_only>{input_of(mhd_input({"HybridModel"}, constant(1.)))}),
                  std::runtime_error);
 }
 

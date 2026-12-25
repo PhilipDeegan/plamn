@@ -4,8 +4,6 @@
 // the MHD model of a simulation: its patch data per level number, and what its levels' advance
 //  needs that is not the levels' data: doc/solver/mhd/model.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
@@ -27,18 +25,24 @@
 
 #include "plamn/solver/model_def.hpp"
 
+#include "plamn/input/boundaries.hpp"
+#include "plamn/input/mhd.hpp"
+#include "plamn/input/simulation.hpp"
+
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
-
-#include "dict.hpp"
+#include "damn/input/amr.hpp"
+#include "damn/input/grid.hpp"
 
 #include <cstddef>
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 
@@ -149,30 +153,38 @@ struct MHDModel<opts, true>
         levels.erase(levels.lower_bound(static_cast<int>(n)), levels.end());
     }
 
-    // from the input's simulation dict
-    MKN_KUL_FN_SIG_RET static MHDModel from(initializer::Dict const& sim)
+    // from the input's mhd (checked: input::check, and its fv_method the build's) and its
+    //  boundaries (checked against its grid)
+    MKN_KUL_FN_SIG_RET static MHDModel from(input::Simulation const& sim)
     {
-        auto const& fv = sim["algo"]["fv_method"];
+        if (!sim.mhd)
+            throw std::runtime_error("plamn: the MHD model without an MHD input");
+        auto const& mhd = *sim.mhd;
+        input::check(mhd);
+        auto const build = [](auto const& given, auto const built, char const* what) {
+            using E = std::remove_cvref_t<decltype(built)>;
+            if (given and *given != built)
+                throw std::runtime_error(
+                    std::format("plamn: mhd/fv_method/{} {}, this build's is {}", what,
+                                mkn::kul::dao::names<E>::of[static_cast<std::size_t>(*given)],
+                                mkn::kul::dao::names<E>::of[static_cast<std::size_t>(built)]));
+        };
+        build(mhd.fv_method.reconstruction, opts.reconstruction_type, "reconstruction");
+        build(mhd.fv_method.limiter, opts.slope_limiter_type, "limiter");
+        build(mhd.fv_method.riemann, opts.riemann_solver_type, "riemann");
         MHDModel m;
-        m.gamma             = fv["heat_capacity_ratio"].template to<double>();
-        m.resistivity       = cppdict::get_value(fv, "resistivity", 0.);
-        m.hyper_resistivity = cppdict::get_value(fv, "hyper_resistivity", 0.);
-        m.hyper_mode = cppdict::get_value(fv, "hyper_mode", core::OhmInfo::HyperMode::constant);
-        m.hall       = cppdict::get_value(fv, "hall", false);
-        m.scheme     = cppdict::get_value(sim["algo"], "time_integrator_type",
-                                          MHDOpts::TimeIntegratorType::MHDOff);
-        if (m.scheme == MHDOpts::TimeIntegratorType::MHDOff)
-            throw std::runtime_error("plamn: the MHD model needs a time integration scheme");
-        if (m.hyper_resistivity > 0 and not m.hall)
-            throw std::runtime_error("plamn: hyper resistivity (nu > 0) needs the Hall term");
-        auto const& grid = sim["grid"];
-        core::validate_physical_boundaries<opts.dimension>(grid);
-        if (grid.contains("domain_boundaries"))
-            m.boundaries = core::BoundaryManager<Quantity>{
-                grid["domain_boundaries"],
-                {Quantity::Scalar::rho, Quantity::Scalar::Etot},
-                {Quantity::Vector::rhoV, Quantity::Vector::B, Quantity::Vector::E},
-                m.gamma};
+        m.gamma             = mhd.gamma;
+        m.scheme            = mhd.time_integrator;
+        m.resistivity       = mhd.resistivity;
+        m.hyper_resistivity = mhd.hyper_resistivity;
+        m.hyper_mode        = mhd.hyper_mode;
+        m.hall              = mhd.hall;
+        input::check(sim.boundaries, damn::input::resolved(sim.grid));
+        m.boundaries = core::BoundaryManager<Quantity>{
+            sim.boundaries,
+            {Quantity::Scalar::rho, Quantity::Scalar::Etot},
+            {Quantity::Vector::rhoV, Quantity::Vector::B, Quantity::Vector::E},
+            m.gamma};
         return m;
     }
 };

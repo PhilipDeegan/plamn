@@ -164,9 +164,12 @@ def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDO
 
 
 def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):
-    # mkn rebuilds by timestamps, not compile arguments: each permutation builds in its own
-    # directory (-N), or, with an mkn without -N, in a cleaned bin/<profile> (ccache keeps it
-    # cheap)
+    # mkn builds an object again when its compile command changed, or a file the compile read
+    #  (the compiler's dependency file: the source, its headers): a write time or size changed,
+    #  then the content's hash (maiken's records, bin/<profile>/.mkn/deps). A permutation's own
+    #  command so rebuilds another's objects in a shared bin/<profile>: each builds in its own
+    #  directory (-N), or, with an mkn without -N, in a cleaned bin/<profile> (ccache keeps it
+    #  cheap)
     cmd = ["mkn"]
     if own_dir and not has_name_option():
         cmd += ["clean"]
