@@ -106,9 +106,12 @@ void Simulator<opts>::setup_()
     models_.set_levels(input_, amr.max_nbr_levels);
     if (models_.has_mhd_levels())
     {
-        if (input_.mhd)
-            input::check(*input_.mhd);
-        input::check(input_.mhd_state);
+        if (!input_.mhd)
+            throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
+                                     "algo/time_integrator_type)");
+        input::check(*input_.mhd);
+        if (input_.restarts.load_path.empty()) // a restart's state from its file
+            input::check(input_.mhd_state);
     }
 
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
@@ -205,9 +208,6 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::mhd_on)
         if (models_.has_mhd_levels()) // a coupled build's hybrid only input has no MHD options
         {
-            if (!input_.mhd)
-                throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
-                                         "algo/time_integrator_type)");
             models_.mhd = solver::MHDModel<opts>::from(input_);
             register_mhd_resources_();
         }

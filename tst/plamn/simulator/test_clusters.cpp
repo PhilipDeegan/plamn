@@ -85,7 +85,8 @@ TEST(Clusters, unknownModesAndMissingTreesThrow)
     EXPECT_THROW(clusters_from(root), std::runtime_error);
     sim["clusters"]["blocks"]["side"] = 0;
     EXPECT_THROW(clusters_from(root), std::runtime_error);
-    sim["clusters"]["mode"] = std::string{"spiral"};
+    sim["clusters"]["blocks"]["side"] = 1; // valid: the unknown mode alone refused
+    sim["clusters"]["mode"]           = std::string{"spiral"};
     EXPECT_THROW(clusters_from(root), std::exception);
 }
 

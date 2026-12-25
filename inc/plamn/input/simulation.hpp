@@ -168,8 +168,9 @@ struct Simulation
 };
 
 // sim with every derived member set (grid, AMR, time steps, refined_particle_nbr, load balancing)
-//  and checked
-Simulation resolved(Simulation sim);
+//  and checked. mhd_alone: the build has MHD and no hybrid (its levels' default when sim names no
+//  models), as from_dict's
+Simulation resolved(Simulation sim, bool mhd_alone = false);
 
 } // namespace plamn::input
 
@@ -197,7 +198,7 @@ inline std::vector<int> const& refined_particle_nbrs(std::size_t const dim, int 
 namespace plamn::input
 {
 
-inline Simulation resolved(Simulation sim)
+inline Simulation resolved(Simulation sim, bool const mhd_alone)
 {
     sim.grid              = damn::input::resolved(sim.grid);
     std::size_t const dim = sim.grid.dimension();
@@ -222,15 +223,17 @@ inline Simulation resolved(Simulation sim)
 
     check(sim.time_stepper);
     check(sim.regrid, dim);
-    // without models the build's: if they are MHD alone, every level by default; unknown here,
-    //  checked as hybrid (no MHD level unless max_mhd_level says). The MHD options and state only
-    //  if a level is MHD: a hybrid only run ignores them, as the setup does
-    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, false) > 0)
+    // without models the build's (mhd_alone): MHD alone, every level by default. The MHD options
+    //  and state only
+    //  if a level is MHD: a hybrid only run ignores them, as the setup does; the state not for a
+    //  restart, whose levels come from its file
+    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, mhd_alone) > 0)
     {
         if (!sim.mhd)
             detail::fail("MHD levels need an mhd input");
         check(*sim.mhd);
-        check(sim.mhd_state);
+        if (sim.restarts.load_path.empty())
+            check(sim.mhd_state);
     }
     check(sim.coupling);
     check(sim.decoupling);

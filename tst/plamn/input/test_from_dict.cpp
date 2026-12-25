@@ -382,6 +382,29 @@ TEST(InputFromDict, unusedMhd)
     hybrid.mhd  = Mhd{}; // MHDOff: refused by check, a hybrid run's to ignore
     EXPECT_NO_THROW((void)resolved(hybrid));
 
+    auto stateless          = with_functions(uniform()); // MHD alone, no initial state
+    stateless.models        = {Model::mhd};
+    stateless.max_mhd_level = std::nullopt; // every level
+    stateless.mhd           = Mhd{.time_integrator = plamn::MHDOpts::TimeIntegratorType::TVDRK2};
+    try
+    {
+        (void)resolved(stateless);
+        ADD_FAILURE() << "no initial state, no restart: not refused";
+    }
+    catch (std::runtime_error const& e)
+    {
+        EXPECT_NE(std::string{e.what()}.find("mhd_state"), std::string::npos) << e.what();
+    }
+    stateless.restarts.load_path = "checkpoints/0.5"; // a restart's state from its file
+    EXPECT_NO_THROW((void)resolved(stateless));
+
+    auto modelless          = with_functions(uniform()); // no models: the build's
+    modelless.models        = {};
+    modelless.max_mhd_level = std::nullopt;
+    modelless.mhd           = Mhd{};            // MHDOff: refused once a level is MHD
+    EXPECT_NO_THROW((void)resolved(modelless)); // a hybrid build's: unused
+    EXPECT_THROW((void)resolved(modelless, true), std::runtime_error); // MHD alone: checked
+
     EXPECT_FALSE(mhd_possible({Model::hybrid}, std::nullopt, std::nullopt));
     EXPECT_TRUE(mhd_possible({Model::hybrid, Model::mhd}, 1, std::nullopt));
     EXPECT_FALSE(mhd_possible({}, 0, true));
@@ -640,6 +663,13 @@ TEST(InputDict, output)
     cppdict::add(d + "fluid/fluid0/type", std::string{"electromag"}, misfiled);
     plamn::input::dict::Reader refused{misfiled};
     EXPECT_THROW((void)plamn::input::dict::diagnostics(refused), std::runtime_error);
+
+    Dict quantityless; // an entry without its quantity: refused, not the type's end
+    cppdict::add(d + "electromag/electromag0/write_timestamps", std::vector<double>{0.},
+                 quantityless);
+    cppdict::add(d + "electromag/electromag1/quantity", std::string{"/EM_E"}, quantityless);
+    plamn::input::dict::Reader unnamed{quantityless};
+    EXPECT_THROW((void)plamn::input::dict::diagnostics(unnamed), std::runtime_error);
 }
 
 // the coupling's pieces by name (plamn/coupling.py), refused names and the pieces not yet
