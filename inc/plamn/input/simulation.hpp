@@ -224,13 +224,15 @@ inline Simulation resolved(Simulation sim)
     check(sim.regrid, dim);
     // without models the build's: if they are MHD alone, every level by default; unknown here,
     //  checked as hybrid (no MHD level unless max_mhd_level says). The MHD options and state only
-    //  if a level is MHD: a hybrid only run ignores them, as the setup does
+    //  if a level is MHD: a hybrid only run ignores them, as the setup does; the state not for a
+    //  restart, whose levels come from its file
     if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, false) > 0)
     {
         if (!sim.mhd)
             detail::fail("MHD levels need an mhd input");
         check(*sim.mhd);
-        check(sim.mhd_state);
+        if (sim.restarts.load_path.empty())
+            check(sim.mhd_state);
     }
     check(sim.coupling);
     check(sim.decoupling);

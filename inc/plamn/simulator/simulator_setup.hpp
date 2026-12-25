@@ -108,7 +108,8 @@ void Simulator<opts>::setup_()
     {
         if (input_.mhd)
             input::check(*input_.mhd);
-        input::check(input_.mhd_state);
+        if (input_.restarts.load_path.empty()) // a restart's state from its file
+            input::check(input_.mhd_state);
     }
 
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())

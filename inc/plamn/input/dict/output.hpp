@@ -17,9 +17,9 @@
 // what the simulation writes: simulation/diagnostics, simulation/restarts (input/dict/reader.hpp)
 namespace plamn::input::dict
 {
-// diagnostics/<type>/<type><n>: n from 0 until one is missing; quantity, type (its <type>'s),
-//  write_timestamps, flush_every, n_attributes of attribute_<i>_key and _value; then format,
-//  filePath, mode (overwrite), fine_dump_lvl_max
+// diagnostics/<type>/<type><n>: n from 0 until one is missing, its quantity needed; type (its
+//  <type>'s), write_timestamps, flush_every, n_attributes of attribute_<i>_key and _value; then
+//  format, filePath, mode (overwrite), fine_dump_lvl_max
 Diagnostics diagnostics(Reader& r);
 
 // restarts/{filePath, write_timestamps, elapsed_timestamps, serialized_simulation, loadPath}
@@ -35,13 +35,14 @@ inline Diagnostics diagnostics(Reader& r)
         std::string const name{mkn::kul::dao::names<DiagnosticType>::of[t]};
         for (std::size_t n = 0;; ++n)
         {
-            std::string const at = d + name + "/" + name + std::to_string(n) + "/";
-            auto const quantity  = r.maybe<std::string>(at + "quantity");
-            if (!quantity)
+            std::string const entry = d + name + "/" + name + std::to_string(n);
+            if (!r.find(entry)) // the first index missing: the type's last
                 break;
+            std::string const at = entry + "/";
+            auto const quantity  = r.need<std::string>(at + "quantity");
             if (auto const given = r.maybe<std::string>(at + "type"); given and *given != name)
                 input::detail::fail(at + "type " + *given + " under " + name);
-            Diagnostic diag{.type = type, .quantity = *quantity};
+            Diagnostic diag{.type = type, .quantity = quantity};
             diag.timestamps
                 = r.maybe<std::vector<double>>(at + "write_timestamps").value_or(diag.timestamps);
             diag.flush_every = r.maybe<std::size_t>(at + "flush_every").value_or(diag.flush_every);
