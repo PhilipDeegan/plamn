@@ -33,10 +33,11 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | `from_dict.hpp`: `from_dict(dict[, dimension[, mhd_alone]])` | the dict a Python input fills (`simulation/...` paths; `dimension` the simulator's, if the dict gives none, which it must match if it does; `mhd_alone` its build's models, for `models`' default: `algo`'s MHD options read only if a level may be MHD, `input::mhd_possible`): a reader per DAO, `input/dict/*.hpp` (grid, boundaries, time stepper, models, ohm, mhd, coupling and decoupling, execution, diagnostics and restarts, amr, load balancing, decomposition and regrid, population, external field, electrons) over a `dict::Reader`, whose `unread()` lists the dict's leaves not read |
 | kul's YAML reader | the DAOs' `fields()` (functions not yet) |
 
-The `Simulator` reads its dict once (`from_dict`) into `input()`: patches, ions, populations, the
-particle initializers, the electron closure, the external field and the magnetic field's
-initialization take it, by reference (the input outlives them; functions are not copied per
-patch). The rest still reads the dict.
+The `Simulator` is built from an `input::Simulation`, kept as `input()`, and keeps no dict. A dict
+is read into one by `from_dict` (`make_simulator` does it with the build's dimension and models).
+Its components (patches, ions, populations, the particle initializers, the electron closure, the
+external field, the initial fields and state, and the options) take it by reference: the input
+outlives them, and functions are not copied per patch.
 
 ## Tests
 
