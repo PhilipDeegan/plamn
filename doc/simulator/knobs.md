@@ -13,7 +13,7 @@ by the simulator (`plamn/knobs.py` lists them):
 | `coupling` | `ph.coupling` (`coupling.py`) | the feedback: none, sync, reflux, sync_and_reflux | [coupling.md](coupling.md) |
 | `work_mode` | `ph.work_mode` (`work_mode.py`) | [work_mode.md](work_mode.md) | [work_mode.md](work_mode.md) |
 | `threading` | `ph.threading` (`threads.py`) | (none: `pools`, `threads_per_pool`, each 1 or above, default 1) | [initialization.md](initialization.md#on-the-thread-pools) |
-| `regrid` | `ph.regrid` (`regrid.py`) | `mode`: normal, high, auto; `pretag`; `hybrid_denoise`, `mhd_denoise` | [simulator.md](simulator.md#regrid-modes) |
+| `regridding` | `ph.regridding` (`regrid.py`; not `regrid`, pyphare's own keyword) | `mode`: normal, high, auto; `pretag`; `hybrid_denoise`, `mhd_denoise` | [simulator.md](simulator.md#regrid-modes) |
 
 Two plain keywords beside the knobs (`PLAMN_KEYWORDS` in `plamn/__init__.py`), checked when the
 dict is written:

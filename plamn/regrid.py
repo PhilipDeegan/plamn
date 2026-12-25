@@ -1,8 +1,10 @@
-"""when and how the hierarchy regrids with tagging: Simulation(regrid=ph.regrid(...))
+"""when and how the hierarchy regrids with tagging: Simulation(regridding=ph.regridding(...))
 (doc/simulator/knobs.md, input/regrid.hpp). Without one, plamn's defaults: mode "normal", no
 pretag, each model's denoise.
 
-    ph.Simulation(..., regrid=ph.regrid(mode="auto", pretag=True))
+    ph.Simulation(..., regridding=ph.regridding(mode="auto", pretag=True))
+
+Not "regrid": pyphare's own Simulation keyword (a string, simulation/AMR/regrid).
 
 A spec called with a dict populator writes itself: spec(dp), AMR/regrid_mode and
 AMR/refinement/tagging/{pretag, hybrid_denoise, mhd_denoise}. The mode wins over pyphare's
@@ -30,15 +32,15 @@ class Regrid:
 
     def __post_init__(self):
         if self.mode not in MODES:
-            raise ValueError(f"regrid mode: one of {MODES}, not {self.mode!r}")
+            raise ValueError(f"regridding mode: one of {MODES}, not {self.mode!r}")
         if not isinstance(self.pretag, bool):  # a knob refuses with ValueError
-            raise ValueError(f"regrid pretag: a bool, not {self.pretag!r}")  # noqa: TRY004
+            raise ValueError(f"regridding pretag: a bool, not {self.pretag!r}")  # noqa: TRY004
         for name in ("hybrid_denoise", "mhd_denoise"):
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0
             ):
-                raise ValueError(f"regrid {name}: None or an int, 0 or above, not {value!r}")
+                raise ValueError(f"regridding {name}: None or an int, 0 or above, not {value!r}")
 
     def __call__(self, dp):
         dp.add_string(AMR + "regrid_mode", self.mode)
@@ -49,8 +51,8 @@ class Regrid:
         return dp
 
 
-def regrid(**params):
+def regridding(**params):
     """the spec from its params (mode, pretag, hybrid_denoise, mhd_denoise), checked here"""
     from plamn.knobs import made
 
-    return made("regrid", Regrid, params)
+    return made("regridding", Regrid, params)

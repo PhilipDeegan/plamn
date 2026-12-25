@@ -103,7 +103,7 @@ def harris(
     partition=None,  # ph.partition(...)
     decomposition=None,  # ph.decomposition(...)
     decoupling=None,  # ph.decoupling(...)
-    regrid=None,  # ph.regrid(...)
+    regridding=None,  # ph.regridding(...)
 ):
     ph.global_vars.sim = None
     ph.clearDict()
@@ -131,7 +131,7 @@ def harris(
                 partition=partition,
                 decomposition=decomposition,
                 decoupling=decoupling,
-                regrid=regrid,
+                regridding=regridding,
             ).items()
             if v
         },
@@ -532,7 +532,7 @@ class HybridRefinementTest(unittest.TestCase):
         runs = {}
         for pretag in (False, True):
             runs[pretag] = harris(
-                0, tagging=True, levels=3, measure=init_fields, regrid=ph.regrid(pretag=pretag)
+                0, tagging=True, levels=3, measure=init_fields, regridding=ph.regridding(pretag=pretag)
             )
         off, on = runs[False], runs[True]
         self.assertEqual(on["levels"], 3)
@@ -676,7 +676,7 @@ class HybridRefinementTest(unittest.TestCase):
             out[mode] = harris(4, tagging=True, levels=3, cells=(40, 100), patch=(10, 10),
                                by_node=True, partition=partition(mode, 0.2),
                                decomposition=ph.decomposition(path),
-                               regrid=ph.regrid(pretag=True))
+                               regridding=ph.regridding(pretag=True))
         self.assertEqual(out["finest"]["levels"], 3)
         self.assertEqual(out["finest"]["levels"], out["levels"]["levels"])
         plamn.etc.mpi_barrier()

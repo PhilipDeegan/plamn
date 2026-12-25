@@ -661,7 +661,7 @@ private:
                            std::optional<solver::hybrid::LagSteps<dimension>>>>
         lag_steps_of_{};
     // refinement="tagging": every level's boxes found from B alone before any particle is made
-    //  (simulation/AMR/refinement/tagging/pretag: Python's ph.regrid(pretag=True))
+    //  (simulation/AMR/refinement/tagging/pretag: Python's ph.regridding(pretag=True))
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};

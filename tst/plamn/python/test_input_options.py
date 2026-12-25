@@ -1,4 +1,4 @@
-"""options that were environment variables, now the input's: Simulation(regrid=ph.regrid(...)),
+"""options that were environment variables, now the input's: Simulation(regridding=ph.regridding(...)),
 Simulation(time_ratio=..., init_sync=...) (doc/simulator/knobs.md)
 
     python3 -m tst.plamn.python.test_input_options
@@ -22,7 +22,7 @@ def simulator(**options):
 
 
 class InputOptionsTest(unittest.TestCase):
-    def test_regrid_knob_refusals(self):
+    def test_regridding_knob_refusals(self):
         for bad in (
             dict(mode="sometimes"),
             dict(pretag=1),
@@ -31,8 +31,8 @@ class InputOptionsTest(unittest.TestCase):
             dict(denoise=2),  # not one of its parameters
         ):
             with self.assertRaises(ValueError, msg=str(bad)):
-                ph.regrid(**bad)
-        spec = ph.regrid(mode="auto", pretag=True)
+                ph.regridding(**bad)
+        spec = ph.regridding(mode="auto", pretag=True)
         self.assertEqual((spec.mode, spec.pretag, spec.hybrid_denoise), ("auto", True, None))
 
     def test_time_ratio_from_the_input(self):
@@ -42,7 +42,7 @@ class InputOptionsTest(unittest.TestCase):
             self.assertEqual(default.cpp_sim.time_ratio(), 4)  # the refinement ratio squared
         finally:
             default.reset()
-        given = simulator(time_ratio=2, init_sync=False, regrid=ph.regrid(mode="high"))
+        given = simulator(time_ratio=2, init_sync=False, regridding=ph.regridding(mode="high"))
         try:
             self.assertEqual(given.cpp_sim.time_ratio(), 2)
         finally:

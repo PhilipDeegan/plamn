@@ -61,7 +61,7 @@ After a finer level's substeps:
 
 ## Regrid modes
 
-When levels are regridded, by `simulation/AMR/regrid_mode` (`Simulation(regrid=ph.regrid(mode=...))`):
+When levels are regridded, by `simulation/AMR/regrid_mode` (`Simulation(regridding=ph.regridding(mode=...))`):
 
 | Mode | Tagging | Refinement boxes |
 |---|---|---|

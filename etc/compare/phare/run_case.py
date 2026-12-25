@@ -110,7 +110,7 @@ def main(argv=None):
         # PHARE's regrids: at SAMRAI's regrid points where its tags ask for another hierarchy
         #  (PHARE's regrid="auto", rules 1 to 4); a regrid refills the level ghost fields after
         #  the synchronization, plamn's default skips it where the boxes do not change
-        sim.regrid = {"mode": "auto"}
+        sim.regridding = {"mode": "auto"}
         # a case's own plamn settings for PHARE's behaviour (cases.py's plamn: Simulation keywords)
         for k, v in cases.CASES[a.case].get("plamn", {}).items():
             setattr(sim, k, v)
