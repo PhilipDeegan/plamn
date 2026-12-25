@@ -39,7 +39,9 @@ class RankLogTest(unittest.TestCase):
             simulator.setup()
             rank = simulator.cpp_sim.rank()
             simulator.reset()
-            return Path(f".log/{rank}.out").exists()
+            exists = Path(f".log/{rank}.out").exists()
+            cpp.mpi_barrier()  # every rank checked before the next test empties DIR
+            return exists
         finally:
             os.chdir(cwd)
 

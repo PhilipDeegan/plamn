@@ -85,16 +85,17 @@ def skip(record):
 
 
 def env_of(record):
-    """PHARE's runs: its build's modules first (pyphare imports pybindlibs.cpp_*), and the
-    record's pools and threads in its own environment variables, not the shell's (plamn's runs
-    take them from the threading knob)"""
+    """PHARE's runs: its build's modules first (pyphare imports pybindlibs.cpp_*), the record's
+    pools and threads in its own environment variables, not the shell's (plamn's runs take them
+    from the threading knob), and its scope timers' switch (plamn's is PLAMN_SCOPE_TIMING)"""
     if record["model_layout"] != PHARE:
         return {}
     paths = [str(PHARE_BUILD), str(PHARE_BUILD.parent / "pyphare")]
     rest = [p for p in os.environ.get("PYTHONPATH", "").split(":") if p and p != "."]
     return {"PYTHONPATH": ":".join(paths + rest),
             "PHARE_THREAD_POOLS": str(record["pools"]),
-            "PHARE_THREADS_PER_POOL": str(record["threads"])}
+            "PHARE_THREADS_PER_POOL": str(record["threads"]),
+            "PHARE_SCOPE_TIMING": "1"}
 
 
 def simulator_of(record):
