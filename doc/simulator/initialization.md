@@ -42,4 +42,5 @@ pool:
 
 The draws are keyed by cell (seed, population, level, global cell), so the particles are the same
 bits on any number of pools and threads (`tst/plamn/python/test_threaded_init.py`). A dict's
-profiles are python's (`input/dict/reader.hpp`); C++ ones come with a C++ input (#308's item 8).
+profiles are python's (`input/dict/reader.hpp`); C++ ones come with an `input::Simulation` built in C++, which the `Simulator` takes as
+it takes a dict's.

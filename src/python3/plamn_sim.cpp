@@ -1,12 +1,15 @@
 // plamn_cpp_<id>: one simulator build permutation, as pyphare's cpp_<id> modules, from the
 //  plamn_sim_opts.hpp ./mkn.py writes for it: doc/src/python3/plamn_sim.md
 
+#include "plamn/initializer/data_provider.hpp"
+
 #include "plamn_data_wrangler.hpp"
 #include "plamn_dict.hpp"
 #include "plamn_particles.hpp"
 #include "plamn_sim_opts.hpp"
 #include "plamn_step_hooks.hpp"
 
+#include "plamn/input/from_dict.hpp"
 #include "plamn/reset.hpp"
 
 #include "plamn/simulator/diagnostics.hpp"
@@ -37,8 +40,10 @@ static_assert(opts.mhd_axes_consistent(),
 template<auto o>
 struct SimulatorOf : plamn::Simulator<o>
 {
+    // dict: pyphare's, read as this build reads it (its dimension; its models, a dict naming none)
     explicit SimulatorOf(plamn::initializer::Dict const& dict)
-        : plamn::Simulator<o>{dict}
+        : plamn::Simulator<o>{
+              plamn::input::from_dict(dict, o.dimension, !plamn::Simulator<o>::Models_t::hybrid_on)}
     {
         plamn::simulator::attach_diagnostics(*this, diagnostics);
     }

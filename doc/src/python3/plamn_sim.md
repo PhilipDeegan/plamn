@@ -4,7 +4,9 @@
 as pyphare's `cpp_<id>` modules.
 
 `make_simulator(dict)` returns a `Simulator`. `dict` is the `plamn_etc.Dict` that pyphare filled,
-handed over by pyphare as the "hierarchy" (`plamn.etc.make_hierarchy` returns it).
+handed over by pyphare as the "hierarchy" (`plamn.etc.make_hierarchy` returns it). It is read
+into an `input::Simulation` (`input::from_dict`, with the build's dimension and models), which the
+simulator is built from: the simulator keeps no dict.
 
 ## Reset
 
