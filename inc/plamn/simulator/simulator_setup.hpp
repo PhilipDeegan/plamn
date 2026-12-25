@@ -183,6 +183,14 @@ void Simulator<opts>::setup_()
                .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
         fan_out_installed_.on = true;
     }
+    else if (auto const& t = input_.execution.threading;
+             t.pools * t.threads_per_pool > 1 and !damn::mpi::scope_timing_active())
+    { // no work groups: the same transfers' patches (refine, coarsen, copies, tagging) on the
+      //  pools, as the patches' work is (per_patch_threaded: serial while scope timing too)
+        damn::core::fan_out_to() = {.run   = &damn::core::ThreadPool::fan_out_run,
+                                    .tasks = 4 * t.pools * t.threads_per_pool};
+        fan_out_installed_.on    = true;
+    }
     timeline_.rank        = hierarchy_.rank;
     decoupling_           = input_.decoupling;
     regrid_mode_          = input_.regrid.mode;

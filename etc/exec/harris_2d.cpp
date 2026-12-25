@@ -5,9 +5,11 @@
 //    mkn build -p exec_harris_2d -dKOqa "-O3 -march=native" -t 4 -x res/mkn/mpi
 //    mpirun -n 2 bin/exec_harris_2d/exec_harris_2d [--steps N] [--levels L] [--cells X Y]
 //                                                    [--pools P] [--threads T]
+//                                                    [--finer F] [--coarse C]
 //
 //  --levels 1: level 0 only, else tagging on B up to L levels. --pools, --threads: each rank's
-//  thread pools and a pool's threads (input::Execution's threading)
+//  thread pools and a pool's threads (input::Execution's threading). --finer, --coarse: the work
+//  groups' threads (input::Execution's groups, none by default)
 
 #include "plamn/input/profiles.hpp"
 #include "plamn/input/simulation.hpp"
@@ -37,7 +39,7 @@ auto constexpr opts = plamn::SimOpts{.dimension = 2, .interp_order = 1};
 struct Args
 {
     int steps = 10, levels = 2, cells_x = 100, cells_y = 100;
-    std::size_t pools = 1, threads = 1;
+    std::size_t pools = 1, threads = 1, finer = 0, coarse = 0;
 };
 
 Args args_of(int const argc, char** const argv)
@@ -64,6 +66,10 @@ Args args_of(int const argc, char** const argv)
             a.pools = std::stoul(value(i));
         else if (arg == "--threads")
             a.threads = std::stoul(value(i));
+        else if (arg == "--finer")
+            a.finer = std::stoul(value(i));
+        else if (arg == "--coarse")
+            a.coarse = std::stoul(value(i));
         else
             throw std::runtime_error("unknown argument " + std::string{arg});
     }
@@ -93,7 +99,9 @@ plamn::input::Simulation harris(Args const& a)
             {.threshold = .1, .quantities = {{.name = "B", .threshold = .1}}});
     sim.boundaries.x = sim.boundaries.y // periodic: no face declares a boundary
         = {.lower = Boundary{}, .upper = Boundary{}};
-    sim.execution.threading = {.pools = a.pools, .threads_per_pool = a.threads};
+    sim.execution.threading     = {.pools = a.pools, .threads_per_pool = a.threads};
+    sim.execution.groups.finer  = a.finer;
+    sim.execution.groups.coarse = a.coarse;
 
     auto const sheets = [=](double const y) {
         return 1 / std::pow(std::cosh((y - Ly * .3) / L), 2)

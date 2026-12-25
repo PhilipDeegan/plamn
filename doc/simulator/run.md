@@ -34,7 +34,8 @@ mkn build -p exec_harris_2d -dKOqa "-O3 -march=native" -t 4 -x res/mkn/mpi
 mpirun -n 2 bin/exec_harris_2d/exec_harris_2d --steps 10 --levels 2 --pools 2
 ```
 
-`--steps`, `--levels` (1: level 0 only, else tagging on B), `--cells X Y`, and `--pools`,
-`--threads` (each rank's thread pools and a pool's threads: the input's threading). Its two
+`--steps`, `--levels` (1: level 0 only, else tagging on B), `--cells X Y`, `--pools`,
+`--threads` (each rank's thread pools and a pool's threads: the input's threading), and
+`--finer`, `--coarse` (the work groups' threads, `execution.groups`; none by default). Its two
 levels and their particles after 5 steps are the Python input's: 200000 on level 0, 256008 on
 level 1.
