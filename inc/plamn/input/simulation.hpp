@@ -11,6 +11,7 @@
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/log.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
@@ -115,6 +116,7 @@ inline void check(MhdState const& state)
 struct Simulation
 {
     std::string name = "simulation_test";
+    Log log          = Log::cli; // where std::cout goes
     int interp_order = 1;
     std::optional<int> refined_particle_nbr{}; // the first valid for dimension and interp_order
     damn::input::Grid grid{};
@@ -163,7 +165,8 @@ struct Simulation
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
-                          dao::kv{"electrons", self.electrons}};
+                          dao::kv{"electrons", self.electrons},
+                          dao::kv{"log", self.log}};
     }
 };
 

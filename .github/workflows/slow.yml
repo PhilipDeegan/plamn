@@ -204,14 +204,14 @@ jobs:
         key: phare-ref-${{ matrix.case }}-${{ matrix.steps }}-${{ matrix.ppc }}-${{ steps.phare.outputs.sha }}-${{ hashFiles('etc/compare/phare/*.py') }}
     - name: PHARE vs plamn ${{ matrix.layout || 'AoSMapped' }}, ${{ matrix.case }}, ${{ matrix.steps }} steps
       env:
-        PHARE_DIR: ${{ github.workspace }}/phare
+        LADDER_PHARE: ${{ github.workspace }}/phare
         LADDER_OUT: ${{ github.workspace }}/compare
         LADDER_PPC: ${{ matrix.ppc || '10' }}
         LADDER_REF_CACHE: ${{ github.workspace }}/ref_cache
       run: >-
         python3 etc/compare/phare/compare_physics.py ${{ matrix.live && '--live' || '' }}
         --case ${{ matrix.case }} --ndim ${{ matrix.ndim || 1 }}
-        --steps ${{ matrix.steps }} --ref "$PHARE_DIR" --cmp plamn --all-times
+        --steps ${{ matrix.steps }} --ref "$LADDER_PHARE" --cmp plamn --all-times
         --layout ${{ matrix.layout || 'AoSMapped' }}
         --json compare/${{ matrix.case }}_${{ matrix.layout || 'AoSMapped' }}.json
     - if: always()

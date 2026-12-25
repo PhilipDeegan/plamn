@@ -66,7 +66,9 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
 {
     std::string const s = dict::simulation;
     Simulation sim;
-    sim.name         = r.maybe<std::string>(s + "name").value_or(sim.name);
+    sim.name = r.maybe<std::string>(s + "name").value_or(sim.name);
+    if (auto const log = r.maybe<std::string>(s + "log")) // plamn's Python: log_to_file
+        mkn::kul::dao::parse(*log, sim.log, s + "log");
     auto const given = r.maybe<int>(s + "dimension");
     if (!given and !dimension)
         detail::fail("simulation/dimension: required");

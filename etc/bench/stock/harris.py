@@ -28,9 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import permutor
 
 LAYOUTS = ["AoSMapped", "AoSCMTS", "SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]
-# PHARE as a layout: the same input on PHARE's own modules (PHARE_BUILD, pyphare beside it)
+# PHARE as a layout: the same input on PHARE's own modules (--phare-build, pyphare beside it)
 PHARE = "PHARE"
-PHARE_BUILD = Path(os.environ.get("PHARE_BUILD", Path.home() / "git/phare/master/build"))
+PHARE_BUILD = Path.home() / "git/phare/master/build"
 GPU_LAYOUTS = ["AoSCMTS", "SoAChunked", "SoAChunkedWinTS"]
 
 permutables = [
@@ -197,8 +197,8 @@ def config(ndim, max_nbr_levels, model_layout, allocator, steps, ppc, patch=None
 
 
 def parse_cli():
-    """--<key> values... per permutable, --launches m:p:t..., --builds"""
-    global permutables, launches  # noqa: PLW0603 (the command line narrows the defaults)
+    """--<key> values... per permutable, --launches m:p:t..., --builds, --phare-build <dir>"""
+    global permutables, launches, PHARE_BUILD  # noqa: PLW0603 (the command line narrows the defaults)
     if permutor.CHILD_ARG in sys.argv:
         return False
     parser = argparse.ArgumentParser(description=__doc__,
@@ -209,7 +209,10 @@ def parse_cli():
         parser.add_argument(f"--{key}", nargs="+", type=type(values[0]), choices=choices)
     parser.add_argument("--launches", nargs="+")
     parser.add_argument("--builds", action="store_true")
+    parser.add_argument("--phare-build", type=Path, default=PHARE_BUILD,
+                        help="PHARE's CMake build directory, its pyphare beside it [%(default)s]")
     args = vars(parser.parse_args())
+    PHARE_BUILD = args["phare_build"]
     permutables = [(k, args[k] or v) for k, v in permutables]
     if args["launches"]:
         launches = [dict(zip(permutor.LAUNCH_KEYS, map(int, s.split(":"))))

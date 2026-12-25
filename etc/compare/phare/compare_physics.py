@@ -17,7 +17,7 @@ differently, a region holds one code's fine data and the other's interpolated co
 Reported per component: max |B|, the largest and the root mean square difference, both relative
 to max |B|, and where the largest is.
 
-Environment as test_ladder.py's (PHARE_DIR, LADDER_PPC, LADDER_OUT, ...).
+Environment as test_ladder.py's (LADDER_PHARE, LADDER_PPC, LADDER_OUT, ...).
 """
 
 import argparse

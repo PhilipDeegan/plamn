@@ -283,6 +283,7 @@ def _patch_populate_amr():
         from plamn import knobs
 
         knobs.write(sim, dp)  # each knob's spec (a dict given: made into it), plamn/knobs.py
+        dp.add_string("simulation/log", _log)  # the simulator's log_to_file: _patch_log
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -363,6 +364,41 @@ def _patch_enum_int():
         self.add_int(path, int(member.value))
 
     DictPopulator.add_enum_int = add_enum_int
+
+
+# where the simulator's std::cout goes, simulation/log (input/log.hpp): pyphare's
+#  Simulator(log_to_file=True), the default, a file per rank, else cli. Written in the dict, no
+#  environment variable: pyphare's _log_to_file sets PHARE_LOG
+_log = "cli"
+
+
+def _patch_log():
+    from pyphare.simulator import simulator
+
+    if getattr(simulator.Simulator.setup, "_plamn", False):
+        return
+    setup = simulator.Simulator.setup
+
+    def setup_with_log(self):
+        global _log  # noqa: PLW0603
+        _log = "rank_files" if self.log_to_file else "cli"
+        try:
+            return setup(self)
+        finally:
+            _log = "cli"
+
+    def log_to_file(self):  # the directory only: every rank's file in it, rank 0 makes it
+        from pathlib import Path
+
+        from pyphare import cpp
+
+        if cpp.mpi_rank() == 0:
+            Path(".log").mkdir(exist_ok=True)
+        cpp.mpi_barrier()
+
+    setup_with_log._plamn = True
+    simulator.Simulator.setup = setup_with_log
+    simulator.Simulator._log_to_file = log_to_file
 
 
 def _patch_live_simulators():
@@ -517,6 +553,7 @@ def patch():
     _patch_layout_for()
     _patch_enum_int()
     _patch_live_simulators()
+    _patch_log()
     _patch_population_options()
     _patch_electron_closures()
     _patch_populate_amr()

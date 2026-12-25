@@ -42,7 +42,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -87,11 +86,7 @@ struct MpiLifeCycle
         if (!damn::comm::initialized())
         {
             // MPI_THREAD_MULTIPLE only for HDF5's subfiling (its concentrator threads call MPI):
-            //  it costs every message elsewhere (locks, transports).
-            //  PHARE_H5_SUB_FILES sets damn's DAMN_H5_SUB_FILES, unless that is set
-            if (auto const* n = std::getenv("PHARE_H5_SUB_FILES");
-                n and !std::getenv("DAMN_H5_SUB_FILES"))
-                setenv("DAMN_H5_SUB_FILES", n, 1);
+            //  it costs every message elsewhere (locks, transports)
             bool multiple = false;
 #if DAMN_HAS_HIGHFIVE
             multiple = damn::hdf5::h5::mpi_thread_multiple_required();

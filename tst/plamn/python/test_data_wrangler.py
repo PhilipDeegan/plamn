@@ -1,7 +1,7 @@
 """live, zero-copy access to plamn's simulation data through pyphare's hierarchy_from_sim:
 needs a pyphare with the live DataWrangler
 
-    PYTHONPATH=.:$PHARE_WRANGLER/pyphare:tst/plamn/python \
+    PYTHONPATH=.:<pyphare wrangler>/pyphare:tst/plamn/python \
         python3 -m phlop.run.test_cases -i tst/plamn/python/test_data_wrangler.py
 """
 

@@ -17,8 +17,8 @@ as there; a failure prints the largest difference per quantity / level / time an
 Environment (defaults in brackets):
   LADDER_REF     reference code [master]
   LADDER_CMP     compared code [plamn]
-  PHARE_DIR      the PHARE checkout whose pyphare plamn runs with [/mkn/git/phare/master]
-  PHARESEE_DIR   the pharesee VTKHDF reader's checkout [/mkn/git/phare/master]
+  LADDER_PHARE   the PHARE checkout whose pyphare plamn runs with [/mkn/git/phare/master]
+  LADDER_PHARESEE the pharesee VTKHDF reader's checkout [/mkn/git/phare/master]
   LADDER_NP      MPI ranks per run [1]
   LADDER_OUT     where the runs write [phare_outputs/compare]
   LADDER_FORMAT  phareh5 (fields in their centering, particles, every time read directly) or
@@ -67,7 +67,7 @@ def phare_dir(code):
 def environment(code):
     """PYTHONPATH of a run_case.py process for ``code`` (plamn, or a PHARE name / path)."""
     if code == "plamn":
-        paths = [PLAMN, Path(setting("PHARE_DIR", PHARES["master"])) / "pyphare"]
+        paths = [PLAMN, Path(setting("LADDER_PHARE", PHARES["master"])) / "pyphare"]
     else:
         phare = phare_dir(code)
         if not (phare / "build" / "pybindlibs").is_dir():
@@ -137,7 +137,7 @@ def tolerance(stem):
 class LadderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        reader = Path(setting("PHARESEE_DIR", "/mkn/git/phare/master")) / "pyphare"
+        reader = Path(setting("LADDER_PHARESEE", "/mkn/git/phare/master")) / "pyphare"
         sys.path.insert(0, str(reader))
         sys.path.insert(0, str(HERE))
 

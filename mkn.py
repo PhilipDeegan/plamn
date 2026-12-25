@@ -26,7 +26,7 @@ The modules use MPI: built with res/mkn/mpi's settings (mpicxx) unless -x is giv
 
 Scopes (DAMN_LOG_SCOPE(level, "name")) up to --log-level (default 2) are phlop scopes; what each
 level records is chosen at build time with --scope-flags <level>=<any of time,mem,perf_light,
-perf_all,io> (default: time), and at run time: PHARE_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
+perf_all,io> (default: time), and at run time: PLAMN_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
 PHLOP_SCOPE_MEM=1 adds memory, PHLOP_SCOPE_IO=1 the thread's I/O (/proc/thread-self/io),
 PHLOP_PERF_LIGHT / PHLOP_PERF_ALL hardware counters (see
 damn/core/def/phlop.hpp); python3 -m phlop.timing.scope_timer times|perf|variance reads them.
@@ -222,7 +222,7 @@ def main(argv):
     parser.add_argument(
         "--scope-print",
         action="store_true",
-        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (PHARE_LOG=RANK_FILES: a file per rank), to compare ranks for deadlocks",
+        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (log_to_file: a file per rank), to compare ranks for deadlocks",
     )
     parser.add_argument(
         "--sync-pools", action="store_true", help="DAMN_THREAD_POOL_SYNC: no pool threads"

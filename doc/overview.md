@@ -103,7 +103,7 @@ them with `--diag-doubles --cell-jump 1`.
 
 `etc/bench/harris/harris.py` times setup and coarse steps of the harris tests on PHARE builds and
 plamn (per plamn layout), on one rank or under mpirun. Both codes write phlop scope timers with
-`PHARE_SCOPE_TIMING=1` (`.phare/timings/rank.<r>.txt`); damn's phlop reads them:
+`PLAMN_SCOPE_TIMING=1` (`.phare/timings/rank.<r>.txt`); damn's phlop reads them:
 
 ```sh
 PYTHONPATH=tpp/damn/tpp/phlop python3 -m phlop.timing.scope_timer times .phare/timings/rank.0.txt

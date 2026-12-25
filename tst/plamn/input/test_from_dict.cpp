@@ -219,6 +219,7 @@ std::vector<std::string> const not_in_schema{};
 void expect_same(Simulation const& read, Simulation const& cpp)
 {
     EXPECT_EQ(read.name, cpp.name);
+    EXPECT_EQ(read.log, cpp.log);
     EXPECT_EQ(read.interp_order, cpp.interp_order);
     EXPECT_EQ(read.refined_particle_nbr, cpp.refined_particle_nbr);
     EXPECT_EQ(read.grid.cells, cpp.grid.cells);
@@ -900,6 +901,17 @@ TEST(InputDict, adaptiveSteps)
     cppdict::add("simulation/time_step/cfl_wave", 0., dict);
     plamn::input::dict::Reader again{dict};
     EXPECT_THROW(plamn::input::dict::time_stepper(again), std::runtime_error);
+}
+
+// where std::cout goes: simulation/log, none the terminal, a name not one of them refused
+TEST(InputFromDict, log)
+{
+    auto dict = dict_of("uniform");
+    EXPECT_EQ(from_dict(dict).log, plamn::input::Log::cli);
+    cppdict::add("simulation/log", std::string{"rank_files"}, dict);
+    EXPECT_EQ(from_dict(dict).log, plamn::input::Log::rank_files);
+    cppdict::add("simulation/log", std::string{"RANK_FILES"}, dict); // PHARE_LOG's spelling
+    EXPECT_THROW((void)from_dict(dict), std::exception);
 }
 
 TEST(InputFromDict, magneticBasis)

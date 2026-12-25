@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <memory>
@@ -60,6 +61,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
@@ -106,8 +108,12 @@ void Simulator<opts>::setup_()
             input::check(input_.mhd_state);
     }
 
-    if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
+    // a performance opt in, an environment variable: the timers change no result
+    if (mpi_on and damn::mpi::env_flag("PLAMN_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
+        std::error_code ec; // every rank's, written when the simulator goes: no rank 0 first
+        std::filesystem::create_directories(std::filesystem::path{timings_prefix}.parent_path(),
+                                            ec);
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
     }
