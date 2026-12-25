@@ -13,6 +13,9 @@
 
 #include "plamn/core/data/grid/layout_defs.hpp"
 
+#include "plamn/input/from_dict.hpp"
+#include "plamn/input/simulation.hpp"
+
 #include "plamn/simulator/diagnostics.hpp"
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
@@ -53,10 +56,15 @@ auto constexpr opts = plamn::SimOpts{.dimension     = dim,
                                      .layout_mode   = plamn::core::LayoutMode::AoSMapped,
                                      .alloc_mode    = damn::AllocatorMode::CPU};
 using Simulator     = plamn::Simulator<opts>;
-using Patch         = plamn::solver::HybridModel<opts>::Patch_t;
-using Grid          = Patch::Field_t; // the views: the patch's storage, the computed grids'
-using Box           = damn::core::Box<int, dim>;
-using Point         = damn::core::Point<int, dim>;
+// a dict's input as the python module reads it: the build's dimension and models
+plamn::input::Simulation input_of(plamn::initializer::Dict const& dict)
+{
+    return plamn::input::from_dict(dict, opts.dimension, !Simulator::Models_t::hybrid_on);
+}
+using Patch = plamn::solver::HybridModel<opts>::Patch_t;
+using Grid  = Patch::Field_t; // the views: the patch's storage, the computed grids'
+using Box   = damn::core::Box<int, dim>;
+using Point = damn::core::Point<int, dim>;
 
 // diagnostics_job.py's populations: name, mass, charge
 std::vector<std::tuple<std::string, double, double>> const populations{{"protons", 1., 1.},
@@ -291,7 +299,7 @@ void check_file(Simulator& sim, std::string const& quantity)
 
 TEST(SimulatorDiagnosticsTest, allFromPython)
 {
-    Simulator sim{*dict};
+    Simulator sim{input_of(*dict)};
     plamn::simulator::Diagnostics diagnostics;
     plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
@@ -334,7 +342,7 @@ TEST(SimulatorDiagnosticsTest, unsupportedQuantityThrows)
     auto copy = *dict;
     cppdict::add("simulation/diagnostics/fluid/fluid0/quantity",
                  std::string{"/ions/pressure_tensor"}, copy);
-    Simulator sim{copy};
+    Simulator sim{input_of(copy)};
     plamn::simulator::Diagnostics diagnostics;
     EXPECT_THROW(plamn::simulator::setup_diagnostics(sim, diagnostics), std::runtime_error);
 }

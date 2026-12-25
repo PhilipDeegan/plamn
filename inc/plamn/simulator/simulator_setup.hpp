@@ -19,9 +19,11 @@
 #include "plamn/solver/work_timeline.hpp"
 
 #include "plamn/input/decoupling.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
@@ -88,20 +90,21 @@ void Simulator<opts>::setup_()
     input::check(input_.coupling);
     input::check(input_.decoupling);
     input::check(input_.regrid, dimension);
-    { // PHARE_THREAD_POOLS and PHARE_THREADS_PER_POOL first if set: the threading run, checked
-        auto& threading = input_.execution.threading;
-        for (auto const& [env, count] :
-             {std::pair{"PHARE_THREAD_POOLS", &threading.pools},
-              std::pair{"PHARE_THREADS_PER_POOL", &threading.threads_per_pool}})
-            if (auto const* v = std::getenv(env); v and *v)
-                *count = static_cast<std::size_t>(std::stoul(v));
-    }
     input::check(input_.execution);
+    input::check(input_.diagnostics);
+    input::check(input_.restarts);
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
-    if (models_.has_mhd_levels() and input_.mhd)
+    if (models_.has_mhd_levels())
+    {
+        if (!input_.mhd)
+            throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
+                                     "algo/time_integrator_type)");
         input::check(*input_.mhd);
+        if (input_.restarts.load_path.empty()) // a restart's state from its file
+            input::check(input_.mhd_state);
+    }
 
     if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
@@ -109,10 +112,10 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
-    // damn's thread pools (process wide): the input's threading (its environment overrides in,
-    //  above). A pool works a patch, its threads the patch's tiles; reconfigured only when it
-    //  differs. The work graphs' workers (a level's patches at once: damn::core::WorkGraph) as
-    //  many threads in all, the calling thread one
+    // damn's thread pools (process wide): the input's threading. A pool works a patch, its
+    //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
+    //  level's patches at once: damn::core::WorkGraph) as many threads in all, the calling thread
+    //  one
     {
         auto const pools   = input_.execution.threading.pools;
         auto const threads = input_.execution.threading.threads_per_pool;
@@ -197,9 +200,6 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::mhd_on)
         if (models_.has_mhd_levels()) // a coupled build's hybrid only input has no MHD options
         {
-            if (!input_.mhd)
-                throw std::runtime_error("plamn: MHD levels without an MHD input (simulation/"
-                                         "algo/time_integrator_type)");
             models_.mhd = solver::MHDModel<opts>::from(input_);
             register_mhd_resources_();
         }
@@ -271,7 +271,7 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
-    restarts::setup(restarts_, dict_);
+    restarts::setup(restarts_, input_.restarts);
     load_balancer::open_log(lb_.log, hierarchy_.rank);
 }
 

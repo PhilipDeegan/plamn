@@ -99,8 +99,6 @@ def run(slack, args):
         paths = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(":") if p]
         env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PHARE_SCOPE_TIMING="1",
                    PYTHONPATH=":".join([str(ROOT)] + paths))  # run in tmp
-        env.pop("PHARE_THREAD_POOLS", None)
-        env.pop("PHARE_THREADS_PER_POOL", None)
         out = subprocess.run(
             [sys.executable, __file__, "--child", "--case", args.case, "--vbulk",
              str(args.vbulk), "--steps", str(args.steps), "--ppc", str(args.ppc)],

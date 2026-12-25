@@ -7,6 +7,7 @@
 #include "plamn/input/coupling.hpp"
 #include "plamn/input/decoupling.hpp"
 #include "plamn/input/def.hpp"
+#include "plamn/input/diagnostics.hpp"
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
@@ -15,6 +16,7 @@
 #include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/regrid.hpp"
+#include "plamn/input/restarts.hpp"
 #include "plamn/input/time_stepper.hpp"
 
 #include "damn/input/amr.hpp"
@@ -90,6 +92,25 @@ struct Electromag
     std::array<Profile, 3> magnetic{};
 };
 
+// the MHD levels' initial state, primitive (the model takes it to conservative); every profile
+//  given if a level is MHD
+struct MhdState
+{
+    Profile density{}, pressure{};
+    std::array<Profile, 3> velocity{}, magnetic{};
+};
+
+void check(MhdState const& state);
+
+inline void check(MhdState const& state)
+{
+    auto const given = [](auto const& ps) {
+        return std::ranges::all_of(ps, [](auto const& p) { return static_cast<bool>(p); });
+    };
+    if (!state.density or !state.pressure or !given(state.velocity) or !given(state.magnetic))
+        detail::fail("mhd_state: density, velocity, magnetic and pressure, each component");
+}
+
 
 struct Simulation
 {
@@ -109,9 +130,12 @@ struct Simulation
     Decomposition decomposition{};
     Regrid regrid{};
     Execution execution{}; // how it runs: threads, tiles, clusters, work mode
+    Diagnostics diagnostics{};
+    Restarts restarts{};
     Ohm ohm{};
     std::vector<Population> ions{};
     Electromag electromag{};
+    MhdState mhd_state{}; // MHD levels'
     std::optional<ExternalField> external_field{};
     Electrons electrons = Electrons::of<Closure::isothermal>();
 
@@ -134,6 +158,8 @@ struct Simulation
                           dao::kv{"decomposition", self.decomposition},
                           dao::kv{"regrid", self.regrid},
                           dao::kv{"execution", self.execution},
+                          dao::kv{"diagnostics", self.diagnostics},
+                          dao::kv{"restarts", self.restarts},
                           dao::kv{"ohm", self.ohm},
                           dao::kv{"ions", self.ions},
                           dao::kv{"external_field", self.external_field},
@@ -142,8 +168,9 @@ struct Simulation
 };
 
 // sim with every derived member set (grid, AMR, time steps, refined_particle_nbr, load balancing)
-//  and checked
-Simulation resolved(Simulation sim);
+//  and checked. mhd_alone: the build has MHD and no hybrid (its levels' default when sim names no
+//  models), as from_dict's
+Simulation resolved(Simulation sim, bool mhd_alone = false);
 
 } // namespace plamn::input
 
@@ -171,12 +198,14 @@ inline std::vector<int> const& refined_particle_nbrs(std::size_t const dim, int 
 namespace plamn::input
 {
 
-inline Simulation resolved(Simulation sim)
+inline Simulation resolved(Simulation sim, bool const mhd_alone)
 {
     sim.grid              = damn::input::resolved(sim.grid);
     std::size_t const dim = sim.grid.dimension();
     check(sim.boundaries, sim.grid);
     check(sim.execution);
+    check(sim.diagnostics);
+    check(sim.restarts);
     if (sim.interp_order < 1 or sim.interp_order > 3)
         detail::fail("interp_order must be 1, 2 or 3");
     sim.amr = damn::input::resolved(sim.amr, sim.grid);
@@ -194,14 +223,17 @@ inline Simulation resolved(Simulation sim)
 
     check(sim.time_stepper);
     check(sim.regrid, dim);
-    // without models the build's: if they are MHD alone, every level by default; unknown here,
-    //  checked as hybrid (no MHD level unless max_mhd_level says). The MHD options only if a
-    //  level is MHD: a hybrid only run ignores them, as the setup does
-    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, false) > 0)
+    // without models the build's (mhd_alone): MHD alone, every level by default. The MHD options
+    //  and state only
+    //  if a level is MHD: a hybrid only run ignores them, as the setup does; the state not for a
+    //  restart, whose levels come from its file
+    if (mhd_levels(sim.models, sim.max_mhd_level, sim.amr.max_nbr_levels, mhd_alone) > 0)
     {
         if (!sim.mhd)
             detail::fail("MHD levels need an mhd input");
         check(*sim.mhd);
+        if (sim.restarts.load_path.empty())
+            check(sim.mhd_state);
     }
     check(sim.coupling);
     check(sim.decoupling);

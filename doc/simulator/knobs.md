@@ -12,6 +12,7 @@ by the simulator (`plamn/knobs.py` lists them):
 | `decoupling` | `ph.decoupling` (`decoupling.py`) | none, band | [decoupling.md](decoupling.md) |
 | `coupling` | `ph.coupling` (`coupling.py`) | the feedback: none, sync, reflux, sync_and_reflux | [coupling.md](coupling.md) |
 | `work_mode` | `ph.work_mode` (`work_mode.py`) | [work_mode.md](work_mode.md) | [work_mode.md](work_mode.md) |
+| `threading` | `ph.threading` (`threads.py`) | (none: `pools`, `threads_per_pool`, each 1 or above, default 1) | [initialization.md](initialization.md#on-the-thread-pools) |
 
 A knob takes its spec, built and checked by its builder, or a dict of the builder's arguments,
 `{"mode": ..., **params}`, made into the same spec and checked the same way (without `mode`, the

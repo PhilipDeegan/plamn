@@ -1,8 +1,9 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_HPP
 
-// Simulator: pyphare's simulator interface (dict parsing, times, initialize/advance) over damn; the
-// models, levels, initialization and the advance's steps: doc/simulator/simulator.md
+// Simulator: pyphare's simulator interface (times, initialize/advance) over damn, from an
+//  input::Simulation (a dict's: input::from_dict); the models, levels, initialization and the
+//  advance's steps: doc/simulator/simulator.md
 
 // a high level header: the types it names by their headers, not iwyu's forward declarations
 // IWYU pragma: no_forward_declare damn::amr::Decompose
@@ -14,8 +15,6 @@
 // IWYU pragma: no_forward_declare damn::amr::RegridGhosts
 // IWYU pragma: no_forward_declare plamn::simulator::coupling::LevelEdge
 // IWYU pragma: no_forward_declare damn::amr::Step
-
-#include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/def.hpp"
@@ -35,7 +34,6 @@
 #include "plamn/solver/work_mode.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
-#include "plamn/input/from_dict.hpp"
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
@@ -76,6 +74,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -129,11 +128,10 @@ public:
     using Models_t = solver::Models<opts>;
     using Box_t    = damn::core::Box<int, dimension>;
 
-    // dict: the whole input, copied and read (input::from_dict): patches keep references into
-    //  what is read
-    explicit Simulator(initializer::Dict const& dict)
-        : dict_{dict}
-        , input_{input::from_dict(dict_, dimension, !Models_t::hybrid_on)}
+    // input: the whole simulation, kept (patches keep references into it) and checked by the
+    //  setup. A dict's: input::from_dict(dict, dimension, !Models_t::hybrid_on)
+    explicit Simulator(input::Simulation input)
+        : input_{std::move(input)}
     {
         setup_();
     }
@@ -208,7 +206,6 @@ public:
 
     MKN_KUL_FN_SIG_RET auto& hierarchy() const { return hierarchy_.boxes; }
     MKN_KUL_FN_SIG_RET auto& models() { return models_; }
-    MKN_KUL_FN_SIG_RET auto const& dict() const { return dict_; }
     MKN_KUL_FN_SIG_RET input::Simulation const& input() const { return input_; }
     MKN_KUL_FN_SIG_RET auto& level(std::size_t const ln = 0) { return data_(ln); }
     MKN_KUL_FN_SIG_RET std::size_t n_levels() const { return hierarchy_.levels.size(); }
@@ -621,10 +618,9 @@ private:
     }
 
     damn::CoutRedirect cout_redirect_{rank_log_file()}; // first: for the whole lifetime
-    initializer::Dict dict_;
-    input::Simulation input_;                   // dict_ read: what the components are built from
-    hierarchy::Hierarchy<dimension> hierarchy_; // the levels: boxes, links, ranks
-    std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
+    input::Simulation input_;                           // what the components are built from
+    hierarchy::Hierarchy<dimension> hierarchy_;         // the levels: boxes, links, ranks
+    std::vector<std::vector<Box_t>> refinement_boxes_;  // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
     std::optional<amr::Tagging> mhd_tagging_; // MHD levels' (mhd_method)

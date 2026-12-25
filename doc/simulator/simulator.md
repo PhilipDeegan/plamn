@@ -1,7 +1,8 @@
 # Simulator
 
 `inc/plamn/simulator/simulator.hpp`: `plamn::Simulator` is the simulator shell pyphare drives
-(dict parsing, times, `initialize` / `advance`) over damn. Its definitions are split by concern into
+(times, `initialize` / `advance`) over damn, built from an `input::Simulation` ([../input.md](../input.md)):
+a dict's is `input::from_dict`'s, which `make_simulator` calls. Its definitions are split by concern into
 `simulator_*.hpp`, included at the end of `simulator.hpp`.
 
 ## Models and levels

@@ -4,8 +4,6 @@
 // the electron pressure closures on a whole level, an overload per closure:
 //  doc/solver/hybrid/electron/closures.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
@@ -68,7 +66,7 @@ void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, Closu
         [Te = closure.Te] DAMN_ALL(double& pe, double const n) { pe = n * Te; });
 }
 template<auto opts>
-void seed(core::hybrid::IsothermalClosure const&, auto&, auto const&)
+void seed(core::hybrid::IsothermalClosure const&, auto&)
 { // no state
 }
 } // namespace plamn::solver::hybrid
@@ -307,17 +305,17 @@ void pressure(core::hybrid::PolytropicClosure const& closure, auto& level,
         p::fill_ghosts(level, C::subcycle, stage.t + stage.dt);
 }
 
-// a new level at t = 0: Se_old from the input's initial entropy s (Pe / n^gamma of the analytic
-//  densities), Pe = Se_old Ne^gamma; sim: the input's "simulation" node
+// a new level at t = 0: Se_old from the closure's initial entropy s (Pe / n^gamma of the
+//  analytic densities), Pe = Se_old Ne^gamma
 template<auto opts>
-void seed(core::hybrid::PolytropicClosure const& closure, auto& level, auto const& sim)
+void seed(core::hybrid::PolytropicClosure const& closure, auto& level)
 {
     using C = core::hybrid::PolytropicClosure;
-    auto const s_init
-        = sim["electrons"]["pressure_closure"]["s"].template to<initializer::InitFunction>();
+    if (!closure.s)
+        throw std::runtime_error("plamn polytropic closure: no initial entropy s");
     level.per_patch([&](auto& patch) { // the input's functions on the host, as the root's
         core::FieldUserFunctionInitializer::initialize(*patch.electron_scalar(C::step),
-                                                       patch.layout, s_init);
+                                                       patch.layout, closure.s.function);
     });
     polytropic::pressure_from_state<opts>(closure, level);
 }
@@ -376,12 +374,11 @@ void pressure_level(HybridModel<opts> const& model, auto& level, ClosureStage co
                *model.electron_closure);
 }
 
-// a new level's closure state from the input (sim: the "simulation" node), before its Pe
+// a new level's closure state from the input, before its Pe
 template<auto opts>
-void seed_level(HybridModel<opts> const& model, auto& level, auto const& sim)
+void seed_level(HybridModel<opts> const& model, auto& level)
 {
-    std::visit([&](auto const& closure) { seed<opts>(closure, level, sim); },
-               *model.electron_closure);
+    std::visit([&](auto const& closure) { seed<opts>(closure, level); }, *model.electron_closure);
 }
 
 template<auto opts>
