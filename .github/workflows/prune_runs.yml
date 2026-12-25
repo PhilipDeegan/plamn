@@ -1,8 +1,8 @@
 name: prune runs
 
-# keep the newest KEEP finished pull request runs of each workflow, delete the older ones (their
-#  logs and artifacts with them); runs of pushes, schedules and dispatches are left alone. Daily,
-#  or by hand (gh workflow run prune_runs.yml -f keep=N)
+# keep the newest KEEP finished runs of each workflow, whatever started them (pull requests,
+#  pushes, schedules, dispatches), and delete the older ones, their logs and artifacts with them.
+#  Runs still going are left alone. Daily, or by hand (gh workflow run prune_runs.yml -f keep=N)
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       keep:
-        description: pull request runs kept per workflow
+        description: finished runs kept per workflow
         default: "20"
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
         set -euo pipefail
         for wf in $(gh workflow list -R "$GITHUB_REPOSITORY" --all --json id -q '.[].id'); do
           # newest first: everything after the KEEP newest goes
-          gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --event pull_request \
+          gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" \
               --status completed --limit 1000 --json databaseId -q ".[$KEEP:][].databaseId" \
             | while read -r id; do
                 echo "workflow $wf: deleting run $id"
