@@ -23,7 +23,9 @@ refinement are damn's (its `doc/input.md`: `damn::input::Grid`, `Amr`); plamn ad
 | `simulation.hpp` | `Simulation`: name, interp_order, refined_particle_nbr, grid, boundaries, amr (damn's: refinement by boxes or by tagging, its quantities and tag boxes), time_stepper, models, max_mhd_level, mhd (MHD levels need it), mhd_state (`MhdState`: the MHD levels' initial density, velocity, magnetic and pressure profiles, each component; the dict's `mhd_state/*/initializer`; `check` refuses any missing, needed only when a level is MHD and the run is no restart (`restarts.load_path` empty: a restart's levels come from its file)), coupling, decoupling, load balancing, decomposition, regrid, execution, diagnostics, restarts, ohm, ions, electromag, external field, electrons |
 
 `resolved(sim)` sets what is derived (the grid's cells or mesh size, AMR defaults, the first valid
-`refined_particle_nbr`) and checks everything, throwing `plamn::input: ...`.
+`refined_particle_nbr`) and checks everything, throwing `plamn::input: ...`. `resolved(sim,
+mhd_alone)`: for a build with MHD and no hybrid, so that a `sim` naming no models has every level
+MHD and its MHD options checked (as `from_dict`'s `mhd_alone`).
 
 ## Readers
 

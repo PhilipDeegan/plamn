@@ -398,6 +398,13 @@ TEST(InputFromDict, unusedMhd)
     stateless.restarts.load_path = "checkpoints/0.5"; // a restart's state from its file
     EXPECT_NO_THROW((void)resolved(stateless));
 
+    auto modelless          = with_functions(uniform()); // no models: the build's
+    modelless.models        = {};
+    modelless.max_mhd_level = std::nullopt;
+    modelless.mhd           = Mhd{};            // MHDOff: refused once a level is MHD
+    EXPECT_NO_THROW((void)resolved(modelless)); // a hybrid build's: unused
+    EXPECT_THROW((void)resolved(modelless, true), std::runtime_error); // MHD alone: checked
+
     EXPECT_FALSE(mhd_possible({Model::hybrid}, std::nullopt, std::nullopt));
     EXPECT_TRUE(mhd_possible({Model::hybrid, Model::mhd}, 1, std::nullopt));
     EXPECT_FALSE(mhd_possible({}, 0, true));
