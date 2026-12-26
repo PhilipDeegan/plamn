@@ -111,7 +111,8 @@ jobs:
         path: phare
         sparse-checkout: pyphare
     # test_layouts: the tests once per layout (each one's failure kept, the job failed after
-    #  all), else once on PLAMN_TEST_LAYOUT
+    #  all), else once on PLAMN_TEST_LAYOUT; each layout's logs under .phlop/<layout>/ (phlop's
+    #  log names have no layout: one layout's failure would replace another's)
     - env:
         TEST_LAYOUTS: ${{ matrix.test_layouts }}
       shell: bash
@@ -119,7 +120,8 @@ jobs:
         status=0
         for layout in ${TEST_LAYOUTS:-$PLAMN_TEST_LAYOUT}; do
           echo "::group::$layout"
-          PLAMN_TEST_LAYOUT=$layout PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          PHLOP_LOG_DIR=$PWD/.phlop/$layout PLAMN_TEST_LAYOUT=$layout \
+            PYTHONPATH=.:phare/pyphare:tst/plamn/python \
             python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}' \
             || { echo "::error::${{ matrix.group }} $layout failed"; status=1; }
           echo "::endgroup::"
