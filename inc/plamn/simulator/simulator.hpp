@@ -88,6 +88,7 @@ struct Coupling;
 namespace damn::core
 {
 class Executor;
+struct FanOutTo;
 } // namespace damn::core
 namespace plamn::solver::hybrid
 {
@@ -656,15 +657,17 @@ private:
     bool lag_log_ = false;       // PLAMN_LAG_LOG: rank 0 prints each lagged level's step (stderr)
     std::vector<std::chrono::steady_clock::time_point> step_started_at_{}; // per level
     std::unique_ptr<damn::core::Executor> executor_{};
-    // damn::core::fan_out's tasks to executor_'s finer group while it is (destroyed before it)
+    // damn::core::fan_out's tasks to executor_'s finer group while it is (destroyed before it),
+    //  else to the pools: this simulator's route among the live ones' (detail::install_fan_out),
+    //  taken out when it goes, the newest left's put back
     struct FanOutInstalled
     {
         FanOutInstalled()                                  = default;
         FanOutInstalled(FanOutInstalled const&)            = delete;
         FanOutInstalled& operator=(FanOutInstalled const&) = delete;
         ~FanOutInstalled();
-        bool on = false;
-    } fan_out_installed_{};                               // with work_mode/groups
+        void install(damn::core::FanOutTo const& route);
+    } fan_out_installed_{};                               // with work_mode/groups or pools
     bool advancing_                            = false;   // in advance(): no advance within
     solver::hybrid::StageDriver* stage_driver_ = nullptr; // a step's, StepOps::advance(.., driver)
     // per level: the generations its clusters are of (its, the finer level's for coupling), them

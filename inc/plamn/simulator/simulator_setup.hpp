@@ -47,7 +47,6 @@
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
-#include "mkn/kul/dao.hpp"
 #include "mkn/kul/dao/one_of.hpp"
 
 #include <algorithm>
@@ -57,21 +56,40 @@
 #include <format>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
+
+namespace plamn::detail
+{
+// fan_out's route: the live simulators' (this module's), each owner's in the order installed,
+//  the newest the one in use. Removing an owner's puts back the newest left (none: none), never a
+//  route of a simulator gone (its executor with it)
+inline void install_fan_out(void const* owner, damn::core::FanOutTo const& route);
+inline void remove_fan_out(void const* owner);
+// fan_out on damn's pools, in order while scope timing is on (one thread a rank), checked each
+//  time: another simulator may start it after this one's setup
+inline void fan_out_on_pools(std::size_t n, damn::core::FanOutTask task);
+} // namespace plamn::detail
 
 namespace plamn
 {
 template<auto opts>
 Simulator<opts>::FanOutInstalled::~FanOutInstalled()
 {
-    if (on)
-        damn::core::fan_out_to() = {};
+    detail::remove_fan_out(this);
+}
+
+template<auto opts>
+void Simulator<opts>::FanOutInstalled::install(damn::core::FanOutTo const& route)
+{
+    detail::install_fan_out(this, route);
 }
 
 template<auto opts>
@@ -176,12 +194,18 @@ void Simulator<opts>::setup_()
             groups[0].also = {};
         executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
         // the inter-level transfers' patches (damn refine, coarsen) as its tasks
-        damn::core::fan_out_to()
-            = {.executor = executor_.get(),
-               .group    = 0,
-               .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
-               .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
-        fan_out_installed_.on = true;
+        fan_out_installed_.install(
+            {.executor = executor_.get(),
+             .group    = 0,
+             .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
+             .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr});
+    }
+    else if (auto const& t = input_.execution.threading;
+             t.pools * t.threads_per_pool > 1 and !damn::mpi::scope_timing_active())
+    { // no work groups: the same transfers' patches (refine, coarsen, copies, tagging) on the
+      //  pools, as the patches' work is (per_patch_threaded: serial while scope timing too)
+        fan_out_installed_.install(
+            {.run = &detail::fan_out_on_pools, .tasks = 4 * t.pools * t.threads_per_pool});
     }
     timeline_.rank        = hierarchy_.rank;
     decoupling_           = input_.decoupling;
@@ -372,5 +396,48 @@ void Simulator<opts>::register_resources_()
 
 
 } // namespace plamn
+
+
+namespace plamn::detail
+{
+inline auto& fan_out_routes()
+{
+    struct Routes
+    {
+        std::mutex mutex;
+        std::vector<std::pair<void const*, damn::core::FanOutTo>> live;
+    };
+    static Routes routes;
+    return routes;
+}
+
+inline void install_fan_out(void const* const owner, damn::core::FanOutTo const& route)
+{
+    auto& routes = fan_out_routes();
+    std::lock_guard const lock{routes.mutex};
+    std::erase_if(routes.live, [&](auto const& r) { return r.first == owner; });
+    routes.live.emplace_back(owner, route);
+    damn::core::fan_out_to() = route;
+}
+
+inline void remove_fan_out(void const* const owner)
+{
+    auto& routes = fan_out_routes();
+    std::lock_guard const lock{routes.mutex};
+    if (!std::erase_if(routes.live, [&](auto const& r) { return r.first == owner; }))
+        return; // none installed: the route in use is another's, or none
+    damn::core::fan_out_to()
+        = routes.live.empty() ? damn::core::FanOutTo{} : routes.live.back().second;
+}
+
+inline void fan_out_on_pools(std::size_t const n, damn::core::FanOutTask const task)
+{
+    if (damn::mpi::scope_timing_active())
+        for (std::size_t t = 0; t < n; ++t)
+            task(t);
+    else
+        damn::core::ThreadPool::fan_out_run(n, task);
+}
+} // namespace plamn::detail
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_SETUP_HPP
