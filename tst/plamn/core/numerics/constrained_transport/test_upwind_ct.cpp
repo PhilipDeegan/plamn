@@ -74,7 +74,7 @@ struct CTPatch
     }
 
     Layout_t layout;
-    VecField_t B{"B", layout, V_::B}, E{"E", layout, V_::E};
+    VecField_t B{"B", layout, V_::B}, V{"V", layout, V_::V}, E{"E", layout, V_::E};
     std::array<Faces, 3> f{Faces{layout, S::ScalarFlux_x, V_::VecFlux_x},
                            Faces{layout, S::ScalarFlux_y, V_::VecFlux_y},
                            Faces{layout, S::ScalarFlux_z, V_::VecFlux_z}};
@@ -110,15 +110,15 @@ void ct(Patch& p)
     auto& [x, y, z] = p.f;
     if constexpr (not is_tiled(Patch::layout_mode)
                   or Patch::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-        upwind(p.layout, p.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR, z.vt,
+        upwind(p.layout, p.B, p.V, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR, z.vt,
                z.aL, z.aR, z.dL, z.dR, p.E);
     else
     {
         // a pool task per tile, as the level transformer
         for (std::size_t ti = 0; ti < tile_count(p.E); ++ti)
             pool.detach_task([&, ti]() {
-                upwind.on_tile(ti, p.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR,
-                               z.vt, z.aL, z.aR, z.dL, z.dR, p.E);
+                upwind.on_tile(ti, p.B, p.V, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL,
+                               y.dR, z.vt, z.aL, z.aR, z.dL, z.dR, p.E);
             });
         pool.wait();
     }
@@ -154,6 +154,7 @@ TYPED_TEST(UpwindCTTest, ideal_ohm_uniform)
     for (std::size_t c = 0; c < 3; ++c)
     {
         fill(p, p.B[c], constant(b[c]));
+        fill(p, p.V[c], constant(v[c]));
         fill(p, p.E[c], constant(42.));
     }
     for (auto& face : p.f)
@@ -180,6 +181,117 @@ TYPED_TEST(UpwindCTTest, ideal_ohm_uniform)
     });
 }
 
+
+// where an edge is a face (2D: E_x, E_y; 1D: E_y, E_z) the normal velocity is each side's,
+//  reconstructed from the cell centred V, not the face's vt (PHARE #1660): with every face's vt
+//  normal component off (99), E is still -V x B, in every dimension (3D reads only vt's
+//  transverse components)
+TYPED_TEST(UpwindCTTest, theNormalVelocityFromTheCellCentres)
+{
+    using Patch_t             = CTPatch<TypeParam::dim>;
+    auto constexpr static dim = Patch_t::dim;
+    TestLayout<typename Patch_t::Layout_t> const layout{cells};
+    Patch_t p{layout};
+
+    std::array<double, 3> const v{.3, -.2, .5}, b{.7, .4, -.6};
+    auto const constant = [](double const c) { return [c](auto const&) { return c; }; };
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        fill(p, p.B[c], constant(b[c]));
+        fill(p, p.V[c], constant(v[c]));
+        fill(p, p.E[c], constant(42.));
+    }
+    for (std::size_t d = 0; d < 3; ++d)
+    {
+        auto& face = p.f[d];
+        fill(p, face.aL, constant(.5));
+        fill(p, face.aR, constant(.5));
+        fill(p, face.dL, constant(1.3));
+        fill(p, face.dR, constant(1.3));
+        for (std::size_t c = 0; c < 3; ++c)
+            fill(p, face.vt[c], constant(c == d ? 99. : v[c]));
+    }
+    ct(p);
+
+    std::array<double, 3> const minus_vxB{
+        -(v[1] * b[2] - v[2] * b[1]), -(v[2] * b[0] - v[0] * b[2]), -(v[0] * b[1] - v[1] * b[0])};
+    mkn::kul::for_N<3>([&](auto c) {
+        double const expect = c == 0 and dim == 1 ? 0. : minus_vxB[c];
+        damn::core::for_each_point(CT_t::box_for(layout, p.E[c]), [&](auto const& ijk) {
+            EXPECT_NEAR(p.E[c](ijk), expect, 1e-14) << "E[" << c << "]";
+        });
+    });
+}
+
+// each side's normal velocity on its own side: V steps across the edges (a step's limited slopes
+//  are 0, so a face's left state is cell ijk - 1's, its right cell ijk's), B uniform, aL != aR.
+//  E is the Rusanov flux written here, aL * F(vL) + aR * F(vR): swapping or sharing the sides'
+//  velocities fails. 1D: E_y, E_z (V_x steps along x); 2D: those and E_x (V_y along y)
+TYPED_TEST(UpwindCTTest, eachSideTakesItsOwnNormalVelocity)
+{
+    using Patch_t             = CTPatch<TypeParam::dim>;
+    auto constexpr static dim = Patch_t::dim;
+    if constexpr (dim < 3)
+    {
+        TestLayout<typename Patch_t::Layout_t> const layout{cells};
+        Patch_t p{layout};
+
+        double constexpr aL = .3, aR = .7, step_at = 4;
+        std::array<double, 3> const b{.7, .4, -.6};
+        auto const vx       = [](int const i) { return i < step_at ? .3 : -.5; };
+        auto const vy       = [](int const j) { return j < step_at ? -.2 : .6; };
+        double const vz     = .5;
+        auto const constant = [](double const c) { return [c](auto const&) { return c; }; };
+        for (std::size_t c = 0; c < 3; ++c)
+        {
+            fill(p, p.B[c], constant(b[c]));
+            fill(p, p.E[c], constant(42.));
+        }
+        fill(p, p.V[0], [&](auto const& amr) { return vx(amr[0]); });
+        fill(p, p.V[1], [&](auto const& amr) { return dim == 2 ? vy(amr[1]) : vy(0); });
+        fill(p, p.V[2], constant(vz));
+        for (std::size_t d = 0; d < 3; ++d)
+        {
+            auto& face = p.f[d];
+            fill(p, face.aL, constant(aL));
+            fill(p, face.aR, constant(aR));
+            fill(p, face.dL, constant(1.3));
+            fill(p, face.dR, constant(1.3));
+            fill(p, face.vt[0], constant(99.)); // the CT's face edges read V's normal components
+            fill(p, face.vt[1], constant(d == 1 ? 99. : vy(0)));
+            fill(p, face.vt[2], constant(vz));
+        }
+        ct(p);
+
+        // the edge at AMR index k of the step's direction: its sides cells k - 1 and k
+        auto const sides = [](auto const& v, int const k) { return std::array{v(k - 1), v(k)}; };
+        auto const check = [&](auto c, auto const& expect) {
+            std::size_t n = 0;
+            damn::core::for_each_point(CT_t::box_for(layout, p.E[c]), [&](auto const& ijk) {
+                ++n;
+                auto const amr = to_amr(layout, ijk);
+                EXPECT_NEAR(p.E[c](ijk), expect(amr), 1e-15) << "E[" << c << "] at " << amr[0];
+            });
+            EXPECT_GT(n, 0u);
+        };
+        // E_y = vx Bz - vz Bx, E_z = vy Bx - vx By (x faces); E_x = vz By - vy Bz (y faces)
+        auto const vy_x = dim == 2 ? 0. : vy(0); // 2D: E_z's corner, not a face: unchecked
+        check(std::integral_constant<std::size_t, 1>{}, [&](auto const& amr) {
+            auto const [vL, vR] = sides(vx, amr[0]);
+            return aL * (b[2] * vL - b[0] * vz) + aR * (b[2] * vR - b[0] * vz);
+        });
+        if constexpr (dim == 1)
+            check(std::integral_constant<std::size_t, 2>{}, [&](auto const& amr) {
+                auto const [vL, vR] = sides(vx, amr[0]);
+                return -(aL * (b[1] * vL - b[0] * vy_x) + aR * (b[1] * vR - b[0] * vy_x));
+            });
+        else
+            check(std::integral_constant<std::size_t, 0>{}, [&](auto const& amr) {
+                auto const [vL, vR] = sides(vy, amr[1]);
+                return -(aL * (b[2] * vL - b[1] * vz) + aR * (b[2] * vR - b[1] * vz));
+            });
+    }
+}
 
 // every point of every tile's box against the untiled field at the same AMR index: equal, or
 //  within rel_tol of max(|ref|, 1) (GPU: the device compiler fuses multiply-adds)
@@ -223,7 +335,10 @@ template<typename Patch>
 void fill_waves(Patch& p)
 {
     for (std::size_t c = 0; c < 3; ++c)
+    {
         fill(p, p.B[c], [&](auto const& a) { return wave(a, -.2 + .1 * c, .4 + .2 * c); });
+        fill(p, p.V[c], [&](auto const& a) { return wave(a, .3 - .1 * c, .5 + .1 * c); });
+    }
     double k = .3;
     for (auto& face : p.f)
     {
