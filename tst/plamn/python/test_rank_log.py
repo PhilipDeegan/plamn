@@ -15,7 +15,7 @@ from pyphare import cpp
 
 import plamn.backend.phare as ph
 
-DIR = Path("plamn_test_rank_log")  # the runs' working directory: .log in it
+DIR = Path("plamn_test_rank_log")  # the runs' working directories, a test's each: .log in it
 
 
 def config():
@@ -26,21 +26,23 @@ def config():
 
 class RankLogTest(unittest.TestCase):
     def run_in_dir(self, **kwargs):
-        """a simulator set up in DIR, emptied first: whether its rank's log file is there"""
+        """a simulator set up in the test's own directory under DIR (the tests may run at once,
+        as processes of their own), emptied first: whether its rank's log file is there"""
         cwd = Path.cwd()
+        here = DIR / self._testMethodName
         ph.startMPI()
         simulator = ph.Simulator(config(), **kwargs)
         if cpp.mpi_rank() == 0:
-            shutil.rmtree(DIR, ignore_errors=True)
-            DIR.mkdir()
+            shutil.rmtree(here, ignore_errors=True)
+            here.mkdir(parents=True)
         cpp.mpi_barrier()
-        os.chdir(DIR)
+        os.chdir(here)
         try:
             simulator.setup()
             rank = simulator.cpp_sim.rank()
             simulator.reset()
             exists = Path(f".log/{rank}.out").exists()
-            cpp.mpi_barrier()  # every rank checked before the next test empties DIR
+            cpp.mpi_barrier()  # every rank checked before a rerun empties it
             return exists
         finally:
             os.chdir(cwd)
