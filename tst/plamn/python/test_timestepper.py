@@ -1,4 +1,5 @@
-"""plamn's Timestepper (inc/plamn/timestepper/timestepper.hpp) through pyphare's time_step options:
+"""plamn's time steps (damn::amr::Stepper, the input's: inc/plamn/timestepper/timestepper.hpp)
+through pyphare's time_step options:
 
   constant  the time after n steps is start + n * dt, from 0; a restart with the same dt resumes
             those steps (its times the run's that kept going), one with another dt (a job
@@ -196,7 +197,7 @@ class TimestepperTest(unittest.TestCase):
 
         steps, total, compensation = 0, 0.0, 0.0
         while cpp.currentTime() < final_time:
-            left = final_time - cpp.currentTime()
+            left = final_time - cpp.currentTime() + compensation
             expected = min(stable_dt(cpp), left)
             s.advance()
             steps += 1
@@ -214,7 +215,7 @@ class TimestepperTest(unittest.TestCase):
             total = t
             self.assertEqual(cpp.currentTime(), total, f"step {steps}")
             self.assertLess(steps, 1000)
-        self.assertAlmostEqual(cpp.currentTime(), final_time, delta=1e-12)
+        self.assertEqual(cpp.currentTime(), final_time)
         return s, steps
 
     def test_adaptive_dt_is_the_whistler_bound(self):

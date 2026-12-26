@@ -2,7 +2,7 @@
 
 `inc/plamn/solver/hybrid/level_steps.hpp` holds what happens between a hybrid level and its
 coarser hybrid level around the finer level's substeps. damn's time refinement calls them, through
-the hierarchy stepper's ops ([hierarchy_stepper.md](../../simulator/hierarchy_stepper.md)).
+the hierarchy stepper's ops ([timestepper.md](../../timestepper/timestepper.md)).
 
 ## Hooks
 
