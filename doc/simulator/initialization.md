@@ -35,7 +35,7 @@ From the functions, the patches run on damn's pools (`per_patch_threaded`: whole
 under scope timing or with one pool). Their number and threads are the input's:
 `Simulation(threading=ph.threading(pools=2, threads_per_pool=2))` ([knobs.md](knobs.md)). A python profile holds the GIL, so it is never called from a
 pool, unless python is free threaded with its GIL off: then the modules are built free threaded
-(lang.nanobind's `nanobind_free_threaded.h`, from the Python headers), the dict's profiles count
+(`mkn.py` passes `-DNB_FREE_THREADED` when the Python it builds for is free threaded), the dict's profiles count
 as C++ ones (`python3::gil_on`, checked when the simulator is made), each call attaching its
 thread, and `initialize`, `init_fields` and `init_particles` run detached from the interpreter.
 Otherwise:

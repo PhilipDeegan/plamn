@@ -59,7 +59,7 @@ inline nb::tuple arguments(initializer::Coordinates const xyz, std::optional<dou
     return args;
 }
 
-// a free-threaded Python (nanobind_free_threaded.h, lang.nanobind's): no GIL to call python
+// a free-threaded Python (mkn.py builds with -DNB_FREE_THREADED for one): no GIL to call python
 //  callables one at a time, so the initialization calls them from the pools as it calls C++
 //  ones, each call attaching its thread (gil_scoped_acquire)
 inline constexpr bool free_threaded =
