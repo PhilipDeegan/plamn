@@ -14,9 +14,9 @@
 
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "plamn/models/mhd/patch.hpp"
+
+#include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
