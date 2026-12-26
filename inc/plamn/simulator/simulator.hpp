@@ -114,8 +114,14 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file(input::Lo
         std::filesystem::create_directories(".log", ec);
         auto const path = ".log/" + std::to_string(rank) + ".out";
         auto file       = std::make_unique<std::ofstream>(path);
-        if (!file->is_open())
-            throw std::runtime_error("plamn: the rank log " + path + " cannot be opened");
+        // every rank's decision: one rank failing alone would leave the others in collectives
+        bool const opened     = file->is_open();
+        bool const all_opened = damn::comm::initialized() and damn::comm::size() > 1
+                                    ? damn::comm::all(opened)
+                                    : opened;
+        if (!all_opened)
+            throw std::runtime_error(opened ? "plamn: another rank's log cannot be opened"
+                                            : "plamn: the rank log " + path + " cannot be opened");
         return file;
     }
     return nullptr;

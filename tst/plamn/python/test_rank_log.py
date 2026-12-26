@@ -1,6 +1,7 @@
 """where the simulator's std::cout goes: the input's simulation/log (input/log.hpp), which plamn
 writes from pyphare's Simulator(log_to_file=...), no environment variable. log_to_file (pyphare's
-default): .log/<rank>.out; False: the terminal, no file
+default): .log/<rank>.out; False: the terminal, no file. A log a rank cannot open: every rank's
+error, the others not left in collectives
 
     python3 -m tst.plamn.python.test_rank_log
 """
@@ -25,9 +26,10 @@ def config():
 
 
 class RankLogTest(unittest.TestCase):
-    def run_in_dir(self, **kwargs):
+    def run_in_dir(self, blocked=None, **kwargs):
         """a simulator set up in the test's own directory under DIR (the tests may run at once,
-        as processes of their own), emptied first: whether its rank's log file is there"""
+        as processes of their own), emptied first: whether its rank's log file is there.
+        blocked: a rank whose log path is made a directory first (it cannot be opened)"""
         cwd = Path.cwd()
         here = DIR / self._testMethodName
         ph.startMPI()
@@ -35,6 +37,8 @@ class RankLogTest(unittest.TestCase):
         if cpp.mpi_rank() == 0:
             shutil.rmtree(here, ignore_errors=True)
             here.mkdir(parents=True)
+            if blocked is not None:
+                (here / ".log" / f"{blocked}.out").mkdir(parents=True)
         cpp.mpi_barrier()
         os.chdir(here)
         try:
@@ -54,6 +58,15 @@ class RankLogTest(unittest.TestCase):
     def test_no_log_to_file_no_file(self):
         self.assertFalse(self.run_in_dir(log_to_file=False))
         self.assertNotIn("PHARE_LOG", os.environ)
+
+    def test_a_log_one_rank_cannot_open_fails_every_rank(self):
+        ph.startMPI()
+        with self.assertRaises(ValueError) as caught:  # pyphare's, from plamn's
+            self.run_in_dir(blocked=cpp.mpi_size() - 1)
+        cpp.mpi_barrier()  # every rank raised: none waits in a collective
+        last = cpp.mpi_rank() == cpp.mpi_size() - 1
+        expect = "the rank log" if last else "another rank's log"
+        self.assertIn(expect, str(caught.exception.__cause__))
 
 
 if __name__ == "__main__":
