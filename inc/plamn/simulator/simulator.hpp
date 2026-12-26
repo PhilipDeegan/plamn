@@ -88,6 +88,7 @@ struct Coupling;
 namespace damn::core
 {
 class Executor;
+struct FanOutTo;
 } // namespace damn::core
 namespace plamn::solver::hybrid
 {
