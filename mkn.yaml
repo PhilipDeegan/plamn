@@ -25,12 +25,14 @@ profile:
     clang++: -fno-math-errno
     nvcc: -Xcompiler -fno-math-errno
 
-# python module: pyphare's dict and enums, installed into plamn
+# python module: pyphare's dict and enums, installed into plamn. On a free-threaded Python the
+#  modules are too (nanobind_free_threaded.h, lang.nanobind's: the GIL stays off on import)
 - name: py_etc
   parent: base
   self: damn_hdf5
   dep: lang.nanobind
   mod: lang.python3#master python3.module#master
+  arg: -include nanobind_free_threaded.h
   src: src/python3/plamn_etc.cpp
   mode: shared
   out: plamn_etc
@@ -45,7 +47,7 @@ profile:
   mod: lang.python3#master python3.module#master
   src: src/python3/plamn_sim.cpp
   # the default plamn_sim_opts.hpp, searched after every -I: mkn.py's generated one wins
-  arg: -idirafter src/python3/default
+  arg: -include nanobind_free_threaded.h -idirafter src/python3/default
   mode: shared
   out: plamn_cpp_1_1_2_AoSMapped_CPU
   install: plamn

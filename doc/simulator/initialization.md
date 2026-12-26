@@ -34,7 +34,11 @@ decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
 From the functions, the patches run on damn's pools (`per_patch_threaded`: whole patches, serial
 under scope timing or with one pool). Their number and threads are the input's:
 `Simulation(threading=ph.threading(pools=2, threads_per_pool=2))` ([knobs.md](knobs.md)). A python profile holds the GIL, so it is never called from a
-pool:
+pool, unless python is free threaded with its GIL off: then the modules are built free threaded
+(lang.nanobind's `nanobind_free_threaded.h`, from the Python headers), the dict's profiles count
+as C++ ones (`python3::gil_on`, checked when the simulator is made), each call attaching its
+thread, and `initialize`, `init_fields` and `init_particles` run detached from the interpreter.
+Otherwise:
 
 - `init_fields`: B's patches on the pools when every B profile is C++, else one after the other.
 - `init_particles`: the Maxwellian load is in two (`MaxwellianParticleInitializer::prepare`, the
