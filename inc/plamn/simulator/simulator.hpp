@@ -65,6 +65,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
@@ -72,7 +73,9 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -105,9 +108,15 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file(input::Lo
     if (log == input::Log::null)
         return std::make_unique<std::ofstream>("/dev/null");
     if (log == input::Log::rank_files)
-    {
+    { // .log made here, not only by plamn's Python: a C++ input logs to it too
         int const rank = damn::comm::initialized() ? damn::comm::rank() : 0;
-        return std::make_unique<std::ofstream>(".log/" + std::to_string(rank) + ".out");
+        std::error_code ec; // every rank's: another may have made it first
+        std::filesystem::create_directories(".log", ec);
+        auto const path = ".log/" + std::to_string(rank) + ".out";
+        auto file       = std::make_unique<std::ofstream>(path);
+        if (!file->is_open())
+            throw std::runtime_error("plamn: the rank log " + path + " cannot be opened");
+        return file;
     }
     return nullptr;
 }

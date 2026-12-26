@@ -58,7 +58,11 @@ RunTimes run(input::Simulation input)
     times.initialize = seconds(start, initialized);
     times.steps      = seconds(initialized, clock::now());
     for (std::size_t ln = 0; ln < simulator.n_levels(); ++ln) // collective
-        times.particles.push_back(simulator.total_particle_count(ln));
+        if constexpr (Simulator<opts>::Models_t::hybrid_on)   // an MHD level's: none
+            times.particles.push_back(
+                simulator.models().is_mhd(ln) ? 0 : simulator.total_particle_count(ln));
+        else
+            times.particles.push_back(0);
     return times;
 }
 
