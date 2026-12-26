@@ -34,7 +34,17 @@ decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
 From the functions, the patches run on damn's pools (`per_patch_threaded`: whole patches, serial
 under scope timing or with one pool). Their number and threads are the input's:
 `Simulation(threading=ph.threading(pools=2, threads_per_pool=2))` ([knobs.md](knobs.md)). A python profile holds the GIL, so it is never called from a
-pool:
+pool, unless python is free threaded with its GIL off: then the modules are built free threaded
+(`mkn.py` passes `-DNB_FREE_THREADED` when the Python it builds for is free threaded), the dict's profiles count
+as C++ ones (`python3::gil_on`, checked when the simulator is made), each call attaching its
+thread, and `initialize`, `init_fields` and `init_particles` run detached from the interpreter.
+That simulator's profiles are then called from several threads at once, so each must be safe to
+call so (a pure function of its coordinates is), and return a result of its own: an array it
+fills again on its next call can be overwritten by another thread's call before plamn has
+copied it. A simulator is for one python thread at a time: another thread may run python
+meanwhile, but not call into the same simulator. With the GIL on when the simulator is made,
+nothing changes: its profiles are called one at a time on the calling thread, which holds the GIL
+throughout, as on a python with a GIL. Otherwise:
 
 - `init_fields`: B's patches on the pools when every B profile is C++, else one after the other.
 - `init_particles`: the Maxwellian load is in two (`MaxwellianParticleInitializer::prepare`, the

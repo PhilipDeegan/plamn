@@ -59,23 +59,55 @@ inline nb::tuple arguments(initializer::Coordinates const xyz, std::optional<dou
     return args;
 }
 
+// a free-threaded Python (mkn.py builds with -DNB_FREE_THREADED for one): no GIL to call python
+//  callables one at a time, so the initialization calls them from the pools as it calls C++
+//  ones, each call attaching its thread (gil_scoped_acquire)
+inline constexpr bool free_threaded =
+#if defined(NB_FREE_THREADED)
+    true;
+#else
+    false;
+#endif
+
+// whether python callables are to be called one at a time, on the calling thread: unless python
+//  is free threaded and its GIL off now (a free-threaded python can turn it back on: PYTHON_GIL=1,
+//  -Xgil=1, or a module that needs it), where the pools waiting on it run slower than one thread
+inline bool gil_on()
+{
+    if constexpr (!free_threaded)
+        return true;
+    else
+        return nb::cast<bool>(nb::module_::import_("sys").attr("_is_gil_enabled")());
+}
+
+// fn shared, not copied: an InitFunction's copies (made on any thread, the pools' too) touch no
+//  python reference count; the last owner releases it with its thread attached
+inline std::shared_ptr<nb::callable const> shared_callable(nb::callable fn)
+{
+    return {new nb::callable{std::move(fn)}, [](nb::callable const* f) {
+                nb::gil_scoped_acquire gil;
+                delete f;
+            }};
+}
+
 // a python callable f(x[, y[, z]]) as InitFunction: called with as many coordinates as the
 //  simulation has dimensions
 inline InitFunction init_function(nb::callable fn)
 {
-    return [fn = std::move(fn)](initializer::Coordinates const xyz) {
+    return [fn = shared_callable(std::move(fn))](initializer::Coordinates const xyz) {
         nb::gil_scoped_acquire gil;
-        return values_of(fn(*arguments(xyz)));
+        return values_of((*fn)(*arguments(xyz)));
     };
 }
 
 // a python callable f(x[, y[, z]], t) as SpaceTimeFunction
 inline initializer::SpaceTimeFunction space_time_function(nb::callable fn)
 {
-    return [fn = std::move(fn)](initializer::Coordinates const xyz, double const t) {
-        nb::gil_scoped_acquire gil;
-        return values_of(fn(*arguments(xyz, t)));
-    };
+    return
+        [fn = shared_callable(std::move(fn))](initializer::Coordinates const xyz, double const t) {
+            nb::gil_scoped_acquire gil;
+            return values_of((*fn)(*arguments(xyz, t)));
+        };
 }
 
 
