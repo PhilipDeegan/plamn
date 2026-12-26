@@ -16,7 +16,7 @@ names (Simulator.level_field): by default the hybrid model's B and E (EM_B_x, ..
 model's rho, P, rhoV_x, B_y, B_z. Under MPI every rank gathers, rank 0 draws.
 
 --view3d [PATH]: instead of matplotlib, the first quantity in plamn's mathplot viewer (view3d, a
-separate program, etc/view3d: PATH, else $PLAMN_VIEW3D, else its build, made by
+separate program, etc/view3d: PATH, else its build, made by
 python3 res/build_3d_view.py), any dimension: rank 0 starts it and writes it a frame
 per drawing (the finest mesh's cell centres and values, or with --interp none each level's
 points where no finer level has any, sized by level). In its window: P pauses the run (every
@@ -51,7 +51,7 @@ def cli_args_parser():
                         help="onto the finest mesh (none: each level as it is)")
     parser.add_argument("--view3d", nargs="?", const="", default=None,
                         help="the first quantity in plamn's view3d program (PATH, else "
-                        "$PLAMN_VIEW3D, else etc/view3d's build: python3 res/build_3d_view.py)")
+                        "etc/view3d's build: python3 res/build_3d_view.py)")
     parser.add_argument("--arrows", type=int, nargs="?", const=8, default=0,
                         help="with --view3d: B as arrows, each the mean over a block of W "
                         "finest cells per direction (8)")
@@ -267,8 +267,8 @@ VIEW3D_BUILD = Path(__file__).resolve().parent.parent / "etc/view3d/bin/view3d/p
 
 
 def view3d_path(path=""):
-    """the viewer: path, $PLAMN_VIEW3D, or etc/view3d's build; missing: how to build it"""
-    path = path or os.environ.get("PLAMN_VIEW3D", "") or str(VIEW3D_BUILD)
+    """the viewer: path, else etc/view3d's build; missing: how to build it"""
+    path = path or str(VIEW3D_BUILD)
     if not Path(path).is_file():
         raise FileNotFoundError(
             f"--view3d: no viewer at {path}. To build it (clang >= 20, mathplot):\n"

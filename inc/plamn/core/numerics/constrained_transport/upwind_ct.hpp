@@ -7,9 +7,12 @@
 #include <cstddef>
 
 // upwind constrained transport: the ideal E on the cell edges from the faces' Riemann data (vt,
-//  aL, aR, dL, dR of GodunovFaceResult) and the reconstructed B, in a fixed operation order (bit
-//  equal comparisons: etc/compare/phare; the non ideal E, Hall's too, is added by the caller). One
-//  E component at one edge
+//  aL, aR, dL, dR of GodunovFaceResult) and the reconstructed B and V, in a fixed operation order
+//  (bit equal comparisons: etc/compare/phare; the non ideal E, Hall's too, is added by the caller).
+//  One E component at one edge. Along an invariant direction (2D: E_x, E_y; 1D: E_y, E_z) the edge
+//  is a face: each side takes its own normal velocity, reconstructed from the cell centred V as in
+//  the Godunov flux, so with Rusanov and HLL E is the Riemann flux of the transverse B (PHARE
+//  #1660)
 namespace plamn::core
 {
 
@@ -30,21 +33,21 @@ struct UpwindCT
 {
     using R = Reconstruction;
 
-    // E component c at ijk; x, y, z: the CT fields of each face direction (only those of the
-    //  directions < dim are read). In 1D E_x is 0 (no transverse face): the non ideal E added
-    //  to it after is its whole value
+    // E component c at ijk; V the cell centred velocity; x, y, z: the CT fields of each face
+    //  direction (only those of the directions < dim are read). In 1D E_x is 0 (no transverse
+    //  face): the non ideal E added to it after is its whole value
     template<std::size_t c, std::size_t dim>
-    MKN_KUL_FN_SIG_RET static double E(auto const& ijk, auto const& B, auto const& x, auto const& y,
-                                       auto const& z) DAMN_ALL
+    MKN_KUL_FN_SIG_RET static double E(auto const& ijk, auto const& B, auto const& V, auto const& x,
+                                       auto const& y, auto const& z) DAMN_ALL
     {
         if constexpr (c == 0 and dim == 1)
             return 0.;
         else if constexpr (c == 0)
-            return Ex_<dim>(ijk, B, y, z);
+            return Ex_<dim>(ijk, B, V, y, z);
         else if constexpr (c == 1)
-            return Ey_<dim>(ijk, B, x, z);
+            return Ey_<dim>(ijk, B, V, x, z);
         else
-            return Ez_<dim>(ijk, B, x, y);
+            return Ez_<dim>(ijk, B, V, x, y);
     }
 
 private:
@@ -63,14 +66,16 @@ private:
     }
 
     template<std::size_t dim>
-    MKN_KUL_FN_SIG_RET static double Ex_(auto const& idx, auto const& B, auto const& y,
+    MKN_KUL_FN_SIG_RET static double Ex_(auto const& idx, auto const& B,
+                                         [[maybe_unused]] auto const& V, auto const& y,
                                          auto const& z) DAMN_ALL
     {
         if constexpr (dim == 2)
         {
             auto const [BzL, BzR] = R::template reconstruct<1>(B[2], idx);
-            auto const FL         = BzL * y.vt[1](idx) - B[1](idx) * y.vt[2](idx);
-            auto const FR         = BzR * y.vt[1](idx) - B[1](idx) * y.vt[2](idx);
+            auto const [vyL, vyR] = R::template reconstruct<1>(V[1], idx);
+            auto const FL         = BzL * vyL - B[1](idx) * y.vt[2](idx);
+            auto const FR         = BzR * vyR - B[1](idx) * y.vt[2](idx);
             return -(y.aL(idx) * FL + y.aR(idx) * FR) + (y.dR(idx) * BzR - y.dL(idx) * BzL);
         }
         else
@@ -93,14 +98,16 @@ private:
     }
 
     template<std::size_t dim>
-    MKN_KUL_FN_SIG_RET static double Ey_(auto const& idx, auto const& B, auto const& x,
+    MKN_KUL_FN_SIG_RET static double Ey_(auto const& idx, auto const& B,
+                                         [[maybe_unused]] auto const& V, auto const& x,
                                          auto const& z) DAMN_ALL
     {
         if constexpr (dim <= 2)
         {
             auto const [BzL, BzR] = R::template reconstruct<0>(B[2], idx);
-            auto const FL         = BzL * x.vt[0](idx) - B[0](idx) * x.vt[2](idx);
-            auto const FR         = BzR * x.vt[0](idx) - B[0](idx) * x.vt[2](idx);
+            auto const [vxL, vxR] = R::template reconstruct<0>(V[0], idx);
+            auto const FL         = BzL * vxL - B[0](idx) * x.vt[2](idx);
+            auto const FR         = BzR * vxR - B[0](idx) * x.vt[2](idx);
             return (x.aL(idx) * FL + x.aR(idx) * FR) - (x.dR(idx) * BzR - x.dL(idx) * BzL);
         }
         else
@@ -123,14 +130,16 @@ private:
     }
 
     template<std::size_t dim>
-    MKN_KUL_FN_SIG_RET static double Ez_(auto const& idx, auto const& B, auto const& x,
+    MKN_KUL_FN_SIG_RET static double Ez_(auto const& idx, auto const& B,
+                                         [[maybe_unused]] auto const& V, auto const& x,
                                          auto const& y) DAMN_ALL
     {
         if constexpr (dim == 1)
         {
             auto const [ByL, ByR] = R::template reconstruct<0>(B[1], idx);
-            auto const FL         = ByL * x.vt[0](idx) - B[0](idx) * x.vt[1](idx);
-            auto const FR         = ByR * x.vt[0](idx) - B[0](idx) * x.vt[1](idx);
+            auto const [vxL, vxR] = R::template reconstruct<0>(V[0], idx);
+            auto const FL         = ByL * vxL - B[0](idx) * x.vt[1](idx);
+            auto const FR         = ByR * vxR - B[0](idx) * x.vt[1](idx);
             return -(x.aL(idx) * FL + x.aR(idx) * FR) + (x.dR(idx) * ByR - x.dL(idx) * ByL);
         }
         else

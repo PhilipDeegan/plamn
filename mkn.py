@@ -23,10 +23,13 @@ integration scheme and Hall are run time choices). A particle precision other th
 (--delta, --v, --compute: plamn/particle_precision.py) adds _ions_d_<delta>_v_<v>_<compute> to
 the hybrid id. Run from the plamn root; py_etc is built once first unless --no-etc.
 The modules use MPI: built with res/mkn/mpi's settings (mpicxx) unless -x is given after --.
+On a free-threaded Python (the one mkn's lang.python3 builds for: $PYTHON3_HOME's, else python3
+on PATH; its sysconfig's Py_GIL_DISABLED) everything is built with -DNB_FREE_THREADED, nanobind
+too (mkn's -a reaches the dependencies): its modules then leave the GIL off when imported.
 
 Scopes (DAMN_LOG_SCOPE(level, "name")) up to --log-level (default 2) are phlop scopes; what each
 level records is chosen at build time with --scope-flags <level>=<any of time,mem,perf_light,
-perf_all,io> (default: time), and at run time: PHARE_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
+perf_all,io> (default: time), and at run time: PLAMN_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
 PHLOP_SCOPE_MEM=1 adds memory, PHLOP_SCOPE_IO=1 the thread's I/O (/proc/thread-self/io),
 PHLOP_PERF_LIGHT / PHLOP_PERF_ALL hardware counters (see
 damn/core/def/phlop.hpp); python3 -m phlop.timing.scope_timer times|perf|variance reads them.
@@ -35,10 +38,12 @@ numbers that include the pools' work.
 """
 
 import argparse
+import functools
 import importlib.util
 import itertools
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -163,6 +168,20 @@ def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDO
     return f"-I{gen}"
 
 
+@functools.cache
+def free_threaded():
+    """whether the Python mkn's lang.python3 builds for ($PYTHON3_HOME/bin/python3, else python3
+    on PATH, as it looks for it) is free threaded: nanobind is then built so (NB_FREE_THREADED),
+    the libnanobind the modules link and the modules alike (they must agree)"""
+    home = os.environ.get("PYTHON3_HOME")
+    python = os.path.join(home, "bin", "python3") if home else shutil.which("python3")
+    if not python:
+        raise SystemExit("mkn.py: no python3 for mkn's lang.python3 ($PYTHON3_HOME or PATH)")
+    query = "import sysconfig; print(int(bool(sysconfig.get_config_var('Py_GIL_DISABLED'))))"
+    out = subprocess.run([python, "-c", query], capture_output=True, text=True, check=True)
+    return out.stdout.strip() == "1"
+
+
 def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):
     # mkn builds an object again when its compile command changed, or a file the compile read
     #  (the compiler's dependency file: the source, its headers): a write time or size changed,
@@ -180,6 +199,8 @@ def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):
         cmd += ["-o", out]
     # mkn takes one -a: extra's (e.g. warning flags after --) merged into the defines'
     extra, args = list(extra), list(defines)
+    if free_threaded():
+        args.append("-DNB_FREE_THREADED")
     for flag in ("-a", "--arg"):
         while flag in extra:
             at = extra.index(flag)
@@ -222,7 +243,7 @@ def main(argv):
     parser.add_argument(
         "--scope-print",
         action="store_true",
-        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (PHARE_LOG=RANK_FILES: a file per rank), to compare ranks for deadlocks",
+        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (log_to_file: a file per rank), to compare ranks for deadlocks",
     )
     parser.add_argument(
         "--sync-pools", action="store_true", help="DAMN_THREAD_POOL_SYNC: no pool threads"

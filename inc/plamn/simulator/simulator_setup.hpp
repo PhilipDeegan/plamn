@@ -47,30 +47,49 @@
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
-#include "mkn/kul/dao.hpp"
 #include "mkn/kul/dao/one_of.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
+#include <cstddef>
+#include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
+#include <system_error>
+#include <utility>
 #include <variant>
 #include <vector>
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
+
+namespace plamn::detail
+{
+// fan_out's route: the live simulators' (this module's), each owner's in the order installed,
+//  the newest the one in use. Removing an owner's puts back the newest left (none: none), never a
+//  route of a simulator gone (its executor with it)
+inline void install_fan_out(void const* owner, damn::core::FanOutTo const& route);
+inline void remove_fan_out(void const* owner);
+// fan_out on damn's pools, in order while scope timing is on (one thread a rank), checked each
+//  time: another simulator may start it after this one's setup
+inline void fan_out_on_pools(std::size_t n, damn::core::FanOutTask task);
+} // namespace plamn::detail
 
 namespace plamn
 {
 template<auto opts>
 Simulator<opts>::FanOutInstalled::~FanOutInstalled()
 {
-    if (on)
-        damn::core::fan_out_to() = {};
+    detail::remove_fan_out(this);
+}
+
+template<auto opts>
+void Simulator<opts>::FanOutInstalled::install(damn::core::FanOutTo const& route)
+{
+    detail::install_fan_out(this, route);
 }
 
 template<auto opts>
@@ -93,6 +112,9 @@ void Simulator<opts>::setup_()
     input::check(input_.execution);
     input::check(input_.diagnostics);
     input::check(input_.restarts);
+    if (input_.time_ratio and *input_.time_ratio < 1)
+        throw std::runtime_error(
+            "plamn: time_ratio, a finer level's steps a coarser one's, 1 or above");
     auto const grid = damn::input::resolved(input_.grid);
     auto const amr  = damn::input::resolved(input_.amr, grid);
     models_.set_levels(input_, amr.max_nbr_levels);
@@ -106,8 +128,12 @@ void Simulator<opts>::setup_()
             input::check(input_.mhd_state);
     }
 
-    if (mpi_on and damn::mpi::env_flag("PHARE_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
+    // a performance opt in, an environment variable: the timers change no result
+    if (mpi_on and damn::mpi::env_flag("PLAMN_SCOPE_TIMING") and !damn::mpi::scope_timing_active())
     {
+        std::error_code ec; // every rank's, written when the simulator goes: no rank 0 first
+        std::filesystem::create_directories(std::filesystem::path{timings_prefix}.parent_path(),
+                                            ec);
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
     }
@@ -168,25 +194,32 @@ void Simulator<opts>::setup_()
             groups[0].also = {};
         executor_ = std::make_unique<damn::core::Executor>(std::move(groups));
         // the inter-level transfers' patches (damn refine, coarsen) as its tasks
-        damn::core::fan_out_to()
-            = {.executor = executor_.get(),
-               .group    = 0,
-               .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
-               .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr};
-        fan_out_installed_.on = true;
+        fan_out_installed_.install(
+            {.executor = executor_.get(),
+             .group    = 0,
+             .tasks    = 4 * (work_groups_.finer + work_groups_.coarse),
+             .busy_ns  = timeline_.on() ? &solver::fan_out_busy_ns() : nullptr});
     }
-    timeline_.rank = hierarchy_.rank;
-    decoupling_    = input_.decoupling;
-    {
-        auto mode = input_.regrid.mode;
-        if (auto const* env = std::getenv("PLAMN_REGRID_MODE"))
-            mkn::kul::dao::parse(std::string{env}, mode, "PLAMN_REGRID_MODE");
-        regrid_mode_ = mode;
+    else if (auto const& t = input_.execution.threading;
+             t.pools * t.threads_per_pool > 1 and !damn::mpi::scope_timing_active())
+    { // no work groups: the same transfers' patches (refine, coarsen, copies, tagging) on the
+      //  pools, as the patches' work is (per_patch_threaded: serial while scope timing too)
+        fan_out_installed_.install(
+            {.run = &detail::fan_out_on_pools, .tasks = 4 * t.pools * t.threads_per_pool});
     }
-
-    pretag_enabled_ = input_.regrid.pretag;
-    if (auto const* env = std::getenv("PLAMN_PRETAG"))
-        pretag_enabled_ = std::string_view{env} == "1";
+    timeline_.rank        = hierarchy_.rank;
+    decoupling_           = input_.decoupling;
+    regrid_mode_          = input_.regrid.mode;
+    pretag_enabled_       = input_.regrid.pretag;
+    hierarchy_.time_ratio = input_.time_ratio.value_or(0); // 0: by level
+    { // a finer MHD level's coarser level is MHD too (MHD levels are the coarsest): without Hall
+      //  it steps in r, as dt ~ dx; else r^2 (whistlers, dt ~ dx^2)
+        bool const hall = input_.mhd and input_.mhd->hall;
+        hierarchy_.time_ratio_powers.assign(static_cast<std::size_t>(amr.max_nbr_levels), 2);
+        for (std::size_t ln = 1; ln < hierarchy_.time_ratio_powers.size(); ++ln)
+            if (models_.is_mhd(ln) and !hall)
+                hierarchy_.time_ratio_powers[ln] = 1;
+    }
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
@@ -371,5 +404,48 @@ void Simulator<opts>::register_resources_()
 
 
 } // namespace plamn
+
+
+namespace plamn::detail
+{
+inline auto& fan_out_routes()
+{
+    struct Routes
+    {
+        std::mutex mutex;
+        std::vector<std::pair<void const*, damn::core::FanOutTo>> live;
+    };
+    static Routes routes;
+    return routes;
+}
+
+inline void install_fan_out(void const* const owner, damn::core::FanOutTo const& route)
+{
+    auto& routes = fan_out_routes();
+    std::lock_guard const lock{routes.mutex};
+    std::erase_if(routes.live, [&](auto const& r) { return r.first == owner; });
+    routes.live.emplace_back(owner, route);
+    damn::core::fan_out_to() = route;
+}
+
+inline void remove_fan_out(void const* const owner)
+{
+    auto& routes = fan_out_routes();
+    std::lock_guard const lock{routes.mutex};
+    if (!std::erase_if(routes.live, [&](auto const& r) { return r.first == owner; }))
+        return; // none installed: the route in use is another's, or none
+    damn::core::fan_out_to()
+        = routes.live.empty() ? damn::core::FanOutTo{} : routes.live.back().second;
+}
+
+inline void fan_out_on_pools(std::size_t const n, damn::core::FanOutTask const task)
+{
+    if (damn::mpi::scope_timing_active())
+        for (std::size_t t = 0; t < n; ++t)
+            task(t);
+    else
+        damn::core::ThreadPool::fan_out_run(n, task);
+}
+} // namespace plamn::detail
 
 #endif // PLAMN_SIMULATOR_SIMULATOR_SETUP_HPP

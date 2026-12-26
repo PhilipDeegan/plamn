@@ -283,6 +283,8 @@ def _patch_populate_amr():
         from plamn import knobs
 
         knobs.write(sim, dp)  # each knob's spec (a dict given: made into it), plamn/knobs.py
+        dp.add_string("simulation/log", _log)  # the simulator's log_to_file: _patch_log
+        _write_level_steps(sim, dp)
         for ln, boxes in sorted((getattr(sim, "_plamn_tag_boxes", None) or {}).items()):
             path = f"simulation/AMR/refinement/tagging/tag_boxes/L{ln}/"
             dp.add_int(path + "nbr_boxes", len(boxes))
@@ -292,6 +294,21 @@ def _patch_populate_amr():
                     dp.add_int(path + f"B{i}/upper/{k}", upper[d])
 
     general.populate_amr = populate_amr_with_plamn
+
+
+def _write_level_steps(sim, dp):
+    """the Simulation(time_ratio=..., init_sync=...) keywords, checked here: simulation/time_ratio
+    (an int, 1 or above), simulation/init_sync (a bool); not given: not written, the defaults"""
+    ratio = getattr(sim, "time_ratio", None)
+    if ratio is not None:
+        if isinstance(ratio, bool) or not isinstance(ratio, int) or ratio < 1:
+            raise ValueError(f"Simulation time_ratio: an int, 1 or above, not {ratio!r}")
+        dp.add_int("simulation/time_ratio", ratio)
+    sync = getattr(sim, "init_sync", None)
+    if sync is not None:
+        if not isinstance(sync, bool):
+            raise ValueError(f"Simulation init_sync: a bool, not {sync!r}")
+        dp.add_bool("simulation/init_sync", sync)
 
 
 def _patch_layout_for():
@@ -365,6 +382,41 @@ def _patch_enum_int():
     DictPopulator.add_enum_int = add_enum_int
 
 
+# where the simulator's std::cout goes, simulation/log (input/log.hpp): pyphare's
+#  Simulator(log_to_file=True), the default, a file per rank, else cli. Written in the dict, no
+#  environment variable: pyphare's _log_to_file sets PHARE_LOG
+_log = "cli"
+
+
+def _patch_log():
+    from pyphare.simulator import simulator
+
+    if getattr(simulator.Simulator.setup, "_plamn", False):
+        return
+    setup = simulator.Simulator.setup
+
+    def setup_with_log(self):
+        global _log  # noqa: PLW0603
+        _log = "rank_files" if self.log_to_file else "cli"
+        try:
+            return setup(self)
+        finally:
+            _log = "cli"
+
+    def log_to_file(self):  # the directory only: every rank's file in it, rank 0 makes it
+        from pathlib import Path
+
+        from pyphare import cpp
+
+        if cpp.mpi_rank() == 0:
+            Path(".log").mkdir(exist_ok=True)
+        cpp.mpi_barrier()
+
+    setup_with_log._plamn = True
+    simulator.Simulator.setup = setup_with_log
+    simulator.Simulator._log_to_file = log_to_file
+
+
 def _patch_live_simulators():
     """plamn's simulators hold no process wide state (no SAMRAI statics): several may be
     live side by side (the restart tests run one from another's restart, both advanced). A
@@ -389,7 +441,13 @@ def _patch_live_simulators():
 # plamn's Simulation keywords that pyphare master does not know: the module's particle
 #  layout, allocator and particle precision (cpp_lib reads them; default AoSMapped, CPU, doubles),
 #  and the knobs (plamn/knobs.py)
-PLAMN_KEYWORDS = ("model_layout", "allocator", "particle_precision")
+PLAMN_KEYWORDS = (
+    "model_layout",
+    "allocator",
+    "particle_precision",
+    "time_ratio",  # a finer level's steps per coarser step (None: the refinement ratio squared)
+    "init_sync",  # False: each level's own moments until the first synchronization (PHARE's)
+)
 
 
 def _patch_keywords():
@@ -517,6 +575,7 @@ def patch():
     _patch_layout_for()
     _patch_enum_int()
     _patch_live_simulators()
+    _patch_log()
     _patch_population_options()
     _patch_electron_closures()
     _patch_populate_amr()

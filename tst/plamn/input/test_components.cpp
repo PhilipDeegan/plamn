@@ -6,13 +6,19 @@
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/input/ohm.hpp"
+#include "plamn/input/profiles.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
+#include "damn/core/memory/span.hpp"
+
+#include "mkn/kul/span.hpp"
+
 #include "gtest/gtest.h"
 
+#include <array>
 #include <cmath>
 #include <optional>
 #include <stdexcept>
@@ -118,6 +124,31 @@ TEST(Components, loadBalancerFromItsInput)
     sim.decomposition.every = -1;
     EXPECT_THROW(std::ignore = LoadBalancer<2>::from(sim, true), std::runtime_error);
 }
+
+// a C++ input's profiles (input/profiles.hpp): f at each point, its arity the dimension
+TEST(Components, profilesOfOnePoint)
+{
+    using Coordinate = plamn::initializer::Coordinate;
+    std::vector<double> const xs{0., 1., 2.}, ys{10., 20., 30.};
+    std::array const xy{Coordinate{xs}, Coordinate{ys}};
+
+    auto const sum = plamn::input::profile([](double const x, double const y) { return x + y; });
+    EXPECT_FALSE(sum.python);
+    auto const values = sum.function(xy);
+    ASSERT_EQ(values->size(), 3u);
+    for (std::size_t i = 0; i < 3; ++i)
+        EXPECT_EQ((*values)[i], xs[i] + ys[i]);
+
+    auto const one   = plamn::input::constant(4.);
+    auto const fours = one.function(xy);
+    ASSERT_EQ(fours->size(), 3u);
+    EXPECT_EQ((*fours)[2], 4.);
+
+    // a profile of x alone called with x and y: the dimension is not its arity
+    auto const of_x = plamn::input::profile([](double const x) { return x; });
+    EXPECT_THROW((void)of_x.function(xy), std::runtime_error);
+}
+
 
 int main(int argc, char** argv)
 {

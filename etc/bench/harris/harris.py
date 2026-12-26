@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One coarse step of PHARE tiling_gpu's harris (tests/simulator/layouts/test_harris_{2,3}d_layouts.py)
 on each code, timed: wall clock of the setup + initialization and of the step, and the scope
-timers (PHARE_SCOPE_TIMING=1, .phare/timings/rank.<r>.txt in each code's directory).
+timers (PLAMN_SCOPE_TIMING=1, a PHARE build's PHARE_SCOPE_TIMING=1: .phare/timings/rank.<r>.txt
+in each code's directory).
 
   etc/bench/harris/harris.py [--codes master pr_1601 plamn] [--ndim 2] [--levels 3]
                              [--steps 1] [--ppc N] [--out DIR] [--tiling-gpu DIR]
@@ -279,10 +280,12 @@ def parent(args):
         cwd = out / name
         cwd.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, **counters, **extra}  # --env wins
+        # the scope timers' switch: plamn's PLAMN_SCOPE_TIMING, a PHARE build's own name
+        timing = "PLAMN_SCOPE_TIMING" if is_plamn(code) else "PHARE_SCOPE_TIMING"
         if args.no_timers:  # not inherited either: timing serialises a level's patches
-            env.pop("PHARE_SCOPE_TIMING", None)
+            env.pop(timing, None)
         else:
-            env["PHARE_SCOPE_TIMING"] = "1"
+            env[timing] = "1"
         # --threads pools of --pool-threads threads each (a pool works a patch): plamn's input
         #  (the child's threading knob); a PHARE build's own environment, set for 1 too
         threading = ["PHARE_THREAD_POOLS", "PHARE_THREADS_PER_POOL"] if not is_plamn(code) else []
@@ -291,7 +294,7 @@ def parent(args):
         env["PYTHONPATH"] = os.pathsep.join(str(p) for p in pythonpath(code))
         if args.exec:
             names = ["PYTHONPATH", *threading, *counters, *extra]
-            names += ["PHARE_SCOPE_TIMING"] if "PHARE_SCOPE_TIMING" in env else []
+            names += [timing] if timing in env else []
             mpi = exec_file.mpirun(spec, cwd.resolve(), names, args.np, args.bind, cores)
         else:
             # a rank's cores: one per thread (else its threads share the one core it is bound

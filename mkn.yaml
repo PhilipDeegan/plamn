@@ -95,7 +95,14 @@ profile:
         tst/plamn/core/numerics/finite_volume/test_finite_volume_euler.cpp
         tst/plamn/core/numerics/time_integrator/test_mhd_time_integrator.cpp
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
-        tst/plamn/solver/test_mhd_advance.cpp
+        tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
+
+- name: test_plamn
+  inc: . tpp/damn
+  self: base
+  dep: google.test
+  mode: none
+  test: tst/plamn/solver/test_mhd_advance.cpp
         tst/plamn/solver/test_models.cpp
         tst/plamn/solver/test_work_timeline.cpp
         tst/plamn/models/mhd/test_patch.cpp
@@ -103,7 +110,6 @@ profile:
         tst/plamn/models/test_level_tile_set.cpp
         tst/plamn/simulator/test_tiling.cpp
         tst/plamn/simulator/test_clusters.cpp
-        tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
         tst/plamn/amr/test_refine_coarsen.cpp
         tst/plamn/amr/test_device_items.cpp
         tst/plamn/amr/test_wints_regrid.cpp
@@ -132,6 +138,7 @@ profile:
         tst/plamn/simulator/test_diagnostics_3d.cpp
         tst/plamn/simulator/test_simulator_models.cpp
         tst/plamn/simulator/test_level_field.cpp
+        tst/plamn/simulator/test_fan_out_routes.cpp
 
 - name: test_plamn_core_slow # ~17M particles, >10 min unoptimised
   parent: test_plamn_core
@@ -171,6 +178,14 @@ profile:
   self: base
   mode: none
   main: etc/bench/models/bench_tile_padding.cpp
+
+# a C++ input run with no Python (doc/simulator/run.md): the 2D Harris, see the file's header
+- name: exec_harris_2d
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/exec/harris_2d.cpp
+  out: exec_harris_2d
 
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn

@@ -11,6 +11,7 @@
 #include "plamn/restarts/paths.hpp"
 
 #include "plamn/simulator/diagnostics.hpp"
+#include "plamn/simulator/run.hpp"
 #include "plamn/simulator/simulator.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -50,6 +51,9 @@ namespace
                                       .riemann_solver_type = MHDOpts::RiemannSolverType::Rusanov};
 
     using InitFunction = initializer::InitFunction;
+
+    // plamn::run compiles without the hybrid model (its particle counts: none)
+    [[maybe_unused]] auto const run_mhd_only = &plamn::run<mhd_only>;
 
     // a dict's input as the python module reads it: the build's dimension, MHD alone
     input::Simulation input_of(initializer::Dict const& dict)

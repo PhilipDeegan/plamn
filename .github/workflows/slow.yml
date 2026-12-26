@@ -50,8 +50,8 @@ jobs:
   #  dump; a 3D harris (10^3 cells, 100 ppc, tagged levels; 80^3 cells, level 0 only) sized
   #  for a runner by its memory
   #  (cases.py tiers; each run's peak memory per rank in compare/**/*.mem.json). Partitioned
-  #  for the wall time: each module built on its own runner (plamn's and
-  #  PHARE's at once), then each comparison on its own runner with every module
+  #  for the wall time: plamn's modules each on their own runner, PHARE's a runner per dimension
+  #  (all at once), then the comparisons a runner per group, with every module
   plamn_modules:
     runs-on: ubuntu-24.04
     container: ghcr.io/pharchive/phare_dep/ubuntu:26.04
@@ -92,9 +92,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # MHD: Hall is a run time option, one module serves the ideal and the Hall cases
-        target: [cpp_1_1_2, cpp_1_Linear_VanLeer_Rusanov, cpp_1_WENOZ_None_Rusanov,
-                 cpp_1_Linear_VanLeer_HLL, cpp_1_Linear_VanLeer_HLLD, cpp_3_1_6]
+        # a runner per dimension, its modules built together (cached per PHARE commit: mostly
+        #  restored, not built). MHD: Hall is a run time option, one module serves the ideal and
+        #  the Hall cases
+        include:
+        - { name: 1d, targets: cpp_1_1_2 cpp_1_Linear_VanLeer_Rusanov cpp_1_WENOZ_None_Rusanov cpp_1_Linear_VanLeer_HLL cpp_1_Linear_VanLeer_HLLD }
+        - { name: 3d, targets: cpp_3_1_6 }
 
     steps:
     - uses: actions/checkout@v4 # this file only: its hash keys the module cache (build flags)
@@ -119,8 +122,8 @@ jobs:
           phare/build/pybindlibs/*.so
           phare/build/src/amr/libphare_amr.so
           phare/build/src/initializer/libphare_initializer.so
-        key: phare-module-${{ matrix.target }}-${{ steps.phare.outputs.sha }}-${{ hashFiles('.github/workflows/slow.yml') }}
-    - name: PHARE's ${{ matrix.target }}
+        key: phare-modules-${{ matrix.name }}-${{ steps.phare.outputs.sha }}-${{ hashFiles('.github/workflows/slow.yml') }}
+    - name: PHARE's ${{ matrix.targets }}
       if: steps.built.outputs.cache-hit != 'true'
       run: |
         set -ex
@@ -131,11 +134,11 @@ jobs:
               -Dphare_configurator=ON \
               -DPHARE_PERMUTATIONS="$GITHUB_WORKSPACE/phare_permutations.txt" \
               -DCMAKE_CXX_FLAGS="-O3 -DPHARE_DIAG_DOUBLES=1"
-        cmake --build . -j 4 --target cpp_etc dictator ${{ matrix.target }}
+        cmake --build . -j 4 --target cpp_etc dictator ${{ matrix.targets }}
     # the modules' RUNPATH holds these build tree paths: the same workspace path in every job
     - uses: actions/upload-artifact@v4
       with:
-        name: phare-${{ matrix.target }}
+        name: phare-modules-${{ matrix.name }}
         path: |
           phare/build/pybindlibs/*.so
           phare/build/src/amr/libphare_amr.so
@@ -152,27 +155,44 @@ jobs:
       # live: no diagnostics, PHARE's snapshots cached per PHARE commit (and comparison scripts):
       #  PHARE runs only when they are missing, plamn compares against them while it runs
       #  (compare_physics.py --live; hybrid cases)
-      matrix: # each with its expected tolerance (cases.py) unless print only
+      # a runner per group, its cases one after the other (a runner's start is most of a case's
+      #  time): case steps ndim ppc live layout, "-" for the default. Each with its expected
+      #  tolerance (cases.py) unless print only
+      matrix:
         include:
-        - { case: beam_1d_long, steps: 2000, ppc: "100", live: true }
-        - { case: mhd_shock_1d, steps: 400 }
-        - { case: mhd_shock_walls_1d, steps: 1000 }
-        - { case: mhd_advance_L1, steps: 8 }
-        - { case: mhd_resistive_L1, steps: 8 }
-        - { case: mhd_wenoz_L1, steps: 8 }
-        - { case: mhd_hll_L1, steps: 8 }
-        - { case: mhd_hlld_L1, steps: 8 }
-        - { case: mhd_hall_L1, steps: 8 }
-        - { case: mhd_hall_hyper_L1, steps: 8 }
-        - { case: mhd_hall_hyper_spatial_L1, steps: 8 }
-        - { case: mhd_tagged_1d, steps: 40 }
-        # 3D, sized for a runner (cases.py tier "gh": ~1 GB per code), within roundoff
-        - { case: harris_3d_10, steps: 4, ndim: 3, live: true }
-        # 80^3, level 0 only, 80 ppc (41M particles): ~11 GB at its peak, one code at a time
-        - { case: harris_3d_80_L0, steps: 4, ndim: 3, live: true }
-        # every layout against PHARE master, not only AoSMapped: tiled, the same references
-        - { case: beam_1d_long, steps: 2000, ppc: "100", live: true, layout: AoSCMTS }
-        - { case: harris_3d_10, steps: 4, ndim: 3, live: true, layout: AoSCMTS }
+        # the hybrid cases, every layout against PHARE master (tiled too: the same references);
+        #  3D sized for a runner (cases.py tier "gh": ~1 GB per code), within roundoff
+        - group: hybrid
+          live: true
+          cases: |
+            beam_1d_long 2000 1 100 live AoSMapped
+            beam_1d_long 2000 1 100 live AoSCMTS
+            harris_3d_10 4 3 - live AoSMapped
+            harris_3d_10 4 3 - live AoSCMTS
+        # 80^3, level 0 only, 80 ppc (41M particles): ~11 GB at its peak, one code at a time,
+        #  a runner of its own
+        - group: harris_3d_80
+          live: true
+          cases: |
+            harris_3d_80_L0 4 3 - live AoSMapped
+        # the MHD shocks and the tagged run, 1D
+        - group: mhd_1d
+          cases: |
+            mhd_shock_1d 400 1 - - AoSMapped
+            mhd_shock_walls_1d 1000 1 - - AoSMapped
+            mhd_tagged_1d 40 1 - - AoSMapped
+        # PHARE's test_advance_mhd on 2 levels, each scheme
+        - group: mhd_L1
+          cases: |
+            mhd_advance_L1 8 1 - - AoSMapped
+            mhd_resistive_L1 8 1 - - AoSMapped
+            mhd_wenoz_L1 8 1 - - AoSMapped
+            mhd_hll_L1 8 1 - - AoSMapped
+            mhd_hlld_L1 8 1 - - AoSMapped
+            mhd_hall_L1 8 1 - - AoSMapped
+            mhd_hall_hyper_L1 8 1 - - AoSMapped
+            mhd_hall_hyper_spatial_L1 8 1 - - AoSMapped
+    name: phare (${{ matrix.group }})
 
     steps:
     - uses: actions/checkout@v4
@@ -189,7 +209,7 @@ jobs:
         merge-multiple: true
     - uses: actions/download-artifact@v4
       with:
-        pattern: phare-cpp_*
+        pattern: phare-modules-*
         path: phare/build
         merge-multiple: true
     - name: PHARE's commit
@@ -197,27 +217,39 @@ jobs:
       run: |
         git config --global --add safe.directory '*'
         echo "sha=$(git -C phare rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+    # the live cases' PHARE snapshots, per PHARE commit (and comparison scripts, and the group's
+    #  cases: this file)
     - if: matrix.live
       uses: actions/cache@v4
       with:
         path: ref_cache
-        key: phare-ref-${{ matrix.case }}-${{ matrix.steps }}-${{ matrix.ppc }}-${{ steps.phare.outputs.sha }}-${{ hashFiles('etc/compare/phare/*.py') }}
-    - name: PHARE vs plamn ${{ matrix.layout || 'AoSMapped' }}, ${{ matrix.case }}, ${{ matrix.steps }} steps
+        key: phare-ref-${{ matrix.group }}-${{ steps.phare.outputs.sha }}-${{ hashFiles('etc/compare/phare/*.py', '.github/workflows/slow.yml') }}
+    # each case's failure kept, the job failed after all of them
+    - name: PHARE vs plamn, ${{ matrix.group }}
       env:
-        PHARE_DIR: ${{ github.workspace }}/phare
+        CASES: ${{ matrix.cases }}
+        LADDER_PHARE: ${{ github.workspace }}/phare
         LADDER_OUT: ${{ github.workspace }}/compare
-        LADDER_PPC: ${{ matrix.ppc || '10' }}
         LADDER_REF_CACHE: ${{ github.workspace }}/ref_cache
-      run: >-
-        python3 etc/compare/phare/compare_physics.py ${{ matrix.live && '--live' || '' }}
-        --case ${{ matrix.case }} --ndim ${{ matrix.ndim || 1 }}
-        --steps ${{ matrix.steps }} --ref "$PHARE_DIR" --cmp plamn --all-times
-        --layout ${{ matrix.layout || 'AoSMapped' }}
-        --json compare/${{ matrix.case }}_${{ matrix.layout || 'AoSMapped' }}.json
+      shell: bash
+      run: |
+        status=0
+        while read -r case steps ndim ppc live layout; do
+          [ -n "$case" ] || continue
+          echo "::group::$case $layout, $steps steps"
+          [ "$ppc" = - ] && ppc=10
+          LADDER_PPC=$ppc python3 etc/compare/phare/compare_physics.py \
+            $([ "$live" = live ] && echo --live) --case "$case" --ndim "$ndim" \
+            --steps "$steps" --ref "$LADDER_PHARE" --cmp plamn --all-times --layout "$layout" \
+            --json "compare/${case}_${layout}.json" \
+            || { echo "::error::$case $layout failed"; status=1; }
+          echo "::endgroup::"
+        done <<< "$CASES"
+        exit $status
     - if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: phare-compare-${{ matrix.case }}-${{ matrix.layout || 'AoSMapped' }}
+        name: phare-compare-${{ matrix.group }}
         path: |
           compare/*.json
           compare/**/*.log

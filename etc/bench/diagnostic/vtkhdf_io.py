@@ -26,7 +26,7 @@ taskset; mpirun --bind-to none inside them). Per configuration, per dump (the me
     fsync ms   the files flushed to the device after the last dump (rank 0): the dumps above
                land in the page cache
 
-Run from the plamn root, the 2D module built (./mkn.py --dim 2, with PHARE_SCOPE_TIMING's
+Run from the plamn root, the 2D module built (./mkn.py --dim 2, with PLAMN_SCOPE_TIMING's
 scopes: the default). PYPHARE: the checkout pyphare is imported from. --momentum adds the
 momentum tensors (a deposit and a border sum: not IO). Results: --json writes them
 """
@@ -288,7 +288,7 @@ def sweep(args):
     env = dict(
         os.environ,
         PYTHONPATH=os.pathsep.join([str(ROOT), str(PYPHARE / "pyphare")]),
-        PHARE_SCOPE_TIMING="1",
+        PLAMN_SCOPE_TIMING="1",
         OMP_NUM_THREADS="1",
     )
     results = []

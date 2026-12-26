@@ -49,6 +49,7 @@ simulation:
       next_rebalance_backoff_multiplier: !size_t 2
       every: !size_t 0
       on_init: !bool true
+  log: !string "cli"
   models: !vector_string ["HybridModel"]
   algo:
     ion_updater:

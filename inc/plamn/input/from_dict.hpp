@@ -34,12 +34,13 @@
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
 
+#include "mkn/kul/dao.hpp"
+
 #include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 // a simulation input read from the dict a Python input fills: each DAO by its reader
@@ -59,7 +60,11 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
 {
     std::string const s = dict::simulation;
     Simulation sim;
-    sim.name         = r.maybe<std::string>(s + "name").value_or(sim.name);
+    sim.name = r.maybe<std::string>(s + "name").value_or(sim.name);
+    if (auto const log = r.maybe<std::string>(s + "log")) // plamn's Python: log_to_file
+        mkn::kul::dao::parse(*log, sim.log, s + "log");
+    sim.time_ratio   = r.maybe<int>(s + "time_ratio");
+    sim.init_sync    = r.maybe<bool>(s + "init_sync").value_or(sim.init_sync);
     auto const given = r.maybe<int>(s + "dimension");
     if (!given and !dimension)
         detail::fail("simulation/dimension: required");

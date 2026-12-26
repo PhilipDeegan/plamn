@@ -22,7 +22,7 @@ lets pyphare pass it.
 | Function | `constant` | `adaptive` |
 |---|---|---|
 | `next_dt` | the dict's dt | level 0's stable dt, at most `final_time - t` |
-| `level_dt` | the table, dt / `time_ratio`^ln | level 0 its step's; a finer level its stable dt, at most its coarser level's step |
+| `level_dt` | the table: level ln's dt its coarser level's over ln's time ratio (dt over the product of the ratios of levels 1 to ln) | level 0 its step's; a finer level its stable dt, at most its coarser level's step |
 | `end_step` | `start + n * dt` | the Kahan sum |
 | `finished` | `time_step_nbr` steps by this job | `final_time` reached |
 | `resumes` | a restart's clock of the same mode and dt | a restart's clock of the same mode |

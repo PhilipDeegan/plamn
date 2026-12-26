@@ -106,7 +106,7 @@ def _run(script, record, run_dir, mpirun, extra_env):
     env = {
         **os.environ,
         **extra_env,
-        "PHARE_SCOPE_TIMING": "1",
+        "PLAMN_SCOPE_TIMING": "1",
         "PHLOP_SCOPE_IO": "1",  # scopes built with io (harris.py --builds) record it
         **{k: str(v) for k, v in record.items() if is_env(k)},
     }

@@ -52,7 +52,6 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/std/array.hpp"
 #include "phlop/timing/scope.hpp"
 
@@ -771,10 +770,9 @@ void Simulator<opts>::finish_init_()
 {
     shape_.planned.clear(); // made: later levels (regrids) level by level
     // the totals under a finer level the finer one's from the start, as after a synchronization
-    //  (PLAMN_INIT_SYNC=0: each level's own deposit until the first synchronization, for
-    //  etc/compare/phare with refinement boxes)
-    static bool const init_sync = mkn::kul::env::get_as("PLAMN_INIT_SYNC", 1) != 0;
-    if (init_sync)
+    //  (the input's init_sync false: each level's own deposit until the first synchronization,
+    //  for etc/compare/phare with refinement boxes)
+    if (input_.init_sync)
         rebuild_moments_(0);
     // every level's E and B at t0, for the finer levels' time interpolation
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln)

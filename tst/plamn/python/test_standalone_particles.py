@@ -1,7 +1,7 @@
 """particles without a simulation (plamn.particles): a seeded Maxwellian load over a patch's cells
 gives the simulation's own initial particles there, bit for bit
 
-    PYTHONPATH=.:$PHARE_WRANGLER/pyphare:tst/plamn/python \
+    PYTHONPATH=.:<pyphare wrangler>/pyphare:tst/plamn/python \
         python3 -m phlop.run.test_cases -i tst/plamn/python/test_standalone_particles.py
 
 PLAMN_TEST_PERMUTATION=ndim,layout,allocator picks the simulator module (default 1,AoSMapped,CPU);

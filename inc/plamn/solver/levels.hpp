@@ -167,14 +167,16 @@ void allocate(LevelMaker<opts> const& m, int const ln)
         std::vector<std::shared_ptr<typename Patch_t::Sets_t>> sets;
         for (auto const& group : layouts)
             sets.push_back(make_sets(m, model, ln, group));
-        std::size_t index = 0;
-        model.levels[ln]  = damn::amr::allocate(level, h.rank, [&](auto const& p) {
-            // no local patch: allocate's prototype (Patch{}), with sets of its own
-            if (place.empty())
-                return make_patch(m, model, ln, p.box, Binding{});
-            auto const [g, slot] = place[index++];
-            return make_patch(m, model, ln, p.box, Binding{sets[g], slot});
-        });
+        // the patches at once (fan_out's tasks): each reads the level's sets and writes its own
+        //  slot of them
+        model.levels[ln] = damn::amr::allocate_concurrently(
+            level, h.rank, [&](std::size_t const i, auto const& p) {
+                // no local patch: allocate's prototype (Patch{}), with sets of its own
+                if (place.empty())
+                    return make_patch(m, model, ln, p.box, Binding{});
+                auto const [g, slot] = place[i];
+                return make_patch(m, model, ln, p.box, Binding{sets[g], slot});
+            });
     });
     link(h, m.models, ln);
 }

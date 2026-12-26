@@ -102,8 +102,10 @@ them with `--diag-doubles --cell-jump 1`.
 ## Timing
 
 `etc/bench/harris/harris.py` times setup and coarse steps of the harris tests on PHARE builds and
-plamn (per plamn layout), on one rank or under mpirun. Both codes write phlop scope timers with
-`PHARE_SCOPE_TIMING=1` (`.phare/timings/rank.<r>.txt`); damn's phlop reads them:
+plamn (per plamn layout), on one rank or under mpirun. Both codes write phlop scope timers
+(`.phare/timings/rank.<r>.txt`), each under its own switch: `PLAMN_SCOPE_TIMING=1` for plamn,
+`PHARE_SCOPE_TIMING=1` for a PHARE build (the script sets the right one per run); damn's phlop
+reads them:
 
 ```sh
 PYTHONPATH=tpp/damn/tpp/phlop python3 -m phlop.timing.scope_timer times .phare/timings/rank.0.txt
@@ -116,7 +118,8 @@ What plamn's scopes record is chosen when building the module (`./mkn.py --scope
 
 | Profile / script | What |
 |------------------|------|
-| `test_plamn_core` | the C++ unit tests |
+| `test_plamn_core` | the C++ unit tests of `plamn/core` |
+| `test_plamn` | the other C++ unit tests (amr, input, models, simulator, solver) |
 | `test_plamn_core_slow` | particle partitioning at scale |
 | `test_plamn_diagnostics` | diagnostics through embedded python, 1 and 3 ranks |
 | `tst/plamn/python` | python tests against built modules (phlop's test runner) |

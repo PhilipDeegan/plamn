@@ -109,7 +109,7 @@ CASES = {
     "spheromak_3d": dict(spheromak=True, cells=(30, 30, 30), ppc=100, steps=10, mem=2.0,
                          # PHARE master does not coarsen the refined level onto level 0 at its
                          #  initialization: 1e-9 at level 1's faces from the first step otherwise
-                         plamn_env={"PLAMN_INIT_SYNC": "0"}),
+                         plamn={"init_sync": False}),
     # harris 3D sized by memory (tier()): 10^3 at 100 ppc vs PHARE on GitHub (slow.yml), 80^3 at
     #  100 ppc locally (51M level 0 particles; 8 ranks or 8 threads). harris_3d_10 is the 3D L2
     #  comparison: tagging makes levels 1 and 2 (0.9 GB, ~80 s per code on a runner)
