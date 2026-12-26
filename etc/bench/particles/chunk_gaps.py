@@ -10,7 +10,7 @@ B: little v x B), every particle's cell changing the same way
       [--case harris_2d|harris_3d] [--vbulk 0] [--steps 20] [--ppc 100] \\
       [--slacks 0,.05,.1,.2] [--repeat 2]
 
-Per run: the steps' wall time and, from the scope timers (PHARE_SCOPE_TIMING=1), the time of
+Per run: the steps' wall time and, from the scope timers (PLAMN_SCOPE_TIMING=1), the time of
 the scopes the gaps change: the post push sync (resettle, or the sync then a sort), the
 exchange's arrivals (copy) and SoAChunked's sorts (and their number). Needs the SoAChunked
 module of the dimension (./mkn.py --dim 2 --layout SoAChunked).
@@ -97,7 +97,7 @@ def scope_times(path):
 def run(slack, args):
     with tempfile.TemporaryDirectory() as tmp:
         paths = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(":") if p]
-        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PHARE_SCOPE_TIMING="1",
+        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PLAMN_SCOPE_TIMING="1",
                    PYTHONPATH=":".join([str(ROOT)] + paths))  # run in tmp
         out = subprocess.run(
             [sys.executable, __file__, "--child", "--case", args.case, "--vbulk",

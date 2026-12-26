@@ -128,9 +128,9 @@ public:
             });
             pc.to_conservative(p.layout, u.rho, u.V, u.B, u.P, u.rhoV, u.Etot);
             auto& [x, y, z] = p.ct;
-            UpwindCTTransformer<Reconstruction>{}(p.layout, u.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt,
-                                                  y.aL, y.aR, y.dL, y.dR, z.vt, z.aL, z.aR, z.dL,
-                                                  z.dR, p.E);
+            UpwindCTTransformer<Reconstruction>{}(p.layout, u.B, u.V, x.vt, x.aL, x.aR, x.dL, x.dR,
+                                                  y.vt, y.aL, y.aR, y.dL, y.dR, z.vt, z.aL, z.aR,
+                                                  z.dL, z.dR, p.E);
             if (non_ideal) // E += the non ideal E, every component on its domain box
                 for (std::size_t c = 0; c < 3; ++c)
                     damn::core::for_each_point(domain_box(p.layout, p.E[c]), [&](auto const& ijk) {

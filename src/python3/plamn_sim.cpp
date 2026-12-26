@@ -42,15 +42,49 @@ template<auto o>
 struct SimulatorOf : plamn::Simulator<o>
 {
     // dict: pyphare's, read as this build reads it (its dimension; its models, a dict naming none)
+    //  Its functions python callables, called one at a time, unless python is free threaded with
+    //  its GIL off (python3::gil_on)
     explicit SimulatorOf(plamn::initializer::Dict const& dict)
-        : plamn::Simulator<o>{
-              plamn::input::from_dict(dict, o.dimension, !plamn::Simulator<o>::Models_t::hybrid_on)}
+        : SimulatorOf{dict, !plamn::python3::gil_on()}
+    {
+    }
+    plamn::simulator::Diagnostics diagnostics;
+    // its python functions called from the pools (the GIL off when it was made), for good: its
+    //  initialization detached from the interpreter then only (detached)
+    bool const concurrent_python;
+
+private:
+    SimulatorOf(plamn::initializer::Dict const& dict, bool const concurrent)
+        : plamn::Simulator<o>{input_of(dict, concurrent)}
+        , concurrent_python{concurrent}
     {
         plamn::simulator::attach_diagnostics(*this, diagnostics);
     }
-    plamn::simulator::Diagnostics diagnostics;
+
+    static plamn::input::Simulation input_of(plamn::initializer::Dict const& dict,
+                                             bool const concurrent)
+    {
+        plamn::input::dict::Reader reader{dict, !concurrent};
+        return plamn::input::from_dict(reader, o.dimension,
+                                       !plamn::Simulator<o>::Models_t::hybrid_on);
+    }
 };
 using Simulator = SimulatorOf<opts>;
+
+// fn() detached from the interpreter when sim calls its python functions from the pools (each
+//  attaching): a thread waiting on them attached would hold up a stop-the-world (a collection)
+//  one of them starts, for ever. Else as called, the GIL held: as on a python with a GIL, no
+//  other python thread runs meanwhile
+decltype(auto) detached([[maybe_unused]] auto const& sim, auto&& fn)
+{
+    if constexpr (plamn::python3::free_threaded)
+        if (sim.concurrent_python)
+        {
+            nb::gil_scoped_release released;
+            return fn();
+        }
+    return fn();
+}
 
 // particles, the hybrid levels' data: a template, so a build without hybrid never instantiates
 //  them
@@ -89,8 +123,18 @@ void bind_hybrid(nb::class_<Sim>& simulator, nb::module_& m)
                     self.make_level(level, boxes);
                 },
                 nb::arg("level"), nb::arg("boxes"))
-            .def("init_fields", &Sim::init_fields, nb::arg("level"), nb::arg("source"))
-            .def("init_particles", &Sim::init_particles, nb::arg("level"), nb::arg("source"))
+            .def(
+                "init_fields",
+                [](Sim& sim, std::size_t const ln, typename Sim::InitFrom const from) {
+                    detached(sim, [&] { sim.init_fields(ln, from); });
+                },
+                nb::arg("level"), nb::arg("source"))
+            .def(
+                "init_particles",
+                [](Sim& sim, std::size_t const ln, typename Sim::InitFrom const from) {
+                    detached(sim, [&] { sim.init_particles(ln, from); });
+                },
+                nb::arg("level"), nb::arg("source"))
             .def("init_moments", &Sim::init_moments, nb::arg("level"))
             .def("finish_init", &Sim::finish_init)
             .def("reset_init", &Sim::reset_init)
@@ -113,7 +157,7 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .attr("add_module_reset")(reinterpret_cast<std::uintptr_t>(&plamn::reset));
 
     auto simulator = nb::class_<Simulator>(m, "Simulator");
-    simulator.def("initialize", &Simulator::initialize)
+    simulator.def("initialize", [](Simulator& self) { detached(self, [&] { self.initialize(); }); })
         .def("advance", [](Simulator& self) { return self.advance(); })
         // the step's ops through python's hooks: doc/simulator/step_hooks.md
         .def(
@@ -126,6 +170,7 @@ NB_MODULE(PLAMN_SIM_MODULE, m)
         .def("coupled", &Simulator::coupled, nb::arg("level"))
         .def("startTime", &Simulator::startTime)
         .def("currentTime", &Simulator::currentTime)
+        .def("time_ratio", &Simulator::time_ratio) // a finer level's steps a coarser one's
         .def("endTime", &Simulator::endTime)
         .def("finished", &Simulator::finished)
         .def("timeStep", &Simulator::timeStep)

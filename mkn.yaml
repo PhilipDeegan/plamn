@@ -172,6 +172,14 @@ profile:
   mode: none
   main: etc/bench/models/bench_tile_padding.cpp
 
+# a C++ input run with no Python (doc/simulator/run.md): the 2D Harris, see the file's header
+- name: exec_harris_2d
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/exec/harris_2d.cpp
+  out: exec_harris_2d
+
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn
   dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
