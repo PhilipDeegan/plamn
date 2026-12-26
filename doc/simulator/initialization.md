@@ -32,7 +32,11 @@ decoupling (`doc/simulator/decoupling.md`), any partition, refinement boxes too.
 ## On the thread pools
 
 From the functions, the patches run on damn's pools (`per_patch_threaded`: whole patches, serial
-under scope timing or with one pool). Their number and threads are the input's:
+under scope timing or with one pool). So do a level's patches as it is made (their data built at
+once, `damn::amr::allocate_concurrently`), its tagging, and the transfers between levels and
+patches (refine, coarsen, copies): damn's `fan_out`, on the work groups' executor if there is one
+(`execution.groups`), else on the pools (`ThreadPool::fan_out_run`, not under scope timing). Their
+number and threads are the input's:
 `Simulation(threading=ph.threading(pools=2, threads_per_pool=2))` ([knobs.md](knobs.md)). A python profile holds the GIL, so it is never called from a
 pool, unless python is free threaded with its GIL off: then the modules are built free threaded
 (`mkn.py` passes `-DNB_FREE_THREADED` when the Python it builds for is free threaded), the dict's profiles count
