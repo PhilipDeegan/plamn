@@ -103,8 +103,17 @@ struct CFL;
 namespace plamn
 {
 // std::cout's file as the input's log asks (doc/simulator/simulator.md): none for cli
+//  collective with ranks, whatever the log: the ranks agree on it, and every rank throws if one
+//  cannot open its file (one rank throwing alone would leave the others in collectives)
 MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file(input::Log const log)
 {
+    bool const ranks = damn::comm::initialized() and damn::comm::size() > 1;
+    if (ranks)
+    {
+        auto const mode = static_cast<int>(log);
+        if (damn::comm::min(mode) != damn::comm::max(mode))
+            throw std::runtime_error("plamn: the ranks' simulation/log differ");
+    }
     if (log == input::Log::null)
         return std::make_unique<std::ofstream>("/dev/null");
     if (log == input::Log::rank_files)
@@ -112,13 +121,10 @@ MKN_KUL_FN_SIG_RET inline std::unique_ptr<std::ofstream> rank_log_file(input::Lo
         int const rank = damn::comm::initialized() ? damn::comm::rank() : 0;
         std::error_code ec; // every rank's: another may have made it first
         std::filesystem::create_directories(".log", ec);
-        auto const path = ".log/" + std::to_string(rank) + ".out";
-        auto file       = std::make_unique<std::ofstream>(path);
-        // every rank's decision: one rank failing alone would leave the others in collectives
+        auto const path       = ".log/" + std::to_string(rank) + ".out";
+        auto file             = std::make_unique<std::ofstream>(path);
         bool const opened     = file->is_open();
-        bool const all_opened = damn::comm::initialized() and damn::comm::size() > 1
-                                    ? damn::comm::all(opened)
-                                    : opened;
+        bool const all_opened = ranks ? damn::comm::all(opened) : opened;
         if (!all_opened)
             throw std::runtime_error(opened ? "plamn: another rank's log cannot be opened"
                                             : "plamn: the rank log " + path + " cannot be opened");
