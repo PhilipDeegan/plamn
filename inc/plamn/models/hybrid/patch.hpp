@@ -14,7 +14,6 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/core/utilities/variants.hpp"
 #include "plamn/plamn_core.hpp"
 
 #include "plamn/amr/untiled.hpp"
@@ -28,6 +27,7 @@
 
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/overloads.hpp"
 
 #include "mkn/kul/dao/one_of.hpp"
 #include "mkn/kul/env.hpp"
@@ -294,7 +294,7 @@ struct HybridPatch
         auto const fields
             = core::hybrid::electron_fields(core::hybrid::make_electron_closure(sim.electrons));
         for (auto const& f : fields)
-            std::visit(core::overloads{
+            std::visit(damn::core::overloads{
                            [&](core::hybrid::ScalarFieldDescriptor const& d) {
                                electron_fields.emplace_back(std::in_place_type<Storage_t>,
                                                             store_(d.name, d.name, d.qty));
@@ -469,11 +469,11 @@ struct HybridPatch
     void for_each_electron_grid(auto&& fn)
     {
         for (auto& field : electron_fields)
-            std::visit(core::overloads{[&](Storage_t& g) { fn(g.name(), g); },
-                                       [&](auto& components) {
-                                           for (auto& g : components.stores)
-                                               fn(g.name(), g);
-                                       }},
+            std::visit(damn::core::overloads{[&](Storage_t& g) { fn(g.name(), g); },
+                                             [&](auto& components) {
+                                                 for (auto& g : components.stores)
+                                                     fn(g.name(), g);
+                                             }},
                        field);
     }
     // an electron field by its index (the closure's Field enum: its declared order and type)
@@ -524,10 +524,10 @@ private:
         bind(ve, *electronVelocity);
         pressure.setBuffer(&*electronPressure);
         for (auto& field : electron_fields)
-            std::visit(
-                core::overloads{[](Storage_t&) {},
-                                [](auto& components) { bind(components.view, components.stores); }},
-                field);
+            std::visit(damn::core::overloads{
+                           [](Storage_t&) {},
+                           [](auto& components) { bind(components.view, components.stores); }},
+                       field);
     }
 
     // ions' views over the patch's ion storage (M, the momentum tensor: over scratch grids when

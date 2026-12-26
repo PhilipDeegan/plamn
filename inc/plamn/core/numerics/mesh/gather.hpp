@@ -2,14 +2,14 @@
 #define PLAMN_CORE_NUMERICS_MESH_GATHER_HPP
 
 // the fields of a spec at a particle through its stencil: per field sum_x(sum_y(sum_z f Wz) Wy) Wx,
-//  each term fused with its sum (utilities/fixed_fma.hpp), the transpose of scatter
+//  each term fused with its sum (damn/core/math/fixed_fma.hpp), the transpose of scatter
 //  (doc/core/numerics/mesh_ops.md)
 
 #include "plamn/core/numerics/mesh/scatter.hpp"
-#include "plamn/core/utilities/fixed_fma.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/math/fixed_fma.hpp"
 
 #include <array>
 #include <cstddef>
@@ -68,7 +68,7 @@ DAMN_ALL
     auto const x0  = start_of<c, 0>(stencil);
     double out     = 0.;
     for (std::size_t ix = 0; ix < xw.size(); ++ix)
-        out = mul_add(field(x0 + ix), xw[ix], out);
+        out = damn::core::mul_add(field(x0 + ix), xw[ix], out);
     return out;
 }
 template<auto c>
@@ -86,8 +86,8 @@ DAMN_ALL
         auto const* line = at + ix * st[0];
         double y         = 0.;
         for (std::size_t iy = 0; iy < yw.size(); ++iy)
-            y = mul_add(line[iy], yw[iy], y);
-        out = mul_add(y, xw[ix], out);
+            y = damn::core::mul_add(line[iy], yw[iy], y);
+        out = damn::core::mul_add(y, xw[ix], out);
     }
     return out;
 }
@@ -110,10 +110,10 @@ DAMN_ALL
             auto const* line = at + ix * st[0] + iy * st[1];
             double z         = 0.;
             for (std::size_t iz = 0; iz < zw.size(); ++iz)
-                z = mul_add(line[iz], zw[iz], z);
-            y = mul_add(z, yw[iy], y);
+                z = damn::core::mul_add(line[iz], zw[iz], z);
+            y = damn::core::mul_add(z, yw[iy], y);
         }
-        out = mul_add(y, xw[ix], out);
+        out = damn::core::mul_add(y, xw[ix], out);
     }
     return out;
 }

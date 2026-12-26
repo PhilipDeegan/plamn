@@ -13,7 +13,6 @@
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving_avx.hpp"
-#include "plamn/core/utilities/lanes.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -21,6 +20,7 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/logger.hpp"
+#include "damn/core/math/lanes.hpp"
 #include "damn/core/memory/allocators.hpp"
 
 #include "mkn/gpu.hpp"
@@ -341,12 +341,12 @@ struct MultiBorisBackend<LayoutMode::SoAChunked, ModelAccessor, Interpolator>
         }
     }
 
-    // the push on lanes of the columns, blocks of Lanes (the build's: utilities/lanes.hpp):
+    // the push on lanes of the columns, blocks of Lanes (the build's: damn/core/math/lanes.hpp):
     //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
     //  REF: a level ghost leaving the ghost box on the first half step is stored half pushed, not
     //  accelerated (post_move_sync drops it). Gap slots (weight 0) are computed with the others
     //  and neither stored nor deposited
-    template<auto type, MultiBorisMode mode, typename Lanes = lanes::Build>
+    template<auto type, MultiBorisMode mode, typename Lanes = damn::core::lanes::Build>
     static void batched(auto& particles, auto& pop, auto const& em, auto const& layout,
                         auto const& boxing, auto const& halfdt, double const coef1)
     {

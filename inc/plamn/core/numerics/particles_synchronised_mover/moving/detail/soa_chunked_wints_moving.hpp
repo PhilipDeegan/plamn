@@ -13,12 +13,12 @@
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/def_syncing.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_syncing_mkn.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/soa_chunked_wints_syncing_mkn.hpp"
-#include "plamn/core/utilities/grouped_weights.hpp"
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/work_graph.hpp"
+#include "damn/core/exec/work_graph_weights.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -480,7 +480,7 @@ private:
         std::vector<std::vector<double>> weights; // a tile's, a cell's walk and particles
         std::vector<std::size_t> patch, tile;     // box b's
         std::vector<std::size_t> fanout; // per patch, its tiles: a group sharing its fields
-        GroupedWeights grouped;
+        damn::core::GroupedWeights grouped;
         // the sync's: per box its leavers (domain, level ghost) and its arrivals, patches' first
         //  boxes
         std::vector<std::vector<Particle_t>> out_domain, out_ghost, in_domain, in_ghost;

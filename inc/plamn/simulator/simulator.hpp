@@ -45,12 +45,12 @@
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/hierarchy_stepper.hpp"
-#include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/level_field.hpp"
 #include "damn/amr/regrid.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/comm.hpp"
@@ -292,9 +292,9 @@ public:
     //  point order: the same for any decomposition (collective)
     MKN_KUL_FN_SIG_RET std::vector<double> level_values(std::string const& name,
                                                         std::size_t ln = 0);
-    // level ln's values as disjoint boxes and their values, every rank's: simulator/level_field.hpp
+    // level ln's values as disjoint boxes and their values, every rank's: damn/amr/level_field.hpp
     //  (collective)
-    using LevelField = simulator::LevelField<dimension>;
+    using LevelField = damn::amr::LevelField<dimension>;
     MKN_KUL_FN_SIG_RET LevelField level_field(std::string const& name, std::size_t ln = 0);
 
     // per level: mass, momentum x y z, energy over its cells the next level does not cover, every

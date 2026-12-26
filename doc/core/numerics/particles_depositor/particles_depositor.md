@@ -39,7 +39,7 @@ CPU memory, not `exec.serial`) deposit a level's patches at once as one `damn::c
 | a piece | `Interpolating::particleToMesh_cells`: its cells' particles, cell by cell |
 
 SoAChunkedWinTS deposits the same way, its boxes the tiles' arrays, halos included: a patch's
-tiles are a group (`GroupedWeights`, `core/utilities/grouped_weights.hpp`), as they share the
+tiles are a group (`GroupedWeights`, damn's `core/exec/work_graph_weights.hpp`), as they share the
 patch's fields, so the graph orders tiles where they meet. A halo holds the push's crossers until
 the settle after this deposit ([tile_halos.md](../../data/particles/mutators/tile_halos.md)), so
 a tile deposits them where they are.

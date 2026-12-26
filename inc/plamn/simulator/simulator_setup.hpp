@@ -7,7 +7,6 @@
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
-#include "plamn/core/utilities/variants.hpp"
 
 #include "plamn/amr/tagging.hpp"
 
@@ -42,6 +41,7 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/overloads.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
 #include "damn/mpi/scope_timing.hpp"
@@ -372,18 +372,18 @@ void Simulator<opts>::register_resources_()
 
     // the electrons' own fields, each by its name (scalars), its components' (vectors, tensors)
     for (auto const& field : core::hybrid::electron_fields(*models_.hybrid.electron_closure))
-        std::visit(
-            core::overloads{[&](core::hybrid::ScalarFieldDescriptor const& f) {
-                                add(f.name, damn::amr::same_names({f.name}));
-                            },
-                            [&](core::hybrid::VectorFieldDescriptor const& f) {
-                                add(f.name, components(f.name));
-                            },
-                            [&](core::hybrid::TensorFieldDescriptor const& f) {
-                                auto const names = core::detail::tensor_field_names<2>(f.name);
-                                add(f.name, damn::amr::same_names({names.begin(), names.end()}));
-                            }},
-            field);
+        std::visit(damn::core::overloads{
+                       [&](core::hybrid::ScalarFieldDescriptor const& f) {
+                           add(f.name, damn::amr::same_names({f.name}));
+                       },
+                       [&](core::hybrid::VectorFieldDescriptor const& f) {
+                           add(f.name, components(f.name));
+                       },
+                       [&](core::hybrid::TensorFieldDescriptor const& f) {
+                           auto const names = core::detail::tensor_field_names<2>(f.name);
+                           add(f.name, damn::amr::same_names({names.begin(), names.end()}));
+                       }},
+                   field);
 
     for (auto const& pop : input_.ions)
     {

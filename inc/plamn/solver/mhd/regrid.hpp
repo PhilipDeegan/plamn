@@ -11,7 +11,6 @@
 // IWYU pragma: no_include "plamn/models/tile_padding.hpp"
 
 #include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/masked.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
 
@@ -20,6 +19,7 @@
 
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/masked.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 
 #include <cstddef>
@@ -44,7 +44,7 @@ void regridded(MHDLevel<opts> level,
     using damn::amr::LevelRegion;
     using Patch_t     = MHDModel<opts>::Patch_t;
     auto constexpr gw = Patch_t::field_ghost_width;
-    using MaskedField = amr::Masked<amr::FieldRefiner, opts.dimension>;
+    using MaskedField = damn::amr::Masked<amr::FieldRefiner, opts.dimension>;
     MaskedField const masked{{}, &old_cells};
     std::vector<damn::amr::LevelPair> pairs{{"rho", "rho", ""}, {"Etot", "Etot", ""}};
     for (auto const& p : amr::vector_pairs("rhoV", "rhoV"))
