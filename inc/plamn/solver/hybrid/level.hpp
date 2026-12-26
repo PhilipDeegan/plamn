@@ -230,7 +230,7 @@ struct HybridLevel
         return {hierarchy, models, log, ln - 1, work_mode, timeline};
     }
     MKN_KUL_FN_SIG_RET double coarse_dt() const { return hierarchy.levels[ln].coarse_dt; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
     void refine(auto const& op, damn::amr::LevelRegion region,

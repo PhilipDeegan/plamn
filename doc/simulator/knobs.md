@@ -20,7 +20,7 @@ dict is written:
 
 | Keyword | Value | Dict |
 |---|---|---|
-| `time_ratio` | an int, 1 or above: a finer level's steps per coarser step (none: the refinement ratio squared) | `simulation/time_ratio` |
+| `time_ratio` | an int, 1 or above: a finer level's steps per coarser step, every level's (none: by the level, `hierarchy::time_ratio`: the refinement ratio r for an MHD level without Hall, r squared for hybrid and Hall MHD levels, as PHARE #1658) | `simulation/time_ratio` |
 | `init_sync` | a bool (none: true): false keeps each level's own moments until the first synchronization, as PHARE | `simulation/init_sync` |
 
 A knob takes its spec, built and checked by its builder, or a dict of the builder's arguments,
