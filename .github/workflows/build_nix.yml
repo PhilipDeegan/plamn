@@ -78,17 +78,13 @@ jobs:
           # test_particle_precision: the ions' delta fixed4, v float
           more: --dim 1 --layout SoAChunked SoAChunkedWinTS --delta fixed4 --v float
           regex: 'tst\.plamn\.python\.(test_restarts .*(chunked|wints)|test_layouts Layouts1dTest|test_particle_precision)'
-        # clusters in 1D (the cluster sets' boxes along x), a runner per public layout: coupling
-        #  lags, the executor, one rank and three
-        - {group: clusters 1D AoSMapped, modules: --dim 1 --layout AoSMapped, test_dim: 1,
-           test_layout: AoSMapped, regex: 'tst\.plamn\.python\.test_cluster_sets '}
-        - {group: clusters 1D AoSCMTS, modules: --dim 1 --layout AoSCMTS, test_dim: 1,
-           test_layout: AoSCMTS, regex: 'tst\.plamn\.python\.test_cluster_sets '}
-        - {group: clusters 1D SoAChunked, modules: --dim 1 --layout SoAChunked, test_dim: 1,
-           test_layout: SoAChunked, regex: 'tst\.plamn\.python\.test_cluster_sets '}
-        - {group: clusters 1D SoAChunkedWinTS, modules: --dim 1 --layout SoAChunkedWinTS,
-           test_dim: 1, test_layout: SoAChunkedWinTS,
-           regex: 'tst\.plamn\.python\.test_cluster_sets '}
+        # clusters in 1D (the cluster sets' boxes along x) on every public layout, one after the
+        #  other on one runner (test_layouts): coupling lags, the executor, one rank and three
+        - group: clusters 1D
+          modules: --dim 1 --layout AoSMapped AoSCMTS SoAChunked SoAChunkedWinTS
+          test_dim: 1
+          test_layouts: AoSMapped AoSCMTS SoAChunked SoAChunkedWinTS
+          regex: 'tst\.plamn\.python\.test_cluster_sets '
     name: python (${{ matrix.group }})
     env:
       MKN_ARGS: >-
@@ -114,9 +110,21 @@ jobs:
         ref: wrangler
         path: phare
         sparse-checkout: pyphare
-    - run: |
-        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}'
+    # test_layouts: the tests once per layout (each one's failure kept, the job failed after
+    #  all), else once on PLAMN_TEST_LAYOUT
+    - env:
+        TEST_LAYOUTS: ${{ matrix.test_layouts }}
+      shell: bash
+      run: |
+        status=0
+        for layout in ${TEST_LAYOUTS:-$PLAMN_TEST_LAYOUT}; do
+          echo "::group::$layout"
+          PLAMN_TEST_LAYOUT=$layout PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+            python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}' \
+            || { echo "::error::${{ matrix.group }} $layout failed"; status=1; }
+          echo "::endgroup::"
+        done
+        exit $status
     # the C++ diagnostics tests (res/phlop/diagnostics), embedding python: pyphare's inputs into
     #  the simulator, py_etc from the modules step; on the hybrid runner only
     - if: matrix.group == 'hybrid'
