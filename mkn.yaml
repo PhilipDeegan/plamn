@@ -132,7 +132,7 @@ profile:
         tst/plamn/simulator/test_diagnostics_3d.cpp
         tst/plamn/simulator/test_simulator_models.cpp
         tst/plamn/simulator/test_level_field.cpp
-        tst/plamn/simulator/test_fan_out_routes.cpp # the simulator: MPI (not in the GPU core builds)
+        tst/plamn/simulator/test_fan_out_routes.cpp
 
 - name: test_plamn_core_slow # ~17M particles, >10 min unoptimised
   parent: test_plamn_core
