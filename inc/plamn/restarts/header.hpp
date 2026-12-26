@@ -4,8 +4,7 @@
 // a restart file's /restart attributes: the run's time and steps, the hierarchy's shape, the
 //  stepping and load balancing state it continues with: doc/restarts/restarts.md
 
-#include "plamn/timestepper/timestepper.hpp"
-
+#include "damn/amr/stepper.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
 
@@ -31,7 +30,7 @@ struct Header
     std::optional<std::pair<std::size_t, std::size_t>> rebalance{};
     // the timestepper as it was: a restart of the same mode resumes it (its times bit for bit);
     //  none: an older restart, started afresh from its time
-    std::optional<timestepper::State> timestepper{};
+    std::optional<damn::amr::StepClock> timestepper{};
     // the substeps' split across steps (each level's dt_max, the last regrid's); none: afresh (an
     //  older restart, or one written before any step)
     std::optional<damn::amr::TimeRefinementState> split{};
@@ -72,7 +71,7 @@ inline void write(damn::hdf5::h5::HighFiveFile& file, Header const& h)
     }
     if (h.timestepper)
     {
-        set("timestepper_mode", h.timestepper->mode);
+        set("timestepper_mode", static_cast<int>(h.timestepper->mode));
         set("timestepper_dt", h.timestepper->dt);
         set("timestepper_start", h.timestepper->start);
         set("timestepper_steps", h.timestepper->steps);
@@ -104,11 +103,11 @@ inline Header read(damn::hdf5::h5::HighFiveFile& file)
             static_cast<std::size_t>(
                 attribute<std::uint64_t>(file, "rebalance_steps_to_next_check")));
     if (has("timestepper_steps"))
-        h.timestepper = timestepper::State{
-            .mode         = attribute<int>(file, "timestepper_mode"),
-            .dt           = attribute<double>(file, "timestepper_dt"),
-            .start        = attribute<double>(file, "timestepper_start"),
-            .steps        = attribute<std::uint64_t>(file, "timestepper_steps"),
+        h.timestepper = damn::amr::StepClock{
+            .mode  = static_cast<damn::amr::StepMode>(attribute<int>(file, "timestepper_mode")),
+            .dt    = attribute<double>(file, "timestepper_dt"),
+            .start = attribute<double>(file, "timestepper_start"),
+            .steps = attribute<std::uint64_t>(file, "timestepper_steps"),
             .compensation = attribute<double>(file, "timestepper_compensation")};
     if (has("stepping_dt_max"))
         h.split = damn::amr::TimeRefinementState{

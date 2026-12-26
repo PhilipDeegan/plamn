@@ -1,4 +1,5 @@
-"""plamn's Timestepper (inc/plamn/timestepper/timestepper.hpp) through pyphare's time_step options:
+"""plamn's time steps (damn::amr::Stepper, the input's: inc/plamn/timestepper/timestepper.hpp)
+through pyphare's time_step options:
 
   constant  the time after n steps is start + n * dt, from 0; a restart with the same dt resumes
             those steps (its times the run's that kept going), one with another dt (a job
