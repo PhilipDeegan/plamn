@@ -89,7 +89,8 @@ private:
     std::optional<damn::amr::TimeRefinement<dim>> split_;
     std::optional<timestepper::State> restored_clock_;
     std::optional<damn::amr::TimeRefinementState> restored_split_;
-    int max_levels_ = 1, time_ratio_ = 1; // the hierarchy's, the split's
+    int max_levels_ = 1;             // the hierarchy's
+    std::vector<int> time_ratios_{}; // the split's, per level (level 0's unread)
 };
 
 template<std::size_t dim>
@@ -114,7 +115,7 @@ struct HierarchyStepper<dim>::Hooks
     {
         return self.spec_.level_dt(
             self.spec_, self.stepping_,
-            {static_cast<std::size_t>(ln), step, self.max_levels_, self.time_ratio_},
+            {static_cast<std::size_t>(ln), step, self.max_levels_, self.time_ratios_},
             stable_(*this));
     }
     void prepare_step(int const ln, double const t) { ops.prepare_step(ln, t); }
@@ -162,7 +163,10 @@ double HierarchyStepper<dim>::advance(damn::amr::Hierarchy<dim> const& boxes, au
 {
     auto& s     = stepping_;
     max_levels_ = boxes.max_levels;
-    time_ratio_ = split.time_ratio;
+    time_ratios_.assign(static_cast<std::size_t>(std::max(max_levels_, 1)), split.time_ratio);
+    for (std::size_t l = 0; l < std::min(time_ratios_.size(), split.time_ratios.size()); ++l)
+        if (split.time_ratios[l] > 0)
+            time_ratios_[l] = split.time_ratios[l];
     Hooks<std::remove_reference_t<decltype(ops)>> hooks{*this, ops};
     s.dt = spec_.next_dt(spec_, s, stable_(hooks));
     if (!(s.dt > 0))
