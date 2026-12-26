@@ -47,7 +47,6 @@
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
-#include "mkn/kul/dao.hpp"
 #include "mkn/kul/dao/one_of.hpp"
 
 #include <algorithm>
