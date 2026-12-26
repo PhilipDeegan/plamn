@@ -74,7 +74,7 @@ struct CTPatch
     }
 
     Layout_t layout;
-    VecField_t B{"B", layout, V_::B}, E{"E", layout, V_::E};
+    VecField_t B{"B", layout, V_::B}, V{"V", layout, V_::V}, E{"E", layout, V_::E};
     std::array<Faces, 3> f{Faces{layout, S::ScalarFlux_x, V_::VecFlux_x},
                            Faces{layout, S::ScalarFlux_y, V_::VecFlux_y},
                            Faces{layout, S::ScalarFlux_z, V_::VecFlux_z}};
@@ -110,15 +110,15 @@ void ct(Patch& p)
     auto& [x, y, z] = p.f;
     if constexpr (not is_tiled(Patch::layout_mode)
                   or Patch::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
-        upwind(p.layout, p.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR, z.vt,
+        upwind(p.layout, p.B, p.V, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR, z.vt,
                z.aL, z.aR, z.dL, z.dR, p.E);
     else
     {
         // a pool task per tile, as the level transformer
         for (std::size_t ti = 0; ti < tile_count(p.E); ++ti)
             pool.detach_task([&, ti]() {
-                upwind.on_tile(ti, p.B, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL, y.dR,
-                               z.vt, z.aL, z.aR, z.dL, z.dR, p.E);
+                upwind.on_tile(ti, p.B, p.V, x.vt, x.aL, x.aR, x.dL, x.dR, y.vt, y.aL, y.aR, y.dL,
+                               y.dR, z.vt, z.aL, z.aR, z.dL, z.dR, p.E);
             });
         pool.wait();
     }
@@ -154,6 +154,7 @@ TYPED_TEST(UpwindCTTest, ideal_ohm_uniform)
     for (std::size_t c = 0; c < 3; ++c)
     {
         fill(p, p.B[c], constant(b[c]));
+        fill(p, p.V[c], constant(v[c]));
         fill(p, p.E[c], constant(42.));
     }
     for (auto& face : p.f)
@@ -180,6 +181,47 @@ TYPED_TEST(UpwindCTTest, ideal_ohm_uniform)
     });
 }
 
+
+// where an edge is a face (2D: E_x, E_y; 1D: E_y, E_z) the normal velocity is each side's,
+//  reconstructed from the cell centred V, not the face's vt (PHARE #1660): with every face's vt
+//  normal component off (99), E is still -V x B, in every dimension (3D reads only vt's
+//  transverse components)
+TYPED_TEST(UpwindCTTest, theNormalVelocityFromTheCellCentres)
+{
+    using Patch_t             = CTPatch<TypeParam::dim>;
+    auto constexpr static dim = Patch_t::dim;
+    TestLayout<typename Patch_t::Layout_t> const layout{cells};
+    Patch_t p{layout};
+
+    std::array<double, 3> const v{.3, -.2, .5}, b{.7, .4, -.6};
+    auto const constant = [](double const c) { return [c](auto const&) { return c; }; };
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        fill(p, p.B[c], constant(b[c]));
+        fill(p, p.V[c], constant(v[c]));
+        fill(p, p.E[c], constant(42.));
+    }
+    for (std::size_t d = 0; d < 3; ++d)
+    {
+        auto& face = p.f[d];
+        fill(p, face.aL, constant(.5));
+        fill(p, face.aR, constant(.5));
+        fill(p, face.dL, constant(1.3));
+        fill(p, face.dR, constant(1.3));
+        for (std::size_t c = 0; c < 3; ++c)
+            fill(p, face.vt[c], constant(c == d ? 99. : v[c]));
+    }
+    ct(p);
+
+    std::array<double, 3> const minus_vxB{
+        -(v[1] * b[2] - v[2] * b[1]), -(v[2] * b[0] - v[0] * b[2]), -(v[0] * b[1] - v[1] * b[0])};
+    mkn::kul::for_N<3>([&](auto c) {
+        double const expect = c == 0 and dim == 1 ? 0. : minus_vxB[c];
+        damn::core::for_each_point(CT_t::box_for(layout, p.E[c]), [&](auto const& ijk) {
+            EXPECT_NEAR(p.E[c](ijk), expect, 1e-14) << "E[" << c << "]";
+        });
+    });
+}
 
 // every point of every tile's box against the untiled field at the same AMR index: equal, or
 //  within rel_tol of max(|ref|, 1) (GPU: the device compiler fuses multiply-adds)
@@ -223,7 +265,10 @@ template<typename Patch>
 void fill_waves(Patch& p)
 {
     for (std::size_t c = 0; c < 3; ++c)
+    {
         fill(p, p.B[c], [&](auto const& a) { return wave(a, -.2 + .1 * c, .4 + .2 * c); });
+        fill(p, p.V[c], [&](auto const& a) { return wave(a, .3 - .1 * c, .5 + .1 * c); });
+    }
     double k = .3;
     for (auto& face : p.f)
     {
