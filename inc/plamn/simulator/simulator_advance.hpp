@@ -14,6 +14,8 @@
 
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/hierarchy/transfers.hpp"
+
 #include "plamn/models/mhd/patch.hpp"
 
 #include "plamn/solver/advance.hpp"
