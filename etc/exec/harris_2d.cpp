@@ -9,7 +9,7 @@
 //
 //  --levels 1: level 0 only, else tagging on B up to L levels. --pools, --threads: each rank's
 //  thread pools and a pool's threads (input::Execution's threading). --finer, --coarse: the work
-//  groups' threads (input::Execution's groups, none by default)
+//  groups' threads (input::Execution's groups, none by default; --coarse needs --finer)
 
 #include "plamn/input/profiles.hpp"
 #include "plamn/input/simulation.hpp"
@@ -50,6 +50,13 @@ Args args_of(int const argc, char** const argv)
             throw std::runtime_error(std::string{argv[i - 1]} + ": a value");
         return argv[i];
     };
+    // a count: a whole number, 0 or more (std::stoul takes "-1" as the largest)
+    auto const count = [&](int& i) -> std::size_t {
+        auto const s = value(i);
+        if (s.empty() or s.find_first_not_of("0123456789") != std::string::npos)
+            throw std::runtime_error(std::string{argv[i - 1]} + ": a whole number, not " + s);
+        return std::stoul(s);
+    };
     for (int i = 1; i < argc; ++i)
     {
         std::string_view const arg{argv[i]};
@@ -63,16 +70,19 @@ Args args_of(int const argc, char** const argv)
             a.cells_y = std::stoi(value(i));
         }
         else if (arg == "--pools")
-            a.pools = std::stoul(value(i));
+            a.pools = count(i);
         else if (arg == "--threads")
-            a.threads = std::stoul(value(i));
+            a.threads = count(i);
         else if (arg == "--finer")
-            a.finer = std::stoul(value(i));
+            a.finer = count(i);
         else if (arg == "--coarse")
-            a.coarse = std::stoul(value(i));
+            a.coarse = count(i);
         else
             throw std::runtime_error("unknown argument " + std::string{arg});
     }
+    // level 0's group is beside the finer levels' (execution.groups): none without them
+    if (a.coarse > 0 and a.finer == 0)
+        throw std::runtime_error("--coarse needs --finer");
     return a;
 }
 
