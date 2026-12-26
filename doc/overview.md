@@ -118,7 +118,8 @@ What plamn's scopes record is chosen when building the module (`./mkn.py --scope
 
 | Profile / script | What |
 |------------------|------|
-| `test_plamn_core` | the C++ unit tests |
+| `test_plamn_core` | the C++ unit tests of `plamn/core` |
+| `test_plamn` | the other C++ unit tests (amr, input, models, simulator, solver) |
 | `test_plamn_core_slow` | particle partitioning at scale |
 | `test_plamn_diagnostics` | diagnostics through embedded python, 1 and 3 ranks |
 | `tst/plamn/python` | python tests against built modules (phlop's test runner) |

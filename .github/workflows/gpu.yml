@@ -77,6 +77,7 @@ jobs:
     - name: Build/Test core
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/clang_cuda_ci -t 4
+        KLOG=3 vgpu run mkn build test -dKOqp test_plamn -x res/mkn/clang_cuda_ci -t 4
 
   # test_layouts on a simulated GPU, GPU layouts (GPU_UNIFIED) against AoSMapped CPU, over 4
   #  runners of similar time: 1D and 2D (~3 min of tests); 3D SoAChunked (~22); 3D SoAChunkedWinTS
@@ -248,3 +249,4 @@ jobs:
     - name: Build/Test core
       run: |
         KLOG=3 vgpu run mkn clean build test -dKOqp test_plamn_core -x res/mkn/hip_thrust_ci -t 4
+        KLOG=3 vgpu run mkn build test -dKOqp test_plamn -x res/mkn/hip_thrust_ci -t 4

@@ -24,6 +24,7 @@ mkn clean -dp py_sim -x res/mkn/mpi
 # every test through phlop, a hung one killed: the C++ tests' res/phlop/, the python tests' tst/
 step "core tests"
 mkn build -p test_plamn_core -dKO -t "$J" "${W[@]}" -x res/mkn/thrust
+mkn build -p test_plamn -dKO -t "$J" "${W[@]}" -x res/mkn/thrust
 python3 -m phlop.run.test_cases -i res/phlop/core -c 4
 
 step "slow tests compile (CI's slow.yml runs them)"
@@ -61,7 +62,7 @@ if grep -q " error:" iwyu.log; then grep " error:" iwyu.log | sort -u; exit 1; f
 git diff --exit-code -- inc src tst
 
 step "clang-tidy (changed lines)"
-python3 res/ci/compile_db.py test_plamn_core,py_etc,py_sim -dKO -x res/mkn/mpi
+python3 res/ci/compile_db.py test_plamn_core,test_plamn,py_etc,py_sim -dKO -x res/mkn/mpi
 git diff -U0 "$mb" -- inc src tst \
   | clang-tidy-diff-22.py -clang-tidy-binary clang-tidy-22 -p1 -path . -j "$J" -quiet \
                           -iregex '.*\.(c|cc|cpp|h|hpp|ipp)' || true
