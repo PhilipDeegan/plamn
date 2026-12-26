@@ -71,7 +71,7 @@ struct MHDLevel
     void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs);
     void copy(auto how, std::string const& key);
     MKN_KUL_FN_SIG_RET double old_time() const { return hierarchy.levels[ln].old_t; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
 };

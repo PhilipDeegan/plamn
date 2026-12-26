@@ -187,7 +187,15 @@ void Simulator<opts>::setup_()
     decoupling_           = input_.decoupling;
     regrid_mode_          = input_.regrid.mode;
     pretag_enabled_       = input_.regrid.pretag;
-    hierarchy_.time_ratio = input_.time_ratio.value_or(0); // 0: the refinement ratio squared
+    hierarchy_.time_ratio = input_.time_ratio.value_or(0); // 0: by level
+    { // a finer MHD level's coarser level is MHD too (MHD levels are the coarsest): without Hall
+      //  it steps in r, as dt ~ dx; else r^2 (whistlers, dt ~ dx^2)
+        bool const hall = input_.mhd and input_.mhd->hall;
+        hierarchy_.time_ratio_powers.assign(static_cast<std::size_t>(amr.max_nbr_levels), 2);
+        for (std::size_t ln = 1; ln < hierarchy_.time_ratio_powers.size(); ++ln)
+            if (models_.is_mhd(ln) and !hall)
+                hierarchy_.time_ratio_powers[ln] = 1;
+    }
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
     shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);

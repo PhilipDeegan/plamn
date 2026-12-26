@@ -50,13 +50,13 @@ struct Stable
 };
 
 // level ln's next dt after step (damn::amr::TimeRefinement's), on a hierarchy of max_levels
-//  levels and time_ratio
+//  levels; time_ratios: each level's substeps in its coarser level's step (level 0's unread)
 struct LevelStep
 {
     std::size_t ln;
     damn::amr::Step const& step;
     int max_levels;
-    int time_ratio;
+    std::vector<int> const& time_ratios;
 };
 
 using Mode = input::TimeStepper::Mode;
@@ -103,7 +103,8 @@ struct Spec
     // the mode's, chosen once (FROM):
     //  level 0's next dt (adaptive: stable, up to final_time)
     double (*next_dt)(Spec const&, Stepping const&, Stable const&) = constant::next_dt;
-    //  a level's next dt (constant: dt / time_ratio^ln; adaptive: level 0 its step's, a finer
+    //  a level's next dt (constant: dt over the time ratios down to ln; adaptive: level 0 its
+    //  step's, a finer
     //   level its stable dt, at most its coarser level's step)
     double (*level_dt)(Spec const&, Stepping&, LevelStep const&, Stable const&)
         = constant::level_dt;
@@ -155,11 +156,12 @@ inline double constant::next_dt(Spec const& spec, Stepping const&, Stable const&
 
 inline double constant::level_dt(Spec const& spec, Stepping& s, LevelStep const& at, Stable const&)
 {
-    if (s.level_dts.empty()) // the table: dt / time_ratio per level
+    if (s.level_dts.empty()) // the table: the coarser level's dt over the level's time ratio
     {
         s.level_dts.push_back(spec.dt);
         for (int l = 1; l < at.max_levels; ++l)
-            s.level_dts.push_back(s.level_dts.back() / at.time_ratio);
+            s.level_dts.push_back(s.level_dts.back()
+                                  / at.time_ratios.at(static_cast<std::size_t>(l)));
     }
     return s.level_dts.at(at.ln);
 }

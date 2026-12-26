@@ -40,7 +40,11 @@ struct Hierarchy
     std::vector<Level> levels;
     int rank       = 0;
     int n_ranks    = 1;
-    int time_ratio = 0; // a finer level's steps a coarser one's; 0: boxes.ratio squared
+    int time_ratio = 0; // a finer level's steps a coarser one's; 0: by level (time_ratio_powers)
+    // per level ln (from 1; none past the end: 2): its steps in level ln - 1's are boxes.ratio to
+    //  this power, 1 between MHD levels without Hall (dt ~ dx), 2 where whistlers are (hybrid,
+    //  Hall MHD: dt ~ dx^2), as PHARE's getMaxFinerLevelDt (PHARE #1658)
+    std::vector<int> time_ratio_powers{};
     // the last level generation given out (Level::generation): never one twice in the
     //  hierarchy's life, a level made again included
     std::uint64_t generations = 0;

@@ -37,9 +37,13 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 `advance()` is the hierarchy stepper's ([hierarchy_stepper.md](hierarchy_stepper.md)): level 0's
 dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
-`solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one, since whistler
-waves need `dt ~ dx^2`; the input's `time_ratio` (`Simulation(time_ratio=...)`) overrides that
-for experiments.
+`solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one where whistler
+waves are (hybrid and Hall MHD levels: `dt ~ dx^2`), and `ratio` steps on an MHD level without
+Hall (`dt ~ dx`), as PHARE #1658 (`hierarchy::time_ratio`). The input's `time_ratio`
+(`Simulation(time_ratio=...)`) overrides that for every level, for experiments. With the constant
+dt, a resistive MHD level without Hall takes the coarser dt over `ratio`, while its diffusive bound
+shrinks with `dx^2`: the input's dt must be stable there (as in PHARE), or `time_ratio` given, or
+the adaptive dt used.
 
 ### Level ghosts
 

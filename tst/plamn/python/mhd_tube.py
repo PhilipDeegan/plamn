@@ -6,11 +6,13 @@ import numpy as np
 import plamn.backend.phare as ph
 
 
-def config(cells=200, time_step_nbr=20, time_step=0.1, largest_patch_size=50):
+def config(cells=200, time_step_nbr=20, time_step=0.1, largest_patch_size=50, **options):
+    """options: the Simulation's, over these (hall, refinement_boxes, ...)"""
+
     def left(x):
         return (x > cells / 4) & (x < 3 * cells / 4)
 
-    sim = ph.Simulation(
+    kwargs = dict(
         time_step=time_step,
         time_step_nbr=time_step_nbr,
         cells=(cells,),
@@ -28,6 +30,8 @@ def config(cells=200, time_step_nbr=20, time_step=0.1, largest_patch_size=50):
         hall=False,
         model_options=["MHDModel"],
     )
+    kwargs.update(options)
+    sim = ph.Simulation(**kwargs)
     ph.MHDModel(
         density=lambda x: np.where(left(x), 1.0, 0.125),
         vx=lambda x: 0.0 * x,
