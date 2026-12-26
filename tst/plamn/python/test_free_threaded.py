@@ -1,19 +1,21 @@
 """a free-threaded Python with its GIL off (doc/simulator/initialization.md): plamn's modules keep
-it off when imported (built free threaded: lang.nanobind's nanobind_free_threaded.h), and the
-initialization calls the python profiles from the pools, more than one thread, as it calls C++
-ones. Skipped on a Python with a GIL, or with it turned back on (PYTHON_GIL=1)
+it off when imported (built free threaded: mkn.py's -DNB_FREE_THREADED), and the initialization
+calls the python profiles from the pools, more than one thread, as it calls C++ ones. Skipped on
+a Python with a GIL, or one started with it on (PYTHON_GIL=1): the GIL's state taken before plamn
+is imported, so a module turning it back on fails the test, not skips it
 """
 
 import sys
 import sysconfig
-import threading
-import unittest
-
-import plamn.backend.phare as ph
-from tst.plamn.python import test_threaded_init
 
 free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
-gil_off = free_threaded and not sys._is_gil_enabled()
+gil_off = free_threaded and not sys._is_gil_enabled()  # before plamn's imports
+
+import threading  # noqa: E402
+import unittest  # noqa: E402
+
+import plamn.backend.phare as ph  # noqa: E402
+from tst.plamn.python import test_threaded_init  # noqa: E402
 
 
 @unittest.skipUnless(gil_off, "a free-threaded Python with its GIL off")
@@ -31,7 +33,8 @@ class FreeThreadedTest(unittest.TestCase):
         ph.global_vars.sim.model.model_dict["protons"]["density"] = recorded
         simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
         try:
-            self.assertFalse(sys._is_gil_enabled())  # the modules imported, the GIL still off
+            # plamn's modules imported: the GIL still off
+            self.assertFalse(sys._is_gil_enabled())
             self.assertGreater(len(callers), 1)  # on the pools, not the calling thread alone
         finally:
             simulator.reset()
