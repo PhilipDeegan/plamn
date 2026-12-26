@@ -197,7 +197,7 @@ class TimestepperTest(unittest.TestCase):
 
         steps, total, compensation = 0, 0.0, 0.0
         while cpp.currentTime() < final_time:
-            left = final_time - cpp.currentTime()
+            left = final_time - cpp.currentTime() + compensation
             expected = min(stable_dt(cpp), left)
             s.advance()
             steps += 1
@@ -215,7 +215,7 @@ class TimestepperTest(unittest.TestCase):
             total = t
             self.assertEqual(cpp.currentTime(), total, f"step {steps}")
             self.assertLess(steps, 1000)
-        self.assertAlmostEqual(cpp.currentTime(), final_time, delta=1e-12)
+        self.assertEqual(cpp.currentTime(), final_time)
         return s, steps
 
     def test_adaptive_dt_is_the_whistler_bound(self):

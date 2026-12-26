@@ -76,6 +76,7 @@ inline void write(damn::hdf5::h5::HighFiveFile& file, Header const& h)
         set("timestepper_start", h.timestepper->start);
         set("timestepper_steps", h.timestepper->steps);
         set("timestepper_compensation", h.timestepper->compensation);
+        set("timestepper_first_level0_dt", h.timestepper->first_level0_dt);
     }
     if (h.split)
     {
@@ -108,7 +109,10 @@ inline Header read(damn::hdf5::h5::HighFiveFile& file)
             .dt    = attribute<double>(file, "timestepper_dt"),
             .start = attribute<double>(file, "timestepper_start"),
             .steps = attribute<std::uint64_t>(file, "timestepper_steps"),
-            .compensation = attribute<double>(file, "timestepper_compensation")};
+            .compensation    = attribute<double>(file, "timestepper_compensation"),
+            .first_level0_dt = has("timestepper_first_level0_dt")
+                                   ? attribute<double>(file, "timestepper_first_level0_dt")
+                                   : -1};
     if (has("stepping_dt_max"))
         h.split = damn::amr::TimeRefinementState{
             .dt_max      = attribute<std::vector<double>>(file, "stepping_dt_max"),
