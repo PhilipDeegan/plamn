@@ -7,8 +7,7 @@
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/models/tile_padding.hpp"
-
+#include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/data/tiles/tile_set_mapper.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -50,19 +49,20 @@ public:
     // every centering: primal or dual per direction
     static constexpr std::size_t n_centerings = std::size_t{1} << dim;
     // today's layout: each tile's first value aligned as LevelArena's slices, nothing else
-    static constexpr TilePadding default_padding{damn::aligned_bytes / sizeof(double)};
+    static constexpr damn::core::TilePadding default_padding{damn::aligned_bytes / sizeof(double)};
 
     // the level's local patches' cell boxes, in its order; the fields' ghost width; each tile's
-    //  padding: padding_of(patch, tile) (tile_padding.hpp), may differ per patch or per tile;
-    //  the tiles damn's (tiling: the layouts' TilingSpec)
+    //  padding: padding_of(patch, tile) (damn/core/data/tiles/tile_padding.hpp), may differ per
+    //  patch or per tile; the tiles damn's (tiling: the layouts' TilingSpec)
     LevelTileSet(std::vector<Box_t> const& patches, std::uint32_t const ghost_width,
                  auto&& padding_of,
                  damn::core::TilingSpec const& tiling = damn::core::default_tiling())
-        requires std::is_invocable_r_v<TilePadding, decltype(padding_of), std::size_t, std::size_t>
+        requires std::is_invocable_r_v<damn::core::TilePadding, decltype(padding_of), std::size_t,
+                                       std::size_t>
         : ghost_width_{ghost_width}
     {
         std::vector<Box_t> boxes;
-        std::vector<TilePadding> paddings;
+        std::vector<damn::core::TilePadding> paddings;
         std::vector<std::size_t> n_tiles;
         for (std::size_t p = 0; p < patches.size(); ++p)
         {
@@ -94,19 +94,20 @@ public:
                     align = std::max<std::size_t>(align, paddings[t].align);
                     at    = round_up_(at, paddings[t].align);
                     offsets.push_back(at);
-                    at += tile_shape(boxes[t], centering, ghost_width, paddings[t]).values();
+                    at += damn::core::tile_shape(boxes[t], centering, ghost_width, paddings[t])
+                              .values();
                 }
                 slices_[c].push_back(round_up_(at, align));
             }
             offsets_[c] = mkn::kul::owned_span_set<std::size_t>(std::move(offsets), n_tiles);
         }
         boxes_    = mkn::kul::owned_span_set<Box_t>(std::move(boxes), n_tiles);
-        paddings_ = mkn::kul::owned_span_set<TilePadding>(std::move(paddings), n_tiles);
+        paddings_ = mkn::kul::owned_span_set<damn::core::TilePadding>(std::move(paddings), n_tiles);
     }
 
     LevelTileSet(std::vector<Box_t> const& patches, std::uint32_t const ghost_width,
-                 TilePadding const& padding           = default_padding,
-                 damn::core::TilingSpec const& tiling = damn::core::default_tiling())
+                 damn::core::TilePadding const& padding = default_padding,
+                 damn::core::TilingSpec const& tiling   = damn::core::default_tiling())
         : LevelTileSet{patches, ghost_width, [&](std::size_t, std::size_t) { return padding; },
                        tiling}
     {
@@ -128,14 +129,15 @@ public:
     }
 
     // patch p's tile t: its padding, and its values' shape and pitch in a field of centering c
-    MKN_KUL_FN_SIG_RET TilePadding padding(std::size_t const p, std::size_t const t) const
+    MKN_KUL_FN_SIG_RET damn::core::TilePadding padding(std::size_t const p,
+                                                       std::size_t const t) const
     {
         return (*paddings_)[p][t];
     }
-    MKN_KUL_FN_SIG_RET TileShape<dim> shape(Centerings const& c, std::size_t const p,
-                                            std::size_t const t) const
+    MKN_KUL_FN_SIG_RET damn::core::TileShape<dim> shape(Centerings const& c, std::size_t const p,
+                                                        std::size_t const t) const
     {
-        return tile_shape(tiles(p)[t], c, ghost_width_, padding(p, t));
+        return damn::core::tile_shape(tiles(p)[t], c, ghost_width_, padding(p, t));
     }
 
     // bit d of a centering's index set: dual in direction d
@@ -179,7 +181,7 @@ private:
 
     std::uint32_t ghost_width_;
     std::shared_ptr<mkn::kul::SpanSet<Box_t>> boxes_;
-    std::shared_ptr<mkn::kul::SpanSet<TilePadding>> paddings_;
+    std::shared_ptr<mkn::kul::SpanSet<damn::core::TilePadding>> paddings_;
     std::array<std::shared_ptr<mkn::kul::SpanSet<std::size_t>>, n_centerings> offsets_;
     std::array<std::vector<std::size_t>, n_centerings> slices_;
 };

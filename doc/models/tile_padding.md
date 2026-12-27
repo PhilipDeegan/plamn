@@ -1,8 +1,8 @@
 # Tile padding
 
-How a tile's values sit in its patch's slice of a field (`inc/plamn/models/tile_padding.hpp`).
-It is a proof of concept of damn #110's padding strategies, used to settle the API damn should
-offer. `LevelTileSet` takes the padding per tile, as a `(patch, tile) -> TilePadding` callable or
+How a tile's values sit in its patch's slice of a field: damn's
+`damn/core/data/tiles/tile_padding.hpp` (damn's doc/core/data/tiles/tile_padding.md), damn #110's
+padding strategies. This page has plamn's use of them and their measurements. `LevelTileSet` takes the padding per tile, as a `(patch, tile) -> TilePadding` callable or
 one value for every tile. Its default keeps the layout from before: tile starts aligned to
 `damn::aligned_bytes`, nothing else.
 
