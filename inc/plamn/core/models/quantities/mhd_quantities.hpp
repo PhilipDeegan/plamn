@@ -4,6 +4,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/amr/cartesian/yee.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include "mkn/kul/enum.hpp"
@@ -149,46 +150,46 @@ public:
 
 namespace plamn::core::mhd
 {
-using namespace centered;
-using S = MHDQuantity::Scalar;
+namespace yee = damn::amr::cartesian::yee;
+using S       = MHDQuantity::Scalar;
 
 // finite volume: conserved/primitive variables cell centred, B on faces, E and J on
 // edges, fluxes on the face normal to their direction
 auto constexpr static quantities = mkn::kul::make_enum_table<S, Quantity>({
-    {S::rho, {Phys::Rho, Comp::scalar, ddd}},
-    {S::Vx, {Phys::V, Comp::x, ddd}},
-    {S::Vy, {Phys::V, Comp::y, ddd}},
-    {S::Vz, {Phys::V, Comp::z, ddd}},
-    {S::Bx, {Phys::B, Comp::x, pdd}},
-    {S::By, {Phys::B, Comp::y, dpd}},
-    {S::Bz, {Phys::B, Comp::z, ddp}},
-    {S::P, {Phys::P, Comp::scalar, ddd}},
-    {S::Etot, {Phys::Etot, Comp::scalar, ddd}},
-    {S::rhoVx, {Phys::RhoV, Comp::x, ddd}},
-    {S::rhoVy, {Phys::RhoV, Comp::y, ddd}},
-    {S::rhoVz, {Phys::RhoV, Comp::z, ddd}},
-    {S::Ex, {Phys::E, Comp::x, dpp}},
-    {S::Ey, {Phys::E, Comp::y, pdp}},
-    {S::Ez, {Phys::E, Comp::z, ppd}},
-    {S::Jx, {Phys::J, Comp::x, dpp}},
-    {S::Jy, {Phys::J, Comp::y, pdp}},
-    {S::Jz, {Phys::J, Comp::z, ppd}},
-    {S::ScalarFlux_x, {Phys::ScalarFlux, Comp::x, pdd}},
-    {S::ScalarFlux_y, {Phys::ScalarFlux, Comp::y, dpd}},
-    {S::ScalarFlux_z, {Phys::ScalarFlux, Comp::z, ddp}},
-    {S::VecFluxX_x, {Phys::VecFlux, Comp::xx, pdd}},
-    {S::VecFluxY_x, {Phys::VecFlux, Comp::yx, pdd}},
-    {S::VecFluxZ_x, {Phys::VecFlux, Comp::zx, pdd}},
-    {S::VecFluxX_y, {Phys::VecFlux, Comp::xy, dpd}},
-    {S::VecFluxY_y, {Phys::VecFlux, Comp::yy, dpd}},
-    {S::VecFluxZ_y, {Phys::VecFlux, Comp::zy, dpd}},
-    {S::VecFluxX_z, {Phys::VecFlux, Comp::xz, ddp}},
-    {S::VecFluxY_z, {Phys::VecFlux, Comp::yz, ddp}},
-    {S::VecFluxZ_z, {Phys::VecFlux, Comp::zz, ddp}},
-    {S::ScalarAllPrimal, {Phys::AllPrimal, Comp::scalar, ppp}},
-    {S::VecAllPrimalX, {Phys::AllPrimal, Comp::x, ppp}},
-    {S::VecAllPrimalY, {Phys::AllPrimal, Comp::y, ppp}},
-    {S::VecAllPrimalZ, {Phys::AllPrimal, Comp::z, ppp}},
+    {S::rho, {Phys::Rho, Comp::scalar, yee::cell()}},
+    {S::Vx, {Phys::V, Comp::x, yee::cell()}},
+    {S::Vy, {Phys::V, Comp::y, yee::cell()}},
+    {S::Vz, {Phys::V, Comp::z, yee::cell()}},
+    {S::Bx, {Phys::B, Comp::x, yee::face(0)}},
+    {S::By, {Phys::B, Comp::y, yee::face(1)}},
+    {S::Bz, {Phys::B, Comp::z, yee::face(2)}},
+    {S::P, {Phys::P, Comp::scalar, yee::cell()}},
+    {S::Etot, {Phys::Etot, Comp::scalar, yee::cell()}},
+    {S::rhoVx, {Phys::RhoV, Comp::x, yee::cell()}},
+    {S::rhoVy, {Phys::RhoV, Comp::y, yee::cell()}},
+    {S::rhoVz, {Phys::RhoV, Comp::z, yee::cell()}},
+    {S::Ex, {Phys::E, Comp::x, yee::edge(0)}},
+    {S::Ey, {Phys::E, Comp::y, yee::edge(1)}},
+    {S::Ez, {Phys::E, Comp::z, yee::edge(2)}},
+    {S::Jx, {Phys::J, Comp::x, yee::edge(0)}},
+    {S::Jy, {Phys::J, Comp::y, yee::edge(1)}},
+    {S::Jz, {Phys::J, Comp::z, yee::edge(2)}},
+    {S::ScalarFlux_x, {Phys::ScalarFlux, Comp::x, yee::face(0)}},
+    {S::ScalarFlux_y, {Phys::ScalarFlux, Comp::y, yee::face(1)}},
+    {S::ScalarFlux_z, {Phys::ScalarFlux, Comp::z, yee::face(2)}},
+    {S::VecFluxX_x, {Phys::VecFlux, Comp::xx, yee::face(0)}},
+    {S::VecFluxY_x, {Phys::VecFlux, Comp::yx, yee::face(0)}},
+    {S::VecFluxZ_x, {Phys::VecFlux, Comp::zx, yee::face(0)}},
+    {S::VecFluxX_y, {Phys::VecFlux, Comp::xy, yee::face(1)}},
+    {S::VecFluxY_y, {Phys::VecFlux, Comp::yy, yee::face(1)}},
+    {S::VecFluxZ_y, {Phys::VecFlux, Comp::zy, yee::face(1)}},
+    {S::VecFluxX_z, {Phys::VecFlux, Comp::xz, yee::face(2)}},
+    {S::VecFluxY_z, {Phys::VecFlux, Comp::yz, yee::face(2)}},
+    {S::VecFluxZ_z, {Phys::VecFlux, Comp::zz, yee::face(2)}},
+    {S::ScalarAllPrimal, {Phys::AllPrimal, Comp::scalar, yee::node()}},
+    {S::VecAllPrimalX, {Phys::AllPrimal, Comp::x, yee::node()}},
+    {S::VecAllPrimalY, {Phys::AllPrimal, Comp::y, yee::node()}},
+    {S::VecAllPrimalZ, {Phys::AllPrimal, Comp::z, yee::node()}},
 });
 } // namespace plamn::core::mhd
 

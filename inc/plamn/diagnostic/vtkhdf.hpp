@@ -17,6 +17,7 @@
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
 
@@ -117,7 +118,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
 
     std::size_t n_dual = 0;
     for (std::size_t i = 0; i < dim; ++i)
-        n_dual += centerings[i] == core::QtyCentering::dual;
+        n_dual += centerings[i] == core::Centering::dual;
     double const weight = 1. / static_cast<double>(1u << n_dual);
 
     damn::core::for_each_point(nodes, [&](auto const& node) {
@@ -135,7 +136,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
             for (std::size_t i = 0; i < dim; ++i)
             {
                 bool const high = corner >> i & 1u;
-                if (centerings[i] == core::QtyCentering::dual)
+                if (centerings[i] == core::Centering::dual)
                     p[i] -= high ? 0 : 1; // the duals either side: cells node - 1 and node
                 else if (high)
                     used = false; // primal: the node itself, once

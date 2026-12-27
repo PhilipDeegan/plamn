@@ -386,19 +386,19 @@ TYPED_TEST(MeshOpsTest, scatterRoundsByOneRule)
             double w       = weight(p, coef);
             for (std::size_t d = 0; d < T::dim; ++d)
             {
-                auto const s = c[d] == QtyCentering::primal
-                                   ? stencil.template start<QtyCentering::primal>(d)
-                                   : stencil.template start<QtyCentering::dual>(d);
+                auto const s = c[d] == Centering::primal
+                                   ? stencil.template start<Centering::primal>(d)
+                                   : stencil.template start<Centering::dual>(d);
                 at           = at * shape[d] + s + n[d];
                 if (d + 1 < T::dim)
-                    w *= c[d] == QtyCentering::primal
-                             ? stencil.template weight<QtyCentering::primal>(d)[n[d]]
-                             : stencil.template weight<QtyCentering::dual>(d)[n[d]];
+                    w *= c[d] == Centering::primal
+                             ? stencil.template weight<Centering::primal>(d)[n[d]]
+                             : stencil.template weight<Centering::dual>(d)[n[d]];
             }
             auto constexpr l  = T::dim - 1;
-            double const last = c[l] == QtyCentering::primal
-                                    ? stencil.template weight<QtyCentering::primal>(l)[n[l]]
-                                    : stencil.template weight<QtyCentering::dual>(l)[n[l]];
+            double const last = c[l] == Centering::primal
+                                    ? stencil.template weight<Centering::primal>(l)[n[l]]
+                                    : stencil.template weight<Centering::dual>(l)[n[l]];
             EXPECT_EQ(f0.data()[at], std::fma(w, last, before0[at]));
             EXPECT_EQ(f1.data()[at], std::fma(w * last, p.v()[0], before1[at]));
         }

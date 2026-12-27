@@ -12,6 +12,7 @@
 #include "damn/amr/level_map.hpp" // IWYU pragma: keep (LevelPair: a member's element type)
 
 #include <cstddef>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>

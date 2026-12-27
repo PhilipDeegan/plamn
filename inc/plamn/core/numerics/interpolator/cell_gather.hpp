@@ -7,6 +7,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/math/lanes.hpp"
 
 #include <array>
@@ -91,10 +92,7 @@ struct CellGather1
     std::array<std::array<double, size>, 6> S; // [component][x][y][z] over the union, 3 a side
 
 private:
-    static constexpr std::size_t nodes(QtyCentering const c)
-    {
-        return c == QtyCentering::dual ? 3 : 2;
-    }
+    static constexpr std::size_t nodes(Centering const c) { return c == Centering::dual ? 3 : 2; }
 
     template<std::size_t q>
     void load_(auto const& field)
@@ -102,7 +100,7 @@ private:
         constexpr auto c = cen<q>;
         std::array<int, dim> base;
         for (std::size_t k = 0; k < dim; ++k)
-            base[k] = lc[k] - (c[k] == QtyCentering::dual ? 1 : 0);
+            base[k] = lc[k] - (c[k] == Centering::dual ? 1 : 0);
         auto& s = S[q];
         if constexpr (dim == 1)
             for (std::size_t i = 0; i < nodes(c[0]); ++i)
@@ -138,7 +136,7 @@ private:
         constexpr auto c = cen<q>;
         auto const& s    = S[q];
         auto const w     = [&](std::size_t const k, std::size_t const i, std::size_t const l) {
-            return c[k] == QtyCentering::dual ? D[k][i][l] : P[k][i][l];
+            return c[k] == Centering::dual ? D[k][i][l] : P[k][i][l];
         };
         for (std::size_t l = 0; l < lanes; ++l)
         {
@@ -205,10 +203,7 @@ struct CellGatherV : public CellGather1<dim, Lanes::L>
     }
 
 private:
-    static constexpr std::size_t nodes(QtyCentering const c)
-    {
-        return c == QtyCentering::dual ? 3 : 2;
-    }
+    static constexpr std::size_t nodes(Centering const c) { return c == Centering::dual ? 3 : 2; }
 
     template<std::size_t q>
     V value_(V const (&P)[dim][2], V const (&D)[dim][3]) const
@@ -216,7 +211,7 @@ private:
         constexpr auto c = Super::template cen<q>;
         auto const& s    = S[q];
         auto const w     = [&](std::size_t const k, std::size_t const i) -> V const& {
-            return c[k] == QtyCentering::dual ? D[k][i] : P[k][i];
+            return c[k] == Centering::dual ? D[k][i] : P[k][i];
         };
         V x = bc(0.);
         if constexpr (dim == 1)

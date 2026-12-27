@@ -66,7 +66,7 @@ public:
     using Spec       = SetSpec<Scalar>;
     using Resolver   = level_sets_resolver_t<opts>;
     using Tiles      = Resolver::Tiles;
-    using Centering  = Tiles::Centering;
+    using Centerings = Tiles::Centerings;
     using Box_t      = damn::core::Box<int, dimension>;
     using SpanLayout = Resolver::SpanLayout; // a centering's: its patches, in memory order
     using Spans      = Resolver::Spans;
@@ -248,12 +248,12 @@ public:
         return spans_(w.set, w.field);
     }
     // the patch at slot's node in centering c's layout
-    MKN_KUL_FN_SIG_RET std::size_t node(std::size_t const slot, Centering const& c) const
+    MKN_KUL_FN_SIG_RET std::size_t node(std::size_t const slot, Centerings const& c) const
     {
         return laid_[Tiles::index_of(c)].node[slot];
     }
     // centering c's layout
-    MKN_KUL_FN_SIG_RET SpanLayout const& layout(Centering const& c) const
+    MKN_KUL_FN_SIG_RET SpanLayout const& layout(Centerings const& c) const
     {
         return *laid_[Tiles::index_of(c)].layout;
     }

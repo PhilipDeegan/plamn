@@ -25,6 +25,7 @@
 #include "damn/core/def/detail/mkn_gpu.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/mpi/scope_timing.hpp"
@@ -219,7 +220,7 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
                 {
                     auto const centering = core::centering<dimension>(*r.field);
                     for (std::size_t d = 0; d < dimension; ++d)
-                        builder.dual(d, centering[d] == core::QtyCentering::dual);
+                        builder.dual(d, centering[d] == core::Centering::dual);
                     builder.add(domain_box(r, cells),
                                 [&](auto const& p) { return value(r, cells, p); });
                 }

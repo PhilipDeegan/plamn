@@ -6,15 +6,17 @@
 
 #include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/grid/layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
@@ -26,10 +28,13 @@
 #include <type_traits>
 #include <utility>
 
+namespace damn::core
+{
+enum class Centering : std::uint8_t;
+} // namespace damn::core
+
 namespace plamn::core
 {
-enum class QtyCentering : std::uint8_t;
-
 template<auto options_>
 struct PatchLayout
 {
@@ -64,10 +69,10 @@ concept IsPatchLayout
 
 template<std::size_t dim, typename Scalar>
     requires requires(Scalar s) { quantity(s); }
-MKN_KUL_FN_SIG_RET constexpr std::array<QtyCentering, dim> centering(Scalar const qty) DAMN_ALL
+MKN_KUL_FN_SIG_RET constexpr std::array<Centering, dim> centering(Scalar const qty) DAMN_ALL
 {
     auto const c = quantity(qty).centering;
-    std::array<QtyCentering, dim> out{};
+    std::array<Centering, dim> out{};
     for (std::size_t i = 0; i < dim; ++i)
         out[i] = c[i];
     return out;
@@ -76,7 +81,7 @@ MKN_KUL_FN_SIG_RET constexpr std::array<QtyCentering, dim> centering(Scalar cons
 template<std::size_t dim, typename Components>
 MKN_KUL_FN_SIG_RET constexpr auto components_centering(Components const& qties) DAMN_ALL
 {
-    std::array<std::array<QtyCentering, dim>, std::tuple_size_v<Components>> out{};
+    std::array<std::array<Centering, dim>, std::tuple_size_v<Components>> out{};
     for (std::size_t i = 0; i < out.size(); ++i)
         out[i] = centering<dim>(qties[i]);
     return out;
@@ -100,9 +105,9 @@ MKN_KUL_FN_SIG_RET constexpr auto centering(MHDQuantity::Vector const qty)
     return components_centering<dim>(MHDQuantity::componentsQuantities(qty));
 }
 
-// an explicit centering, e.g. domain_box(L, ConstArray<QtyCentering, dim>(dual))
+// an explicit centering, e.g. domain_box(L, ConstArray<Centering, dim>(dual))
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET constexpr auto centering(std::array<QtyCentering, dim> const& c) DAMN_ALL
+MKN_KUL_FN_SIG_RET constexpr auto centering(std::array<Centering, dim> const& c) DAMN_ALL
 {
     return c;
 }
@@ -181,15 +186,16 @@ MKN_KUL_FN_SIG_RET constexpr auto ghost_box(PatchLayout<o> const& L, auto const&
 
 // AMR index space
 template<auto o>
-MKN_KUL_FN_SIG_RET constexpr auto qty_box(PatchLayout<o> const& L, auto const& qty) DAMN_ALL
+MKN_KUL_FN_SIG_RET constexpr auto centered_box(PatchLayout<o> const& L, auto const& qty) DAMN_ALL
 {
-    return qty_box(L.cells, centering(L, qty));
+    return centered_box(L.cells, centering(L, qty));
 }
 
 template<auto o>
-MKN_KUL_FN_SIG_RET constexpr auto qty_ghost_box(PatchLayout<o> const& L, auto const& qty) DAMN_ALL
+MKN_KUL_FN_SIG_RET constexpr auto centered_ghost_box(PatchLayout<o> const& L,
+                                                     auto const& qty) DAMN_ALL
 {
-    return qty_ghost_box(L.cells, centering(L, qty), PatchLayout<o>::ghost_width);
+    return centered_ghost_box(L.cells, centering(L, qty), PatchLayout<o>::ghost_width);
 }
 
 
@@ -254,7 +260,7 @@ cell_center(PatchLayout<o> const& L,
 template<auto o>
 MKN_KUL_FN_SIG_RET constexpr double cell_volume(PatchLayout<o> const& L) DAMN_ALL
 {
-    return cell_volume(L.dx);
+    return damn::core::cell_volume(L.dx);
 }
 
 template<auto o>

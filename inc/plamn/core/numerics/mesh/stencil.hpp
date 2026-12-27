@@ -8,6 +8,7 @@
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/math/fixed_fma.hpp"
 
@@ -30,15 +31,15 @@ struct Stencil
     using Weights_t = std::array<std::array<double, size>, dim>;
 
     // the nodes of centering for a particle in cell iCell (local: to_local(amr cell)) at delta
-    template<QtyCentering centering>
+    template<Centering centering>
     void set(auto const& iCell, auto const& delta) DAMN_ALL;
 
-    template<QtyCentering c>
+    template<Centering c>
     MKN_KUL_FN_SIG_RET auto const& start(std::size_t const d) const DAMN_ALL;
-    template<QtyCentering c>
+    template<Centering c>
     MKN_KUL_FN_SIG_RET auto const& weight(std::size_t const d) const DAMN_ALL;
 
-    // the start indices and weights of centering, index[QtyCentering]
+    // the start indices and weights of centering, index[Centering]
     std::array<Starts, 2> starts;
     std::array<Weights_t, 2> weights;
 };
@@ -61,40 +62,40 @@ template<std::size_t order>
 struct Weights;
 
 // the nodes left of the particle's cell the stencil starts at, per order and centering
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 1 and c == QtyCentering::primal)
+    requires(order == 1 and c == Centering::primal)
 DAMN_ALL;
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 1 and c == QtyCentering::dual)
+    requires(order == 1 and c == Centering::dual)
 DAMN_ALL;
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 2 and c == QtyCentering::primal)
+    requires(order == 2 and c == Centering::primal)
 DAMN_ALL;
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 2 and c == QtyCentering::dual)
+    requires(order == 2 and c == Centering::dual)
 DAMN_ALL;
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 3 and c == QtyCentering::primal)
+    requires(order == 3 and c == Centering::primal)
 DAMN_ALL;
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 3 and c == QtyCentering::dual)
+    requires(order == 3 and c == Centering::dual)
 DAMN_ALL;
 
 } // namespace plamn::core::mesh
 
 namespace plamn::core::mesh::detail
 {
-template<bool wanted, QtyCentering c>
+template<bool wanted, Centering c>
 void set_if(auto& stencil, auto const& iCell, auto const& delta)
     requires(wanted)
 DAMN_ALL;
-template<bool wanted, QtyCentering c>
+template<bool wanted, Centering c>
 void set_if(auto& stencil, auto const& iCell, auto const& delta)
     requires(not wanted)
 DAMN_ALL;
@@ -104,11 +105,11 @@ DAMN_ALL;
 namespace plamn::core::mesh
 {
 template<std::size_t dim, std::size_t order>
-template<QtyCentering centering>
+template<Centering centering>
 DAMN_ALWAYS_INLINE void Stencil<dim, order>::set(auto const& iCell, auto const& delta) DAMN_ALL
 {
     // dual nodes sit half a cell right of primal ones
-    auto constexpr offset = centering == QtyCentering::dual ? .5 : 0.;
+    auto constexpr offset = centering == Centering::dual ? .5 : 0.;
     auto constexpr c      = static_cast<std::size_t>(centering);
     for (std::size_t d = 0; d < dim; ++d)
     {
@@ -124,13 +125,13 @@ DAMN_ALWAYS_INLINE void Stencil<dim, order>::set(auto const& iCell, auto const& 
 }
 
 template<std::size_t dim, std::size_t order>
-template<QtyCentering c>
+template<Centering c>
 DAMN_ALWAYS_INLINE auto const& Stencil<dim, order>::start(std::size_t const d) const DAMN_ALL
 {
     return starts[static_cast<std::size_t>(c)][d];
 }
 template<std::size_t dim, std::size_t order>
-template<QtyCentering c>
+template<Centering c>
 DAMN_ALWAYS_INLINE auto const& Stencil<dim, order>::weight(std::size_t const d) const DAMN_ALL
 {
     return weights[static_cast<std::size_t>(c)][d];
@@ -141,8 +142,8 @@ DAMN_ALWAYS_INLINE void set(auto& stencil, auto const& to_local, auto const& par
 {
     auto const iCell  = to_local(damn::core::Point{particle.iCell()});
     auto const& delta = particle.delta();
-    detail::set_if<which.dual, QtyCentering::dual>(stencil, iCell, delta);
-    detail::set_if<which.primal, QtyCentering::primal>(stencil, iCell, delta);
+    detail::set_if<which.dual, Centering::dual>(stencil, iCell, delta);
+    detail::set_if<which.primal, Centering::primal>(stencil, iCell, delta);
 }
 
 template<>
@@ -192,44 +193,44 @@ struct Weights<3>
     }
 };
 
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const)
-    requires(order == 1 and c == QtyCentering::primal)
+    requires(order == 1 and c == Centering::primal)
 DAMN_ALL
 {
     return 0;
 }
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 1 and c == QtyCentering::dual)
+    requires(order == 1 and c == Centering::dual)
 DAMN_ALL
 {
     return delta < .5 ? 1 : 0;
 }
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 2 and c == QtyCentering::primal)
+    requires(order == 2 and c == Centering::primal)
 DAMN_ALL
 {
     return delta < .5 ? 1 : 0;
 }
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const)
-    requires(order == 2 and c == QtyCentering::dual)
+    requires(order == 2 and c == Centering::dual)
 DAMN_ALL
 {
     return 1;
 }
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const)
-    requires(order == 3 and c == QtyCentering::primal)
+    requires(order == 3 and c == Centering::primal)
 DAMN_ALL
 {
     return 1;
 }
-template<std::size_t order, QtyCentering c>
+template<std::size_t order, Centering c>
 constexpr int start_left_shift(double const delta)
-    requires(order == 3 and c == QtyCentering::dual)
+    requires(order == 3 and c == Centering::dual)
 DAMN_ALL
 {
     return delta < .5 ? 2 : 1;
@@ -240,14 +241,14 @@ DAMN_ALL
 
 namespace plamn::core::mesh::detail
 {
-template<bool wanted, QtyCentering c>
+template<bool wanted, Centering c>
 DAMN_ALWAYS_INLINE void set_if(auto& stencil, auto const& iCell, auto const& delta)
     requires(wanted)
 DAMN_ALL
 {
     stencil.template set<c>(iCell, delta);
 }
-template<bool wanted, QtyCentering c>
+template<bool wanted, Centering c>
 DAMN_ALWAYS_INLINE void set_if(auto&, auto const&, auto const&)
     requires(not wanted)
 DAMN_ALL

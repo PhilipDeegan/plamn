@@ -7,6 +7,8 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/mesh/stencil.hpp"
 
+#include "damn/core/geometry/centering.hpp"
+
 #include <array>
 #include <cstddef>
 #include <tuple>
@@ -16,9 +18,6 @@
 
 namespace plamn::core::mesh
 {
-template<std::size_t dim>
-using Centering = std::array<QtyCentering, dim>;
-
 // no factor after the weights
 struct NoFactor
 {
@@ -93,7 +92,7 @@ constexpr Centerings Spec<Entries...>::centerings()
     Centerings out;
     auto const add = [&](auto const& c) {
         for (auto const cd : c)
-            (cd == QtyCentering::primal ? out.primal : out.dual) = true;
+            (cd == Centering::primal ? out.primal : out.dual) = true;
     };
     (add(Entries::centering), ...);
     return out;

@@ -10,6 +10,7 @@
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/constants.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include "mkn/kul/for.hpp"
@@ -37,9 +38,9 @@ constexpr std::size_t vector_component_index()
 template<auto dir, std::size_t dim>
 constexpr bool direction_exists = static_cast<std::size_t>(dir) < dim;
 
-constexpr QtyCentering flipped(QtyCentering const centering)
+constexpr Centering flipped(Centering const centering)
 {
-    return centering == QtyCentering::primal ? QtyCentering::dual : QtyCentering::primal;
+    return centering == Centering::primal ? Centering::dual : Centering::primal;
 }
 } // namespace plamn::core::detail
 
@@ -58,14 +59,14 @@ class Partial<dir, dim>
 public:
     using expr_tag = void;
 
-    Partial(std::array<double, dim> const& dx, std::array<QtyCentering, dim> const& srcCentering,
+    Partial(std::array<double, dim> const& dx, std::array<Centering, dim> const& srcCentering,
             auto const& src)
         : view_{src.data(), src.shape()}
     {
         if (src.data() == nullptr)
             throw std::runtime_error("partial: the source has no data");
 
-        shift_        = srcCentering[d] == QtyCentering::primal ? 0 : -1;
+        shift_        = srcCentering[d] == Centering::primal ? 0 : -1;
         scale_        = 1. / dx[d];
         centering_    = srcCentering;
         centering_[d] = detail::flipped(srcCentering[d]);
@@ -76,10 +77,7 @@ public:
     {
     }
 
-    MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
-    {
-        return centering_;
-    }
+    MKN_KUL_FN_SIG_RET std::array<Centering, dim> centering() const DAMN_ALL { return centering_; }
 
     template<typename T>
     MKN_KUL_FN_SIG_RET double operator()(damn::core::Point<T, dim> const& idx) const DAMN_ALL
@@ -93,7 +91,7 @@ private:
     damn::core::NdArrayView<dim, double const> view_;
     int shift_;
     double scale_;
-    std::array<QtyCentering, dim> centering_;
+    std::array<Centering, dim> centering_;
 };
 
 template<auto dir, std::size_t dim>
@@ -104,7 +102,7 @@ public:
     using expr_tag = void;
 
     template<typename Src>
-    Partial(std::array<double, dim> const&, std::array<QtyCentering, dim> const& srcCentering,
+    Partial(std::array<double, dim> const&, std::array<Centering, dim> const& srcCentering,
             Src const&)
         : centering_{srcCentering}
     {
@@ -115,10 +113,7 @@ public:
     {
     }
 
-    MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
-    {
-        return centering_;
-    }
+    MKN_KUL_FN_SIG_RET std::array<Centering, dim> centering() const DAMN_ALL { return centering_; }
 
     template<typename T>
     MKN_KUL_FN_SIG_RET double operator()(damn::core::Point<T, dim> const&) const DAMN_ALL
@@ -127,7 +122,7 @@ public:
     }
 
 private:
-    std::array<QtyCentering, dim> centering_;
+    std::array<Centering, dim> centering_;
 };
 } // namespace plamn::core
 
@@ -145,7 +140,7 @@ public:
     using expr_tag = void;
 
     CurlComponent(std::array<double, dim> const& dx,
-                  std::array<std::array<QtyCentering, dim>, 3> const& cs, auto const& v)
+                  std::array<std::array<Centering, dim>, 3> const& cs, auto const& v)
         : dj_vk_{dx, cs[k], v[k]}
         , dk_vj_{dx, cs[j], v[j]}
     {
@@ -159,7 +154,7 @@ public:
         check_();
     }
 
-    MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
+    MKN_KUL_FN_SIG_RET std::array<Centering, dim> centering() const DAMN_ALL
     {
         return dj_vk_.centering();
     }
@@ -232,7 +227,7 @@ public:
             throw std::runtime_error("div: the three derivatives land on different centerings");
     }
 
-    MKN_KUL_FN_SIG_RET std::array<QtyCentering, dim> centering() const DAMN_ALL
+    MKN_KUL_FN_SIG_RET std::array<Centering, dim> centering() const DAMN_ALL
     {
         return dx_vx_.centering();
     }
@@ -267,7 +262,7 @@ auto centering_of(auto const& f)
 template<std::size_t dim>
 auto curl(std::array<double, dim> const& dx, auto const& v)
 {
-    std::array<std::array<QtyCentering, dim>, 3> const c{
+    std::array<std::array<Centering, dim>, 3> const c{
         centering_of<dim>(v[0]), centering_of<dim>(v[1]), centering_of<dim>(v[2])};
     return Curl<dim>{{dx, c, v}, {dx, c, v}, {dx, c, v}};
 }

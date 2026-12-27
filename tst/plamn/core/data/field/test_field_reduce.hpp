@@ -54,14 +54,14 @@ auto& reduce_single_(Tiles const& tiles, Grid_t& grid)
     auto const pq           = tiles.physicalQuantity();
     auto const patch_layout = patch_layout_of(tiles);
     auto const patch_box    = patch_layout.cells;
-    auto const ghost_box    = qty_ghost_box(patch_layout, pq);
+    auto const ghost_box    = centered_ghost_box(patch_layout, pq);
     auto const expander     = BoxExpander{ghost_box, patch_box};
 
     grid.reshape(tiles.shape());
     grid.zero();
     for (auto const& tile : tiles())
     {
-        auto const tile_gb              = qty_ghost_box(tile.layout(), pq);
+        auto const tile_gb              = centered_ghost_box(tile.layout(), pq);
         auto const is_border            = *(tile_gb * patch_box) != tile_gb;
         decltype(tile_gb) const& tile_b = *tile;
         damn::core::for_each_point(is_border ? expander(tile_b) : tile_b, [&](auto const& bix) {
@@ -78,10 +78,10 @@ void copy_fields(Tiles& dst, Field_t const& src)
     requires(is_field_tile_set_v<Tiles> and not is_field_tile_set_v<Field_t>)
 {
     auto const pq       = dst.physicalQuantity();
-    auto const patch_gb = qty_ghost_box(patch_layout_of(dst), pq);
+    auto const patch_gb = centered_ghost_box(patch_layout_of(dst), pq);
     for (auto& tile : dst())
     {
-        auto const tile_gb = qty_ghost_box(tile.layout(), pq);
+        auto const tile_gb = centered_ghost_box(tile.layout(), pq);
         damn::core::for_each_point(tile_gb, [&](auto const& bix) {
             tile()((bix - tile_gb.lower).as_unsigned()) = src((bix - patch_gb.lower).as_unsigned());
         });
@@ -129,12 +129,12 @@ auto& reduce_into(Dst& dst, Src const& src)
     if constexpr (is_field_tile_set_v<Src>)
     {
         auto const pq       = src.physicalQuantity();
-        auto const patch_gb = qty_ghost_box(patch_layout_of(src), pq);
+        auto const patch_gb = centered_ghost_box(patch_layout_of(src), pq);
         dst.reshape(src.shape());
         dst.zero();
         for (auto const& tile : src())
         {
-            auto const tile_gb = qty_ghost_box(tile.layout(), pq);
+            auto const tile_gb = centered_ghost_box(tile.layout(), pq);
             damn::core::for_each_point(tile_gb, [&](auto const& bix) {
                 dst((bix - patch_gb.lower).as_unsigned())
                     += tile()((bix - tile_gb.lower).as_unsigned());

@@ -12,6 +12,7 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/span.hpp"
 
@@ -87,11 +88,11 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
 {
     bool static constexpr c_ordering = false;
 
-    if (not all(centering(layout, dst), [](auto const c) { return c == QtyCentering::primal; }))
+    if (not all(centering(layout, dst), [](auto const c) { return c == Centering::primal; }))
         throw std::runtime_error("Invalid operation, all directions must be primal");
 
     auto const all_primal
-        = all(centering(layout, src), [](auto const c) { return c == QtyCentering::primal; });
+        = all(centering(layout, src), [](auto const c) { return c == Centering::primal; });
 
     auto const lcl_src_box = to_local(layout, layout.AMRBoxFor(dst));
     auto dst_view = damn::core::make_array_view<c_ordering>(dst.data(), *lcl_src_box.shape());
@@ -112,13 +113,12 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
     {
         auto const isDual
             = std::apply([](auto... dual) { return mkn::kul::Constexprifier{dual...}; },
-                         mkn::kul::generate_from([](auto c) { return c == QtyCentering::dual; },
+                         mkn::kul::generate_from([](auto c) { return c == Centering::dual; },
                                                  centering(layout, src)));
 
         isDual([&]<bool... dual>() {
-            constexpr std::array source{(dual ? QtyCentering::dual : QtyCentering::primal)...};
-            constexpr auto destination
-                = mkn::kul::ConstArray<QtyCentering, dim>(QtyCentering::primal);
+            constexpr std::array source{(dual ? Centering::dual : Centering::primal)...};
+            constexpr auto destination = mkn::kul::ConstArray<Centering, dim>(Centering::primal);
             CompileTimeRecenteredField<source, destination, Field<dim, PQ, D, am>> const primal_src{
                 src, layout};
             damn::core::for_each_point_zip(

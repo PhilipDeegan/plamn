@@ -5,7 +5,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
@@ -34,19 +34,6 @@ struct WeightPoint
 // using LinearCombination = std::vector<WeightPoint>;
 
 
-
-template<typename T, std::size_t dim>
-MKN_KUL_FN_SIG_RET damn::core::Box<T, dim>
-toCenteredBox(damn::core::Box<T, dim> box, std::array<QtyCentering, dim> const& centerings)
-{
-    for (std::size_t i = 0; i < dim; ++i)
-        if (centerings[i] == QtyCentering::primal)
-            ++box.upper[i];
-
-    return box;
-}
-
-
 template<auto src, auto dst, std::size_t order = 2>
 MKN_KUL_FN_SIG_RET consteval auto recenteringStencil();
 
@@ -69,9 +56,9 @@ project(Field const& field, damn::core::Point<std::size_t, Field::dimension> con
 enum class InterpDir { DualToPrimal = 0, PrimalToDual = 1 };
 
 
-MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(QtyCentering source)
+MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(Centering source)
 {
-    if (source == QtyCentering::primal)
+    if (source == Centering::primal)
         return {0, 1};
     return {-1, 0};
 }
@@ -87,7 +74,7 @@ MKN_KUL_FN_SIG_RET consteval auto directionalInterp()
     else
     {
         constexpr int baseidx = linearRecenteringOffsets(
-            interpDir == InterpDir::PrimalToDual ? QtyCentering::primal : QtyCentering::dual)[1];
+            interpDir == InterpDir::PrimalToDual ? Centering::primal : Centering::dual)[1];
 
         auto make_p = [](auto offset) {
             damn::core::Point<int, dim> p{};
@@ -212,8 +199,8 @@ MKN_KUL_FN_SIG_RET consteval auto recenteringStencilImpl(std::index_sequence<k..
     constexpr std::size_t dim = src.size();
     return tensorProduct<diff[k]...>(
         directionalInterp<dim, diff[k],
-                          (src[diff[k]] == QtyCentering::primal ? InterpDir::PrimalToDual
-                                                                : InterpDir::DualToPrimal),
+                          (src[diff[k]] == Centering::primal ? InterpDir::PrimalToDual
+                                                             : InterpDir::DualToPrimal),
                           order>()...);
 }
 

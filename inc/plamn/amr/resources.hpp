@@ -4,7 +4,6 @@
 // plamn data as damn::amr resources, small handles made on the fly: doc/amr/resources.md
 
 #include "plamn/core/data/clusters.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
@@ -16,6 +15,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/box_span.hpp"
@@ -70,7 +70,7 @@ template<typename Field, std::uint32_t gw>
 MKN_KUL_FN_SIG_RET auto domain_box(FieldResource<Field, gw> const& r,
                                    damn::core::Box<int, Field::dimension> const& cells)
 {
-    return core::qty_box(cells, core::centering<Field::dimension>(*r.field));
+    return damn::core::centered_box(cells, core::centering<Field::dimension>(*r.field));
 }
 
 template<typename Field, std::uint32_t gw>
@@ -78,7 +78,7 @@ MKN_KUL_FN_SIG_RET auto ghost_box(FieldResource<Field, gw> const& r,
                                   damn::core::Box<int, Field::dimension> const& cells)
 {
     return damn::core::Box<int, Field::dimension>{
-        core::qty_ghost_box(cells, core::centering<Field::dimension>(*r.field), gw)};
+        damn::core::centered_ghost_box(cells, core::centering<Field::dimension>(*r.field), gw)};
 }
 
 template<typename Field, std::uint32_t gw>
@@ -86,7 +86,7 @@ MKN_KUL_FN_SIG_RET auto& value(FieldResource<Field, gw> const& r,
                                damn::core::Box<int, Field::dimension> const& cells,
                                damn::core::Point<int, Field::dimension> const& amr)
 {
-    return (*r.field)(core::amr_to_local(cells, amr, gw).toArray());
+    return (*r.field)(damn::core::amr_to_local(cells, amr, gw).toArray());
 }
 
 

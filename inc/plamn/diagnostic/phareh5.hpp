@@ -15,6 +15,7 @@
 #include "plamn/amr/untiled.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <algorithm>
@@ -85,7 +86,7 @@ void field_values_untiled_(Field const& field, damn::core::Box<int, Field::dimen
     {
         lower[i] = cells.lower[i] - static_cast<int>(G);
         shape[i] = static_cast<std::size_t>(cells.upper[i] - cells.lower[i] + 1)
-                   + (centerings[i] == core::QtyCentering::primal ? 1 : 0) + 2 * G;
+                   + (centerings[i] == core::Centering::primal ? 1 : 0) + 2 * G;
         n *= shape[i];
     }
     out.resize(n);

@@ -18,6 +18,7 @@
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/math/random.hpp"
@@ -373,9 +374,8 @@ public:
     //  holds the GIL: on the calling thread), draw touches none (on any thread)
     PatchLoad prepare(Layout const& layout) const
     {
-        auto cells
-            = coordinate_vectors(layout.dx, layout.cells,
-                                 mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
+        auto cells = coordinate_vectors(
+            layout.dx, layout.cells, mkn::kul::ConstArray<Centering, dimension>(Centering::dual));
         MaxwellianInitFunctions fns{density_,       bulkVelocity_, thermalVelocity_,
                                     magneticField_, basis_,        cells.spans()};
         auto const density = std::get<0>(fns());
@@ -466,7 +466,7 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
         return layout.cells.size() * nbrParticlePerCell_;
 
     auto const cells = coordinate_vectors(
-        layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
+        layout.dx, layout.cells, mkn::kul::ConstArray<Centering, dimension>(Centering::dual));
     auto const n = density_(cells.spans());
 
     std::size_t populated = 0;

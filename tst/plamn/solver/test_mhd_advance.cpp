@@ -4,7 +4,6 @@
 
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 
@@ -21,6 +20,7 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/physical_boundary.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 
 #include "gtest/gtest.h"
 
@@ -102,8 +102,7 @@ namespace
             auto const centering = core::centering_of<1>(f);
             damn::core::for_each_point(core::ghost_box(l, f), [&](auto const& ijk) {
                 auto const amr = core::to_amr(l, ijk);
-                f(ijk)
-                    = fn((amr[0] + (centering[0] == core::QtyCentering::dual ? .5 : 0.)) / cells);
+                f(ijk) = fn((amr[0] + (centering[0] == core::Centering::dual ? .5 : 0.)) / cells);
             });
         };
         set(u.rho, rho);

@@ -210,7 +210,7 @@ public:
 private:
     Field_t field_;
     Layout_t layout_;
-    damn::core::Box<int, dimension> ghost_box_ = qty_ghost_box(layout_, physicalQuantity());
+    damn::core::Box<int, dimension> ghost_box_ = centered_ghost_box(layout_, physicalQuantity());
     std::array<FieldTile*, 7> _links           = mkn::kul::ConstArray<FieldTile*, 7>(nullptr);
 };
 
@@ -271,7 +271,7 @@ public:
                 assert(cells_data);
                 return Super{box, tiles_data, n_tiles, cells_data, cells_shape};
             });
-            ghost_box_     = qty_ghost_box(field->layout(), qty_);
+            ghost_box_     = centered_ghost_box(field->layout(), qty_);
             max_tile_size_ = field->max_tile_size();
         }
         else

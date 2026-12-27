@@ -12,6 +12,7 @@
 #include "damn/core/data/tiles/tile_set_mapper.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/memory/allocators.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -43,8 +44,8 @@ class LevelTileSet
     static constexpr bool tiled      = spec.tiled;
 
 public:
-    using Box_t     = damn::core::Box<int, dim>;
-    using Centering = std::array<core::QtyCentering, dim>;
+    using Box_t      = damn::core::Box<int, dim>;
+    using Centerings = damn::core::Centerings<dim>;
 
     // every centering: primal or dual per direction
     static constexpr std::size_t n_centerings = std::size_t{1} << dim;
@@ -117,11 +118,11 @@ public:
     MKN_KUL_FN_SIG_RET auto tiles(std::size_t const p) const { return (*boxes_)[p]; }
 
     // patch p's tiles' offsets in its slice of a field of centering c, and the slice's values
-    MKN_KUL_FN_SIG_RET auto offsets(Centering const& c, std::size_t const p) const
+    MKN_KUL_FN_SIG_RET auto offsets(Centerings const& c, std::size_t const p) const
     {
         return (*offsets_[index_of(c)])[p];
     }
-    MKN_KUL_FN_SIG_RET std::size_t slice(Centering const& c, std::size_t const p) const
+    MKN_KUL_FN_SIG_RET std::size_t slice(Centerings const& c, std::size_t const p) const
     {
         return slices_[index_of(c)][p];
     }
@@ -131,26 +132,26 @@ public:
     {
         return (*paddings_)[p][t];
     }
-    MKN_KUL_FN_SIG_RET TileShape<dim> shape(Centering const& c, std::size_t const p,
+    MKN_KUL_FN_SIG_RET TileShape<dim> shape(Centerings const& c, std::size_t const p,
                                             std::size_t const t) const
     {
         return tile_shape(tiles(p)[t], c, ghost_width_, padding(p, t));
     }
 
     // bit d of a centering's index set: dual in direction d
-    MKN_KUL_FN_SIG_RET static constexpr std::size_t index_of(Centering const& c)
+    MKN_KUL_FN_SIG_RET static constexpr std::size_t index_of(Centerings const& c)
     {
         std::size_t i = 0;
         for (std::size_t d = 0; d < dim; ++d)
-            if (c[d] == core::QtyCentering::dual)
+            if (c[d] == core::Centering::dual)
                 i |= std::size_t{1} << d;
         return i;
     }
-    MKN_KUL_FN_SIG_RET static constexpr Centering centering_of(std::size_t const i)
+    MKN_KUL_FN_SIG_RET static constexpr Centerings centering_of(std::size_t const i)
     {
-        Centering c{};
+        Centerings c{};
         for (std::size_t d = 0; d < dim; ++d)
-            c[d] = (i >> d) & 1 ? core::QtyCentering::dual : core::QtyCentering::primal;
+            c[d] = (i >> d) & 1 ? core::Centering::dual : core::Centering::primal;
         return c;
     }
 

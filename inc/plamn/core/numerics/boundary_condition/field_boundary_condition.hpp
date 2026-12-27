@@ -5,12 +5,14 @@
 //  doc/core/numerics/boundary_condition/field_boundary_condition.md
 
 #include "plamn/core/boundary/boundary_defs.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
@@ -27,8 +29,6 @@ struct Box;
 
 namespace plamn::core
 {
-enum class QtyCentering : std::uint8_t;
-
 enum class FieldConditionType : std::uint8_t {
     None,
     Dirichlet,
@@ -48,6 +48,10 @@ struct FieldCondition
     std::array<double, 3> value          = {0., 0., 0.}; // Dirichlet: one per component
     DirichletExtrapolation extrapolation = DirichletExtrapolation::Linear;
 };
+
+// the index mirroring `index` across the lower/upper physical boundary (local index space)
+MKN_KUL_FN_SIG_RET constexpr std::uint32_t
+boundary_mirrored(Centering c, Side side, std::uint32_t n, std::uint32_t gw, std::uint32_t index);
 } // namespace plamn::core
 
 
@@ -56,7 +60,7 @@ namespace plamn::core::boundary::detail
 // the index mirroring `index` across the boundary, along d (local index space)
 template<typename Layout, std::size_t dim>
 MKN_KUL_FN_SIG_RET auto mirrored(Layout const& layout, Direction const d, Side const side,
-                                 QtyCentering const c, damn::core::Point<std::uint32_t, dim> index)
+                                 Centering const c, damn::core::Point<std::uint32_t, dim> index)
 {
     auto const i = static_cast<std::size_t>(d);
     auto const n = static_cast<std::uint32_t>(layout.cells.upper[i] - layout.cells.lower[i] + 1);
@@ -69,7 +73,7 @@ template<std::size_t dim>
 MKN_KUL_FN_SIG_RET auto field_box(damn::core::Box<std::uint32_t, dim> const& ghost_cells,
                                   auto const& field)
 {
-    return toCenteredBox(ghost_cells, centering<dim>(field.physicalQuantity()));
+    return centered_box(ghost_cells, centering<dim>(field.physicalQuantity()));
 }
 
 // B's normal component past the boundary, given its tangential ones there: face by face away
@@ -111,6 +115,17 @@ void divergence_free_normal(VecField& B, BoundaryLocation const location,
 
 namespace plamn::core
 {
+constexpr std::uint32_t boundary_mirrored(Centering const c, Side const side, std::uint32_t const n,
+                                          std::uint32_t const gw, std::uint32_t const index)
+{
+    auto const s = static_cast<std::int32_t>(side);
+    auto const i = static_cast<std::int32_t>(index);
+    auto const b = static_cast<std::int32_t>(side == Side::Lower ? damn::core::physical_start(gw)
+                                                                 : physical_end(c, n, gw));
+    return static_cast<std::uint32_t>(c == Centering::primal ? i - 2 * (i - b)
+                                                             : i - 2 * (i - b) + s);
+}
+
 // zero gradient: ghosts take their mirrors' values
 template<typename Field, typename Layout>
 void neumann(Field& field, BoundaryLocation const location,

@@ -202,13 +202,13 @@ void owned_into(auto& copies, auto& tmp, Tiles const& tiles)
         return;
     auto const pq           = tiles.physicalQuantity();
     auto const patch_layout = sub_layout(tiles[0].layout(), tiles.box());
-    auto const ghost_box    = qty_ghost_box(patch_layout, pq);
+    auto const ghost_box    = centered_ghost_box(patch_layout, pq);
     auto const expander     = BoxExpander{ghost_box, patch_layout.cells};
     assert(mkn::kul::array_equals(tiles.shape(), tmp.shape()));
 
     for (auto const& tile : tiles())
     {
-        auto const tile_gb              = qty_ghost_box(tile.layout(), pq);
+        auto const tile_gb              = centered_ghost_box(tile.layout(), pq);
         auto const is_border            = *(tile_gb * patch_layout.cells) != tile_gb;
         decltype(tile_gb) const& tile_b = *tile;
         auto const box                  = is_border ? expander(tile_b) : tile_b;
@@ -231,7 +231,7 @@ void summed_into(auto& copies, auto& tmp, Tiles const& tiles)
 
     for (auto const& tile : tiles())
     {
-        auto const tile_gb = qty_ghost_box(tile.layout(), pq);
+        auto const tile_gb = centered_ghost_box(tile.layout(), pq);
         copies.add(tmp, to_local(patch_layout, tile_gb), tile(), to_local(tile.layout(), tile_gb),
                    /*sum=*/true);
     }

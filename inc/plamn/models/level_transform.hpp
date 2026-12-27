@@ -75,7 +75,7 @@ struct Field
 {
     Sets::Spans spans;
     Sets::Scalar_t qty;
-    Sets::Centering centering;
+    Sets::Centerings centering;
 
     Field(Sets& sets, std::string const& name)
         : spans{sets.spans(name)}

@@ -5,6 +5,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
@@ -38,7 +39,7 @@ public:
     static constexpr auto dimension = Field::dimension;
     using value_type                = Field::value_type;
 
-    RecenteredField(Field const& field, std::array<QtyCentering, dimension> const& destination,
+    RecenteredField(Field const& field, std::array<Centering, dimension> const& destination,
                     auto const& layout)
         : field_{field}
         , source_{::plamn::core::centering(layout, field)} // the member centering() hides it
@@ -76,7 +77,7 @@ private:
 
             auto lower = node;
             auto upper = node;
-            if (source_[d] == QtyCentering::primal)
+            if (source_[d] == Centering::primal)
                 upper[d] += 1;
             else
             {
@@ -88,8 +89,8 @@ private:
     }
 
     Field field_;
-    std::array<QtyCentering, dimension> source_;
-    std::array<QtyCentering, dimension> destination_;
+    std::array<Centering, dimension> source_;
+    std::array<Centering, dimension> destination_;
 };
 
 
@@ -121,7 +122,7 @@ public:
     operator()(std::array<std::uint32_t, dimension> const& index) const
     {
         for (std::size_t d = 0; d < dimension; ++d)
-            if (source[d] == QtyCentering::dual and destination[d] == QtyCentering::primal)
+            if (source[d] == Centering::dual and destination[d] == Centering::primal)
                 assert(index[d] > 0 and index[d] < field_.shape()[d]);
         return project<source, destination>(field_,
                                             damn::core::Point<std::size_t, dimension>{index});

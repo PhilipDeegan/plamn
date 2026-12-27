@@ -10,7 +10,6 @@
 #include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
@@ -193,7 +192,7 @@ private:
             auto& a                 = A[c];
             auto const qty          = a.physicalQuantity();
             auto const centering    = core::centering(layout, qty);
-            damn::core::for_each_point(qty_ghost_box(layout, qty), [&](auto const& amr) {
+            damn::core::for_each_point(centered_ghost_box(layout, qty), [&](auto const& amr) {
                 a(to_local(layout, amr))
                     = dipole.template potential<c>(coordinate(layout.dx, amr, centering));
             });
