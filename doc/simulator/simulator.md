@@ -34,7 +34,7 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 
 ## Advance
 
-`advance()` is the hierarchy stepper's ([hierarchy_stepper.md](hierarchy_stepper.md)): level 0's
+`advance()` is the hierarchy stepper's ([timestepper.md](../timestepper/timestepper.md)): level 0's
 dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one where whistler

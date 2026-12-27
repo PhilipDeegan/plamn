@@ -33,9 +33,8 @@ using namespace plamn::input;
 using plamn::core::OhmInfo;
 using plamn::load_balancer::LoadBalancer;
 using plamn::load_balancer::Spec;
-using TimeSpec = plamn::timestepper::Spec;
-using Mode     = TimeStepper::Mode;
-using Steps    = TimeStepper::Steps;
+using Mode  = TimeStepper::Mode;
+using Steps = TimeStepper::Steps;
 } // namespace
 
 TEST(Components, ohmFromItsInput)
@@ -55,27 +54,30 @@ TEST(Components, ohmFromItsInput)
 
 TEST(Components, timestepperFromItsInput)
 {
-    auto const constant = TimeSpec::FROM(constant_steps({.final_time = .5, .time_step_nbr = 10}));
-    EXPECT_EQ(constant.mode, Mode::constant);
+    auto const constant
+        = plamn::timestepper::spec_from(constant_steps({.final_time = .5, .time_step_nbr = 10}));
+    EXPECT_EQ(constant.mode, damn::amr::StepMode::constant);
     EXPECT_DOUBLE_EQ(constant.dt, .05); // derived
     EXPECT_EQ(constant.step_count, 10);
     EXPECT_EQ(constant.final_time, .5);
 
-    auto const adaptive = TimeSpec::FROM(
-        {.final_time = 1,
-         .steps      = Steps::of<Mode::adaptive>({.cfl_wave = .4, .level0_dt_shrink_max = 10})});
-    EXPECT_EQ(adaptive.mode, Mode::adaptive);
-    EXPECT_EQ(adaptive.cfl.wave, .4);
-    EXPECT_EQ(adaptive.cfl.particles, .5);
+    TimeStepper const adaptive_input{
+        .final_time = 1,
+        .steps      = Steps::of<Mode::adaptive>({.cfl_wave = .4, .level0_dt_shrink_max = 10})};
+    auto const adaptive = plamn::timestepper::spec_from(adaptive_input);
+    EXPECT_EQ(adaptive.mode, damn::amr::StepMode::adaptive);
     EXPECT_EQ(adaptive.level0_dt_shrink_max, 10);
-    EXPECT_EQ(adaptive.next_dt, plamn::timestepper::adaptive::next_dt); // the mode's functions
+    EXPECT_EQ(adaptive.next_dt, damn::amr::steps::adaptive::next_dt);
+    auto const cfl = plamn::timestepper::cfl_from(adaptive_input);
+    EXPECT_EQ(cfl.wave, .4);
+    EXPECT_EQ(cfl.particles, .5);
 
-    EXPECT_THROW(std::ignore
-                 = TimeSpec::FROM({.final_time = 1, .steps = Steps::of<Mode::adaptive>({})}),
+    EXPECT_THROW(std::ignore = plamn::timestepper::spec_from(
+                     {.final_time = 1, .steps = Steps::of<Mode::adaptive>({})}),
                  std::runtime_error); // no cfl_wave
     EXPECT_THROW(std::ignore = constant_steps({.time_step = .1}),
                  std::runtime_error); // one of the three
-    EXPECT_THROW(std::ignore = TimeSpec::FROM(
+    EXPECT_THROW(std::ignore = plamn::timestepper::spec_from(
                      {.final_time = 1,
                       .steps = Steps::of<Mode::constant>({.time_step = .1, .time_step_nbr = 3})}),
                  std::runtime_error); // built whole, still checked: 3 steps of .1 are not 1

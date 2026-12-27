@@ -154,7 +154,8 @@ void Simulator<opts>::setup_()
             damn::core::init_graph(workers);
     }
 
-    stepper_.set(timestepper::Spec::FROM(input_.time_stepper));
+    stepper_.set(timestepper::spec_from(input_.time_stepper));
+    cfl_ = timestepper::cfl_from(input_.time_stepper);
     if (input_.external_field)
         external_field_.emplace(*input_.external_field);
 
