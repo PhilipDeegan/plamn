@@ -34,7 +34,7 @@ simulator to run one by one: `doc/simulator/initialization.md`.
 
 ## Advance
 
-`advance()` is the hierarchy stepper's ([hierarchy_stepper.md](hierarchy_stepper.md)): level 0's
+`advance()` is the hierarchy stepper's ([timestepper.md](../timestepper/timestepper.md)): level 0's
 dt, then damn's time refinement over the levels (`doc/amr/time_refinement.md` in damn). Each
 level takes its model's step, `solver::advance` (hybrid:
 `solver/hybrid/advance.hpp`). A finer level takes `ratio^2` steps per coarser one where whistler
@@ -171,3 +171,15 @@ result. Read them with
 
 How a hybrid level's patch work and the copy after it run (`simulation/work_mode`,
 `ph.work_mode(...)`): [work_mode.md](work_mode.md).
+
+## Level fields
+
+`Simulator::level_field(name, ln)` reads a field over a level, every rank's (collective), for tests
+and plots: damn's `LevelFieldBuilder` (`doc/amr/level_field.md` in damn), each patch adding its
+field's domain box and values.
+
+- `level_values(name, ln)`: one value per point, in point order, the same for any decomposition
+  (the boxes' order is not);
+- python: `level_field` returns `(boxes as (lower, upper), values, dual)`;
+  `plamn.amr.level_points(boxes)` gives the points (a row each, the values' order),
+  `level_points_values(level_field)` the points and values in point order.

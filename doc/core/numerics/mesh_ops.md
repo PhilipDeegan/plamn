@@ -65,7 +65,7 @@ orders) node by node.
 
 Rounding is the code's, not the compiler's: with FMA contraction (g++'s C++ default, with
 `-march=native`) a product may or may not be fused with its sum, differently per inlined copy of a
-loop. So every node update is an explicit `mul_add` (`core/utilities/fixed_fma.hpp`, `std::fma`
+loop. So every node update is an explicit `mul_add` (damn's `core/math/fixed_fma.hpp`, `std::fma`
 where there is FMA hardware: `PLAMN_HAVE_FAST_FMA`), and no compile flags are needed. With FMA
 hardware:
 

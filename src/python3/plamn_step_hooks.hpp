@@ -45,7 +45,7 @@ struct PyStepOps
     PyObject* hooks;
     std::shared_ptr<StepRuns> runs;
 
-    double bound(std::size_t const ln, auto const& cfl) { return ops.bound(ln, cfl); }
+    double bound(std::size_t const ln) { return ops.bound(ln); }
     void advance(int ln, damn::amr::Step const& step);
     void prepare_step(int const ln, double const t)
     {

@@ -7,9 +7,10 @@
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
-#include "plamn/core/utilities/variants.hpp"
 
 #include "plamn/models/set_spec.hpp"
+
+#include "damn/core/overloads.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -105,19 +106,19 @@ sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure 
     {
         Set set{"electron_closure", OnRegrid::remap};
         for (auto const& field : fields)
-            std::visit(core::overloads{[&](core::hybrid::ScalarFieldDescriptor const& d) {
-                                           set.scalar(d.name, d.qty);
-                                       },
-                                       [&](core::hybrid::VectorFieldDescriptor const& d) {
-                                           set.vector(d.name, core::componentsQuantities(d.qty));
-                                       },
-                                       [&](core::hybrid::TensorFieldDescriptor const& d) {
-                                           auto const names
-                                               = core::detail::tensor_field_names<2>(d.name);
-                                           auto const qtys = core::componentsQuantities(d.qty);
-                                           for (std::size_t c = 0; c < names.size(); ++c)
-                                               set.scalar(names[c], qtys[c]);
-                                       }},
+            std::visit(damn::core::overloads{
+                           [&](core::hybrid::ScalarFieldDescriptor const& d) {
+                               set.scalar(d.name, d.qty);
+                           },
+                           [&](core::hybrid::VectorFieldDescriptor const& d) {
+                               set.vector(d.name, core::componentsQuantities(d.qty));
+                           },
+                           [&](core::hybrid::TensorFieldDescriptor const& d) {
+                               auto const names = core::detail::tensor_field_names<2>(d.name);
+                               auto const qtys  = core::componentsQuantities(d.qty);
+                               for (std::size_t c = 0; c < names.size(); ++c)
+                                   set.scalar(names[c], qtys[c]);
+                           }},
                        field);
         out.push_back(set);
     }

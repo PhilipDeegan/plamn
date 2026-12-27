@@ -4,10 +4,10 @@
 // what the load balancer keeps: its input, when it looks at the workloads next, its decomposition
 //  log. Its operations are free functions beside it: doc/load_balancer/load_balancer.md
 
-#include "plamn/amr/load_balancing.hpp"
-
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/decomposition_log.hpp"
+
+#include "damn/amr/rebalance_check.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -46,7 +46,8 @@ struct LoadBalancer
     static constexpr int block = 8;
 
     Spec spec{};
-    std::optional<amr::CoarsestRebalanceCheck> check{}; // automatic: when to gather the workloads
+    std::optional<damn::amr::CoarsestRebalanceCheck>
+        check{}; // automatic: when to gather the workloads
     DecompositionLog<dim> log{};
 
     // the simulation's load balancing and decomposition log; the log's file untouched (open_log)
@@ -89,8 +90,8 @@ LoadBalancer<dim> LoadBalancer<dim>::from(input::Simulation const& sim, bool con
                     .log  = DecompositionLog<dim>::from(sim.decomposition)};
     if (auto const& spec = lb.spec; spec.active)
     {
-        amr::CoarsestRebalanceCheck check{spec.next_rebalance, spec.backoff,
-                                          spec.max_next_rebalance, spec.tolerance};
+        damn::amr::CoarsestRebalanceCheck check{spec.next_rebalance, spec.backoff,
+                                                spec.max_next_rebalance, spec.tolerance};
         check.steps_to_next_check = spec.on_init ? 0 : check.interval;
         lb.check.emplace(check);
     }

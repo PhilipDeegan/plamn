@@ -5,9 +5,9 @@
 #include "plamn/core/data/particles/particles_def.hpp" // IWYU pragma: keep (is_soa)
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
-#include "plamn/core/utilities/lanes.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/math/lanes.hpp"
 
 #include <array>
 #include <cstddef>
@@ -167,7 +167,7 @@ private:
     }
 };
 
-// CellGather1 on lanes (Lanes: utilities/lanes.hpp, plain or mkn::avx): the same union and
+// CellGather1 on lanes (Lanes: damn/core/math/lanes.hpp, plain or mkn::avx): the same union and
 //  weights (the dual ones by select, exact), the same sums per lane
 template<std::size_t dim, typename Lanes>
 struct CellGatherV : public CellGather1<dim, Lanes::L>
@@ -250,9 +250,9 @@ private:
 // on plain lanes: CellGather1's gather, the lane loops innermost (vectorised as they are); the
 //  per node splats above would be array copies
 template<std::size_t dim, std::size_t L>
-struct CellGatherV<dim, lanes::Plain<L>> : public CellGather1<dim, L>
+struct CellGatherV<dim, damn::core::lanes::Plain<L>> : public CellGather1<dim, L>
 {
-    using V = lanes::PlainV<L>;
+    using V = damn::core::lanes::PlainV<L>;
 
     void gather(V const (&d)[dim], V (&E)[3], V (&B)[3]) const
     {
@@ -385,7 +385,7 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
         idx[l] = static_cast<double>(l);
     V const lane = mkn::avx::unaligned_load<double, L>(idx);
 
-    CellDepositV<dim, lanes::Avx<L>> win;
+    CellDepositV<dim, damn::core::lanes::Avx<L>> win;
     damn::core::for_each_point(cells, [&](auto const& cell) {
         auto const [b, size] = particles.cell_range(cell);
         if (size == 0)
@@ -393,16 +393,16 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
         win.reset(cell, moments_box);
         for (std::size_t i = b; i < b + size; i += L)
         {
-            auto const n = std::min(L, b + size - i);
-            auto const first
-                = mkn::avx::lt(lane, CellDepositV<dim, lanes::Avx<L>>::bc(static_cast<double>(n)));
+            auto const n     = std::min(L, b + size - i);
+            auto const first = mkn::avx::lt(
+                lane, CellDepositV<dim, damn::core::lanes::Avx<L>>::bc(static_cast<double>(n)));
             V const w = mkn::avx::mask_load(first, W.data() + i);
             V d[dim], v[3];
             for (std::size_t k = 0; k < dim; ++k)
                 d[k] = mkn::avx::mask_load(first, D[k].data() + i);
             for (std::size_t k = 0; k < 3; ++k)
                 v[k] = mkn::avx::mask_load(first, Vc[k].data() + i);
-            win.add(mkn::avx::gt(w, CellDepositV<dim, lanes::Avx<L>>::bc(0.)), w, d, v);
+            win.add(mkn::avx::gt(w, CellDepositV<dim, damn::core::lanes::Avx<L>>::bc(0.)), w, d, v);
         }
         win.flush(density, flux);
     });
@@ -420,7 +420,7 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
     using V                          = mkn::avx::Type<double, L>;
     auto const moments_box = damn::core::grow(layout.cells, Layout_t::options.field_ghost_width);
 
-    CellDepositV<dim, lanes::Avx<L>> win;
+    CellDepositV<dim, damn::core::lanes::Avx<L>> win;
     damn::core::for_each_point(particles.shell(), [&](auto const& cell) {
         auto const [b, size] = particles.cell_range(cell);
         if (size == 0)
@@ -441,7 +441,7 @@ void cell_deposit_sorted(Particles_t const& particles, auto& density, auto& flux
                 d[k] = mkn::avx::unaligned_load<double, L>(ds[k]);
             for (std::size_t k = 0; k < 3; ++k)
                 v[k] = mkn::avx::unaligned_load<double, L>(vs[k]);
-            win.add(mkn::avx::gt(w, CellDepositV<dim, lanes::Avx<L>>::bc(0.)), w, d, v);
+            win.add(mkn::avx::gt(w, CellDepositV<dim, damn::core::lanes::Avx<L>>::bc(0.)), w, d, v);
         }
         win.flush(density, flux);
     });

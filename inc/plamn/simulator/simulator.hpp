@@ -40,18 +40,19 @@
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
+#include "plamn/timestepper/timestepper.hpp"
 
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/coupling_spec.hpp"
 #include "plamn/simulator/decoupling.hpp"
-#include "plamn/simulator/hierarchy_stepper.hpp"
-#include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/level_field.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/amr/stepper.hpp"
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/gather.hpp"
@@ -94,10 +95,6 @@ namespace plamn::solver::hybrid
 {
 struct StageDriver;
 } // namespace plamn::solver::hybrid
-namespace plamn::timestepper
-{
-struct CFL;
-} // namespace plamn::timestepper
 
 
 
@@ -292,9 +289,9 @@ public:
     //  point order: the same for any decomposition (collective)
     MKN_KUL_FN_SIG_RET std::vector<double> level_values(std::string const& name,
                                                         std::size_t ln = 0);
-    // level ln's values as disjoint boxes and their values, every rank's: simulator/level_field.hpp
+    // level ln's values as disjoint boxes and their values, every rank's: damn/amr/level_field.hpp
     //  (collective)
-    using LevelField = simulator::LevelField<dimension>;
+    using LevelField = damn::amr::LevelField<dimension>;
     MKN_KUL_FN_SIG_RET LevelField level_field(std::string const& name, std::size_t ln = 0);
 
     // per level: mass, momentum x y z, energy over its cells the next level does not cover, every
@@ -317,14 +314,14 @@ public:
     }
 
 private:
-    // the stepper's ops: the levels' work (doc/simulator/hierarchy_stepper.md)
+    // the stepper's ops: the levels' work (doc/amr/stepper.md in damn)
     struct StepOps
     {
         Simulator& self;
         // level ln's stable dt bound over the ranks
-        double bound(std::size_t ln, timestepper::CFL const& cfl)
+        double bound(std::size_t ln)
         {
-            auto const local = self.level_bound_(ln, cfl);
+            auto const local = self.level_bound_(ln, self.cfl_);
             return self.hierarchy_.n_ranks > 1 ? damn::comm::min(local) : local;
         }
         void advance(int ln, damn::amr::Step const& step)
@@ -699,8 +696,8 @@ private:
 
     std::vector<int> domainBox_;
     std::vector<double> cellWidth_;
-    // the hierarchy's stepping: the input's Spec, where the run is in time, the substeps' split
-    HierarchyStepper<dimension> stepper_;
+    damn::amr::Stepper<dimension> stepper_;
+    timestepper::CFL cfl_{};
     // a start or a restart (its dt or mode may differ): the substep weights, the stepper's
     //  levels' dts and split afresh, the first step's dt
     void start_stepping_();

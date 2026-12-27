@@ -66,7 +66,7 @@ particles in the same order, so the results are the same.
 ### batched: blocks of lanes
 
 `batched<type, mode, Lanes>` pushes blocks of `Lanes::L` consecutive slots on lanes
-(`inc/plamn/core/utilities/lanes.hpp`): the operations on lanes are the policy's, the push
+(damn's `core/math/lanes.hpp`): the operations on lanes are the policy's, the push
 names no library. `lanes::Build` is the build's: `lanes::Avx` (the widest `mkn::avx` double
 lanes) with `-w mkn.avx` (`damn::CompileOptions::WithMknAVX`), else `lanes::Plain<8>` (fixed
 arrays, loops the compiler may vectorise). `lanes::Avx` named in a build without mkn.avx is a

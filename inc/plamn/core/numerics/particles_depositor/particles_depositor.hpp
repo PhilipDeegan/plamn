@@ -9,10 +9,10 @@
 #include "plamn/core/numerics/moments/moments.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/core/utilities/grouped_weights.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/exec/work_graph.hpp"
+#include "damn/core/exec/work_graph_weights.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -117,7 +117,7 @@ private:
         std::vector<double> seconds;          // a patch's
         // tiled particles: a patch's tiles a group sharing its fields (fanout: per patch)
         std::vector<std::size_t> fanout;
-        GroupedWeights grouped;
+        damn::core::GroupedWeights grouped;
     };
     static Graph& graph_()
     {
