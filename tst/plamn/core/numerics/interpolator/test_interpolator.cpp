@@ -10,7 +10,7 @@
 
 namespace
 {
-using plamn::core::QtyCentering;
+using plamn::core::Centering;
 
 // the stencil's start index (AMR) and weights of a particle at cell (AMR) of a patch from lower
 template<std::size_t interp>
@@ -61,12 +61,12 @@ void same_weights_in_every_cell()
 
 TEST(Stencil, weightsAreTheSameInEveryCell)
 {
-    same_weights_in_every_cell<1, QtyCentering::primal>();
-    same_weights_in_every_cell<1, QtyCentering::dual>();
-    same_weights_in_every_cell<2, QtyCentering::primal>();
-    same_weights_in_every_cell<2, QtyCentering::dual>();
-    same_weights_in_every_cell<3, QtyCentering::primal>();
-    same_weights_in_every_cell<3, QtyCentering::dual>();
+    same_weights_in_every_cell<1, Centering::primal>();
+    same_weights_in_every_cell<1, Centering::dual>();
+    same_weights_in_every_cell<2, Centering::primal>();
+    same_weights_in_every_cell<2, Centering::dual>();
+    same_weights_in_every_cell<3, Centering::primal>();
+    same_weights_in_every_cell<3, Centering::dual>();
 }
 
 // order 1: primal 1 - delta, delta (exact); dual delta + .5 or delta - .5 from the start node
@@ -75,12 +75,12 @@ TEST(Stencil, order1WeightsAreTheClosedForms)
     Weights<1> w;
     for (double const delta : {0., 0.1, 0.25, 0.3, 0.5, 0.7, 0.99})
     {
-        auto const [ps, pw] = w.operator()<QtyCentering::primal>(500, 523, delta);
+        auto const [ps, pw] = w.operator()<Centering::primal>(500, 523, delta);
         EXPECT_EQ(ps, 523);
         EXPECT_EQ(pw[1], delta);
         EXPECT_EQ(pw[0], 1. - delta);
 
-        auto const [ds, dw] = w.operator()<QtyCentering::dual>(500, 523, delta);
+        auto const [ds, dw] = w.operator()<Centering::dual>(500, 523, delta);
         EXPECT_EQ(ds, delta < .5 ? 522 : 523);
         double const rel = delta < .5 ? delta + .5 : delta - .5;
         EXPECT_EQ(dw[1], rel);

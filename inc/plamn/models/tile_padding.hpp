@@ -5,8 +5,9 @@
 //  padding strategies (NoPadding, AlignedPadding, YeePadding), chosen per tile at run time, to
 //  find the API damn should have: doc/models/tile_padding.md
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+
+#include "damn/core/geometry/centered_box.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -61,17 +62,16 @@ struct TileShape
 
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET constexpr TileShape<dim>
-tile_shape(damn::core::Box<int, dim> const& tile,
-           std::array<core::QtyCentering, dim> const& centering, std::uint32_t const ghost_width,
-           TilePadding const& padding)
+tile_shape(damn::core::Box<int, dim> const& tile, std::array<core::Centering, dim> const& centering,
+           std::uint32_t const ghost_width, TilePadding const& padding)
 {
-    auto const nodes = core::alloc_shape(tile, centering, ghost_width);
+    auto const nodes = damn::core::alloc_shape(tile, centering, ghost_width);
     TileShape<dim> s{};
     for (std::size_t d = 0; d < dim; ++d)
         s.shape[d] = s.pitch[d] = static_cast<std::uint32_t>(nodes[d]);
     if (padding.yee)
         for (std::size_t d = 1; d < dim; ++d)
-            if (centering[d] == core::QtyCentering::dual)
+            if (centering[d] == core::Centering::dual)
                 ++s.pitch[d];
     return s;
 }

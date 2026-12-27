@@ -503,7 +503,7 @@ public:
                 std::uint32_t constexpr n = in();
                 double s                  = pw;
                 mkn::kul::for_N<dim>([&](auto id) {
-                    s *= st.stencil().template weight<QtyCentering::primal>(
+                    s *= st.stencil().template weight<Centering::primal>(
                         id())[(n >> (dim - 1 - id())) & 1];
                 });
                 v[n * 4 + 0] += s;

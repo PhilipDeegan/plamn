@@ -3,9 +3,9 @@
 
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/grid/coordinates.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/memory/span.hpp"
 
 #include "mkn/kul/span.hpp"
@@ -20,8 +20,8 @@ class FieldUserFunctionInitializer
 {
     void static _initialize(auto& field, auto const& layout, auto const& init)
     {
-        auto const coords
-            = coordinate_vectors(layout.dx, qty_ghost_box(layout, field), centering(layout, field));
+        auto const coords = coordinate_vectors(layout.dx, centered_ghost_box(layout, field),
+                                               centering(layout, field));
 
         std::shared_ptr<mkn::kul::Span<double, damn::core::default_span_size_t>>
             gridPtr // keep grid data alive

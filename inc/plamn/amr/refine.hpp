@@ -48,10 +48,10 @@ struct Row
     std::size_t size = 0;
 };
 
-MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::QtyCentering const centering, int const fine)
+MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::Centering const centering, int const fine)
 {
     bool const odd = (fine % 2) != 0;
-    if (centering == core::QtyCentering::primal)
+    if (centering == core::Centering::primal)
         return odd ? Row{{{{0, .5}, {1, .5}, {0, 0.}}}, 2} : Row{{{{0, 1.}, {0, 0.}, {0, 0.}}}, 1};
     double const sign = odd ? 1 : -1; // right, left child
     return Row{{{{-1, -sign / 8}, {0, 1.}, {1, sign / 8}}}, 3};
@@ -158,7 +158,7 @@ struct FieldRefiner
         damn::core::Box<int, dim> out_box; // the fine field's ghost box
         double const* in;
         damn::core::Box<int, dim> in_box; // the coarse values'
-        std::array<core::QtyCentering, dim> centering;
+        std::array<core::Centering, dim> centering;
         bool operator==(Target const&) const = default;
     };
 

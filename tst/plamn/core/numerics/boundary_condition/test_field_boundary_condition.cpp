@@ -95,11 +95,11 @@ TYPED_TEST_SUITE(FieldConditionTest, Dims_t, );
 // ghost i along x and its mirror: dual 2 gw - 1 - i (lower) / 2 (gw + n) - 1 - i (upper);
 //  primal 2 gw - i (lower) / 2 (gw + n) - i (upper): the boundary node mirrors itself
 template<typename Layout>
-std::uint32_t mirror_x(Side const side, QtyCentering const c, std::uint32_t const i, auto n)
+std::uint32_t mirror_x(Side const side, Centering const c, std::uint32_t const i, auto n)
 {
     auto constexpr gw = Layout::ghost_width;
     auto const b      = side == Side::Lower ? gw : gw + static_cast<std::uint32_t>(n);
-    return c == QtyCentering::primal ? 2 * b - i : 2 * b - 1 - i;
+    return c == Centering::primal ? 2 * b - i : 2 * b - 1 - i;
 }
 
 TYPED_TEST(FieldConditionTest, neumann_copies_the_mirrors)
@@ -114,7 +114,7 @@ TYPED_TEST(FieldConditionTest, neumann_copies_the_mirrors)
         neumann(p.rho, loc, box, p.layout);
         damn::core::for_each_point(box, [&](auto ijk) { // rho: dual
             auto m = ijk;
-            m[0]   = mirror_x<Layout>(side, QtyCentering::dual, ijk[0], n);
+            m[0]   = mirror_x<Layout>(side, Centering::dual, ijk[0], n);
             EXPECT_EQ(p.rho(ijk), p.rho(m));
         });
     }
@@ -136,7 +136,7 @@ TYPED_TEST(FieldConditionTest, dirichlet_sets_the_boundary_value)
         nodes.upper[0] += 1;
         damn::core::for_each_point(nodes, [&](auto ijk) {
             auto m = ijk;
-            m[0]   = mirror_x<Layout>(side, QtyCentering::primal, ijk[0], n);
+            m[0]   = mirror_x<Layout>(side, Centering::primal, ijk[0], n);
             if (m[0] == ijk[0])
                 EXPECT_EQ(bx(ijk), v);
             else
@@ -159,7 +159,7 @@ TYPED_TEST(FieldConditionTest, reflective_vector_conditions)
         auto const& f = p.B[c];
         auto const cx = centering<TypeParam::dim>(f.physicalQuantity())[0];
         auto nodes    = box;
-        if (cx == QtyCentering::primal)
+        if (cx == Centering::primal)
             nodes.upper[0] += 1;
         damn::core::for_each_point(nodes, [&](auto ijk) {
             auto m = ijk;

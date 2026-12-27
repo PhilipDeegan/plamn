@@ -1,7 +1,6 @@
 // a level's patches as their tiles, and each tile's place in a field's slice per centering
 //  (models/level_tile_set.hpp)
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_tile_set.hpp"
@@ -9,6 +8,7 @@
 
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 
 #include "mkn/kul/math.hpp"
 
@@ -69,7 +69,7 @@ namespace
                     EXPECT_EQ(offsets[t], at);
                     EXPECT_EQ(offsets[t] % align, 0u);
                     auto const n = mkn::kul::math::product(
-                        core::alloc_shape(tiles[t], centering, gw), std::size_t{1});
+                        damn::core::alloc_shape(tiles[t], centering, gw), std::size_t{1});
                     at += (n + align - 1) / align * align;
                 }
                 EXPECT_EQ(set.slice(centering, p), at);
@@ -152,7 +152,7 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
                 EXPECT_EQ(set.offsets(centering, p)[t] % want.align, 0u);
                 auto const shape = set.shape(centering, p, t);
                 EXPECT_EQ(shape.pitch[1] > shape.shape[1],
-                          want.yee and centering[1] == core::QtyCentering::dual);
+                          want.yee and centering[1] == core::Centering::dual);
             }
         }
 }

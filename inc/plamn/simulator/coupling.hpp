@@ -4,7 +4,6 @@
 // what crosses the model boundary from an MHD level to the hybrid level over it:
 // doc/simulator/coupling.md. One ion population for now: MHD's rho is that species' mass density
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
@@ -16,6 +15,7 @@
 #include "damn/amr/level_map.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/math/random.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -131,16 +131,15 @@ void spawn(models::HybridPatch<opts>& patch,
 //  where they differ its two neighbours, else the point. A primal point is its dual cell's
 //  left face: a dual point i between primal i and i + 1
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET double stencil_mean(std::array<core::QtyCentering, dim> const& from,
-                                       std::array<core::QtyCentering, dim> const& at,
+MKN_KUL_FN_SIG_RET double stencil_mean(std::array<core::Centering, dim> const& from,
+                                       std::array<core::Centering, dim> const& at,
                                        auto const& local, auto&& value)
 {
     std::array<int, dim> first{}, count{};
     for (std::size_t d = 0; d < dim; ++d)
     {
         count[d] = from[d] == at[d] ? 1 : 2;
-        first[d]
-            = from[d] == core::QtyCentering::dual and at[d] == core::QtyCentering::primal ? -1 : 0;
+        first[d] = from[d] == core::Centering::dual and at[d] == core::Centering::primal ? -1 : 0;
     }
     double sum = 0;
     int n      = 0;
@@ -177,7 +176,7 @@ struct At
 
 template<typename R, typename B>
 MKN_KUL_FN_SIG_RET double mean_at(At<R, B> const& f, auto const& p,
-                                  std::array<core::QtyCentering, B::dimension> const& at)
+                                  std::array<core::Centering, B::dimension> const& at)
 {
     return stencil_mean(f.centering(), at, p, f);
 }
@@ -186,8 +185,8 @@ MKN_KUL_FN_SIG_RET double mean_at(At<R, B> const& f, auto const& p,
 template<typename R, typename B>
 MKN_KUL_FN_SIG_RET double cell_mean(At<R, B> const& f, auto const& p)
 {
-    return mean_at(
-        f, p, mkn::kul::ConstArray<core::QtyCentering, B::dimension>(core::QtyCentering::dual));
+    return mean_at(f, p,
+                   mkn::kul::ConstArray<core::Centering, B::dimension>(core::Centering::dual));
 }
 
 // a level's border (its cells' boxes, in its index space; its domain and which directions
@@ -213,7 +212,7 @@ struct LevelEdge
     }
 
     MKN_KUL_FN_SIG_RET bool on(auto const& p,
-                               std::array<core::QtyCentering, dim> const& centering) const
+                               std::array<core::Centering, dim> const& centering) const
     {
         bool in = false, out = false;
         for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
@@ -223,7 +222,7 @@ struct LevelEdge
             for (std::size_t d = 0; d < dim; ++d)
                 if (corner >> d & 1)
                 {
-                    if (centering[d] == core::QtyCentering::dual)
+                    if (centering[d] == core::Centering::dual)
                         skip = true; // one cell along a dual direction
                     --cell[d];
                 }
@@ -236,7 +235,7 @@ struct LevelEdge
 
     // box's points on the border, as unit boxes
     MKN_KUL_FN_SIG_RET std::vector<Box_t>
-    points_on(Box_t const& box, std::array<core::QtyCentering, dim> const& centering) const
+    points_on(Box_t const& box, std::array<core::Centering, dim> const& centering) const
     {
         std::vector<Box_t> out;
         damn::core::for_each_point(box, [&](auto const& p) {
@@ -346,7 +345,7 @@ void accumulate_reflux(HybridFields<F, T> const& f, auto const& sums, std::size_
     bool const tensor           = spec.pressure == Pressure::tensor;
     double const pe_in_momentum = spec.momentum == Momentum::with_pe ? 1. : 0.;
     auto const faces            = sums[0].centering();
-    damn::core::for_each_point(core::qty_box(cells, faces), [&](auto const& p) {
+    damn::core::for_each_point(damn::core::centered_box(cells, faces), [&](auto const& p) {
         if (edge and !edge->on(p, faces))
             return; // Area::boundary: the level's border only
         auto const at  = [&](auto const& g) { return mean_at(g, p, faces); };

@@ -3,7 +3,6 @@
 //  domain's, its normal one makes every ghost cell's discrete divergence zero
 
 #include "plamn/core/boundary/boundary_defs.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
@@ -12,6 +11,7 @@
 #include "tst/plamn/core/numerics/boundary_condition/bc_test_fixtures.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 
 #include "gtest/gtest.h"
 
@@ -81,7 +81,7 @@ struct DivFreeTransverseNeumannPatch : public ::testing::Test
             auto const& bField = Bvec[comp];
             auto const centerings
                 = centering<dim>(MHDQuantity::componentsQuantities(MHDQuantity::Vector::B)[comp]);
-            damn::core::for_each_point(toCenteredBox(ghostBox, centerings), [&](auto const& index) {
+            damn::core::for_each_point(centered_box(ghostBox, centerings), [&](auto const& index) {
                 auto mirror     = index;
                 mirror[iNormal] = boundary_mirrored(centerings[iNormal], side, n_cells[iNormal], gw,
                                                     index[iNormal]);

@@ -54,7 +54,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
         std::size_t d = 0;
         for (; d < dim; ++d)
         {
-            if (centering[d] == core::QtyCentering::primal and at[d] == 0)
+            if (centering[d] == core::Centering::primal and at[d] == 0)
             {
                 at[d] = 1;
                 break;

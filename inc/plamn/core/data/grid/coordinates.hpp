@@ -1,9 +1,10 @@
 #ifndef PLAMN_CORE_DATA_GRID_COORDINATES_HPP
 #define PLAMN_CORE_DATA_GRID_COORDINATES_HPP
 
-#include "plamn/core/data/grid/layout.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/span.hpp"
 
@@ -22,7 +23,7 @@ struct Box;
 
 namespace plamn::core
 {
-enum class QtyCentering : std::uint8_t;
+using damn::core::Centering;
 
 // physical coordinates of every point of an AMR box, one vector per direction (as user
 // init functions take them), with the AMR index of each entry in the same order
@@ -45,7 +46,7 @@ struct CoordinateVectors
 
 template<std::size_t dim>
 auto coordinate_vectors(std::array<double, dim> const& dx, damn::core::Box<int, dim> const& amr,
-                        std::array<QtyCentering, dim> const& centering)
+                        std::array<Centering, dim> const& centering)
 {
     CoordinateVectors<dim> cv;
     cv.points.reserve(amr.size());

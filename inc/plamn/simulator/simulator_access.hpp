@@ -219,7 +219,7 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
                 {
                     auto const centering = core::centering<dimension>(*r.field);
                     for (std::size_t d = 0; d < dimension; ++d)
-                        builder.dual(d, centering[d] == core::QtyCentering::dual);
+                        builder.dual(d, centering[d] == core::Centering::dual);
                     builder.add(domain_box(r, cells),
                                 [&](auto const& p) { return value(r, cells, p); });
                 }

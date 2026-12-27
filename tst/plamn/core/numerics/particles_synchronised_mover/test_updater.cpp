@@ -202,7 +202,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         {
             if constexpr (dim == 1)
             {
-                auto const cells  = domain_box(layout, dual_centering<dim>());
+                auto const cells  = domain_box(layout, damn::core::dual_centering<dim>());
                 int firstPhysCell = cells.lower[0];
                 auto firstAMRCell = to_amr(layout, damn::core::Point{firstPhysCell});
 
@@ -351,7 +351,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         auto const& alphaFz              = reduce_single(populations[1].flux()(Component::Z));
 
 
-        auto const nodes = domain_box(this->layout, primal_centering<dim>());
+        auto const nodes = domain_box(this->layout, damn::core::primal_centering<dim>());
         auto const ix0   = nodes.lower[0];
         auto const ix1   = nodes.upper[0];
 
@@ -404,7 +404,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
 
     void checkDensityIsAsPrescribed()
     {
-        auto const nodes = domain_box(this->layout, primal_centering<dim>());
+        auto const nodes = domain_box(this->layout, damn::core::primal_centering<dim>());
         auto const ix0   = nodes.lower[0];
         auto const ix1   = nodes.upper[0];
 
@@ -487,7 +487,8 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, loadsDomainPatchAndLevelGhostParticle
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, loadsLevelGhostParticlesOnLeftGhostArea)
 {
-    int firstPhysCell = domain_box(this->layout, dual_centering<TypeParam::dimension>()).lower[0];
+    int firstPhysCell
+        = domain_box(this->layout, damn::core::dual_centering<TypeParam::dimension>()).lower[0];
     auto firstAMRCell = to_amr(this->layout, damn::core::Point{firstPhysCell});
 
     if constexpr (TypeParam::dimension == 1)
@@ -602,9 +603,10 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, thatNoNaNsExistOnPhysicalNodesMoments
 
     this->computeMoments();
 
-    auto const nodes = domain_box(this->layout, primal_centering<TypeParam::dimension>());
-    auto const ix0   = nodes.lower[0];
-    auto const ix1   = nodes.upper[0];
+    auto const nodes
+        = domain_box(this->layout, damn::core::primal_centering<TypeParam::dimension>());
+    auto const ix0 = nodes.lower[0];
+    auto const ix1 = nodes.upper[0];
 
     for (auto& pop : this->ions)
     {

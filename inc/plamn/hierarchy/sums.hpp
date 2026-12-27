@@ -92,7 +92,7 @@ void sums(Hierarchy<dim> const& h, auto& models, std::size_t const ln, char cons
                             for (std::size_t d = 0; d < dim; ++d)
                             {
                                 k[d]            = p[d];
-                                bool const prim = cent[d] == core::QtyCentering::primal;
+                                bool const prim = cent[d] == core::Centering::primal;
                                 level_node
                                     = level_node and p[d] >= llo[d] and p[d] <= lhi[d] + prim;
                                 owned = owned

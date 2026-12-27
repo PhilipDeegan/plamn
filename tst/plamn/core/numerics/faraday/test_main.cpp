@@ -129,8 +129,8 @@ TEST_F(Faraday1DTest, Faraday1DCalculatedOk)
     auto expected_dbydt = read(filename_dbydt);
     auto expected_dbzdt = read(filename_dbzdt);
 
-    auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-    auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
+    auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+    auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
 
     auto& [Ex, Ey, Ez]                = E();
     auto& [Bx, By, Bz]                = B();
@@ -145,8 +145,8 @@ TEST_F(Faraday1DTest, Faraday1DCalculatedOk)
         Ez(ix) = std::sin(2 * M_PI / 5. * point[0]);
     }
 
-    auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
+    auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
 
     for (auto ix = gsi_d_X; ix <= gei_d_X; ++ix)
     {
@@ -159,8 +159,8 @@ TEST_F(Faraday1DTest, Faraday1DCalculatedOk)
 
     Faraday_t{}(layout, B, E, Bnew, 1.);
 
-    auto psi_d_X = this->layout.physicalStartIndex(QtyCentering::dual, Direction::X);
-    auto pei_d_X = this->layout.physicalEndIndex(QtyCentering::dual, Direction::X);
+    auto psi_d_X = this->layout.physicalStartIndex(Centering::dual, Direction::X);
+    auto pei_d_X = this->layout.physicalEndIndex(Centering::dual, Direction::X);
 
     for (auto ix = psi_d_X; ix <= pei_d_X; ++ix)
     {
@@ -181,15 +181,15 @@ TEST_F(Faraday2DTest, Faraday2DCalculatedOk)
     auto expected_dbydt = read(filename_dbydt);
     auto expected_dbzdt = read(filename_dbzdt);
 
-    auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-    auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-    auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
+    auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+    auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+    auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
 
-    auto gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-    auto gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-    auto gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-    auto gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
+    auto gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+    auto gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+    auto gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+    auto gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
 
     auto& [Ex, Ey, Ez]                = E();
     auto& [Bx, By, Bz]                = B();
@@ -263,10 +263,10 @@ TEST_F(Faraday2DTest, Faraday2DCalculatedOk)
 
     Faraday_t{}(layout, B, E, Bnew, 1.);
 
-    auto psi_p_X = this->layout.physicalStartIndex(QtyCentering::primal, Direction::X);
-    auto pei_p_X = this->layout.physicalEndIndex(QtyCentering::primal, Direction::X);
-    auto psi_d_Y = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Y);
-    auto pei_d_Y = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Y);
+    auto psi_p_X = this->layout.physicalStartIndex(Centering::primal, Direction::X);
+    auto pei_p_X = this->layout.physicalEndIndex(Centering::primal, Direction::X);
+    auto psi_d_Y = this->layout.physicalStartIndex(Centering::dual, Direction::Y);
+    auto pei_d_Y = this->layout.physicalEndIndex(Centering::dual, Direction::Y);
 
     auto nPts_ = alloc_shape(this->layout, HybridQuantity::Scalar::Bx);
 
@@ -279,10 +279,10 @@ TEST_F(Faraday2DTest, Faraday2DCalculatedOk)
         }
     }
 
-    auto psi_d_X = this->layout.physicalStartIndex(QtyCentering::dual, Direction::X);
-    auto pei_d_X = this->layout.physicalEndIndex(QtyCentering::dual, Direction::X);
-    auto psi_p_Y = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Y);
-    auto pei_p_Y = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Y);
+    auto psi_d_X = this->layout.physicalStartIndex(Centering::dual, Direction::X);
+    auto pei_d_X = this->layout.physicalEndIndex(Centering::dual, Direction::X);
+    auto psi_p_Y = this->layout.physicalStartIndex(Centering::primal, Direction::Y);
+    auto pei_p_Y = this->layout.physicalEndIndex(Centering::primal, Direction::Y);
 
     nPts_ = alloc_shape(this->layout, HybridQuantity::Scalar::By);
 
@@ -318,20 +318,20 @@ TEST_F(Faraday3DTest, Faraday3DCalculatedOk)
     auto expected_dbydt = read(filename_dbydt);
     auto expected_dbzdt = read(filename_dbzdt);
 
-    auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-    auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-    auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
+    auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+    auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+    auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
 
-    auto gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-    auto gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-    auto gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-    auto gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
+    auto gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+    auto gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+    auto gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+    auto gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
 
-    auto gsi_p_Z = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Z);
-    auto gei_p_Z = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Z);
-    auto gsi_d_Z = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Z);
-    auto gei_d_Z = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Z);
+    auto gsi_p_Z = this->layout.ghostStartIndex(Centering::primal, Direction::Z);
+    auto gei_p_Z = this->layout.ghostEndIndex(Centering::primal, Direction::Z);
+    auto gsi_d_Z = this->layout.ghostStartIndex(Centering::dual, Direction::Z);
+    auto gei_d_Z = this->layout.ghostEndIndex(Centering::dual, Direction::Z);
 
     auto& [Ex, Ey, Ez]                = E();
     auto& [Bx, By, Bz]                = B();
@@ -438,20 +438,20 @@ TEST_F(Faraday3DTest, Faraday3DCalculatedOk)
 
     Faraday_t{}(layout, B, E, Bnew, 1.);
 
-    auto psi_p_X = this->layout.physicalStartIndex(QtyCentering::primal, Direction::X);
-    auto pei_p_X = this->layout.physicalEndIndex(QtyCentering::primal, Direction::X);
-    auto psi_d_X = this->layout.physicalStartIndex(QtyCentering::dual, Direction::X);
-    auto pei_d_X = this->layout.physicalEndIndex(QtyCentering::dual, Direction::X);
+    auto psi_p_X = this->layout.physicalStartIndex(Centering::primal, Direction::X);
+    auto pei_p_X = this->layout.physicalEndIndex(Centering::primal, Direction::X);
+    auto psi_d_X = this->layout.physicalStartIndex(Centering::dual, Direction::X);
+    auto pei_d_X = this->layout.physicalEndIndex(Centering::dual, Direction::X);
 
-    auto psi_p_Y = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Y);
-    auto pei_p_Y = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Y);
-    auto psi_d_Y = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Y);
-    auto pei_d_Y = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Y);
+    auto psi_p_Y = this->layout.physicalStartIndex(Centering::primal, Direction::Y);
+    auto pei_p_Y = this->layout.physicalEndIndex(Centering::primal, Direction::Y);
+    auto psi_d_Y = this->layout.physicalStartIndex(Centering::dual, Direction::Y);
+    auto pei_d_Y = this->layout.physicalEndIndex(Centering::dual, Direction::Y);
 
-    auto psi_p_Z = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Z);
-    auto pei_p_Z = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Z);
-    auto psi_d_Z = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Z);
-    auto pei_d_Z = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Z);
+    auto psi_p_Z = this->layout.physicalStartIndex(Centering::primal, Direction::Z);
+    auto pei_p_Z = this->layout.physicalEndIndex(Centering::primal, Direction::Z);
+    auto psi_d_Z = this->layout.physicalStartIndex(Centering::dual, Direction::Z);
+    auto pei_d_Z = this->layout.physicalEndIndex(Centering::dual, Direction::Z);
 
     auto nPts_ = alloc_shape(this->layout, HybridQuantity::Scalar::Bx);
 
