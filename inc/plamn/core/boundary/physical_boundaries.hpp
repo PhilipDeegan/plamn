@@ -12,7 +12,6 @@
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "damn/core/def.hpp"
-#include "damn/core/geometry/centered_box.hpp"
 
 #include <algorithm>
 #include <array>

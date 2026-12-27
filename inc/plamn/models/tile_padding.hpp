@@ -8,6 +8,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/geometry/centered_box.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 

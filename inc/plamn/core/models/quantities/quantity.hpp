@@ -9,7 +9,6 @@
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/centering.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 

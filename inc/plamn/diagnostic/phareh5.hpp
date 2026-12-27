@@ -15,6 +15,7 @@
 #include "plamn/amr/untiled.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <algorithm>

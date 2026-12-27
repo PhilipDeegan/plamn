@@ -20,7 +20,6 @@
 #include "plamn/input/external_field.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
-#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/scratch.hpp"

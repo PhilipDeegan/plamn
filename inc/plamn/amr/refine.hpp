@@ -3,6 +3,7 @@
 
 // refine operators (ratio 2) over plamn's resources: doc/amr/refine.md
 
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
@@ -19,6 +20,7 @@
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"

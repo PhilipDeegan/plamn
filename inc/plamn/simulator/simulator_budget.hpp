@@ -9,6 +9,7 @@
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
+#include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
@@ -23,6 +24,7 @@
 #include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/std/array.hpp"
 

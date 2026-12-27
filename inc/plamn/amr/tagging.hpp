@@ -3,6 +3,7 @@
 
 // the cells of a level to refine, from its fields: doc/amr/tagging.md
 
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
@@ -10,6 +11,7 @@
 
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/input/amr.hpp"
 
 #include <algorithm>

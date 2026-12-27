@@ -4,6 +4,7 @@
 // what crosses the model boundary from an MHD level to the hybrid level over it:
 // doc/simulator/coupling.md. One ion population for now: MHD's rho is that species' mass density
 
+#include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
@@ -16,6 +17,7 @@
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centered_box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/math/random.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"

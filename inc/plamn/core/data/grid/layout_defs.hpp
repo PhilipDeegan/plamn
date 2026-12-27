@@ -5,7 +5,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>

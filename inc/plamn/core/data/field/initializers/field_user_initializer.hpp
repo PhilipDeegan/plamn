@@ -5,7 +5,6 @@
 #include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/memory/span.hpp"
 
 #include "mkn/kul/span.hpp"

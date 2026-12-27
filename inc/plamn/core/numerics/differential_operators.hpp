@@ -10,6 +10,7 @@
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/constants.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include "mkn/kul/for.hpp"

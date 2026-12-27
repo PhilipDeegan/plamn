@@ -13,6 +13,7 @@
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include <algorithm>
 #include <array>

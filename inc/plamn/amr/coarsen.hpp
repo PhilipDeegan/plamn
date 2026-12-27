@@ -3,11 +3,13 @@
 
 // coarsen operators (ratio 2) over plamn's field resources: doc/amr/coarsen.md
 
+#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include <array>
 #include <cstddef>

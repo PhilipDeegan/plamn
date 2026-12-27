@@ -7,6 +7,7 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/math/lanes.hpp"
 
 #include <array>
