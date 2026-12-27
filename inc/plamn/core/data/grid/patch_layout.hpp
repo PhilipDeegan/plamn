@@ -10,6 +10,7 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -26,6 +27,11 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+
+namespace damn::core
+{
+enum class Centering : std::uint8_t;
+} // namespace damn::core
 
 namespace plamn::core
 {
