@@ -13,11 +13,11 @@
 
 #include "plamn/solver/hybrid/model.hpp"
 
-#include "plamn/simulator/level_field.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/level_field.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
@@ -206,7 +206,7 @@ template<auto opts>
 typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string const& name,
                                                                   std::size_t const ln)
 {
-    simulator::LevelFieldBuilder<dimension> builder;
+    damn::amr::LevelFieldBuilder<dimension> builder;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
         amr::Leases leases; // tiled fields: read on untiled temporaries

@@ -12,7 +12,6 @@
 #include "plamn/core/numerics/mesh/scatter.hpp"
 #include "plamn/core/numerics/mesh/spec.hpp"
 #include "plamn/core/numerics/mesh/stencil.hpp"
-#include "plamn/core/utilities/fixed_fma.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -24,6 +23,7 @@
 
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/math/fixed_fma.hpp"
 
 #include "gtest/gtest.h"
 

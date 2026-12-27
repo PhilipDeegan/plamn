@@ -11,7 +11,6 @@
 // IWYU pragma: no_include "plamn/models/tile_padding.hpp"
 
 #include "plamn/amr/level_pairs.hpp"
-#include "plamn/amr/masked.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
 
@@ -24,6 +23,7 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/masked.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 
 #include <cstddef>
@@ -64,7 +64,7 @@ void regridded(HybridModel<opts>& model, HybridLevel<opts> level,
         return detail::rebalanced(model, level);
 
     // the new cells from the coarser level: B divergence free, E, the domain particles split
-    using MaskedField = amr::Masked<amr::FieldRefiner, opts.dimension>;
+    using MaskedField = damn::amr::Masked<amr::FieldRefiner, opts.dimension>;
     MaskedField const masked_field{{}, &old_cells};
     level.refine(masked_field, LevelRegion::Interior, amr::vector_pairs("EM_B", "EM_B"));
     auto& ld = level.data();
@@ -88,7 +88,7 @@ void regridded(HybridModel<opts>& model, HybridLevel<opts> level,
             pop.levelGhostParticlesNew().clear();
         }
     });
-    using MaskedSplit  = amr::Masked<amr::ParticleSplitter<Splitter_t>, opts.dimension>;
+    using MaskedSplit  = damn::amr::Masked<amr::ParticleSplitter<Splitter_t>, opts.dimension>;
     auto const& routes = *model.particle_routes;
     level.refine(MaskedSplit{{}, &old_cells}, LevelRegion::Interior, routes.interior_splits);
 

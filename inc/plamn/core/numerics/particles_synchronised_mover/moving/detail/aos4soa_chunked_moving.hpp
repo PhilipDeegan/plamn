@@ -102,7 +102,7 @@ struct MultiBorisBackend<LayoutMode::AoS4SoAChunked, ModelAccessor, Interpolator
         auto& rhoP = pop.particleDensity();
         auto& flux = pop.flux();
 
-        using Lanes_t      = lanes::Avx<L>;
+        using Lanes_t      = damn::core::lanes::Avx<L>;
         using Window       = boris::block::Window<dim, Lanes_t>;
         auto const dep_box = damn::core::grow(
             layout.cells, std::decay_t<decltype(layout)>::options.field_ghost_width);

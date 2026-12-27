@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 #define PLAMN_CORE_NUMERICS_PARTICLES_SYNCHRONISED_MOVER_MOVING_DETAIL_SOA_CHUNKED_MOVING_AVX_HPP
 
-// SoAChunked's push on lanes (utilities/lanes.hpp: plain, or mkn::avx's), AoS4SoAChunked's
+// SoAChunked's push on lanes (damn/core/math/lanes.hpp: plain, or mkn::avx's), AoS4SoAChunked's
 //  staging too: doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
@@ -10,10 +10,10 @@
 #include "plamn/core/numerics/interpolator/cell_gather.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp"
-#include "plamn/core/utilities/lanes.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/detail/mkn_avx.hpp"
+#include "damn/core/math/lanes.hpp"
 
 #include "mkn/kul/throw.hpp"
 
@@ -32,15 +32,15 @@ struct SoAArray;
 //  same order: the same results. GPU: the flat backend's
 // lanes of doubles from a double, for boris.hpp's steps on values
 template<std::size_t L>
-struct boris::Splat<lanes::PlainV<L>>
+struct boris::Splat<damn::core::lanes::PlainV<L>>
 {
-    static auto of(double const x) { return lanes::Plain<L>::bc(x); }
+    static auto of(double const x) { return damn::core::lanes::Plain<L>::bc(x); }
 };
 #if DAMN_HAVE_MKN_AVX
 template<std::size_t L>
 struct boris::Splat<mkn::avx::Type<double, L>>
 {
-    static auto of(double const x) { return lanes::Avx<L>::bc(x); }
+    static auto of(double const x) { return damn::core::lanes::Avx<L>::bc(x); }
 };
 #endif
 } // namespace plamn::core

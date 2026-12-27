@@ -4,10 +4,9 @@
 // a particle's values through its stencil onto the fields of a spec: one walk of the stencil per
 //  group of fused entries (doc/core/numerics/mesh_ops.md)
 
-#include "plamn/core/utilities/fixed_fma.hpp"
-
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/math/fixed_fma.hpp"
 #include "damn/core/operators.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def/unroll_loop.hpp"
@@ -31,8 +30,8 @@
 
 namespace plamn::core::mesh
 {
-// node += a * b on a field: plain, fused (one rounding rule: utilities/fixed_fma.hpp); atomic, the
-//  product rounded then added (an atomic add cannot fuse)
+// node += a * b on a field: plain, fused (one rounding rule: damn/core/math/fixed_fma.hpp);
+//  atomic, the product rounded then added (an atomic add cannot fuse)
 template<bool atomic>
 struct FieldSink;
 
@@ -200,7 +199,7 @@ namespace plamn::core::mesh
 template<typename T>
 DAMN_ALWAYS_INLINE void FieldSink<false>::add(T& node, double const a, double const b) DAMN_ALL
 {
-    node = mul_add(a, b, node);
+    node = damn::core::mul_add(a, b, node);
 }
 
 template<typename T>

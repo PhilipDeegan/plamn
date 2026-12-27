@@ -171,3 +171,15 @@ result. Read them with
 
 How a hybrid level's patch work and the copy after it run (`simulation/work_mode`,
 `ph.work_mode(...)`): [work_mode.md](work_mode.md).
+
+## Level fields
+
+`Simulator::level_field(name, ln)` reads a field over a level, every rank's (collective), for tests
+and plots: damn's `LevelFieldBuilder` (`doc/amr/level_field.md` in damn), each patch adding its
+field's domain box and values.
+
+- `level_values(name, ln)`: one value per point, in point order, the same for any decomposition
+  (the boxes' order is not);
+- python: `level_field` returns `(boxes as (lower, upper), values, dual)`;
+  `plamn.amr.level_points(boxes)` gives the points (a row each, the values' order),
+  `level_points_values(level_field)` the points and values in point order.
