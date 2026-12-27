@@ -171,7 +171,7 @@ profile:
   mode: none
   main: etc/bench/numerics/bench_ohm.cpp
 
-# mixed centering kernels per tile for each tile padding (models/tile_padding.hpp): its header
+# mixed centering kernels per tile for each tile padding (damn/core/data/tiles/tile_padding.hpp): its header
 - name: bench_tile_padding
   inc: . tpp/damn
   self: base

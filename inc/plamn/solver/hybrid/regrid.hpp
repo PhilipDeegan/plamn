@@ -8,7 +8,7 @@
 // IWYU pragma: no_forward_declare damn::core::Box
 // IWYU pragma: no_include "plamn/core/data/grid/coordinates.hpp"
 // IWYU pragma: no_include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
-// IWYU pragma: no_include "plamn/models/tile_padding.hpp"
+// IWYU pragma: no_include "damn/core/data/tiles/tile_padding.hpp"
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"

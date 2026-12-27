@@ -4,8 +4,8 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_tile_set.hpp"
-#include "plamn/models/tile_padding.hpp"
 
+#include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/centered_box.hpp"
@@ -109,7 +109,7 @@ TEST(LevelTileSet, yee_padding_every_centering_the_same_pitch_but_the_outermost)
 {
     using Set = LevelTileSet<{.dim = 3, .tiled = true}>;
     std::vector const patches{Box_t<3>{{0, 0, 0}, {15, 15, 15}}};
-    Set const set{patches, gw, TilePadding{.yee = true}};
+    Set const set{patches, gw, damn::core::TilePadding{.yee = true}};
     auto const primal = set.shape(Set::centering_of(0), 0, 0);
     for (std::size_t c = 0; c < Set::n_centerings; ++c)
     {
@@ -138,7 +138,8 @@ TEST(LevelTileSet, padding_per_patch_and_per_tile)
     using Set          = LevelTileSet<{.dim = 2, .tiled = true}>;
     auto const patches = patches_2d();
     auto const padding = [](std::size_t const p, std::size_t const t) {
-        return p == 0 ? TilePadding{} : TilePadding{.align = t % 2 ? 8u : 4u, .yee = p == 2};
+        return p == 0 ? damn::core::TilePadding{}
+                      : damn::core::TilePadding{.align = t % 2 ? 8u : 4u, .yee = p == 2};
     };
     Set const set{patches, gw, padding};
     for (std::size_t p = 0; p < patches.size(); ++p)
@@ -161,7 +162,8 @@ TEST(LevelTileSet, align_zero_is_packed)
 {
     using Set          = LevelTileSet<{.dim = 2, .tiled = true}>;
     auto const patches = patches_2d();
-    Set const zero{patches, gw, TilePadding{.align = 0}}, one{patches, gw, TilePadding{.align = 1}};
+    Set const zero{patches, gw, damn::core::TilePadding{.align = 0}},
+        one{patches, gw, damn::core::TilePadding{.align = 1}};
     for (std::size_t p = 0; p < patches.size(); ++p)
         for (std::size_t c = 0; c < Set::n_centerings; ++c)
         {

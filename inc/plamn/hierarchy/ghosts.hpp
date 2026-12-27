@@ -12,7 +12,7 @@
 // IWYU pragma: no_include "plamn/core/data/grid/coordinates.hpp"
 // IWYU pragma: no_include "plamn/core/data/particles/mutators/tiled.hpp"
 // IWYU pragma: no_include "plamn/core/data/particles/particle_translation_tracking.hpp"
-// IWYU pragma: no_include "plamn/models/tile_padding.hpp"
+// IWYU pragma: no_include "damn/core/data/tiles/tile_padding.hpp"
 
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/refine.hpp"
