@@ -60,7 +60,7 @@ namespace
             for (std::size_t c = 0; c < 3; ++c)
             {
                 auto const qty       = B[c].physicalQuantity();
-                auto const centering = core::centering(layout, qty);
+                auto const centering = ::damn::core::centering(layout, qty);
                 damn::core::for_each_point(centered_ghost_box(layout, qty), [&](auto const& amr) {
                     fn(c, coordinate(layout.dx, amr, centering), B[c](to_local(layout, amr)));
                 });

@@ -1,9 +1,10 @@
 #ifndef PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_HPP
 #define PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 

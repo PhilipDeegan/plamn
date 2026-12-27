@@ -382,7 +382,7 @@ TEST_F(Ampere2DTest, grownPhysicalBoxIsExactOnQuadraticB)
 
     auto const x
         = [&](auto const& field, std::uint32_t const i, std::uint32_t const iy, Direction const d) {
-              auto const c = ::plamn::core::centering(layout, field)[static_cast<std::size_t>(d)];
+              auto const c = ::damn::core::centering(layout, field)[static_cast<std::size_t>(d)];
               auto const n = d == Direction::X ? i : iy;
               auto const s = static_cast<double>(n) - layout.physicalStartIndex(field, d);
               return s * dl[static_cast<std::size_t>(d)]

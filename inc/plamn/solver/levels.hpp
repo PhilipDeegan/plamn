@@ -9,8 +9,6 @@
 // IWYU pragma: no_forward_declare damn::core::Box
 // IWYU pragma: no_include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
-#include "plamn/core/data/clusters.hpp"
-
 #include "plamn/amr/split/splitter.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
@@ -25,6 +23,7 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box)
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -146,14 +145,14 @@ void allocate(LevelMaker<opts> const& m, int const ln)
         using Patch_t     = std::remove_cvref_t<decltype(model)>::Patch_t;
         using Binding     = Patch_t::Binding;
         using Layout_t    = Patch_t::Layout_t;
-        using Key         = core::ClusterKey<opts.dimension>;
-        // per storage key (a cluster's patches, core::storage_key) its layouts, then its sets
+        using Key         = damn::core::ClusterKey<opts.dimension>;
+        // per storage key (a cluster's patches, damn::core::storage_key) its layouts, then its sets
         std::vector<Key> keys;
         std::vector<std::vector<Layout_t>> layouts;
         std::vector<std::pair<std::size_t, std::size_t>> place; // a local patch's (group, slot)
         for (auto const& p : damn::amr::local_patches(level, h.rank))
         {
-            auto const key = core::storage_key(&m.shape.clusters, p.box);
+            auto const key = damn::core::storage_key(&m.shape.clusters, p.box);
             auto it        = std::ranges::find(keys, key);
             if (it == keys.end())
             {
@@ -250,10 +249,11 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
                 hierarchy::layout_of<Layout>(m.hierarchy, m.shape, ln, map.new_local[d].box));
         }
 
-    // per storage key (core::storage_key: a cluster's): the new patches in its sets' free space
+    // per storage key (damn::core::storage_key: a cluster's): the new patches in its sets' free
+    // space
     //  (the old patches' slices are read while the regrid makes the new ones), else in sets of
     //  their own, taken in by the settle when the cluster had sets
-    using Key      = core::ClusterKey<opts.dimension>;
+    using Key      = damn::core::ClusterKey<opts.dimension>;
     auto const& sc = m.shape.clusters;
     using Settle   = hierarchy::RegridSettle<Sets_t>;
     std::vector<Key> keys;
@@ -263,14 +263,14 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
             if (auto const& s = it->second.data[i]->binding_.sets;
                 s and std::ranges::find(settles, s, &Settle::sets) == settles.end())
             {
-                keys.push_back(core::storage_key(&sc, it->second.patches[i].box));
+                keys.push_back(damn::core::storage_key(&sc, it->second.patches[i].box));
                 settles.push_back({s, nullptr});
             }
     std::vector<std::vector<std::size_t>> of(keys.size()); // per key its new patches (place)
     for (std::size_t d = 0; d < map.new_local.size(); ++d)
         if (place[d] != none)
         {
-            auto const key = core::storage_key(&sc, map.new_local[d].box);
+            auto const key = damn::core::storage_key(&sc, map.new_local[d].box);
             auto it        = std::ranges::find(keys, key);
             if (it == keys.end())
             {

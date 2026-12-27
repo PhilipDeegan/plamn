@@ -3,12 +3,12 @@
 
 // the cells of a level to refine, from its fields: doc/amr/tagging.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -42,7 +42,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
                                        damn::core::Point<int, Field::dimension> const& c)
 {
     auto constexpr dim   = Field::dimension;
-    auto const centering = core::centering<dim>(*r.field);
+    auto const centering = damn::core::centering<dim>(*r.field);
     double sum           = 0;
     int n                = 0;
     std::array<int, dim> at{}; // corner offsets

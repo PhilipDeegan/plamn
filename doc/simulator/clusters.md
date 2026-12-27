@@ -68,10 +68,10 @@ Every rank decides alike. With `work_mode` groups the lagged stages run beside t
 ([work_mode.md](work_mode.md)).
 
 - `input::dict::clusters` (`inc/plamn/input/dict/execution.hpp`) reads it into a
-  `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`),
+  `damn::core::ClustersSpec` (damn's doc/core/data/clusters.md),
   `input::Execution::clusters`: `mode` the active one; an unknown mode throws, and a mode without
   its tree fails `input::check`. The `Simulator` keeps it, each
-  patch's layout points at it (`PatchLayout::clusters`) and its tile sets take it
+  patch's layout points at it (`damn::core::PatchLayout::clusters`) and its tile sets take it
   (`make_particles(layout)`). `cluster_key(spec, box, i)`: patches with equal keys are one
   cluster.
 - `storage_key(spec, box)`: the sets a patch is in, its cluster's in modes all and blocks; in

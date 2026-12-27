@@ -1,14 +1,13 @@
 #ifndef PLAMN_INPUT_DICT_EXECUTION_HPP
 #define PLAMN_INPUT_DICT_EXECUTION_HPP
 
-#include "plamn/core/data/clusters.hpp"
-
 #include "plamn/solver/work_mode.hpp"
 
 #include "plamn/input/def.hpp"
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/execution.hpp"
 
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 
 #include <algorithm>
@@ -29,7 +28,7 @@ damn::core::TilingSpec tiling(Reader& r);
 
 // clusters (mode, then a tree per mode that has params): every mode given read, the mode active;
 //  none: a patch each; a tree without its mode refused
-core::ClustersSpec clusters(Reader& r);
+damn::core::ClustersSpec clusters(Reader& r);
 
 // threading/{pools, threads_per_pool}, default 1; work_mode: its mode (none: whole_patch), clusters
 //  (cluster_steps), groups and timeline
@@ -83,12 +82,12 @@ inline damn::core::TilingSpec tiling(Reader& r)
     return spec;
 }
 
-inline core::ClustersSpec clusters(Reader& r)
+inline damn::core::ClustersSpec clusters(Reader& r)
 {
-    using enum core::ClustersMode;
-    std::string const c     = simulation + "clusters/";
-    core::ClustersSpec spec = core::ClustersSpec::of<patch>();
-    auto const mode         = r.maybe<std::string>(c + "mode");
+    using enum damn::core::ClustersMode;
+    std::string const c           = simulation + "clusters/";
+    damn::core::ClustersSpec spec = damn::core::ClustersSpec::of<patch>();
+    auto const mode               = r.maybe<std::string>(c + "mode");
     if (!mode)
     {
         if (r.find(simulation + "clusters"))
@@ -96,11 +95,11 @@ inline core::ClustersSpec clusters(Reader& r)
         return spec;
     }
     spec.set<all>();
-    core::ClustersCoupling coupled;
+    damn::core::ClustersCoupling coupled;
     coupled.margin = r.maybe<int>(c + "coupling/margin").value_or(coupled.margin);
     coupled.lag    = detail::count(r, c + "coupling/lag");
     coupled.retune = detail::count(r, c + "coupling/retune");
-    spec.set<core::ClustersMode::coupling>(coupled);
+    spec.set<damn::core::ClustersMode::coupling>(coupled);
     if (auto const side = r.maybe<int>(c + "blocks/side"))
     {
         if (*side < 1)

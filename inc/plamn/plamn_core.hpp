@@ -7,7 +7,6 @@
 #include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/grid/grid.hpp"
 #include "plamn/core/data/grid/grid_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/ion_population/ion_population.hpp"
 #include "plamn/core/data/ions/ions.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
@@ -22,6 +21,7 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 #include "damn/core/def/damn_config.hpp" // IWYU pragma: keep
 
@@ -79,7 +79,7 @@ struct PLAMN_Types
         auto static constexpr opts           = opts_;
         auto static constexpr field_options  = HybridFieldOptions<opts>{};
         auto static constexpr hybrid_options = HybridOptions<field_options>{};
-        using Layout_t                       = PatchLayout<hybrid_options>;
+        using Layout_t                       = damn::core::PatchLayout<hybrid_options>;
 
         using Resolver_t = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
@@ -128,7 +128,7 @@ struct PLAMN_Types
         auto static constexpr opts          = opts_;
         auto static constexpr field_options = MHDFieldOptions<opts>{};
         auto static constexpr mhd_options   = MHDOptions<field_options>{};
-        using Layout_t                      = PatchLayout<mhd_options>;
+        using Layout_t                      = damn::core::PatchLayout<mhd_options>;
         using Resolver_t                    = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
         using Array_t = damn::core::NdArrayVector<dimension, field_value_type,

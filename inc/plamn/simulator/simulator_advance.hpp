@@ -4,7 +4,6 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
@@ -43,6 +42,7 @@
 #include "damn/amr/time_refinement.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
@@ -192,10 +192,10 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
                                  {none, none, {}});
     auto& [generation, finer, of] = step_clusters_of_[ln];
     // coupling: the finer level's too (its regrid moves the split)
-    auto const finer_now
-        = shape_.clusters.mode == core::ClustersMode::coupling and ln + 1 < hierarchy_.levels.size()
-              ? hierarchy_.levels[ln + 1].generation
-              : none;
+    auto const finer_now = shape_.clusters.mode == damn::core::ClustersMode::coupling
+                                   and ln + 1 < hierarchy_.levels.size()
+                               ? hierarchy_.levels[ln + 1].generation
+                               : none;
     if (generation != hierarchy_.levels[ln].generation or finer != finer_now)
     {
         of         = clusters(ln);
@@ -208,8 +208,8 @@ auto Simulator<opts>::step_clusters_(std::size_t const ln)
 template<auto opts>
 auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSteps<dimension>*
 {
-    if (shape_.clusters.mode != core::ClustersMode::coupling
-        or shape_.clusters.template get<core::ClustersMode::coupling>().lag == 0)
+    if (shape_.clusters.mode != damn::core::ClustersMode::coupling
+        or shape_.clusters.template get<damn::core::ClustersMode::coupling>().lag == 0)
         return nullptr;
     if (lag_steps_of_.size() <= ln) // every level's: a level's step keeps a pointer in
         lag_steps_of_.resize(std::max<std::size_t>(ln + 1, hierarchy_.boxes.max_levels));
@@ -227,9 +227,10 @@ auto Simulator<opts>::lag_steps_(std::size_t const ln) -> solver::hybrid::LagSte
     auto const first = [&](auto const& patch) { return in_region_(patch.box, region); };
     auto const& n    = hierarchy_.levels[ln].links.neighbours;
     auto& steps      = kept.emplace();
-    steps.lag        = shape_.clusters.template get<core::ClustersMode::coupling>().lag;
+    steps.lag        = shape_.clusters.template get<damn::core::ClustersMode::coupling>().lag;
     // retune: the first step in lockstep, timed
-    steps.tuning.lagged = shape_.clusters.template get<core::ClustersMode::coupling>().retune == 0;
+    steps.tuning.lagged
+        = shape_.clusters.template get<damn::core::ClustersMode::coupling>().retune == 0;
     steps.quantum       = work_groups_.quantum;
     steps.tasks         = (work_groups_.coarse_chunks ? work_groups_.coarse_chunks : 4)
                           * std::max<std::size_t>(work_groups_.finer + work_groups_.coarse, 1);
@@ -365,7 +366,7 @@ void Simulator<opts>::retune_lag_(std::size_t const ln)
 {
     if constexpr (Models_t::hybrid_on)
     {
-        if (shape_.clusters.mode != core::ClustersMode::coupling or ln >= lag_steps_of_.size()
+        if (shape_.clusters.mode != damn::core::ClustersMode::coupling or ln >= lag_steps_of_.size()
             or ln >= step_started_at_.size())
             return;
         auto& kept = std::get<2>(lag_steps_of_[ln]);
@@ -377,7 +378,8 @@ void Simulator<opts>::retune_lag_(std::size_t const ln)
             tuning.finer_seen = finer;
         tuning.finer             = 0;
         auto const finer_seconds = std::exchange(tuning.finer_seconds, 0);
-        auto const every = shape_.clusters.template get<core::ClustersMode::coupling>().retune;
+        auto const every
+            = shape_.clusters.template get<damn::core::ClustersMode::coupling>().retune;
         if (every == 0 and !lag_log_)
             return;
         double seconds
@@ -426,7 +428,7 @@ void Simulator<opts>::finish_lagged_(std::size_t const ln)
 template<auto opts>
 int Simulator<opts>::coupling_margin_() const
 {
-    auto const& spec = shape_.clusters.template get<core::ClustersMode::coupling>();
+    auto const& spec = shape_.clusters.template get<damn::core::ClustersMode::coupling>();
     if (spec.margin >= 0)
         return spec.margin;
     auto const stages    = spec.lag ? spec.lag : std::size_t{6};
@@ -463,9 +465,9 @@ auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) ->
 template<auto opts>
 std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t const ln)
 {
-    using Key = core::ClusterKey<dimension>;
+    using Key = damn::core::ClusterKey<dimension>;
     std::vector<std::vector<std::size_t>> out;
-    if (shape_.clusters.mode == core::ClustersMode::coupling)
+    if (shape_.clusters.mode == damn::core::ClustersMode::coupling)
     {
         auto const region = coupled_region_(ln, coupling_margin_());
         std::array<std::vector<std::size_t>, 2> split; // coupled, decoupled
@@ -484,7 +486,7 @@ std::vector<std::vector<std::size_t>> Simulator<opts>::clusters(std::size_t cons
         auto const& patches = model.levels[static_cast<int>(ln)].patches;
         for (std::size_t i = 0; i < patches.size(); ++i)
         {
-            auto const key = core::cluster_key(&shape_.clusters, patches[i].box, i);
+            auto const key = damn::core::cluster_key(&shape_.clusters, patches[i].box, i);
             auto const at  = std::ranges::find(keys, key);
             if (at == keys.end())
             {

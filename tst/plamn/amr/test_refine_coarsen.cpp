@@ -117,7 +117,7 @@ namespace
     // a quantity point's physical position on a level of mesh size dx
     std::array<double, 2> position(Grid_t const& g, Point2 const& p, double const dx)
     {
-        auto const c = core::centering<2>(g);
+        auto const c = damn::core::centering<2>(g);
         std::array<double, 2> x{};
         for (std::size_t d = 0; d < 2; ++d)
             x[d] = (p[d] + (c[d] == core::Centering::dual ? .5 : 0.)) * dx;

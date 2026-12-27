@@ -1,10 +1,10 @@
 #include "plamn/core/def.hpp"
 // expected values worked out by hand from the Yee definitions
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -83,7 +83,7 @@ TEST(Layout, boundaryMirrored)
 }
 
 
-// PatchLayout: the same 2D patch, through quantities instead of centerings
+// damn::core::PatchLayout: the same 2D patch, through quantities instead of centerings
 namespace
 {
     struct TestOptions
@@ -98,7 +98,7 @@ namespace
     };
 } // namespace
 
-using Layout_t = PatchLayout<TestOptions{2, gw}>;
+using Layout_t = damn::core::PatchLayout<TestOptions{2, gw}>;
 
 static_assert(centering<2>(S::Bx) == std::array{P, D});
 static_assert(centering<2>(HybridQuantity::Vector::E)

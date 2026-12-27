@@ -7,8 +7,10 @@
 //  is 0). Part of MHD's non ideal E (mhd_time_integrator.hpp), added to the constrained
 //  transport E and to the faces' energy fluxes
 
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
+
+#include "damn/core/data/grid/patch_layout.hpp"
 
 #include <array>
 #include <cstddef>

@@ -136,7 +136,7 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
             damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                 if constexpr (damn::amr::BoxData<std::decay_t<decltype(r)>, dimension>)
                 {
-                    auto const from = core::centering<dimension>(*r.field);
+                    auto const from = damn::core::centering<dimension>(*r.field);
                     damn::core::for_each_point(cells, [&](auto const& p) {
                         if (!uncovered(p))
                             return;

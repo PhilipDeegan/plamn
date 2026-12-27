@@ -141,7 +141,7 @@ std::string file_of(std::string const& quantity)
 // the grid's value on a primal node: the mean of its dual neighbours, per dual direction
 double expected(Grid const& grid, Box const& cells, Point const& node)
 {
-    auto const centering = plamn::core::centering<dim>(grid);
+    auto const centering = damn::core::centering<dim>(grid);
     auto constexpr gw    = Patch::field_ghost_width;
     double sum           = 0;
     std::size_t n        = 0;

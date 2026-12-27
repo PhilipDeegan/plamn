@@ -9,12 +9,11 @@
 // IWYU pragma: no_include "damn/core/geometry/box_spans.hpp"
 // IWYU pragma: no_include <format>
 
-#include "plamn/core/data/clusters.hpp"
-
 #include "plamn/hierarchy/hierarchy.hpp"
 
 #include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box)
 #include "damn/input/amr.hpp"
@@ -35,7 +34,7 @@ struct Shape
 {
     damn::amr::cartesian::PatchShape<dim> patches{}; // the input's patch sizes (patch_shape_from)
     damn::core::TilingSpec tiling{};                 // simulation/tiling: every layout points at it
-    core::ClustersSpec clusters{}; // simulation/clusters: every layout points at it
+    damn::core::ClustersSpec clusters{}; // simulation/clusters: every layout points at it
     // levels decomposed together (finest, aligned) where every level's boxes are known
     //  (initialization with pretag or tag_boxes, rebalance), taken by damn::amr::decompose_level,
     //  then cleared

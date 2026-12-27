@@ -218,7 +218,7 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
             bool const found  = damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                 if constexpr (damn::amr::BoxData<std::decay_t<decltype(r)>, dimension>)
                 {
-                    auto const centering = core::centering<dimension>(*r.field);
+                    auto const centering = damn::core::centering<dimension>(*r.field);
                     for (std::size_t d = 0; d < dimension; ++d)
                         builder.dual(d, centering[d] == core::Centering::dual);
                     builder.add(domain_box(r, cells),

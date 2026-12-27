@@ -1,7 +1,6 @@
 // SoAChunked particles in unified memory leaving their patches: damn's device gather (as
 //  columns, through plamn's device item hooks) gives what the host's gives
 
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -13,6 +12,7 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -173,14 +173,14 @@ TEST(DeviceItems, leavingTileSetsOnTheDeviceAreTheHosts)
     // 8 cell patches: 2 tiles a side
     static auto const tiles_of_4
         = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>({.max_tile_size = 4});
-    using enum core::ClustersMode;
-    using core::ClustersSpec;
-    std::array<ClustersSpec, 4> const specs{
-        ClustersSpec::of<patch>(), ClustersSpec::of<blocks>({.side = 1}),
-        ClustersSpec::of<blocks>({.side = 2}), ClustersSpec::of<all>()};
+    using enum damn::core::ClustersMode;
+    using damn::core::ClustersSpec;
+    std::array<damn::core::ClustersSpec, 4> const specs{
+        damn::core::ClustersSpec::of<patch>(), damn::core::ClustersSpec::of<blocks>({.side = 1}),
+        damn::core::ClustersSpec::of<blocks>({.side = 2}), damn::core::ClustersSpec::of<all>()};
     for (std::size_t s = 0; s <= specs.size(); ++s)
     {
-        ClustersSpec const* const spec = s < specs.size() ? &specs[s] : nullptr;
+        damn::core::ClustersSpec const* const spec = s < specs.size() ? &specs[s] : nullptr;
         std::string const clusters
             = spec ? std::string{spec->name()}
                          + (spec->mode == blocks ? std::to_string(spec->get<blocks>().side) : "")

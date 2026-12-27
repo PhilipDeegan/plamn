@@ -6,13 +6,13 @@
 //  centering whatever its set or quantity; a model with particles: the level's particle arrays,
 //  slot for slot: doc/models/level_sets.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_sets_resolver.hpp"
 #include "plamn/models/set_spec.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -336,8 +336,8 @@ private:
         for (auto const& l : layouts)
             boxes.push_back(l.cells);
         Tiles const tiles{boxes, Layout::ghost_width, Tiles::default_padding,
-                          layouts.empty() ? core::tiling_of(Layout{})
-                                          : core::tiling_of(layouts[0])};
+                          layouts.empty() ? damn::core::tiling_of(Layout{})
+                                          : damn::core::tiling_of(layouts[0])};
         std::vector<Patch> patches(layouts.size());
         for (std::size_t p = 0; p < layouts.size(); ++p)
         {

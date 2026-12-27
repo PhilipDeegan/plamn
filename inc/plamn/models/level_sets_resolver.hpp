@@ -5,11 +5,12 @@
 //  leaves in one centering and the values they take. LevelSets only uses these names:
 //  doc/models/level_sets.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_tile_set.hpp"
+
+#include "damn/core/data/grid/patch_layout.hpp"
 
 #include "mkn/kul/span.hpp"
 
@@ -176,7 +177,7 @@ auto LevelSetsResolver<opts, true>::span(Spans const& spans, std::size_t const n
 template<auto opts>
 auto LevelSetsResolver<opts, true>::tile_layout(auto const& patch_layout, auto const& box)
 {
-    return core::sub_layout(patch_layout, box);
+    return damn::core::sub_layout(patch_layout, box);
 }
 
 } // namespace plamn::models

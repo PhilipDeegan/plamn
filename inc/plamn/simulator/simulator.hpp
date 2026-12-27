@@ -596,7 +596,7 @@ private:
     // the cells of level ln the finer level reads (Simulator::coupled), grown by margin cells,
     //  none if no finer
     MKN_KUL_FN_SIG_RET std::vector<Box_t> coupled_region_(std::size_t ln, int margin);
-    // mode coupling's margin, in level cells (core::ClustersCoupling)
+    // mode coupling's margin, in level cells (damn::core::ClustersCoupling)
     MKN_KUL_FN_SIG_RET int coupling_margin_() const;
     MKN_KUL_FN_SIG_RET static bool in_region_(Box_t const& box, std::vector<Box_t> const& region);
     // level ln's clusters (clusters(ln)) for its step, kept per decomposition
