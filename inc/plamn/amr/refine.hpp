@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <stdexcept>

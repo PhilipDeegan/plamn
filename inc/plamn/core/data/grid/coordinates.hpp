@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace damn::core
@@ -21,8 +22,6 @@ enum class Centering : std::uint8_t;
 
 namespace plamn::core
 {
-using damn::core::Centering;
-
 // physical coordinates of every point of an AMR box, one vector per direction (as user
 // init functions take them), with the AMR index of each entry in the same order
 template<std::size_t dim>
@@ -44,7 +43,7 @@ struct CoordinateVectors
 
 template<std::size_t dim>
 auto coordinate_vectors(std::array<double, dim> const& dx, damn::core::Box<int, dim> const& amr,
-                        std::array<Centering, dim> const& centering)
+                        std::array<damn::core::Centering, dim> const& centering)
 {
     CoordinateVectors<dim> cv;
     cv.points.reserve(amr.size());

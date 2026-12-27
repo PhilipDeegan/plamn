@@ -27,15 +27,8 @@
 #include <type_traits>
 #include <utility>
 
-namespace damn::core
-{
-enum class Centering : std::uint8_t;
-} // namespace damn::core
-
 namespace plamn::core
 {
-using damn::core::Centering;
-
 template<auto options_>
 struct PatchLayout
 {

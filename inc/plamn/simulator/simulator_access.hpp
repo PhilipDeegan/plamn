@@ -7,7 +7,6 @@
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_memory.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
-#include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "plamn/amr/leases.hpp"
 #include "plamn/amr/untiled.hpp"
