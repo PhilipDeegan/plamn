@@ -15,7 +15,6 @@
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/detail/tiled_syncing.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/syncing/particles_syncing.hpp"
 
-#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 

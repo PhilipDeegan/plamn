@@ -13,7 +13,6 @@
 #include "plamn/core/numerics/interpolator/deposit_dao.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
 
-#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"

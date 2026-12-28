@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <format>
 #include <span>
 #include <stdexcept>
 #include <string>

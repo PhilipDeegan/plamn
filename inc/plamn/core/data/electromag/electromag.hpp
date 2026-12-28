@@ -7,7 +7,6 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "damn/core/data/grid/field_tiles.hpp"
-#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include "dict.hpp"
