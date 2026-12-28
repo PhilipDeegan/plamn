@@ -42,8 +42,8 @@ to compare branches.
 0.1% tolerance: patches move nearly every step, and every move rebuilds the copies' plans, the
 inter-level ones most: with a finer level that is most of a step). `--warmup N`: N coarse steps
 before the timed ones, e.g. the first, which load balances whatever `--lb-every`.
-`--clusters all|blocks:N`: plamn's sets per cluster (`ph.clusters`), a hybrid level's step a
-cluster at a time (`work_mode(clusters=True)`).
+`--clusters all|blocks:N`: plamn's sets per cluster (`ph.clusters`, blocks of `N^dim` cells), a
+hybrid level's step a cluster at a time (`work_mode(clusters=True)`).
 `--interp N`: the interpolation order (the input's is 1); plamn's module of that order
 (`./mkn.py --interp N`), wider ghosts so more overlap to copy.
 

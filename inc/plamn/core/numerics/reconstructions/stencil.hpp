@@ -7,6 +7,8 @@
 //   centred_values<dir, from, to, src, dst>(U, ijk)      the same for U, a src quantity projected
 //                                                        to dst (the cell centre) first
 
+#include "plamn/core/data/grid/layout_defs.hpp" // IWYU pragma: keep (project: a dependent call)
+
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 
