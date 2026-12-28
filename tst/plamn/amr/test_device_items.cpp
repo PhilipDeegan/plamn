@@ -165,8 +165,8 @@ TEST(DeviceItems, leavingParticlesOnTheDeviceAreTheHosts)
 }
 
 // tile sets (several tiles a patch) received by cluster (the sets' clusters: none, a patch, blocks
-//  of 1 and 2 patches a side, all): the host's SoAChunked's particles, domains holding some already
-//  (some chunks full, some with room)
+//  of 8 and 16 cells a side: 1 and 2 patches, all): the host's SoAChunked's particles, domains
+//  holding some already (some chunks full, some with room)
 TEST(DeviceItems, leavingTileSetsOnTheDeviceAreTheHosts)
 {
     using Tiles_t = Particles_t<damn::AllocatorMode::GPU_UNIFIED, SoAChunkedWinTS>;
@@ -176,14 +176,14 @@ TEST(DeviceItems, leavingTileSetsOnTheDeviceAreTheHosts)
     using enum damn::core::ClustersMode;
     using damn::core::ClustersSpec;
     std::array<damn::core::ClustersSpec, 4> const specs{
-        damn::core::ClustersSpec::of<patch>(), damn::core::ClustersSpec::of<blocks>({.side = 1}),
-        damn::core::ClustersSpec::of<blocks>({.side = 2}), damn::core::ClustersSpec::of<all>()};
+        damn::core::ClustersSpec::of<patch>(), damn::core::ClustersSpec::of<blocks>({.cells = 8}),
+        damn::core::ClustersSpec::of<blocks>({.cells = 16}), damn::core::ClustersSpec::of<all>()};
     for (std::size_t s = 0; s <= specs.size(); ++s)
     {
         damn::core::ClustersSpec const* const spec = s < specs.size() ? &specs[s] : nullptr;
         std::string const clusters
             = spec ? std::string{spec->name()}
-                         + (spec->mode == blocks ? std::to_string(spec->get<blocks>().side) : "")
+                         + (spec->mode == blocks ? std::to_string(spec->get<blocks>().cells) : "")
                    : "none";
         damn::amr::Hierarchy<2> h;
         h.domain   = Box2{std::array{0, 0}, std::array{23, 15}};

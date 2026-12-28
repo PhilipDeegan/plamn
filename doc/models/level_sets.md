@@ -37,7 +37,7 @@ in each centering's layout, the space between them free. On regrid, per rank:
 2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
    of their own (`solver::regrid_make`). With clusters (all, blocks) a level has sets per
-   cluster (`core::storage_key`), and this is per cluster: a new patch goes into its cluster's
+   cluster (`damn::core::storage_key`), and this is per cluster: a new patch goes into its cluster's
    sets, a new cluster's patches into sets of their own, which it keeps
 3. after the regrid (`PatchStorage::settle`, from `hierarchy::regrid`): the dropped patches' slots
    freed, their space free for the next regrid; the patches made apart taken in (per sets)
