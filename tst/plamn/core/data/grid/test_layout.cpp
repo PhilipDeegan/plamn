@@ -107,7 +107,7 @@ static_assert(centering<2>(HybridQuantity::Vector::E)
 class PatchLayout2D : public ::testing::Test
 {
 protected:
-    Layout_t const L{box<int, 2>({5, -3}, {14, 4}), {0.1, 0.2}, {}, 1};
+    Layout_t const L{box<int, 2>({5, -3}, {14, 4}), {0.1, 0.2}, {0.5, -0.6}, 1};
 };
 
 TEST_F(PatchLayout2D, centeringFromQuantityOrField)
@@ -159,7 +159,7 @@ TEST_F(PatchLayout2D, subLayout)
     EXPECT_EQ(sub.cells, (box<int, 2>({7, 0}, {9, 3})));
     EXPECT_EQ(sub.level, 1);
     EXPECT_DOUBLE_EQ(sub.origin[0], 0.7);
-    EXPECT_DOUBLE_EQ(sub.origin[1], 0.0);
+    EXPECT_NEAR(sub.origin[1], 0.0, 1e-15);
     EXPECT_EQ(alloc_shape(sub, S::Bx), (std::array<std::uint32_t, 2>{8, 8}));
 }
 

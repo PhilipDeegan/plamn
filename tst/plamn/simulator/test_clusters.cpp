@@ -61,18 +61,18 @@ TEST(Clusters, noTreeIsAPatchEach)
 TEST(Clusters, theTreesModeIsActive)
 {
     initializer::Dict root;
-    auto& sim                         = root["simulation"];
-    sim["clusters"]["mode"]           = std::string{"blocks"};
-    sim["clusters"]["blocks"]["side"] = 2;
-    auto spec                         = clusters_from(root);
+    auto& sim                          = root["simulation"];
+    sim["clusters"]["mode"]            = std::string{"blocks"};
+    sim["clusters"]["blocks"]["cells"] = 16;
+    auto spec                          = clusters_from(root);
 
     EXPECT_EQ(spec.mode, damn::core::ClustersMode::blocks);
-    EXPECT_EQ(spec.get<damn::core::ClustersMode::blocks>().side, 2u);
+    EXPECT_EQ(spec.get<damn::core::ClustersMode::blocks>().cells, 16u);
     EXPECT_EQ(clusters_of(&spec), 4u); // 2 x 2 patches each, across 0 too
     EXPECT_EQ(clusters_of(&spec.select("all")), 1u);
     EXPECT_EQ(clusters_of(&spec.select("patch")), 16u);
 
-    spec.set<damn::core::ClustersMode::blocks>({.side = 1});
+    spec.set<damn::core::ClustersMode::blocks>({.cells = 8});
     EXPECT_EQ(clusters_of(&spec), 16u);
 }
 
@@ -82,10 +82,10 @@ TEST(Clusters, unknownModesAndMissingTreesThrow)
     auto& sim               = root["simulation"];
     sim["clusters"]["mode"] = std::string{"blocks"};
     EXPECT_THROW(clusters_from(root), std::runtime_error);
-    sim["clusters"]["blocks"]["side"] = 0;
+    sim["clusters"]["blocks"]["cells"] = 0;
     EXPECT_THROW(clusters_from(root), std::runtime_error);
-    sim["clusters"]["blocks"]["side"] = 1; // valid: the unknown mode alone refused
-    sim["clusters"]["mode"]           = std::string{"spiral"};
+    sim["clusters"]["blocks"]["cells"] = 8; // valid: the unknown mode alone refused
+    sim["clusters"]["mode"]            = std::string{"spiral"};
     EXPECT_THROW(clusters_from(root), std::exception);
 }
 

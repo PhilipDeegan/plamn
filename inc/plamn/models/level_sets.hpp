@@ -7,6 +7,7 @@
 //  slot for slot: doc/models/level_sets.md
 
 #include "plamn/core/data/particles/level_particles.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_sets_resolver.hpp"

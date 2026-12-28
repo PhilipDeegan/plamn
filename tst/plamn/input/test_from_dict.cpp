@@ -596,7 +596,7 @@ TEST(InputDict, execution)
     plamn::input::dict::Reader refused{negative};
     EXPECT_THROW((void)plamn::input::dict::execution(refused), std::runtime_error);
 
-    for (auto const* tree : {"tiling/fit/max_tile_size", "clusters/blocks/side"})
+    for (auto const* tree : {"tiling/fit/max_tile_size", "clusters/blocks/cells"})
     { // a tree without its mode: refused, not the default
         Dict modeless;
         cppdict::add(std::string{"simulation/"} + tree, std::vector<int>{4}, modeless);

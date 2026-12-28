@@ -3,9 +3,9 @@
 
 #include "plamn/core/def.hpp"
 
-#include "damn/core/data/field/physical_quantity.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 

@@ -100,11 +100,11 @@ inline damn::core::ClustersSpec clusters(Reader& r)
     coupled.lag    = detail::count(r, c + "coupling/lag");
     coupled.retune = detail::count(r, c + "coupling/retune");
     spec.set<damn::core::ClustersMode::coupling>(coupled);
-    if (auto const side = r.maybe<int>(c + "blocks/side"))
+    if (auto const cells = r.maybe<int>(c + "blocks/cells"))
     {
-        if (*side < 1)
-            input::detail::fail(c + "blocks/side above 0");
-        spec.set<blocks>({.side = static_cast<std::size_t>(*side)});
+        if (*cells < 1)
+            input::detail::fail(c + "blocks/cells above 0");
+        spec.set<blocks>({.cells = static_cast<std::size_t>(*cells)});
     }
     spec.select(*mode);
     return spec;

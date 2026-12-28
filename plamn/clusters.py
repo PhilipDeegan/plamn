@@ -3,7 +3,7 @@ sets): Simulation(clusters=ph.clusters(...)), one of the modes below (doc/simula
 Without one, each patch its own.
 
     ph.Simulation(..., clusters=ph.clusters(mode="all"))
-    ph.Simulation(..., clusters=ph.clusters(mode="blocks", side=2))  # 2^dim patches a cluster
+    ph.Simulation(..., clusters=ph.clusters(mode="blocks", cells=64))  # 64^dim cells a cluster
 
 A spec called with a dict populator writes itself: spec(dp), under path (default
 "simulation/clusters")."""
@@ -38,18 +38,18 @@ class All(Clusters):
 
 @dataclass
 class Blocks(Clusters):
-    """blocks of side^dim patches, by a patch's lower corner over side of its extents"""
+    """blocks of cells^dim of the level's cells, a patch's the one its lower corner is in"""
 
     mode = "blocks"
-    side: int = 2
+    cells: int = 64
 
     def __post_init__(self):
-        if int(self.side) < 1:
-            raise ValueError(f"clusters blocks side: above 0, not {self.side!r}")
+        if int(self.cells) < 1:
+            raise ValueError(f"clusters blocks cells: above 0, not {self.cells!r}")
 
     def __call__(self, dp, path=PATH):
         super().__call__(dp, path)
-        dp.add_int(f"{path}/blocks/side", int(self.side))
+        dp.add_int(f"{path}/blocks/cells", int(self.cells))
         return dp
 
 
