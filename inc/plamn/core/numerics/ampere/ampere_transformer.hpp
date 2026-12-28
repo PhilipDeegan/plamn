@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_NUMERICS_AMPERE_AMPERE_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_AMPERE_AMPERE_TRANSFORMER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/ampere/ampere.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/numerics/field_transform.hpp"

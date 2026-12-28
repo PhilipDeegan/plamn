@@ -11,7 +11,7 @@
 //  Alfven speed on coarse grids, pi / dx_d (Hall dominated) on fine ones
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"

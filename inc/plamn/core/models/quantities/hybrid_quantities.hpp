@@ -6,6 +6,7 @@
 
 #include "damn/amr/cartesian/yee.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/enum.hpp"
 #include "mkn/kul/throw.hpp"
@@ -93,6 +94,18 @@ auto inline componentsQuantities(HybridQuantity::Vector const qty)
 auto inline componentsQuantities(HybridQuantity::Tensor const qty)
 {
     return HybridQuantity::componentsQuantities(qty);
+}
+
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET constexpr auto centering(HybridQuantity::Vector const qty)
+{
+    return damn::core::components_centering<dim>(HybridQuantity::componentsQuantities(qty));
+}
+
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET constexpr auto centering(HybridQuantity::Tensor const qty)
+{
+    return damn::core::components_centering<dim>(HybridQuantity::componentsQuantities(qty));
 }
 } // namespace plamn::core
 

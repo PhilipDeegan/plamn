@@ -42,7 +42,7 @@ public:
     RecenteredField(Field const& field, std::array<Centering, dimension> const& destination,
                     auto const& layout)
         : field_{field}
-        , source_{::plamn::core::centering(layout, field)} // the member centering() hides it
+        , source_{::damn::core::centering(layout, field)} // the member centering() hides it
         , destination_{destination}
     {
     }
@@ -104,7 +104,7 @@ public:
     CompileTimeRecenteredField(Field const& field, auto const& layout)
         : field_{field}
     {
-        if (::plamn::core::centering(layout, field) != source)
+        if (::damn::core::centering(layout, field) != source)
             throw std::runtime_error(
                 "CompileTimeRecenteredField: field centering does not match the source centering: "
                 + field.name());

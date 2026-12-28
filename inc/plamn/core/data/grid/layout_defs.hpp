@@ -11,6 +11,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -244,6 +246,28 @@ MKN_KUL_FN_SIG_RET consteval auto recenteringStencil()
         constexpr auto diff = detail::differingDirectionsArray<src, dst, p>();
         return detail::recenteringStencilImpl<src, dst, order, diff>(std::make_index_sequence<p>{});
     }
+}
+
+// field, a src quantity, recentered at index of the dst quantity's grid
+template<auto src, auto dst, std::size_t order = 2, typename Field>
+    requires(std::is_enum_v<decltype(src)>)
+MKN_KUL_FN_SIG_RET auto
+project(Field const& field, damn::core::Point<std::size_t, Field::dimension> const& index) DAMN_ALL
+{
+    auto constexpr dim = Field::dimension;
+    if constexpr (not DAMN_DEVICE_PASS) // host only: std::string, throw
+    {
+        DAMN_DEBUG_DO(if constexpr (damn::core::HasPhysicalQuantity<Field>) {
+            if (damn::core::centering<dim>(field) != centering<dim>(src))
+            {
+                std::string msg = "project: field centering does not match the source quantity";
+                if constexpr (requires { field.name(); }) // basic:: tile views: no name
+                    msg += ": " + field.name();
+                throw std::runtime_error(msg);
+            }
+        })
+    }
+    return project<centering<dim>(src), centering<dim>(dst), order>(field, index);
 }
 } // namespace plamn::core
 

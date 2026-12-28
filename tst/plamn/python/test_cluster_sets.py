@@ -105,8 +105,8 @@ TAGGING = dict(refinement="tagging", max_nbr_levels=2, tagging_threshold=0.01)
 
 CLUSTERS = {
     "all": lambda: ph.clusters(mode="all"),
-    "blocks1": lambda: ph.clusters(mode="blocks", side=1),
-    "blocks2": lambda: ph.clusters(mode="blocks", side=2),
+    "blocks1": lambda: ph.clusters(mode="blocks", cells=PATCH[0]),
+    "blocks2": lambda: ph.clusters(mode="blocks", cells=2 * PATCH[0]),
     "coupling": lambda: ph.clusters(mode="coupling"),
     # two clusters on this small level (the default margin covers it), one sets object
     "coupling0": lambda: ph.clusters(mode="coupling", margin=0),

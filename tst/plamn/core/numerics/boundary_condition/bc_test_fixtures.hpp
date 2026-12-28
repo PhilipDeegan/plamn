@@ -8,7 +8,6 @@
 
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
@@ -16,6 +15,7 @@
 
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 

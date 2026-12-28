@@ -4,7 +4,6 @@
 // ParticlesSynchronisedMover: one AoSMapped patch:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"

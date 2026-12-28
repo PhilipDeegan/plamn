@@ -2,7 +2,7 @@
 #define PLAMN_CORE_NUMERICS_TIME_INTEGRATOR_MHD_TIME_INTEGRATOR_HPP
 
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/constrained_transport/hall_electric_field.hpp"

@@ -6,6 +6,7 @@
 
 #include "damn/amr/cartesian/yee.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/enum.hpp"
 #include "mkn/kul/throw.hpp"
@@ -145,6 +146,12 @@ public:
                                std::make_pair("Ez", Ez));
     }
 };
+
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET constexpr auto centering(MHDQuantity::Vector const qty)
+{
+    return damn::core::components_centering<dim>(MHDQuantity::componentsQuantities(qty));
+}
 } // namespace plamn::core
 
 

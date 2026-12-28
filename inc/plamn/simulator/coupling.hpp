@@ -4,7 +4,6 @@
 // what crosses the model boundary from an MHD level to the hybrid level over it:
 // doc/simulator/coupling.md. One ion population for now: MHD's rho is that species' mass density
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
@@ -13,6 +12,7 @@
 #include "plamn/simulator/coupling_spec.hpp"
 
 #include "damn/amr/level_map.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centered_box.hpp"
@@ -108,7 +108,7 @@ void spawn(models::HybridPatch<opts>& patch,
         auto const pop_key = mkn::kul::fnv1a64(pop.name());
         auto& particles    = out(pop);
         for (auto const& box : cells)
-            core::for_each_amr_local(layout, box, [&](auto const& amr, auto const& local) {
+            damn::core::for_each_amr_local(layout, box, [&](auto const& amr, auto const& local) {
                 auto const n = at("rho", local) / m;
                 if (!(n >= cut_off))
                     return;
@@ -172,7 +172,7 @@ struct At
     static constexpr std::size_t dimension = Box::dimension;
 
     double& operator()(auto const& p) const { return value(r, cells, p); }
-    MKN_KUL_FN_SIG_RET auto centering() const { return core::centering<dimension>(*r.field); }
+    MKN_KUL_FN_SIG_RET auto centering() const { return damn::core::centering<dimension>(*r.field); }
 };
 
 template<typename R, typename B>
@@ -261,7 +261,7 @@ struct ExceptOnEdge
     void operator()(R& dst, Box_t const& cells, Box_t const& box, Coarse const& coarse) const
     {
         std::vector<Box_t> parts{box};
-        for (auto const& p : edge->points_on(box, core::centering<dim>(*dst.field)))
+        for (auto const& p : edge->points_on(box, damn::core::centering<dim>(*dst.field)))
         {
             std::vector<Box_t> rest;
             for (auto const& part : parts)

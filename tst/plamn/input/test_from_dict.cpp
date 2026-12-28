@@ -7,7 +7,6 @@
 #include "plamn/initializer/data_provider.hpp"
 
 #include "plamn/core/boundary/boundary_defs.hpp"
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 
 #include "plamn/solver/work_mode.hpp"
@@ -30,6 +29,7 @@
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/input/amr.hpp"
 
@@ -575,8 +575,8 @@ TEST(InputDict, execution)
     EXPECT_EQ(e.threading.pools, 2u);
     EXPECT_EQ(e.threading.threads_per_pool, 1u);
     EXPECT_EQ(e.tiling.mode, damn::core::TilingMode::count);
-    EXPECT_EQ(e.clusters.mode, plamn::core::ClustersMode::coupling);
-    EXPECT_EQ(e.clusters.get<plamn::core::ClustersMode::coupling>().lag, 2u);
+    EXPECT_EQ(e.clusters.mode, damn::core::ClustersMode::coupling);
+    EXPECT_EQ(e.clusters.get<damn::core::ClustersMode::coupling>().lag, 2u);
     EXPECT_EQ(e.work_mode.mode, plamn::solver::WorkMode::distance_first_overlaps);
     EXPECT_TRUE(e.cluster_steps);
     EXPECT_EQ(e.timeline, "tl");
@@ -596,7 +596,7 @@ TEST(InputDict, execution)
     plamn::input::dict::Reader refused{negative};
     EXPECT_THROW((void)plamn::input::dict::execution(refused), std::runtime_error);
 
-    for (auto const* tree : {"tiling/fit/max_tile_size", "clusters/blocks/side"})
+    for (auto const* tree : {"tiling/fit/max_tile_size", "clusters/blocks/cells"})
     { // a tree without its mode: refused, not the default
         Dict modeless;
         cppdict::add(std::string{"simulation/"} + tree, std::vector<int>{4}, modeless);

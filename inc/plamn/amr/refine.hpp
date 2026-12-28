@@ -3,7 +3,6 @@
 
 // refine operators (ratio 2) over plamn's resources: doc/amr/refine.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
@@ -13,6 +12,7 @@
 #include "plamn/amr/split/splitter.hpp"
 
 #include "damn/amr/inter_level.hpp" // IWYU pragma: keep (GPU builds: DeviceItemBlock)
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -35,7 +35,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <iterator>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -93,7 +92,7 @@ struct FieldRefiner
     {
         auto constexpr dim   = Field::dimension;
         auto constexpr last  = dim - 1;
-        auto const centering = core::centering<dim>(*dst.field);
+        auto const centering = damn::core::centering<dim>(*dst.field);
         detail::Row const by_parity[2]{detail::refine_row(centering[last], 0),
                                        detail::refine_row(centering[last], 1)};
         struct Line
@@ -174,7 +173,7 @@ struct FieldRefiner
     {
         auto const out = box_span(dst, cells);
         return Target<Field::dimension>{out.ptr, out.box, coarse.data, coarse.box,
-                                        core::centering<Field::dimension>(*dst.field)};
+                                        damn::core::centering<Field::dimension>(*dst.field)};
     }
 
     template<std::size_t dim>

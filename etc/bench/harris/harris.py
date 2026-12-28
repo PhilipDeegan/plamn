@@ -150,8 +150,8 @@ def child(args):
         if args.clusters:  # sets per cluster, a hybrid level's step a cluster at a time
             from plamn.clusters import clusters
 
-            mode, _, side = args.clusters.partition(":")
-            sim.clusters = clusters(mode=mode, **({"side": int(side)} if side else {}))
+            mode, _, cells = args.clusters.partition(":")
+            sim.clusters = clusters(mode=mode, **({"cells": int(cells)} if cells else {}))
         from plamn.threads import threading
 
         sim.threading = threading(pools=args.threads, threads_per_pool=args.pool_threads)
@@ -451,7 +451,7 @@ def main(argv):
     p.add_argument(
         "--clusters",
         default=None,
-        help="plamn's clusters (ph.clusters): all, or blocks:N (N^dim patches a cluster); a "
+        help="plamn's clusters (ph.clusters): all, or blocks:N (N^dim cells a cluster); a "
         "hybrid level's step a cluster at a time",
     )
     p.add_argument(

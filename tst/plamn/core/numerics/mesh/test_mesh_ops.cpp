@@ -1,4 +1,3 @@
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -21,6 +20,7 @@
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 #include "tst/plamn/core/numerics/mesh/reference_interpolator.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/math/fixed_fma.hpp"
@@ -190,7 +190,7 @@ struct MeshOpsTest : public ::testing::Test
 
     auto to_local() const
     {
-        return [this](auto const& p) { return core::to_local(layout, p); };
+        return [this](auto const& p) { return damn::core::to_local(layout, p); };
     }
     // as the interpolator's deposit: the ghost box's lower corner
     auto box_local() const

@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_NUMERICS_INTERPOLATOR_CELL_GATHER_HPP
 #define PLAMN_CORE_NUMERICS_INTERPOLATOR_CELL_GATHER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles_def.hpp" // IWYU pragma: keep (is_soa)
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"

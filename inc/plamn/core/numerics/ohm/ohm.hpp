@@ -2,7 +2,6 @@
 #define PLAMN_OHM_HPP
 
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 

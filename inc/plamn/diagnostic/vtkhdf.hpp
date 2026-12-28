@@ -4,7 +4,6 @@
 // pharevtkhdf diagnostics (the file: damn/hdf5/vtkhdf.hpp), and what both
 // formats share: the declared diagnostics, their schedule: doc/diagnostic/vtkhdf.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
@@ -14,6 +13,7 @@
 
 #include "plamn/input/diagnostics.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -25,7 +25,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -102,7 +101,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
     auto constexpr dim                                       = Field::dimension;
     auto const& [field, cells, out, n_components, component] = in;
     auto const resource   = amr::field_resource<gw>(const_cast<Field&>(field));
-    auto const centerings = core::centering<dim>(field);
+    auto const centerings = damn::core::centering<dim>(field);
 
     // the primal nodes of the cells, x fastest
     damn::core::Box<int, dim> nodes = cells;

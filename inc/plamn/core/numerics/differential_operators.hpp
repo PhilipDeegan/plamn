@@ -2,11 +2,11 @@
 #define PLAMN_CORE_NUMERICS_DIFFERENTIAL_OPERATORS_HPP
 
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/constants.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -73,7 +73,7 @@ public:
     }
 
     Partial(auto const& layout, auto const& src)
-        : Partial{layout.dx, ::plamn::core::centering(layout, src), src} // not Partial::centering
+        : Partial{layout.dx, ::damn::core::centering(layout, src), src} // not Partial::centering
     {
     }
 
@@ -109,7 +109,7 @@ public:
     }
 
     Partial(auto const& layout, auto const& src)
-        : centering_{::plamn::core::centering(layout, src)}
+        : centering_{::damn::core::centering(layout, src)}
     {
     }
 

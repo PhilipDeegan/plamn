@@ -1,7 +1,7 @@
 #ifndef PLAMN_CORE_NUMERICS_RECONSTRUCTIONS_LINEAR_HPP
 #define PLAMN_CORE_NUMERICS_RECONSTRUCTIONS_LINEAR_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"

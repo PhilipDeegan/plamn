@@ -8,9 +8,10 @@
 
 #include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 
 #include "plamn/amr/resources.hpp"
+
+#include "damn/core/data/grid/patch_layout.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -137,7 +138,7 @@ template<core::TiledField Field>
 void with_untiled(Field const& field, auto&& fn)
 {
     using Grid_t      = typename Field::grid_type;
-    auto const layout = core::sub_layout(field()[0].layout(), field.box());
+    auto const layout = damn::core::sub_layout(field()[0].layout(), field.box());
     Grid_t tmp{field.name(), layout, field.physicalQuantity()};
     auto& copies = Untiled<Field>::copies();
     core::owned_into(copies, *tmp, field);
@@ -156,7 +157,7 @@ template<core::TiledField Field>
 void modify_untiled(Field& field, auto&& fn)
 {
     using Grid_t      = typename Field::grid_type;
-    auto const layout = core::sub_layout(field()[0].layout(), field.box());
+    auto const layout = damn::core::sub_layout(field()[0].layout(), field.box());
     Grid_t tmp{field.name(), layout, field.physicalQuantity()};
     auto& copies = Untiled<Field>::copies();
     core::owned_into(copies, *tmp, field);

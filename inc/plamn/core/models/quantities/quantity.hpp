@@ -55,6 +55,14 @@ MKN_KUL_FN_SIG_RET constexpr auto centering(Quantity const& q) DAMN_ALL
         c[i] = q.centering[i];
     return c;
 }
+
+// a model's scalar quantity: its table's entry (quantity(qty))
+template<std::size_t dim, typename Scalar>
+    requires requires(Scalar s) { quantity(s); }
+MKN_KUL_FN_SIG_RET constexpr damn::core::Centerings<dim> centering(Scalar const qty) DAMN_ALL
+{
+    return centering<dim>(quantity(qty));
+}
 } // namespace plamn::core
 
 

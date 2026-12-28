@@ -3,18 +3,18 @@
 
 // coarsen operators (ratio 2) over plamn's field resources: doc/amr/coarsen.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centering.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
+#include <utility>
 
 namespace damn::amr
 {
@@ -44,7 +44,7 @@ void coarsen(FieldResource<Field, gw> const& fine,
              damn::amr::BoxValues<T, Field::dimension> const& out)
 {
     auto constexpr dim   = Field::dimension;
-    auto const centering = core::centering<dim>(*fine.field);
+    auto const centering = damn::core::centering<dim>(*fine.field);
     std::array<CoarsenRow, dim> rows;
     for (std::size_t d = 0; d < dim; ++d)
         if (centering[d] == core::Centering::dual)

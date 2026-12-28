@@ -4,7 +4,6 @@
 // the hybrid model's particle <-> mesh operations, as specs on the mesh ops: a stencil walked by a
 //  gather or a scatter (doc/core/numerics/mesh_ops.md)
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/mesh/gather.hpp"

@@ -1,11 +1,11 @@
 #ifndef PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
 #define PLAMN_CORE_DATA_PARTICLES_MUTATORS_TILED_HPP
 
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/particles/mutators/tiled/device_items.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
 
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tile_set.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
@@ -453,7 +453,7 @@ public:
 
     // the level's clusters (doc/simulator/clusters.md): a copy receives a cluster's sets together.
     //  Null: a set alone
-    ClustersSpec const* clusters = nullptr;
+    damn::core::ClustersSpec const* clusters = nullptr;
 
     // chunked tiles in unified memory: damn's device items over the set (TileSetDeviceItems).
     //  Not copied: a copy builds its own. Mutable: a cache, filled when a const set is a source

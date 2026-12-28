@@ -5,6 +5,7 @@
 
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -29,12 +30,6 @@
 
 namespace plamn::core
 {
-template<typename T>
-concept HasPhysicalQuantity = requires(T t) { t.physicalQuantity(); };
-
-template<typename T>
-auto constexpr has_physicalQuantity_v = HasPhysicalQuantity<T>;
-
 
 template<typename PhysicalQuantity, typename Data_t = double>
 struct FieldOpts
@@ -203,8 +198,8 @@ auto make_field_from(FieldLike_t const& field, Data_t* data)
 
 // an ndarray that knows its physical quantity - excludes plain NdArrayView/NdArrayVector
 template<typename T>
-concept is_field_c
-    = damn::core::is_ndarray_c<T> and HasPhysicalQuantity<std::remove_cvref_t<T> const&>;
+concept is_field_c = damn::core::is_ndarray_c<T>
+                     and damn::core::HasPhysicalQuantity<std::remove_cvref_t<T> const&>;
 
 template<typename T>
 inline constexpr bool is_field_v = is_field_c<T>;

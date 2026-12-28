@@ -5,6 +5,7 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/data/tiles/tile_set.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -176,7 +177,7 @@ std::size_t GridTileSet<Layout_t, Grid_t, Field_t>::values(Layout_t const& layou
 {
     // the tiler's tiles, as the tile set's (same options, same order)
     damn::core::TileSet<damn::core::Box<int, dimension>> const tiles{layout.cells,
-                                                                     tiling_of(layout)};
+                                                                     damn::core::tiling_of(layout)};
     std::size_t n = 0;
     for (auto const& tile : tiles())
         n += aligned_(
@@ -203,7 +204,7 @@ template<typename Layout_t, typename Grid_t, typename Field_t>
 GridTileSet<Layout_t, Grid_t, Field_t>::GridTileSet(std::string const& name, Layout_t const& layout,
                                                     physical_quantity_type const qty,
                                                     std::optional<type> val)
-    : Super{layout.cells, tiling_of(layout), layout, qty}
+    : Super{layout.cells, damn::core::tiling_of(layout), layout, qty}
     , View{name, qty}
     , name_{name}
     , layout_{layout}
@@ -220,7 +221,7 @@ template<typename Layout_t, typename Grid_t, typename Field_t>
 GridTileSet<Layout_t, Grid_t, Field_t>::GridTileSet(std::string const& name, Layout_t const& layout,
                                                     physical_quantity_type const qty,
                                                     Memory const memory)
-    : Super{layout.cells, tiling_of(layout), layout, qty}
+    : Super{layout.cells, damn::core::tiling_of(layout), layout, qty}
     , View{name, qty}
     , name_{name}
     , layout_{layout}

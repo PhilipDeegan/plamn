@@ -8,7 +8,7 @@ moments, a level transform's launch) is per cluster. Step hooks: [step_hooks.md]
 
 ```python
 ph.Simulation(..., clusters=ph.clusters(mode="all"))
-ph.Simulation(..., clusters=ph.clusters(mode="blocks", side=2))  # 2^dim patches a cluster
+ph.Simulation(..., clusters=ph.clusters(mode="blocks", cells=64))  # 64^dim cells a cluster
 ph.Simulation(..., clusters=ph.clusters(mode="coupling"))  # read by the finer level, the rest
 ph.Simulation(..., clusters=ph.clusters(mode="coupling", margin=8))  # 8 cells more in the first
 ```
@@ -21,7 +21,7 @@ same arguments made into it ([knobs.md](knobs.md)).
 |---|---|---|
 | patch: `Patch()` | `mode` patch | a patch |
 | all: `All()` | `mode` all | every patch of the level |
-| blocks: `Blocks(side=2)` | `mode` blocks, `blocks/side` | `side^dim` patches: a patch's lower corner over `side` of its extents |
+| blocks: `Blocks(cells=64)` | `mode` blocks, `blocks/cells` | the patches whose lower corners are in one block of `cells^dim` of the level's cells, whatever their extents |
 | coupling: `Coupling(margin=None, lag=0, retune=0)` | `mode` coupling, `coupling/margin`, `coupling/lag`, `coupling/retune` | two: the patches the finer level reads (its boxes coarsened, grown by the coupling band: `Simulator::coupled`) and `margin` cells more, first, then the rest; one without a finer level |
 
 Mode coupling splits a level by its finer level, not by a patch's box: the split changes with
@@ -68,10 +68,10 @@ Every rank decides alike. With `work_mode` groups the lagged stages run beside t
 ([work_mode.md](work_mode.md)).
 
 - `input::dict::clusters` (`inc/plamn/input/dict/execution.hpp`) reads it into a
-  `core::ClustersSpec` (damn's `OneOf`, `inc/plamn/core/data/clusters.hpp`),
+  `damn::core::ClustersSpec` (damn's doc/core/data/clusters.md),
   `input::Execution::clusters`: `mode` the active one; an unknown mode throws, and a mode without
   its tree fails `input::check`. The `Simulator` keeps it, each
-  patch's layout points at it (`PatchLayout::clusters`) and its tile sets take it
+  patch's layout points at it (`damn::core::PatchLayout::clusters`) and its tile sets take it
   (`make_particles(layout)`). `cluster_key(spec, box, i)`: patches with equal keys are one
   cluster.
 - `storage_key(spec, box)`: the sets a patch is in, its cluster's in modes all and blocks; in
