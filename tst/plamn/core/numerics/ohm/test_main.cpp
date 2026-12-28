@@ -69,8 +69,8 @@ struct OhmTest : public ::testing::Test
     using GridYee     = HybridTypes::Layout_t;
     auto static constexpr field_opts = plamn::core::TensorFieldOptions<HybridTypes>{};
     using UsableVecFieldND           = UsableVecField<field_opts>;
-    using Grid_t                     = Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
-    using Ohm_t                      = Ohm<GridYee>;
+    using Grid_t = damn::core::Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
+    using Ohm_t  = Ohm<GridYee>;
 
     GridYee layout = NDlayout<dim, interp>::create();
 

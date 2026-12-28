@@ -380,7 +380,7 @@ struct LevelRun
             // fn(resource) of a field: tiled ones reduced, their tiles' deposits (ghosts included)
             //  summed into one patch grid
             auto const with_resource = [&](auto& field, auto&& fn) {
-                if constexpr (is_field_tile_set_v<std::decay_t<decltype(field)>>)
+                if constexpr (damn::core::is_field_tile_set_v<std::decay_t<decltype(field)>>)
                 {
                     auto grid = reduce(field);
                     fn(amr::field_resource<gw>(grid));

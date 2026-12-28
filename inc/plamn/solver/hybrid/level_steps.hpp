@@ -4,7 +4,6 @@
 // a hybrid level and its coarser hybrid level around the finer level's substeps:
 //  doc/solver/hybrid/level_steps.md
 
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/particles/exporting/particles_exporting.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
@@ -21,6 +20,7 @@
 
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 
@@ -41,7 +41,7 @@ namespace plamn::solver::hybrid
 template<auto opts>
 void prepare_step(HybridModel<opts> const&, auto&& level)
 {
-    core::level_copy<opts.alloc_mode>(
+    damn::core::level_copy<opts.alloc_mode>(
         level,
         [](auto& patch, auto& f) {
             for (std::size_t i = 0; i < 3; ++i)

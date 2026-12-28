@@ -6,7 +6,6 @@
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
@@ -25,6 +24,7 @@
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/overloads.hpp"
@@ -564,7 +564,7 @@ void before_host_deposit()
     requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
              and core::tiles_fields(opts.layout_mode))
 {
-    core::host_waits_for_device<opts.alloc_mode>();
+    damn::core::host_waits_for_device<opts.alloc_mode>();
 }
 template<auto opts>
 void before_host_deposit()

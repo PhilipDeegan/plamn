@@ -7,12 +7,12 @@
 
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn_layout.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
 #include "damn/comm/gather.hpp"
+#include "damn/core/data/grid/component.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -302,13 +302,13 @@ private:
     //  patches: each its own contiguous data, layout and ghosts; their domains do not overlap)
     static void add_field_(std::vector<FieldData>& out, std::string const& id, auto const& layout,
                            auto& field)
-        requires(!core::TiledField<decltype(field)>)
+        requires(!damn::core::TiledField<decltype(field)>)
     {
         set_(out.emplace_back(), id, layout);
         out.back().data = field_view<dim>(field);
     }
     static void add_field_(std::vector<FieldData>& out, std::string const& id, auto const&,
-                           core::TiledField auto& field)
+                           damn::core::TiledField auto& field)
     {
         for (std::size_t t = 0; t < field().size(); ++t)
         {
@@ -329,7 +329,7 @@ private:
 
     auto vector_(std::string const& c, auto&& get)
     {
-        auto const component = core::Components::componentMap().at(c);
+        auto const component = damn::core::Components::componentMap().at(c);
         return fields_([&](auto& data) -> auto& { return get(data)(component); });
     }
 

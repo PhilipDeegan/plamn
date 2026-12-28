@@ -6,7 +6,6 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/refine.hpp"
@@ -18,6 +17,7 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/comm/reduce.hpp"
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
@@ -117,10 +117,11 @@ struct Transformer
 
 auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
 {
-    using core::Component;
+    using damn::core::Component;
     return Item{std::forward<decltype(fields)>(fields)...,
-                std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
-                std::array{box}};
+                std::array{Ve(damn::core::Component::X), Ve(damn::core::Component::Y),
+                           Ve(damn::core::Component::Z)},
+                inv_dx, std::array{box}};
 }
 
 // kernel(item, point) at every point of every tile of the level, over the domains (or, with

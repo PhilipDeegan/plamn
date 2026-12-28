@@ -1,9 +1,9 @@
 #ifndef PLAMN_CORE_DATA_FIELD_INITIALIZERS_FIELD_USER_INITIALIZER_HPP
 #define PLAMN_CORE_DATA_FIELD_INITIALIZERS_FIELD_USER_INITIALIZER_HPP
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/coordinates.hpp"
 #include "damn/core/memory/span.hpp"
 
@@ -36,7 +36,7 @@ public:
     template<typename Field>
     void static initialize(Field& field, auto const& layout, auto const& init)
     {
-        auto constexpr static is_field_tile_set = is_field_tile_set_v<Field>;
+        auto constexpr static is_field_tile_set = damn::core::is_field_tile_set_v<Field>;
 
         if constexpr (is_field_tile_set)
             for (auto& tile : field())

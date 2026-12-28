@@ -4,7 +4,6 @@
 // mkn_xyz::ParallelParticlesSynchronisedMover: unified memory, mkn.gpu streams:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
@@ -15,6 +14,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/moving/particles_moving.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"

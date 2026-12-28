@@ -5,11 +5,12 @@
 //  tile (untiled: the patch) one region, its operands' views made from their centerings' layouts
 //  (LevelSets::spans), no patch's views: doc/models/level_sets.md
 
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/level_fields.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
+
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/level_fields.hpp"
+#include "damn/core/data/grid/tensorfield.hpp"
 
 #include "mkn/kul/span.hpp"
 
@@ -66,7 +67,7 @@ void report_busy(busy_timed auto& level, std::span<double const> const seconds)
 void report_busy(auto&, std::span<double const> const) {}
 
 template<typename Sets>
-using View_t = core::basic::Field<core::FieldOpts<typename Sets::Scalar_t, double>{
+using View_t = damn::core::basic::Field<damn::core::FieldOpts<typename Sets::Scalar_t, double>{
     Sets::dimension, Sets::alloc_mode}>;
 
 // a field resolved once per run: its values as its centering's layout, its quantity
@@ -116,9 +117,9 @@ auto view(Sets const& sets, std::array<Field<Sets>, 3> const& v, std::size_t con
           std::size_t const t, auto const& layout)
 {
     using Component_t = View_t<Sets>;
-    return core::basic::VecField<Component_t>{std::array{v[0].view(sets, slot, t, layout),
-                                                         v[1].view(sets, slot, t, layout),
-                                                         v[2].view(sets, slot, t, layout)}};
+    return damn::core::basic::VecField<Component_t>{std::array{v[0].view(sets, slot, t, layout),
+                                                               v[1].view(sets, slot, t, layout),
+                                                               v[2].view(sets, slot, t, layout)}};
 }
 
 // what t's item is on a tile of these fields
@@ -268,7 +269,7 @@ void per_sets(auto& level, auto const& fn)
             auto* const s = patch.binding_.sets.get();
             fn(patch, [s, &patch](auto const& view) {
                 auto const r = s->slice(patch.set_field(view.name()), patch.binding_.index);
-                core::LevelFields<Sets_t::alloc_mode> fields;
+                damn::core::LevelFields<Sets_t::alloc_mode> fields;
                 mkn::kul::Span<double> span{r.data, r.size};
                 fields.add(span);
                 return fields;
@@ -283,7 +284,7 @@ void per_sets(auto& level, auto const& fn)
     for (auto const& [s, patch] : sets)
         fn(*patch, [s, patch](auto const& view) {
             auto const r = s->region(patch->set_field(view.name()));
-            core::LevelFields<Sets_t::alloc_mode> fields;
+            damn::core::LevelFields<Sets_t::alloc_mode> fields;
             mkn::kul::Span<double> span{r.data, r.size};
             fields.add(span);
             return fields;

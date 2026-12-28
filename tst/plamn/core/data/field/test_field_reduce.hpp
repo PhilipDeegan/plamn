@@ -3,12 +3,11 @@
 
 // tests' tile set <-> untiled grid copies and sums: a tiled field's values as one patch's
 
-#include "plamn/core/data/field/box_copies.hpp"
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/grid.hpp"
-#include "plamn/core/data/grid/grid_tiles.hpp"
-
+#include "damn/core/data/grid/box_copies.hpp"
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
+#include "damn/core/data/grid/grid.hpp"
+#include "damn/core/data/grid/grid_tiles.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
@@ -29,7 +28,7 @@ auto patch_layout_of(Tiles const& tiles)
 
 template<typename TiledField>
 bool no_nans(TiledField const& field)
-    requires(is_field_tile_set_v<TiledField>)
+    requires(damn::core::is_field_tile_set_v<TiledField>)
 {
     for (auto const& tile : field())
         for (auto const& v : tile())
@@ -39,7 +38,7 @@ bool no_nans(TiledField const& field)
 }
 template<typename Field>
 bool no_nans(Field const& field)
-    requires(not is_field_tile_set_v<Field>)
+    requires(not damn::core::is_field_tile_set_v<Field>)
 {
     for (auto const& v : field)
         if (std::isnan(v))
@@ -55,7 +54,7 @@ auto& reduce_single_(Tiles const& tiles, Grid_t& grid)
     auto const patch_layout = patch_layout_of(tiles);
     auto const patch_box    = patch_layout.cells;
     auto const ghost_box    = centered_ghost_box(patch_layout, pq);
-    auto const expander     = BoxExpander{ghost_box, patch_box};
+    auto const expander     = damn::core::BoxExpander{ghost_box, patch_box};
 
     grid.reshape(tiles.shape());
     grid.zero();
@@ -75,7 +74,8 @@ auto& reduce_single_(Tiles const& tiles, Grid_t& grid)
 // every tile's every point (ghosts too) from the patch's
 template<typename Tiles, typename Field_t>
 void copy_fields(Tiles& dst, Field_t const& src)
-    requires(is_field_tile_set_v<Tiles> and not is_field_tile_set_v<Field_t>)
+    requires(damn::core::is_field_tile_set_v<Tiles>
+             and not damn::core::is_field_tile_set_v<Field_t>)
 {
     auto const pq       = dst.physicalQuantity();
     auto const patch_gb = centered_ghost_box(patch_layout_of(dst), pq);
@@ -89,13 +89,15 @@ void copy_fields(Tiles& dst, Field_t const& src)
 }
 template<typename Field_t, typename Tiles>
 void copy_fields(Field_t& dst, Tiles const& src)
-    requires(not is_field_tile_set_v<Field_t> and is_field_tile_set_v<Tiles>)
+    requires(not damn::core::is_field_tile_set_v<Field_t>
+             and damn::core::is_field_tile_set_v<Tiles>)
 {
     reduce_single_(src, dst);
 }
 template<typename Field0, typename Field1>
 void copy_fields(Field0& dst, Field1 const& src)
-    requires(not is_field_tile_set_v<Field0> and not is_field_tile_set_v<Field1>)
+    requires(not damn::core::is_field_tile_set_v<Field0>
+             and not damn::core::is_field_tile_set_v<Field1>)
 {
     std::memcpy(dst.data(), src.data(), src.size() * sizeof(typename Field0::value_type));
 }
@@ -109,7 +111,7 @@ auto& reduce_single(Dst& dst, Src const& src)
 
 template<typename Tiles>
 auto reduce_single(Tiles const& input)
-    requires(is_field_tile_set_v<Tiles>)
+    requires(damn::core::is_field_tile_set_v<Tiles>)
 {
     typename Tiles::grid_type grid{input.name(), input.physicalQuantity(), input.shape()};
     reduce_single(grid, input);
@@ -117,7 +119,7 @@ auto reduce_single(Tiles const& input)
 }
 template<typename Field_t>
 auto& reduce_single(Field_t const& input)
-    requires(!is_field_tile_set_v<Field_t>)
+    requires(!damn::core::is_field_tile_set_v<Field_t>)
 {
     return input;
 }
@@ -126,7 +128,7 @@ auto& reduce_single(Field_t const& input)
 template<typename Dst, typename Src>
 auto& reduce_into(Dst& dst, Src const& src)
 {
-    if constexpr (is_field_tile_set_v<Src>)
+    if constexpr (damn::core::is_field_tile_set_v<Src>)
     {
         auto const pq       = src.physicalQuantity();
         auto const patch_gb = centered_ghost_box(patch_layout_of(src), pq);
@@ -148,7 +150,7 @@ auto& reduce_into(Dst& dst, Src const& src)
 
 template<typename Tiles>
 auto reduce(Tiles const& input)
-    requires(is_field_tile_set_v<Tiles>)
+    requires(damn::core::is_field_tile_set_v<Tiles>)
 {
     typename Tiles::grid_type grid{input.name(), input.physicalQuantity(), input.shape()};
     reduce_into(grid, input);
@@ -156,7 +158,7 @@ auto reduce(Tiles const& input)
 }
 template<typename Field_t>
 auto& reduce(Field_t const& input)
-    requires(!is_field_tile_set_v<Field_t>)
+    requires(!damn::core::is_field_tile_set_v<Field_t>)
 {
     assert(no_nans(input));
     return input;
