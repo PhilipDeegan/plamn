@@ -6,7 +6,6 @@
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)

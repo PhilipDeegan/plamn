@@ -4,7 +4,6 @@
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 

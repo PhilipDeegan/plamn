@@ -11,7 +11,6 @@
 #include "plamn/core/numerics/mesh/spec.hpp"
 #include "plamn/core/numerics/mesh/stencil.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"

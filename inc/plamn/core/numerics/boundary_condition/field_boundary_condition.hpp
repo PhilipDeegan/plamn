@@ -9,7 +9,6 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/centering.hpp"

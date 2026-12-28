@@ -10,8 +10,6 @@
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
-
 #include <array>
 #include <cstddef>
 #include <type_traits>

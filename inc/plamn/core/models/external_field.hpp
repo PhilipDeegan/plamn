@@ -13,7 +13,6 @@
 #include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 
 #include "plamn/input/external_field.hpp"

@@ -5,7 +5,6 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <array>

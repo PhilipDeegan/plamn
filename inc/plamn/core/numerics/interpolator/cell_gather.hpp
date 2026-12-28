@@ -5,7 +5,6 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/centering.hpp"
 #include "damn/core/math/lanes.hpp"
