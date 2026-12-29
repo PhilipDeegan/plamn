@@ -440,6 +440,74 @@ TYPED_TEST(MeshOpsTest, scatterIsTheTransposeOfGather)
     check.template operator()<S::Bz>();
 }
 
+
+// the time loop's gather of E (hybrid_specs::em, the primal weights averaged along E's dual
+//  directions) is the transpose of averaging the moment nodes' flux to E's nodes: the work of E on
+//  the particles, sum_p w v . E(x_p), is sum_edges E (F_j + F_j+1) / 2, F deposited with the
+//  density's weights (hybrid_specs::moments). Particles in the particle ghost cells too, each
+//  dual stencil branch (delta .5)
+TYPED_TEST(MeshOpsTest, gatherOfEIsTheTransposeOfTheAveragedFlux)
+{
+    using T              = TestFixture;
+    auto constexpr dim   = T::dim;
+    auto constexpr pgw   = static_cast<int>(T::Layout_t::options.particle_ghost_width);
+    using Interpolator_t = Interpolator<T::opts>;
+    typename T::EM_t em{this->layout, false};
+    for (auto& c : em.E)
+        this->randomize(c);
+    for (auto& c : em.B)
+        this->randomize(c);
+    typename T::Grid_t density{"density", this->layout, T::S::rho};
+    typename T::VecField_t flux{"flux", this->layout, HybridQuantity::Vector::V};
+    T::zero(density);
+    for (auto& c : flux)
+        T::zero(c);
+
+    std::uniform_int_distribution<int> cell{-pgw, static_cast<int>(T::cells) - 1 + pgw};
+    Interpolator_t interp;
+    double particles_side = 0, scale = 0;
+    for (std::size_t i = 0; i < 400; ++i)
+    {
+        std::array<int, dim> c;
+        std::array<double, dim> d;
+        for (std::size_t k = 0; k < dim; ++k)
+        {
+            c[k] = cell(this->gen);
+            d[k] = i % 5 == 0 ? .5 : this->uniform(0, 1);
+        }
+        Particle<dim> const p{this->uniform(.1, 3), c, d,
+                              std::array<double, 3>{this->uniform(-2, 2), this->uniform(-2, 2),
+                                                    this->uniform(-2, 2)}};
+        auto const [E, B] = interp.m2p(p, em, this->layout);
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            particles_side += p.weight() * p.v()[k] * E[k];
+            scale += std::abs(p.weight() * p.v()[k] * E[k]);
+        }
+        interp.particleToMesh(p, density, flux, this->layout);
+    }
+
+    double nodes_side = 0;
+    for (std::size_t k = 0; k < 3; ++k)
+    {
+        auto const& Ek = em.E[k];
+        auto const& Fk = flux[k];
+        // E_k: dual along k (k < dim), on the moment nodes elsewhere
+        damn::core::for_each_point(ghost_box(this->layout, Ek), [&](auto const& lcl) {
+            double f = Fk(lcl);
+            if (k < dim)
+            {
+                auto up = lcl;
+                ++up[k];
+                f = .5 * (f + Fk(up));
+            }
+            nodes_side += Ek(lcl) * f;
+        });
+    }
+    EXPECT_GT(scale, 0.);
+    EXPECT_NEAR(particles_side, nodes_side, 1e-13 * scale);
+}
+
 } // namespace plamn::core
 
 int main(int argc, char** argv)

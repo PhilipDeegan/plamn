@@ -26,13 +26,13 @@ inline constexpr std::uint32_t particle_allowed_cell_jump = PLAMN_PARTICLE_ALLOW
 inline constexpr std::uint32_t particle_half_push_limit
     = particle_allowed_cell_jump > 2 ? particle_allowed_cell_jump : 2;
 
-// cells the interpolation stencil reaches outside a particle's cell, the worst of primal and
-//  dual, either side
+// cells the interpolation stencil reaches outside a particle's cell, the worst of primal, dual
+//  and E's averaged weights (one dual node left of the primal ones: 2 at order 2), either side
 template<std::uint32_t interp_order>
 constexpr std::uint32_t stencilReach()
 {
     static_assert(interp_order > 0 and interp_order < 4);
-    return interp_order == 3 ? 2 : 1;
+    return interp_order == 1 ? 1 : 2;
 }
 
 // ghost cells level ghost particles must cover for their deposits to reach every domain node

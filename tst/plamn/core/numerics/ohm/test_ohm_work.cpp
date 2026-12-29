@@ -1,17 +1,18 @@
 // Ohm's ideal term does no work on the electrons (energy conservation of the field solve)
 
-#include "plamn/core/def.hpp"
-#include "plamn/plamn_core.hpp"
-#include "plamn/simulator/simulator_def.hpp"
-#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
+#include "plamn/core/def.hpp"
+#include "plamn/core/numerics/ohm/ohm_transformer.hpp"
+#include "plamn/plamn_core.hpp"
+
+#include "plamn/simulator/simulator_def.hpp"
+
+#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
+#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include "damn/core/geometry/box_spans.hpp"
 
 #include "gtest/gtest.h"
-
-#include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
-#include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
 #include <array>
 #include <cmath>
@@ -38,7 +39,7 @@ struct OhmWorkTest : public ::testing::Test
     using HybridTypes = plamn::core::PLAMN_Types<plamn::SimOpts{dim, interp}>::Hybrid;
     using GridYee     = HybridTypes::Layout_t;
     using Scalar      = HybridQuantity::Scalar;
-    using Grid_t      = Grid<damn::core::NdArrayVector<dim>, Scalar>;
+    using Grid_t      = damn::core::Grid<damn::core::NdArrayVector<dim>, Scalar>;
     using VecField_t  = UsableVecField<plamn::core::TensorFieldOptions<HybridTypes>{}>;
     using Point_t     = damn::core::Point<std::size_t, dim>;
 
@@ -164,12 +165,7 @@ TYPED_TEST_SUITE(OhmWorkTest, OhmWorkTupleInfos);
 
 TYPED_TEST(OhmWorkTest, ThatTheIdealTermDoesNoWorkOnTheElectrons)
 {
-    plamn::initializer::Dict dict;
-    dict["resistivity"]       = 0.0;
-    dict["hyper_resistivity"] = 0.0;
-
-    OhmTransformer{OhmInfo::FROM(dict)}(this->layout, this->n, this->F, this->P, this->B, this->J,
-                                        this->E);
+    OhmTransformer{{0., 0.}}(this->layout, this->n, this->F, this->P, this->B, this->J, this->E);
     auto const [sum, scale] = this->work();
     EXPECT_GT(scale, 0.);
     EXPECT_LT(std::abs(sum), 1e-13 * scale) << "relative work " << sum / scale;

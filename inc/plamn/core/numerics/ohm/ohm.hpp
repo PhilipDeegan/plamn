@@ -79,14 +79,11 @@ public:
 private:
     Layout layout_; // GPU copy needs object not pointer!
 
-    // The ideal term -Ve x B = -G x B / n, G = n Ve = F - J the electron flux, written so that it
-    //  does no work on the electrons: sum_i G_i E_i = 0 over a periodic grid. G is formed on the E
-    //  nodes, w = B / n on the B nodes, each product averaged to the B node and back:
+    // The ideal term -Ve x B = -G x B / n, G = F - J the electron flux on the E nodes, w = B / n
+    //  on the B nodes, each product averaged to the B node and back:
     //   E_x = -P_{Bz->Ex}(wz P_{Ey->Bz} Gy) + P_{By->Ex}(wy P_{Ez->By} Gz), cyclic
-    //  The 2 point averages P_{a->b} and P_{b->a} are transposes of each other, so G -> E is
-    //  antisymmetric. Averaging Ve and B to the E node and multiplying there is not: particle
-    //  noise then feeds a steady energy gain (grid scale B grows). Reads n and F one node beyond
-    //  the box E is computed on, J one edge beyond.
+    //  so that it does no work on the electrons (doc/core/numerics/ohm_energy.md). Reads n and F
+    //  one node beyond the box E is computed on, J one edge beyond.
     template<auto component, typename VecField>
     auto ideal_(auto const& n, VecField const& F, VecField const& B, VecField const& J,
                 damn::core::Point<std::size_t, dimension> const index) const DAMN_ALL
@@ -110,21 +107,27 @@ private:
 
         if constexpr (component == damn::core::Component::X)
             return -project<Scalar::Bz, Scalar::Ex>(
-                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ey>(Gy), index)
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ey>(Gy),
+                       index)
                    + project<Scalar::By, Scalar::Ex>(
-                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ez>(Gz), index);
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ez>(Gz),
+                       index);
 
         if constexpr (component == damn::core::Component::Y)
             return project<Scalar::Bz, Scalar::Ey>(
-                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ex>(Gx), index)
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ex>(Gx),
+                       index)
                    - project<Scalar::Bx, Scalar::Ey>(
-                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ez>(Gz), index);
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ez>(Gz),
+                       index);
 
         if constexpr (component == damn::core::Component::Z)
             return -project<Scalar::By, Scalar::Ez>(
-                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ex>(Gx), index)
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ex>(Gx),
+                       index)
                    + project<Scalar::Bx, Scalar::Ez>(
-                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ey>(Gy), index);
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ey>(Gy),
+                       index);
     }
 
 
