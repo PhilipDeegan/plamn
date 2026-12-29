@@ -51,3 +51,11 @@ Test: `MeshOpsTest.gatherOfEIsTheTransposeOfTheAveragedFlux`
 (`tst/plamn/core/numerics/mesh/test_mesh_ops.cpp`, 1D to 3D, orders 1 to 3, particles in the
 ghost cells too).
 
+## Refined levels
+
+Only the node quantities cross levels: the charge density and flux are coarsened at a
+synchronization and refined onto a refined level's level ghosts (time interpolated between the
+coarser level's step start and end, `HybridLevel::fill_moment_level_ghosts`); the current on E's
+nodes is always the average Ohm forms on each level, so it is the node flux's average there too.
+The level ghosts are needed because Ohm reads the node one beyond the level, which the level ghost
+particles' deposits do not complete.

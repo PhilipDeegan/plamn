@@ -572,8 +572,11 @@ void exchange_stage(HybridModel<opts>& model, auto& level, StepStage const k, do
                            step_stage_names[static_cast<std::size_t>(k)]};
     switch (k)
     {
-        case StepStage::faraday1:
-        case StepStage::faraday2: return level.fill_magnetic_ghosts("EMPred_B", t + dt);
+        case StepStage::faraday1: return level.fill_magnetic_ghosts("EMPred_B", t + dt);
+        case StepStage::faraday2: {
+            level.fill_moment_level_ghosts(t + dt);
+            return level.fill_magnetic_ghosts("EMPred_B", t + dt);
+        }
         case StepStage::ohm_average1:
         case StepStage::ohm_average2: return level.fill_electric_ghosts("EMAvg_E", t + dt / 2);
         case StepStage::push1: return sum_borders<opts>(level, false);
@@ -582,7 +585,10 @@ void exchange_stage(HybridModel<opts>& model, auto& level, StepStage const k, do
             return level.copy(damn::amr::gather_leaving, model.particle_routes->gather_leaving);
         }
         case StepStage::deposit2: return sum_borders<opts>(level, true);
-        case StepStage::corrector: return level.fill_magnetic_ghosts("EM_B", t + dt);
+        case StepStage::corrector: {
+            level.fill_moment_level_ghosts(t + dt);
+            return level.fill_magnetic_ghosts("EM_B", t + dt);
+        }
         case StepStage::ohm3: return level.fill_electric_ghosts("EM_E", t + dt);
     }
 }

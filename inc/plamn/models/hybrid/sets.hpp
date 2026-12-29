@@ -72,7 +72,9 @@ sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure 
                       .vector("EMAvg_E", HybridQ::E())
                       .vector("J", HybridQ::J())
                       .vector("EM_B_old", HybridQ::B())
-                      .vector("EM_E_old", HybridQ::E()));
+                      .vector("EM_E_old", HybridQ::E())
+                      .scalar("ions_charge_density_old", Scalar::rho)
+                      .vector("ions_charge_flux_old", HybridQ::V()));
 
     // E summed over a coarser step's substeps for the reflux: moved until shown otherwise
     out.push_back(Set{"flux_sum", OnRegrid::move}.vector("EM_fluxSum_E", HybridQ::E()));

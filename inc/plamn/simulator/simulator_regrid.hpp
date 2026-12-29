@@ -287,6 +287,12 @@ void Simulator<opts>::rebuild_moments_(int const lowest, int const highest)
             }
             hierarchy::copy(hierarchy_, models_, ln, damn::amr::fill_ghosts, "IonMoments");
         }
+    // then the refined levels' level ghosts from their coarser levels' totals, coarsest first
+    if constexpr (Models_t::hybrid_on)
+        for (auto ln = std::max(lowest, 1);
+             ln <= std::min(static_cast<int>(hierarchy_.levels.size()) - 1, highest); ++ln)
+            if (!models_.is_mhd(static_cast<std::size_t>(ln)))
+                hybrid_level_(static_cast<std::size_t>(ln)).fill_moment_level_ghosts();
 }
 
 // level 0 partitioned again by the particles it holds: the domain's patches (as at setup) cut

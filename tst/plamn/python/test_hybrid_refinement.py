@@ -301,6 +301,74 @@ def drift(
     return {"imbalance": imbalance, "B": B, "after": measured}
 
 
+def ghost_moments(steps):
+    """a 1D plasma refined on cells 40 to 59 of 100 (coarse nodes 40 to 60, fine 80 to 120): per
+    moment (the ion charge density, the charge flux x, averaged onto E_x's edges by Ohm, and y,
+    on the moment nodes), {(level, AMR node): value} of the fine level's level ghost nodes 78, 79,
+    121, 122 (79 and 121 Ohm reads) and the coarse nodes 39 and 61, after whole coarse steps
+    (rank 0, empty on the others; collective)"""
+    ph.global_vars.sim = None
+    ph.clearDict()
+    sim = ph.Simulation(
+        model_layout=LAYOUT,
+        time_step=0.005,
+        time_step_nbr=steps,
+        cells=100,
+        dl=1.0,
+        largest_patch_size=25,
+        hyper_resistivity=0.001,
+        refinement="boxes",
+        refinement_boxes={"L0": {"B0": [(40,), (59,)]}},
+    )
+    k = 2 * np.pi / sim.simulation_domain()[0]
+
+    def const(v):
+        return lambda x: v + 0 * x
+
+    ph.MaxwellianFluidModel(
+        bx=const(1.0),
+        by=const(0.5),
+        bz=const(0.0),
+        protons={
+            "charge": 1,
+            "density": lambda x: 1.0 + 0.2 * np.sin(k * x),
+            "vbulkx": const(0.5),
+            "vbulky": const(0.3),
+            "vbulkz": const(0.0),
+            "vthx": const(0.1),
+            "vthy": const(0.1),
+            "vthz": const(0.1),
+            "nbr_part_per_cell": PPC,
+            "init": {"seed": 1337},
+        },
+    )
+    ph.ElectronModel(closure="isothermal", Te=0.0)
+    simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
+    for _ in range(steps):
+        simulator.advance()
+    dw = simulator.data_wrangler().cpp
+    wanted = {0: (39, 61), 1: (78, 79, 121, 122)}
+    out = {}
+    for name, get in (
+        ("n", lambda level: level.getNi()),
+        ("Fx", lambda level: level.getChargeFlux("x")),
+        ("Fy", lambda level: level.getChargeFlux("y")),
+    ):
+        nodes = {}
+        for ln, at in wanted.items():
+            for p in dw.sync(get(dw.getHybridPatchLevel(ln))):
+                lo, g = int(p.lower[0]), int(p.nGhosts)
+                v = np.asarray(p.data)
+                for node in at:
+                    i = g + node - lo
+                    inside = lo <= node <= int(p.upper[0]) + 1
+                    if (ln == 0 and inside) or (ln == 1 and 0 <= i < v.size and not inside):
+                        nodes[(ln, node)] = float(v[i])
+        out[name] = nodes
+    simulator.reset()
+    return out
+
+
 def init_fields(simulator):
     """every level's E, B and protons density on its patches' domains, at initialization"""
     cpp = simulator.cpp_sim
@@ -391,6 +459,23 @@ class HybridRefinementTest(unittest.TestCase):
         fine = two["particles"][1]
         self.assertLess(abs(fine - 20 * PPC * 2) / (20 * PPC * 2), 0.01)
         self.assertEqual(two["particles"][0], one["particles"][0])
+
+    def test_refined_level_ghost_moments_are_the_coarse_levels(self):
+        """a refined level's moments on its level ghost nodes are the coarser level's refined
+        (in time: at the end of a coarse step its end's), not its level ghost particles' deposit
+        (partial on the node one beyond the level, which Ohm reads, at orders 2 and 3): a fine
+        node on a coarse one outside the level is the coarse value. Node 79 and 121, between
+        two coarse nodes, read the one a synchronization then coarsens: only finite here"""
+        out = ghost_moments(4)
+        if plamn.etc.mpi_rank() != 0:
+            return
+        for name, nodes in out.items():
+            for fine, coarse in ((78, 39), (122, 61)):
+                self.assertAlmostEqual(
+                    nodes[(1, fine)], nodes[(0, coarse)], delta=1e-12, msg=f"{name} {fine}"
+                )
+            for fine in (79, 121):
+                self.assertTrue(np.isfinite(nodes[(1, fine)]), f"{name} {fine}")
 
     def test_alfven_two_levels_follow_one(self):
         one, two = alfven(False, 100), alfven(True, 100)

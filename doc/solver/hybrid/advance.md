@@ -13,18 +13,19 @@ the moments, the ion border sums, Ampere and Ohm.
 | predictor 1 | Faraday with `E` into `emPred.B`, its ghosts at `t + dt`; Ampere, the electrons, Ohm (closure stage `first`) |
 | average | `emAvg = (em + emPred) / 2`, its E ghosts at `t + dt / 2` |
 | ions moved, domain only | the pushed copies deposited in the updater; level ghosts, border sums, moments |
-| predictor 2 | Faraday with `emAvg.E` into `emPred.B`; Ampere, the electrons, Ohm (closure stage `middle`) |
+| predictor 2 | a refined level's moments on its level ghosts from the coarser level at `t + dt`; Faraday with `emAvg.E` into `emPred.B`; Ampere, the electrons, Ohm (closure stage `middle`) |
 | average | as above |
 | ions moved, all | the particles that left their patch gathered, domains deposited; level ghosts, border sums, moments |
-| corrector | Faraday with `emAvg.E` into `em.B`; Ampere, the electrons, Ohm (closure stage `last`); `em.E` ghosts at `t + dt` |
+| corrector | the level ghosts' moments as in predictor 2; Faraday with `emAvg.E` into `em.B`; Ampere, the electrons, Ohm (closure stage `last`); `em.E` ghosts at `t + dt` |
 
 ### Ampere, the electrons, Ohm
 
 `ampere_ohm` computes J from B (Ampere) on the physical box + 1, which is what Ohm reads, so J
 is never exchanged. Then the electrons from the ions and J (Ve, then Pe through the model's
-closure: `pressure_level`), then E from Ohm's law. The `electromag` template argument is the
-`HybridPatch` member holding the B read and the E written: the model's (`em`) or the predicted
-one (`emPred`).
+closure: `pressure_level`), then E from Ohm's law, from the ion charge density and flux on the
+moment nodes ([ohm_energy.md](../../core/numerics/ohm_energy.md)). The `electromag` template
+argument is the `HybridPatch` member holding the B read and the E written: the model's (`em`) or
+the predicted one (`emPred`).
 
 ### Moving the ions and depositing
 
@@ -65,6 +66,7 @@ moments and closure state again.
 | `per_patch_then_copy(fn, how, what)` | `per_patch_threaded(fn)`, then `copy(how, what)`, in the level's work mode ([work_mode.md](../../simulator/work_mode.md)) |
 | `copy(how, key)` | damn's copy of a resource key between its patches |
 | `fill_magnetic_ghosts(key, t)`, `fill_electric_ghosts(key, t)` | patch ghosts, then level ghosts from the coarser level at `t` |
+| `fill_moment_level_ghosts(t)`, `fill_moment_level_ghosts()` | a refined level's ion charge density and flux on its level ghosts from the coarser level at `t`, or its current ones (over an MHD level: its own) |
 | `alpha(t)` | `t` within the coarser level's step, in `[0, 1]` |
 
 ## Host and device
