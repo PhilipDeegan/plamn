@@ -326,6 +326,7 @@ auto const& copy_access(Model& model, LD& ld, std::string const& key,
                                    *ld.data[0], model.resources.at(key)))
                  .first;
     }
+    damn::amr::fill_grid_tables(ld); // a regrid's new patches too, before the copy's tasks
     return it->second;
 }
 
@@ -446,7 +447,11 @@ auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                  .first;
     }
     auto const& cached = std::any_cast<Cached_t const&>(it->second);
-    return cached ? &*cached : static_cast<Access_t const*>(nullptr);
+    if (!cached)
+        return static_cast<Access_t const*>(nullptr);
+    damn::amr::fill_grid_tables(fine);
+    damn::amr::fill_grid_tables(coarse);
+    return &*cached;
 }
 } // namespace plamn::hierarchy::detail
 
