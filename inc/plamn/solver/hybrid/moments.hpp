@@ -3,10 +3,9 @@
 
 // the ions' moments, from the populations' complete (border summed) particle density and flux
 
-#include "plamn/models/level_transform.hpp"
-
 #include "plamn/solver/hybrid/model.hpp"
 
+#include "damn/amr/level_transform.hpp"
 #include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
@@ -101,7 +100,7 @@ template<auto opts, bool charge>
 void ion_moments_level(auto& level)
 {
     using Patch_t = HybridModel<opts>::Patch_t;
-    models::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
+    damn::amr::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
         ion_moments_of<opts.alloc_mode, charge>(
             patch.ions, [&](auto const get) { return region(get(patch.ions)); });
     });

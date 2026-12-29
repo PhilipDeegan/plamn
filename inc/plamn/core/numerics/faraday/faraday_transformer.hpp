@@ -3,9 +3,9 @@
 
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/numerics/faraday/faraday.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)
 
@@ -52,12 +52,12 @@ public:
     void operator()(Layout const& layout, VecField const& B, VecField const& E, VecField& Bnew,
                     double const dt) const
     {
-        field_transform::on_patch(FaradayTransformer{dt}, layout, B, E, Bnew);
+        damn::core::field_transform::on_patch(FaradayTransformer{dt}, layout, B, E, Bnew);
     }
     void on_tile(std::size_t const ti, auto const& B, auto const& E, auto& Bnew,
                  double const dt) const
     {
-        field_transform::on_tile(FaradayTransformer{dt}, ti, B, E, Bnew);
+        damn::core::field_transform::on_tile(FaradayTransformer{dt}, ti, B, E, Bnew);
     }
 
     template<typename Layout, typename B_t, typename E_t, typename Bnew_t>

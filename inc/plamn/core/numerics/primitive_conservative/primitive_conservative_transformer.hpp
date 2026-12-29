@@ -1,10 +1,10 @@
 #ifndef PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_TRANSFORMER_HPP
 
-#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 
 #include <array>
@@ -42,26 +42,29 @@ public:
     void to_conservative(auto const& layout, auto const& rho, auto const& V, auto const& B,
                          auto const& P, auto& rhoV, auto& Etot) const
     {
-        field_transform::on_patch(Convert<ToConservative>{{gamma_}}, layout, rho, V, B, P, rhoV,
-                                  Etot);
+        damn::core::field_transform::on_patch(Convert<ToConservative>{{gamma_}}, layout, rho, V, B,
+                                              P, rhoV, Etot);
     }
 
     void to_primitive(auto const& layout, auto const& rho, auto const& rhoV, auto const& B,
                       auto const& Etot, auto& V, auto& P) const
     {
-        field_transform::on_patch(Convert<ToPrimitive>{{gamma_}}, layout, rho, rhoV, B, Etot, V, P);
+        damn::core::field_transform::on_patch(Convert<ToPrimitive>{{gamma_}}, layout, rho, rhoV, B,
+                                              Etot, V, P);
     }
 
     void to_conservative_on_tile(std::size_t const ti, auto const& rho, auto const& V,
                                  auto const& B, auto const& P, auto& rhoV, auto& Etot) const
     {
-        field_transform::on_tile(Convert<ToConservative>{{gamma_}}, ti, rho, V, B, P, rhoV, Etot);
+        damn::core::field_transform::on_tile(Convert<ToConservative>{{gamma_}}, ti, rho, V, B, P,
+                                             rhoV, Etot);
     }
 
     void to_primitive_on_tile(std::size_t const ti, auto const& rho, auto const& rhoV,
                               auto const& B, auto const& Etot, auto& V, auto& P) const
     {
-        field_transform::on_tile(Convert<ToPrimitive>{{gamma_}}, ti, rho, rhoV, B, Etot, V, P);
+        damn::core::field_transform::on_tile(Convert<ToPrimitive>{{gamma_}}, ti, rho, rhoV, B, Etot,
+                                             V, P);
     }
 
 private:

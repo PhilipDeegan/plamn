@@ -3,9 +3,9 @@
 
 #include "plamn/core/numerics/ampere/ampere.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
 
@@ -48,11 +48,11 @@ public:
     template<typename Layout, typename VecField>
     void operator()(Layout const& layout, VecField const& B, VecField& J) const
     {
-        field_transform::on_patch(*this, layout, B, J);
+        damn::core::field_transform::on_patch(*this, layout, B, J);
     }
     void on_tile(std::size_t const ti, auto const& B, auto& J) const
     {
-        field_transform::on_tile(*this, ti, B, J);
+        damn::core::field_transform::on_tile(*this, ti, B, J);
     }
 
     template<typename Layout, typename B_t, typename J_t>
