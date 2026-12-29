@@ -184,12 +184,10 @@ struct HybridPatch
             : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
             , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
-            , fluxE{patch.stores_(pop.fluxE(), pop.name() + "_fluxE")}
             , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
         {
-            auto&& [F, M, pd, cd, arrays, FE] = pop.getCompileTimeResourcesViewList();
+            auto&& [F, M, pd, cd, arrays] = pop.getCompileTimeResourcesViewList();
             bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
-            bind(FE, fluxE);
             pd.setBuffer(&density);
             cd.setBuffer(&charge_density);
             arrays.setBuffer(&particles);
@@ -199,7 +197,7 @@ struct HybridPatch
         PopulationData(PopulationData&&)      = delete;
 
         Storage_t density, charge_density;
-        Stores<3> flux, fluxE;
+        Stores<3> flux;
         core::PopulationParticles<Particles_t> particles;
     };
 
@@ -254,7 +252,6 @@ struct HybridPatch
         , chargeDensity{store_(ions.chargeDensity(), "ions_charge_density")}
         , bulkVelocity{stores_(ions.velocity(), "ions_bulk_velocity")}
         , chargeFlux{stores_(ions.chargeFlux(), "ions_charge_flux")}
-        , chargeFluxE{stores_(ions.chargeFluxE(), "ions_charge_fluxE")}
         , oldE{like_("EM_E_old", core::HybridQuantity::E())}
         , oldB{like_("EM_B_old", core::HybridQuantity::B())}
         , fluxSumE{like_("EM_fluxSum_E", core::HybridQuantity::E())}
@@ -279,12 +276,11 @@ struct HybridPatch
                  *external_dBdtxyz);
         }
 
-        auto&& [bV, M, cd, md, cF, cFE] = ions.getCompileTimeResourcesViewList();
+        auto&& [bV, M, cd, md, cF] = ions.getCompileTimeResourcesViewList();
         bind(bV, bulkVelocity); // M: over scratch grids when computed
         cd.setBuffer(&chargeDensity);
         md.setBuffer(&massDensity);
         bind(cF, chargeFlux);
-        bind(cFE, chargeFluxE);
         binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
             return make_particles_(layout, array);
         });
@@ -340,7 +336,7 @@ struct HybridPatch
     void for_each_grid(auto&& fn)
     {
         for (auto* grids : {&emE, &emB, &predE, &predB, &avgE, &avgB, &Jxyz, &bulkVelocity,
-                            &chargeFlux, &chargeFluxE, &oldE, &oldB, &fluxSumE, &*electronVelocity})
+                            &chargeFlux, &oldE, &oldB, &fluxSumE, &*electronVelocity})
             for (auto& g : *grids)
                 fn(g);
         for (auto* grids : {&external_Bxyz, &external_dBdtxyz})
@@ -355,9 +351,8 @@ struct HybridPatch
         {
             fn(pop->density);
             fn(pop->charge_density);
-            for (auto* grids : {&pop->flux, &pop->fluxE})
-                for (auto& g : *grids)
-                    fn(g);
+            for (auto& g : pop->flux)
+                fn(g);
         }
         if (over_mhd)
             for (auto& g : *over_mhd)
@@ -404,7 +399,7 @@ struct HybridPatch
     // storage
     Stores<3> emE, emB, predE, predB, avgE, avgB, Jxyz;
     Storage_t massDensity, chargeDensity;
-    Stores<3> bulkVelocity, chargeFlux, chargeFluxE;
+    Stores<3> bulkVelocity, chargeFlux;
     // computed quantities' grids (e.g. the momentum tensor), made on first use, kept
     std::map<std::string, Grid_t> scratch;
     Grid_t& scratch_grid(std::string const& name, core::HybridQuantity::Scalar const qty)
