@@ -12,14 +12,13 @@
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
 
-#include "plamn/models/level_transform.hpp"
-
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/level_transform.hpp"
 #include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
@@ -113,7 +112,7 @@ template<auto opts>
 void accumulate_flux_sum(HybridModel<opts> const&, auto&& level, double const coef)
 {
     for (std::size_t i = 0; i < 3; ++i)
-        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+        damn::amr::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
             level, [i](auto& patch) { return std::tie(patch.fluxSumE[i], patch.emAvg.E[i]); },
             [coef] DAMN_ALL(double& sum, double const avg) { sum += coef * avg; });
 }
@@ -147,7 +146,7 @@ void synchronize(HybridModel<opts> const& model, auto&& level, double const t)
     level.coarsen(amr::ElectricFieldCoarsener{}, avg_E);
     coarse.copy(damn::amr::fill_ghosts, "EMAvg_E");
     auto const dt = level.coarse_dt();
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         core::FaradayTransformer{dt}, coarse,
         [](auto& patch) { return std::tie(patch.Bold, patch.emAvg.E, patch.em.B); });
     coarse.fill_magnetic_ghosts("EM_B", t);

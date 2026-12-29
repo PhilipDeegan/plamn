@@ -1,11 +1,11 @@
 #ifndef PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 
-#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/godunov/godunov_face.hpp"
 #include "plamn/core/numerics/godunov/hll.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/geometry/box.hpp"
 
@@ -64,8 +64,8 @@ public:
                     Field const& P, Field& F_rho, VecField& F_rhoV, Field& F_Etot, VecField& vt,
                     Field& aL, Field& aR, Field& dL, Field& dR) const
     {
-        field_transform::on_patch(Dir<dir>{face_}, layout, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt,
-                                  aL, aR, dL, dR);
+        damn::core::field_transform::on_patch(Dir<dir>{face_}, layout, rho, V, B, P, F_rho, F_rhoV,
+                                              F_Etot, vt, aL, aR, dL, dR);
     }
 
     template<std::size_t dir>
@@ -73,8 +73,8 @@ public:
                  auto& F_rho, auto& F_rhoV, auto& F_Etot, auto& vt, auto& aL, auto& aR, auto& dL,
                  auto& dR) const
     {
-        field_transform::on_tile(Dir<dir>{face_}, ti, rho, V, B, P, F_rho, F_rhoV, F_Etot, vt, aL,
-                                 aR, dL, dR);
+        damn::core::field_transform::on_tile(Dir<dir>{face_}, ti, rho, V, B, P, F_rho, F_rhoV,
+                                             F_Etot, vt, aL, aR, dL, dR);
     }
 
 private:

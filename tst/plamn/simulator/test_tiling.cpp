@@ -6,8 +6,6 @@
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/plamn_core.hpp"
 
-#include "plamn/models/level_tile_set.hpp"
-
 #include "plamn/input/dict/execution.hpp"
 #include "plamn/input/dict/reader.hpp"
 
@@ -15,6 +13,7 @@
 
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
+#include "damn/amr/level_tile_set.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 
@@ -44,7 +43,7 @@ namespace
 
     std::size_t tiles_of(damn::core::TilingSpec const& spec)
     {
-        using Tiles = models::LevelTileSet<{.dim = 3, .tiled = true}>;
+        using Tiles = damn::amr::LevelTileSet<{.dim = 3, .tiled = true}>;
         damn::core::Box<int, 3> const box{{0, 0, 0}, {14, 14, 14}};
         return Tiles{{box}, 2, Tiles::default_padding, spec}.tiles(0).size();
     }

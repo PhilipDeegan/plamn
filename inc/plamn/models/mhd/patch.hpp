@@ -10,10 +10,10 @@
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
 
+#include "plamn/models/external_field_set.hpp"
+#include "plamn/models/level_storage.hpp"
 #include "plamn/models/mhd/coupling_storage.hpp"
 #include "plamn/models/mhd/sets.hpp"
-#include "plamn/models/patch_storage.hpp"
-#include "plamn/models/set_spec.hpp"
 
 #include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/level_fields.hpp"
@@ -41,7 +41,7 @@ struct MHDPatch
     using S        = core::MHDQuantity::Scalar;
     using V        = core::MHDQuantity::Vector;
 
-    // its fields over its slices of the level's sets (models/patch_storage.hpp)
+    // its fields over its slices of the level's sets (models/level_storage.hpp)
     using Storage    = PatchStorage<opts, Types, S>;
     using Storage_t  = Storage::Storage_t;
     using Sets_t     = Storage::Sets_t;
