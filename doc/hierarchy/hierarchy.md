@@ -21,7 +21,7 @@ hierarchy and the models whose data they move:
 | `hierarchy/shape.hpp` | `patch_shape_from` (the input's patch sizes), `layout_of` (a patch's layout from its box) |
 
 They go through damn's MPI schedules when there is more than one rank. Tiled fields go through
-leased untiled temporaries (doc/amr/leases.md). What a model fills on a level, and in which order,
+leased untiled temporaries (damn's doc/amr/leases.md). What a model fills on a level, and in which order,
 is the model's: the hierarchy only moves data.
 
 ## Shape

@@ -7,6 +7,7 @@
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -39,7 +40,7 @@ struct CoarsenRow
 };
 
 template<bool smooth_primal, typename Field, std::uint32_t gw, typename T>
-void coarsen(FieldResource<Field, gw> const& fine,
+void coarsen(damn::amr::FieldResource<Field, gw> const& fine,
              damn::core::Box<int, Field::dimension> const& cells,
              damn::amr::BoxValues<T, Field::dimension> const& out)
 {
@@ -85,7 +86,7 @@ namespace plamn::amr
 struct DefaultFieldCoarsener
 {
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw> const& fine,
+    void operator()(damn::amr::FieldResource<Field, gw> const& fine,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::amr::BoxValues<T, Field::dimension> const& out) const
     {
@@ -96,7 +97,7 @@ struct DefaultFieldCoarsener
 struct ElectricFieldCoarsener
 {
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw> const& fine,
+    void operator()(damn::amr::FieldResource<Field, gw> const& fine,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::amr::BoxValues<T, Field::dimension> const& out) const
     {

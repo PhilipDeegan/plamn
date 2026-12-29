@@ -15,8 +15,6 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/plamn_core.hpp"
 
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/patch_storage.hpp"
 
@@ -24,6 +22,7 @@
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -492,7 +491,7 @@ struct HybridPatch
 
     // tiled fields: their untiled temporaries while a whole patch operation (damn's schedules)
     //  works on them
-    using Untiled_t = amr::UntiledFor_t<Grid_t>;
+    using Untiled_t = damn::amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
     //  their storage (views untiled, tile sets tiled)

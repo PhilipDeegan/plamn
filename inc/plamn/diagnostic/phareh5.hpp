@@ -11,8 +11,9 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
 
+#include "damn/amr/field_resource.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -76,7 +77,7 @@ void field_values_untiled_(Field const& field, damn::core::Box<int, Field::dimen
 {
     static_assert(G <= gw, "plamn's field ghosts narrower than phareh5's");
     auto constexpr dim    = Field::dimension;
-    auto const resource   = amr::field_resource<gw>(const_cast<Field&>(field));
+    auto const resource   = damn::amr::field_resource<gw>(const_cast<Field&>(field));
     auto const centerings = damn::core::centering<dim>(field);
 
     damn::core::Point<int, dim> lower;
@@ -108,8 +109,8 @@ template<std::uint32_t gw, std::uint32_t G, typename Field, typename Float>
 void field_values(Field const& field, damn::core::Box<int, Field::dimension> const& cells,
                   std::vector<std::size_t>& shape, std::vector<Float>& out)
 {
-    amr::with_untiled(field,
-                      [&](auto const& f) { field_values_untiled_<gw, G>(f, cells, shape, out); });
+    damn::amr::with_untiled(
+        field, [&](auto const& f) { field_values_untiled_<gw, G>(f, cells, shape, out); });
 }
 
 // phareh5's particle datasets (pyphare's keys and shapes): weight (n, 1), iCell (n, dim),

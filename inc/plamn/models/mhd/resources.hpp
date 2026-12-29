@@ -5,9 +5,10 @@
 //  every patch of the model (grid_table): doc/models/mhd/patch.md
 
 #include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/mhd/patch.hpp"
+
+#include "damn/amr/untiled.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -66,7 +67,7 @@ void for_each_resource(MHDPatch<opts>& patch, auto&& fn)
     using Patch   = MHDPatch<opts>;
     auto const gw = Patch::field_ghost_width;
     for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
-        amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
+        damn::amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
     });
 }
 

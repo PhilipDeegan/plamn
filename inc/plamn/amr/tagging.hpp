@@ -8,6 +8,7 @@
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
@@ -37,7 +38,7 @@ namespace plamn::amr
 // a field resource's value at the centre of cell c: the mean over the cell's nodes in its
 // primal directions
 template<typename Field, std::uint32_t gw>
-MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
+MKN_KUL_FN_SIG_RET double cell_centred(damn::amr::FieldResource<Field, gw> const& r,
                                        damn::core::Box<int, Field::dimension> const& cells,
                                        damn::core::Point<int, Field::dimension> const& c)
 {

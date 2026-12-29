@@ -7,9 +7,6 @@
 // IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
 // IWYU pragma: no_forward_declare damn::core::Box
 
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/hybrid/resources.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
@@ -19,6 +16,8 @@
 #include "plamn/solver/models.hpp"
 
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 #include "damn/hdf5/damn_hdf5.hpp"
 
@@ -85,8 +84,8 @@ void write_levels(damn::hdf5::h5::HighFiveFile& file, hierarchy::Hierarchy<opts.
         models.visit(ln, [&](auto& model) {
             auto& ld           = model.levels[static_cast<int>(ln)];
             auto const& stored = names(model);
-            amr::Leases leases;                       // tiled fields:
-            leases.add(ld, stored, amr::Lease::read); //  untiled to write
+            damn::amr::Leases leases;                       // tiled fields:
+            leases.add(ld, stored, damn::amr::Lease::read); //  untiled to write
             models::with_restart_data(ld, models::RestartIO::write, [&](auto& data) {
                 write_checkpoint(file, "/level" + std::to_string(ln), h.boxes.levels[ln], data,
                                  stored);
@@ -113,8 +112,8 @@ void read_levels(damn::hdf5::h5::HighFiveFile& file, int const n_levels,
         models.visit(static_cast<std::size_t>(ln), [&](auto& model) {
             auto& ld           = model.levels[ln];
             auto const& stored = names(model);
-            amr::Leases leases;                       // tiled fields: read
-            leases.add(ld, stored, amr::Lease::fill); //  untiled, written back
+            damn::amr::Leases leases;                       // tiled fields: read
+            leases.add(ld, stored, damn::amr::Lease::fill); //  untiled, written back
             models::with_restart_data(ld, models::RestartIO::read, [&](auto& data) {
                 read_checkpoint(file, group, h.boxes.levels[ln], data, stored);
             });

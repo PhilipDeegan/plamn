@@ -12,7 +12,6 @@
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -24,6 +23,7 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/masked.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 
 #include <cstddef>
@@ -72,11 +72,12 @@ void regridded(HybridModel<opts>& model, HybridLevel<opts> level,
     {
         auto& patch      = *ld.data[i];
         auto const cells = ld.patches[i].box;
-        amr::with_untiled_resources<gw>(patch.emB, [&](auto const& B) { // tiled: untiled copies
-            for (auto const& region :
-                 masked_field.uncovered(cells, [](auto const& b) { return b; }))
-                amr::divergence_free_touch_up(B, cells, region, level.mesh_size());
-        });
+        damn::amr::with_untiled_resources<gw>(
+            patch.emB, [&](auto const& B) { // tiled: untiled copies
+                for (auto const& region :
+                     masked_field.uncovered(cells, [](auto const& b) { return b; }))
+                    amr::divergence_free_touch_up(B, cells, region, level.mesh_size());
+            });
     }
     level.refine(masked_field, LevelRegion::Interior, amr::vector_pairs("EM_E", "EM_E"));
     level.per_patch([](auto& patch) {

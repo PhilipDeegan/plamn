@@ -12,7 +12,6 @@
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -20,6 +19,7 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/masked.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 
 #include <cstddef>
@@ -56,7 +56,7 @@ void regridded(MHDLevel<opts> level,
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
     {
         auto const cells = ld.patches[i].box;
-        amr::with_untiled_resources<gw>(ld.data[i]->states[0].B.grids, [&](auto const& B) {
+        damn::amr::with_untiled_resources<gw>(ld.data[i]->states[0].B.grids, [&](auto const& B) {
             for (auto const& region : masked.uncovered(cells, [](auto const& b) { return b; }))
                 amr::divergence_free_touch_up(B, cells, region, dx);
         });

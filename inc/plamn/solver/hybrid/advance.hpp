@@ -14,9 +14,6 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/level_transform.hpp"
 
 #include "plamn/hierarchy/held_copy.hpp"
@@ -31,6 +28,8 @@
 #include "plamn/simulator/level_accessor.hpp"
 
 #include "damn/amr/copy_dao.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
@@ -878,17 +877,17 @@ void sum_over(HybridModel<opts>& model, auto& level, std::size_t const graph, St
     for (auto const& r : model.resources.at("IonPopBorderSum"))
         names.push_back(r.dst);
     auto& ld = level.data();
-    amr::lease_patches(ld, summed, names, amr::Lease::fill);
+    damn::amr::lease_patches(ld, summed, names, damn::amr::Lease::fill);
     try
     {
         over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
     }
     catch (...)
     {
-        amr::release_patches(ld, summed);
+        damn::amr::release_patches(ld, summed);
         throw;
     }
-    amr::release_patches(ld, summed); // released with the copy's, unless it never leased
+    damn::amr::release_patches(ld, summed); // released with the copy's, unless it never leased
 }
 
 void over_graph(auto& level, std::size_t const graph, auto&& fn)
