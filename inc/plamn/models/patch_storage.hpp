@@ -8,8 +8,6 @@
 
 #include "plamn/models/level_sets.hpp"
 
-#include "mkn/kul/math.hpp"
-
 #include <cstddef>
 #include <format>
 #include <memory>
@@ -38,24 +36,12 @@ struct PatchStorage
     using Storage_t             = std::conditional_t<tiled, Grid_t, Field_t>;
 
     // the level's sets a patch is laid out in (its particle arrays too), and its place there
-    using Sets_t = LevelSets<opts.alloc_mode, Qty, Particles>;
+    using Sets_t = LevelSets<opts, Qty, Particles>;
     struct Binding
     {
         std::shared_ptr<Sets_t> sets;
         std::size_t index = 0;
     };
-
-    // the values of a field's slice on a patch of layout
-    static std::size_t slice_values(Layout_t const& layout, Qty const qty)
-        requires(tiled)
-    {
-        return Grid_t::values(layout, qty);
-    }
-    static std::size_t slice_values(Layout_t const& layout, Qty const qty)
-        requires(!tiled)
-    {
-        return mkn::kul::math::product(alloc_shape(layout, qty), std::size_t{1});
-    }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); pops: the
     //  particle populations
@@ -64,7 +50,7 @@ struct PatchStorage
                                              std::size_t const pops = 0)
     {
         auto sets = std::make_shared<Sets_t>(std::move(specs), pops);
-        sets->layout(layouts, [](auto const& l, auto const q) { return slice_values(l, q); });
+        sets->layout(layouts);
         return sets;
     }
 
@@ -85,11 +71,34 @@ struct PatchStorage
         return Storage_t{view_name, qty, slice.data, alloc_shape(layout, qty)};
     }
 
-    // a level's patches after a regrid (patches: its unique_ptrs): the slots of its sets no
-    //  patch is at any more freed (the dropped patches', their slices read by the regrid until
-    //  now). A patch made apart (its sets did not fit) stays there: a bound patch's slices do not
-    //  move, its views point at them (doc/models/level_sets.md)
-    static void settle(auto& patches, std::shared_ptr<Sets_t> const& sets)
+    // storage made by store() over its field's slice on the patch bound by binding, where the
+    //  sets lay it out now (they moved its values): in place, its address kept (grid tables)
+    static void restore(Storage_t& storage, Binding const& binding, Layout_t const& layout,
+                        std::string const& field)
+        requires(tiled)
+    {
+        auto const slice = binding.sets->slice(field, binding.index);
+        auto const name  = storage.name();
+        auto const qty   = storage.physicalQuantity();
+        // std::addressof: the grid's operator& gives its field's address
+        std::destroy_at(std::addressof(storage));
+        std::construct_at(std::addressof(storage), name, layout, qty,
+                          typename Grid_t::Memory{slice.data, slice.size});
+    }
+    static void restore(Storage_t& storage, Binding const& binding, Layout_t const&,
+                        std::string const& field)
+        requires(!tiled)
+    {
+        storage.setData(binding.sets->slice(field, binding.index).data);
+    }
+
+    // a level's patches after a regrid (patches: its unique_ptrs), for one of its sets (a
+    //  cluster's): the slots of sets no patch is at any more freed (the dropped patches', their
+    //  slices read by the regrid until now), the patches made in apart (they did not fit) taken
+    //  in, their values and particles with them (packed if they do not fit the free space), its
+    //  patches then bound where their slices are (doc/models/level_sets.md)
+    static void settle(auto& patches, std::shared_ptr<Sets_t> const& sets,
+                       std::shared_ptr<Sets_t> const& apart)
     {
         if (!sets)
             return;
@@ -100,6 +109,23 @@ struct PatchStorage
         for (std::size_t slot = 0; slot < kept.size(); ++slot)
             if (sets->used(slot) and !kept[slot])
                 sets->free(slot);
+
+        if (!apart)
+            return;
+        std::vector<std::size_t> from;
+        std::vector<Binding*> bound;
+        for (auto& patch : patches)
+            if (patch->binding_.sets == apart)
+            {
+                from.push_back(patch->binding_.index);
+                bound.push_back(&patch->binding_);
+            }
+        auto const slots = sets->take(*apart, from);
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            *bound[i] = Binding{sets, slots[i]};
+        for (auto& patch : patches)
+            if (patch->binding_.sets == sets)
+                patch->bind();
     }
 };
 

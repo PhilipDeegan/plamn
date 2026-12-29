@@ -8,8 +8,11 @@
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
+#include "damn/input/amr.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +42,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
                                        damn::core::Point<int, Field::dimension> const& c)
 {
     auto constexpr dim   = Field::dimension;
-    auto const centering = core::centering<dim>(*r.field);
+    auto const centering = damn::core::centering<dim>(*r.field);
     double sum           = 0;
     int n                = 0;
     std::array<int, dim> at{}; // corner offsets
@@ -53,7 +56,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
         std::size_t d = 0;
         for (; d < dim; ++d)
         {
-            if (centering[d] == core::QtyCentering::primal and at[d] == 0)
+            if (centering[d] == core::Centering::primal and at[d] == 0)
             {
                 at[d] = 1;
                 break;
@@ -196,52 +199,47 @@ MKN_KUL_FN_SIG_RET inline std::vector<std::string> tagged_components(std::string
                              + " is not a quantity to tag on (B, Bx, By, Bz)");
 }
 
-// the input's simulation/AMR/refinement/tagging node, the method of a model's levels by
-//  method_key (hybrid_method, mhd_method)
-MKN_KUL_FN_SIG_RET inline Tagging tagging_from(auto const& tagging,
-                                               std::string const& method_key = "hybrid_method")
+// the input's tagging (damn::input::Tagging): its method for a model's levels, its quantities
+// (none:
+//  B at threshold); lohner-per-direction's reltol and ref_magnitude (abstol) the quantities'
+//  parameters, one value each for every quantity; denoise the model's
+MKN_KUL_FN_SIG_RET inline Tagging tagging_from(damn::input::Tagging const& in, int const denoise)
 {
     Tagging t;
-    auto const method = tagging.contains(method_key)
-                            ? tagging[method_key].template to<std::string>()
-                            : std::string{"default"};
-    if (method == "default")
+    t.denoise = denoise;
+    if (in.method == "default")
         t.criterion = DefaultCriterion{};
-    else if (method == "lohner-per-direction")
+    else if (in.method == "lohner-per-direction")
     {
         LohnerCriterion l;
-        if (tagging.contains("params"))
-        {
-            auto const& params = tagging["params"];
-            if (params.contains("reltol"))
-                l.reltol = params["reltol"].template to<double>();
-            if (params.contains("abstol"))
-                l.abstol = params["abstol"].template to<double>();
-        }
+        auto const one = [&](std::string const& name, double& value) {
+            std::vector<double> given;
+            for (auto const& q : in.quantities)
+                for (auto const& p : q.parameters)
+                    if (p.name == name)
+                        given.push_back(p.value);
+            if (given.empty())
+                return;
+            if (std::ranges::any_of(given, [&](double const v) { return v != given[0]; }))
+                throw std::runtime_error("plamn tagging: one " + name + " for every quantity");
+            value = given[0];
+        };
+        one("reltol", l.reltol);
+        one("ref_magnitude", l.abstol);
         t.criterion = l;
     }
     else
-        throw std::runtime_error("plamn tagging: no method " + method
+        throw std::runtime_error("plamn tagging: no method " + in.method
                                  + " (default, lohner-per-direction)");
 
-    if (tagging.contains("denoise"))
-        t.denoise = tagging["denoise"].template to<int>();
-
-    auto const threshold
-        = tagging.contains("threshold") ? tagging["threshold"].template to<double>() : 0.1;
-    if (!tagging.contains("nbr_quantities"))
-        t.quantities.push_back({tagged_components("B"), threshold});
-    else
-        for (int i = 0; i < tagging["nbr_quantities"].template to<int>(); ++i)
-        {
-            auto const& q = tagging["Q" + std::to_string(i)];
-            t.quantities.push_back({tagged_components(q["name"].template to<std::string>()),
-                                    q["threshold"].template to<double>()});
-        }
+    if (in.quantities.empty())
+        t.quantities.push_back({tagged_components("B"), in.threshold});
+    for (auto const& q : in.quantities)
+        t.quantities.push_back({tagged_components(q.name), q.threshold});
     return t;
 }
 
-// the cells of box to refine (level index space; box: the patch's cells, or with a ring of
+// the cells of box to refine (level index space; box: the patch's cells, or with a halo of
 //  its ghost cells): resource(name) gives the patch's field resource called name
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
@@ -282,9 +280,9 @@ tagged_cells(Tagging const& tagging, damn::core::Box<int, dim> const& cells,
     return tagged_cells(tagging, cells, cells, dx, resource);
 }
 
-// tags, of cells and a ring around them (around: cells grown by one, clipped to the level where
+// tags, of cells and a halo around them (around: cells grown by one, clipped to the level where
 //  not periodic), filtered: the tags in cells with at least min tags in their 3^dim block. The
-//  ring's tags are the neighbours' (their fields' values in the ghosts): the same on every patch
+//  halo's tags are the neighbours' (their fields' values in the ghosts): the same on every patch
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET std::vector<damn::core::Point<int, dim>>
 denoised(std::vector<damn::core::Point<int, dim>> const& tags,

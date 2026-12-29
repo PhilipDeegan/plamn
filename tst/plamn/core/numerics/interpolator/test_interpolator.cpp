@@ -1,6 +1,6 @@
-#include "plamn/core/numerics/interpolator/interpolator.hpp"
+#include "plamn/core/numerics/mesh/stencil.hpp"
 
-#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "gtest/gtest.h"
 
@@ -10,23 +10,28 @@
 
 namespace
 {
-using plamn::core::QtyCentering;
+using plamn::core::Centering;
 
-// the protected start index and weights of a particle at cell (AMR) of a patch from lower
+// the stencil's start index (AMR) and weights of a particle at cell (AMR) of a patch from lower
 template<std::size_t interp>
-struct Weights : plamn::core::Interpolator<1, interp>
+struct Weights
 {
+    plamn::core::mesh::Stencil<1, interp> stencil;
+
     template<auto centering>
     auto operator()(int const lower, int const cell, double const delta)
     {
-        damn::core::Box<int, 1> const box{{lower}, {lower + 100}};
-        this->template indexAndWeights_<centering>(box, std::array{cell}, std::array{delta});
-        if constexpr (centering == QtyCentering::dual)
-            return std::pair{static_cast<int>(this->dual_startIndex_[0]) + lower,
-                             this->dual_weights_[0]};
-        else
-            return std::pair{static_cast<int>(this->primal_startIndex_[0]) + lower,
-                             this->primal_weights_[0]};
+        struct
+        {
+            std::array<int, 1> iCell_;
+            std::array<double, 1> delta_;
+            auto& iCell() const { return iCell_; }
+            auto& delta() const { return delta_; }
+        } const particle{{cell}, {delta}};
+        plamn::core::mesh::set<plamn::core::mesh::Centerings{true, true}>(
+            stencil, [&](auto const& p) { return p - damn::core::Point<int, 1>{lower}; }, particle);
+        return std::pair{static_cast<int>(stencil.template start<centering>(0)) + lower,
+                         stencil.template weight<centering>(0)};
     }
 };
 
@@ -54,28 +59,28 @@ void same_weights_in_every_cell()
     }
 }
 
-TEST(Interpolator, weightsAreTheSameInEveryCell)
+TEST(Stencil, weightsAreTheSameInEveryCell)
 {
-    same_weights_in_every_cell<1, QtyCentering::primal>();
-    same_weights_in_every_cell<1, QtyCentering::dual>();
-    same_weights_in_every_cell<2, QtyCentering::primal>();
-    same_weights_in_every_cell<2, QtyCentering::dual>();
-    same_weights_in_every_cell<3, QtyCentering::primal>();
-    same_weights_in_every_cell<3, QtyCentering::dual>();
+    same_weights_in_every_cell<1, Centering::primal>();
+    same_weights_in_every_cell<1, Centering::dual>();
+    same_weights_in_every_cell<2, Centering::primal>();
+    same_weights_in_every_cell<2, Centering::dual>();
+    same_weights_in_every_cell<3, Centering::primal>();
+    same_weights_in_every_cell<3, Centering::dual>();
 }
 
 // order 1: primal 1 - delta, delta (exact); dual delta + .5 or delta - .5 from the start node
-TEST(Interpolator, order1WeightsAreTheClosedForms)
+TEST(Stencil, order1WeightsAreTheClosedForms)
 {
     Weights<1> w;
     for (double const delta : {0., 0.1, 0.25, 0.3, 0.5, 0.7, 0.99})
     {
-        auto const [ps, pw] = w.operator()<QtyCentering::primal>(500, 523, delta);
+        auto const [ps, pw] = w.operator()<Centering::primal>(500, 523, delta);
         EXPECT_EQ(ps, 523);
         EXPECT_EQ(pw[1], delta);
         EXPECT_EQ(pw[0], 1. - delta);
 
-        auto const [ds, dw] = w.operator()<QtyCentering::dual>(500, 523, delta);
+        auto const [ds, dw] = w.operator()<Centering::dual>(500, 523, delta);
         EXPECT_EQ(ds, delta < .5 ? 522 : 523);
         double const rel = delta < .5 ? delta + .5 : delta - .5;
         EXPECT_EQ(dw[1], rel);

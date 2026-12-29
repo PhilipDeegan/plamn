@@ -1,7 +1,8 @@
 # A hybrid level and its coarser hybrid level
 
 `inc/plamn/solver/hybrid/level_steps.hpp` holds what happens between a hybrid level and its
-coarser hybrid level around the finer level's substeps. damn's `damn::amr::advance` hooks call them.
+coarser hybrid level around the finer level's substeps. damn's time refinement calls them, through
+the hierarchy stepper's ops ([timestepper.md](../../timestepper/timestepper.md)).
 
 ## Hooks
 
@@ -14,6 +15,29 @@ coarser hybrid level around the finer level's substeps. damn's `damn::amr::advan
 
 Level ghost particles live in one patch, their cell's owner: after a split, the other patches'
 copies are dropped (`own_level_ghosts`).
+
+## Level ghost particles over a coarser step
+
+A patch holds three level ghost arrays: **old** and **new**, populations split from the coarser
+level's domain particles, and **current** (`levelGhostParticles`), the one pushed.
+
+| When | old | new | current |
+|---|---|---|---|
+| a level made: initialization, regrid, restart, spawn | split from the coarser level now, its unowned copies dropped | cleared | a copy of old |
+| `first_step` (the coarser level's step done) | as was | cleared, split from the coarser level at its step's end, its unowned copies dropped | as was |
+| each substep | as was | as was | pushed in place (the predictor pushes copies, the arrays unchanged) |
+| `last_step` | the new one | cleared | a copy of old: the pushed particles replaced, all of them |
+
+- Moments: `deposit_level_ghosts` deposits old weighted `1 - alpha` and new weighted `alpha`.
+  Current is never deposited.
+- After current's push: a particle in the patch's domain joins its domain particles, in another
+  patch's cell a patch ghost, outside the ghost box deleted; one still in the level ghost layer
+  stays, until `last_step` or a regrid replaces the array.
+- So old and new are written whole by a split (and the drops after it): where a particle is
+  inserted (its cell's owner, a tiled layout's clamp) matters there. Current's particles staying in
+  the ghost layer are only kept for the next substep's push, which reads the fields wherever they
+  are: they need no particular place (SoAChunkedWinTS: they stay in the tile holding them while
+  within its halo, beyond it they go to the tile owning their cell).
 
 ## Synchronization
 

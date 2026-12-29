@@ -20,62 +20,134 @@ jobs:
   core:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # a job takes 3-8; phlop kills a hung test well before
     container: ghcr.io/pharchive/phare_dep/ubuntu:26.04
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
       with:
-        damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
+        damn: "true"
         mkn: "true"
     - run: >-
-        KLOG=3 mkn clean build test -dKOqp test_plamn_core -t 4 -x res/mkn/mpi
+        KLOG=3 mkn clean build -dKOqp test_plamn_core -t 4 -x res/mkn/mpi
         -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+    - run: >-
+        KLOG=3 mkn build -dKOqp test_plamn -t 4 -x res/mkn/mpi
+        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+    # the test executables through phlop (res/phlop/core: a hung one killed)
+    - run: python3 -m phlop.run.test_cases -i res/phlop/core -c 4
+    # the host benchmarks compile (bench_deposit_windows is device code: the GPU workflow's)
+    - run: |
+        for p in bench_mover bench_deposit_level bench_ohm bench_tile_padding; do
+          KLOG=3 mkn build -dKOqp $p -t 4 -x res/mkn/mpi \
+            -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+        done
+    - if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: phlop-logs-core
+        path: .phlop/
+        include-hidden-files: true
+        if-no-files-found: ignore
 
   # plamn runs pyphare's python against plamn's modules: pyphare from PhilipDeegan/PHARE's wrangler
-  #  (pyphare master plus the live DataWrangler's python accessors)
+  #  (pyphare master plus the live DataWrangler's python accessors). A runner per group of tests,
+  #  each building only the modules its tests import; the regexes (phlop's -r, on the command)
+  #  partition the tests: a new test file runs in hybrid unless a group's regex takes it
   python:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # a job takes 3-8; phlop kills a hung test well before
     container: ghcr.io/pharchive/phare_dep/ubuntu:26.04
     strategy:
       fail-fast: false
       matrix:
-        pyphare: [wrangler]
+        include:
+        - group: hybrid
+          modules: --dim 1 2
+          regex: '^(?!.*(test_mhd_|test_watch|test_coupled|test_restarts .*(chunked|wints)|test_layouts Layouts1dTest|test_particle_precision)).*tst\.plamn\.python\.'
+        - group: mhd # test_watch draws a hybrid run too
+          modules: --dim 1
+          more: --mhd
+          # test_mhd_shared_faces: 2D, three levels, WENOZ
+          extra: --mhd --dim 2 --layout AoS --reconstruction WENOZ --limiter None --riemann Rusanov
+          regex: 'tst\.plamn\.python\.(test_mhd_|test_watch)'
+        - group: coupled # MHD under hybrid levels
+          modules: --dim 1
+          more: --coupled --dim 1
+          regex: 'tst\.plamn\.python\.test_coupled'
+        - group: chunked # test_restarts' chunked (and tiled) cases, test_layouts 1D over the chunked layouts
+          modules: --dim 1 --layout AoSMapped SoAChunked AoS4SoAChunked SoAChunkedWinTS
+          # test_particle_precision: the ions' delta fixed4, v float
+          more: --dim 1 --layout SoAChunked SoAChunkedWinTS --delta fixed4 --v float
+          regex: 'tst\.plamn\.python\.(test_restarts .*(chunked|wints)|test_layouts Layouts1dTest|test_particle_precision)'
+        # clusters in 1D (the cluster sets' boxes along x) on every public layout, one after the
+        #  other on one runner (test_layouts): coupling lags, the executor, one rank and three
+        - group: clusters 1D
+          modules: --dim 1 --layout AoSMapped AoSCMTS SoAChunked SoAChunkedWinTS
+          test_dim: 1
+          test_layouts: AoSMapped AoSCMTS SoAChunked SoAChunkedWinTS
+          regex: 'tst\.plamn\.python\.test_cluster_sets '
+    name: python (${{ matrix.group }})
+    env:
+      MKN_ARGS: >-
+        -q -x res/mkn/mpi -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+      # the tests' defaults unless a group names its own
+      PLAMN_TEST_DIM: ${{ matrix.test_dim || '2' }}
+      PLAMN_TEST_LAYOUT: ${{ matrix.test_layout || 'AoSMapped' }}
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
       with:
-        damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
+        damn: "true"
         mkn: "true"
-    # the python modules, with the same settings as above (C++20, also for mkn's own modules)
-    - run: >-
-        KLOG=3 ./mkn.py --dim 1 2 --jobs 4 -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    - run: >-
-        KLOG=3 ./mkn.py --mhd --no-etc --jobs 4 --hall false true -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    # MHD under hybrid levels (test_coupled)
-    - run: >-
-        KLOG=3 ./mkn.py --coupled --no-etc --dim 1 --jobs 4 -- -q -x res/mkn/mpi
-        -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
-    # the chunked layouts (test_restarts' chunked cases)
-    - run: >-
-        KLOG=3 ./mkn.py --no-etc --dim 1 --layout SoAChunked AoS4SoAChunked --jobs 4 -- -q
-        -x res/mkn/mpi -W 9 -a "-Wno-unused-parameter -Wno-unused-variable -Wno-error=strict-aliasing"
+    # the python modules, with the same settings as core's (C++20, also for mkn's own modules)
+    - run: KLOG=3 ./mkn.py ${{ matrix.modules }} --jobs 4 -- ${{ env.MKN_ARGS }}
+    - if: matrix.more
+      run: KLOG=3 ./mkn.py ${{ matrix.more }} --no-etc --jobs 4 -- ${{ env.MKN_ARGS }}
+    - if: matrix.extra
+      run: KLOG=3 ./mkn.py ${{ matrix.extra }} --no-etc --jobs 4 -- ${{ env.MKN_ARGS }}
     - uses: actions/checkout@v4
       with:
         repository: PhilipDeegan/PHARE
-        ref: ${{ matrix.pyphare }}
+        ref: wrangler
         path: phare
         sparse-checkout: pyphare
-    - run: |
+    # test_layouts: the tests once per layout (each one's failure kept, the job failed after
+    #  all), else once on PLAMN_TEST_LAYOUT; each layout's logs under .phlop/<layout>/ (phlop's
+    #  log names have no layout: one layout's failure would replace another's)
+    - env:
+        TEST_LAYOUTS: ${{ matrix.test_layouts }}
+      shell: bash
+      run: |
+        status=0
+        for layout in ${TEST_LAYOUTS:-$PLAMN_TEST_LAYOUT}; do
+          echo "::group::$layout"
+          PHLOP_LOG_DIR=$PWD/.phlop/$layout PLAMN_TEST_LAYOUT=$layout \
+            PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+            python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '${{ matrix.regex }}' \
+            || { echo "::error::${{ matrix.group }} $layout failed"; status=1; }
+          echo "::endgroup::"
+        done
+        exit $status
+    # the C++ diagnostics tests (res/phlop/diagnostics), embedding python: pyphare's inputs into
+    #  the simulator, py_etc from the modules step; on the hybrid runner only
+    - if: matrix.group == 'hybrid'
+      run: |
+        KLOG=3 mkn build -dKOp test_plamn_diagnostics -t 4 ${{ env.MKN_ARGS }}
         PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi
+          python3 -m phlop.run.test_cases -i res/phlop/diagnostics -c 4 --tags mpi,@
+    # the timing tests (wall time) after, each alone: tst/plamn/python/.phlop.exec.yaml; on the
+    #  hybrid runner only, they need its modules
+    - if: matrix.group == 'hybrid'
+      run: |
+        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
     # a failing test's output, kept by phlop under .phlop/ (a hidden directory: include-hidden-files)
     - if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: phlop-logs-${{ matrix.pyphare }}
+        name: phlop-logs-${{ matrix.group }}
         path: .phlop/
         include-hidden-files: true
         if-no-files-found: ignore
@@ -86,17 +158,18 @@ jobs:
   layouts:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # a job takes 3-8; phlop kills a hung test well before
     container: ghcr.io/pharchive/phare_dep/ubuntu:26.04
     strategy:
       fail-fast: false
       matrix:
         dim: [2, 3]
-        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked]
+        layout: [AoSCMTS, SoAChunked, AoS4SoAChunked, SoAChunkedWinTS]
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup
       with:
-        damn-key: ${{ secrets.DAMN_DEPLOY_KEY }}
+        damn: "true"
         mkn: "true"
     - run: >-
         KLOG=3 ./mkn.py --dim ${{ matrix.dim }} --layout AoSMapped ${{ matrix.layout }} --jobs 4
@@ -109,5 +182,25 @@ jobs:
         path: phare
         sparse-checkout: pyphare
     - run: |
-        PYTHONPATH=.:phare/pyphare:tst/plamn/python \
-          python3 -m unittest -v tst.plamn.python.test_layouts.Layouts${{ matrix.dim }}dTest
+        PYTHONPATH=.:phare/pyphare:tst/plamn/python python3 -m phlop.run.test_cases -i tst -c 4 \
+          -r 'tst\.plamn\.python\.test_layouts Layouts${{ matrix.dim }}dTest'
+    # load balancing on the layout (its 2D cases, 3 ranks: level 0 rebalanced, patches moved),
+    #  and the layout against AoSMapped through a rebalance (test_layouts_rebalance)
+    - if: matrix.dim == 2 && contains(fromJSON('["SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
+      run: |
+        PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r '^mpirun .*tst\.plamn\.python\.(test_load_balancing |test_hybrid_refinement \S*load_balancing)|tst\.plamn\.python\.test_layouts_rebalance '
+    # the tiled layouts and the chunked one through clusters (coupling lags, the executor), on
+    #  one rank and three: sets shared between clusters, refines split over threads, settles per
+    #  cluster, the step hooks' held copies
+    - if: matrix.dim == 2 && contains(fromJSON('["AoSCMTS", "SoAChunked", "SoAChunkedWinTS"]'), matrix.layout)
+      run: |
+        PLAMN_TEST_LAYOUT=${{ matrix.layout }} PYTHONPATH=.:phare/pyphare:tst/plamn/python \
+          python3 -m phlop.run.test_cases -i tst -c 4 --tags mpi,@ -r 'tst\.plamn\.python\.test_(cluster_sets|step_hooks) '
+    - if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: phlop-logs-layouts-${{ matrix.dim }}-${{ matrix.layout }}
+        path: .phlop/
+        include-hidden-files: true
+        if-no-files-found: ignore

@@ -94,7 +94,7 @@ void set(auto const& layout, auto& f, auto&& fn)
         auto const amr = wrap(to_amr(layout, ijk));
         std::array<double, dim> x{};
         for (std::size_t d = 0; d < dim; ++d)
-            x[d] = (amr[d] + (centering[d] == QtyCentering::dual ? .5 : 0.)) / cells;
+            x[d] = (amr[d] + (centering[d] == Centering::dual ? .5 : 0.)) / cells;
         f(ijk) = fn(x);
     });
 }

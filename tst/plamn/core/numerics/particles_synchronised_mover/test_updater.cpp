@@ -106,83 +106,31 @@ plamn::initializer::Dict createDict()
 
     dict["simulation"]["algo"]["ion_updater"]["pusher"]["name"] = std::string{"modified_boris"};
 
-    dict["ions"]["nbrPopulations"]                       = std::size_t{2};
-    dict["ions"]["pop0"]["name"]                         = std::string{"protons"};
-    dict["ions"]["pop0"]["mass"]                         = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["name"] = std::string{"maxwellian"};
-    dict["ions"]["pop0"]["particle_initializer"]["density"]
-        = plamn::initializer::init_function<1>(density);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_x"]
-        = plamn::initializer::init_function<1>(vx);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_y"]
-        = plamn::initializer::init_function<1>(vy);
-
-    dict["ions"]["pop0"]["particle_initializer"]["bulk_velocity_z"]
-        = plamn::initializer::init_function<1>(vz);
-
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_x"]
-        = plamn::initializer::init_function<1>(vthx);
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_y"]
-        = plamn::initializer::init_function<1>(vthy);
-
-    dict["ions"]["pop0"]["particle_initializer"]["thermal_velocity_z"]
-        = plamn::initializer::init_function<1>(vthz);
-
-
-    dict["ions"]["pop0"]["particle_initializer"]["nbr_part_per_cell"]
-        = static_cast<int>(nbrPartPerCell);
-    dict["ions"]["pop0"]["particle_initializer"]["charge"] = 1.;
-    dict["ions"]["pop0"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
-
-    dict["ions"]["pop1"]["name"]                         = std::string{"alpha"};
-    dict["ions"]["pop1"]["mass"]                         = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["name"] = std::string{"maxwellian"};
-    dict["ions"]["pop1"]["particle_initializer"]["density"]
-        = plamn::initializer::init_function<1>(density);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_x"]
-        = plamn::initializer::init_function<1>(vx);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_y"]
-        = plamn::initializer::init_function<1>(vy);
-
-    dict["ions"]["pop1"]["particle_initializer"]["bulk_velocity_z"]
-        = plamn::initializer::init_function<1>(vz);
-
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_x"]
-        = plamn::initializer::init_function<1>(vthx);
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_y"]
-        = plamn::initializer::init_function<1>(vthy);
-
-    dict["ions"]["pop1"]["particle_initializer"]["thermal_velocity_z"]
-        = plamn::initializer::init_function<1>(vthz);
-
-
-    dict["ions"]["pop1"]["particle_initializer"]["nbr_part_per_cell"]
-        = static_cast<int>(nbrPartPerCell);
-    dict["ions"]["pop1"]["particle_initializer"]["charge"] = 1.;
-    dict["ions"]["pop1"]["particle_initializer"]["basis"]  = std::string{"cartesian"};
-
     dict["electromag"]["name"]             = std::string{"EM"};
     dict["electromag"]["electric"]["name"] = std::string{"E"};
     dict["electromag"]["magnetic"]["name"] = std::string{"B"};
 
-    dict["electromag"]["magnetic"]["initializer"]["x_component"]
-        = plamn::initializer::init_function<1>(bx);
-    dict["electromag"]["magnetic"]["initializer"]["y_component"]
-        = plamn::initializer::init_function<1>(by);
-    dict["electromag"]["magnetic"]["initializer"]["z_component"]
-        = plamn::initializer::init_function<1>(bz);
-
     return dict;
 }
 static auto init_dict = createDict();
+
+input::Profile profile(auto f)
+{
+    return {plamn::initializer::init_function<1>(f)};
+}
+
+input::Population population(std::string const& name)
+{
+    return {.name              = name,
+            .nbr_part_per_cell = static_cast<int>(nbrPartPerCell),
+            .density           = profile(density),
+            .bulk_velocity     = {profile(vx), profile(vy), profile(vz)},
+            .thermal_velocity  = {profile(vthx), profile(vthy), profile(vthz)},
+            .seed              = 1}; // the same particles each run: the moments' tolerance holds
+}
+static std::vector<input::Population> const init_populations{population("protons"),
+                                                             population("alpha")};
+static input::Electromag const init_electromag{.magnetic = {profile(bx), profile(by), profile(bz)}};
 
 
 template<auto opts_>
@@ -229,20 +177,19 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     static_assert(std::is_same_v<Electromag, typename UsableElectromag_t::Super>);
     UsableElectromag_t EM{layout, init_dict["electromag"]};
 
-    UsableIons_t<opts> ions{layout, init_dict["ions"]};
+    UsableIons_t<opts> ions{layout, init_populations};
 
     ParticlesSynchronisedMoverTest()
     {
-        assert(no_nans(ions.velocity()(Component::X)));
-        ElectromagInitializer<dim>{init_dict["electromag"]}(*EM, layout);
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
+        ElectromagInitializer<dim>{init_electromag}(*EM, layout);
         for (auto& pop : ions)
         {
-            auto const& info         = pop.particleInitializerInfo();
-            auto particleInitializer = ParticleInitializerFactory::create(info, pop.name());
+            auto particleInitializer = ParticleInitializerFactory::create(pop.input());
             particleInitializer->loadParticles(pop.domainParticles(), layout);
             EXPECT_GT(pop.domainParticles().size(), 0ull);
         }
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
 
         // ghost particles by hand (in a run the messengers fill them), so every node used is
         // complete
@@ -255,7 +202,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
         {
             if constexpr (dim == 1)
             {
-                auto const cells  = domain_box(layout, dual_centering<dim>());
+                auto const cells  = domain_box(layout, damn::core::dual_centering<dim>());
                 int firstPhysCell = cells.lower[0];
                 auto firstAMRCell = to_amr(layout, damn::core::Point{firstPhysCell});
 
@@ -295,16 +242,16 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
             } // end 1D
         } // end pop loop
 
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
         plamn::core::depositParticles<plamn::core::ParticleType::Domain>(ions, layout,
                                                                          interpolator);
         plamn::core::depositParticles<plamn::core::ParticleType::LevelGhost>(ions, layout,
                                                                              interpolator);
         sumTileBorders();
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
 
         computeMoments();
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
     } // end Ctor
 
     void computeMoments()
@@ -319,7 +266,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     // the mover over this patch, as a level of one: boxings by patch id
     void move(UpdaterMode const mode, auto const& boxings)
     {
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
         // state = {layout, ions, em, electromag}: em is an unused owner (UsableElectromag is
         //  move-only, hence emplace), electromag views this->EM
         std::vector<Patch> patches;
@@ -339,7 +286,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
             mover.move_copy(boxings, dt);
         else
             mover.move(boxings, dt);
-        assert(no_nans(ions.velocity()(Component::X)));
+        assert(no_nans(ions.velocity()(damn::core::Component::X)));
     }
 
     auto update(auto const mode) { move(mode, levelBoxing); }
@@ -373,7 +320,7 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
     // tiles are then complete, so checks read them with reduce_single (copy, no sum)
     void sumTileBorders()
     {
-        if constexpr (is_field_tile_set_v<std::decay_t<decltype(ions.massDensity())>>)
+        if constexpr (damn::core::is_field_tile_set_v<std::decay_t<decltype(ions.massDensity())>>)
         {
             auto const sum = [](auto& tiles) { copy_fields(tiles, *reduce(tiles)); };
 
@@ -393,18 +340,18 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
 
         auto const& protonParticleDensity = reduce_single(populations[0].particleDensity());
         auto const& protonChargeDensity   = reduce_single(populations[0].chargeDensity());
-        auto const& protonFx              = reduce_single(populations[0].flux()(Component::X));
-        auto const& protonFy              = reduce_single(populations[0].flux()(Component::Y));
-        auto const& protonFz              = reduce_single(populations[0].flux()(Component::Z));
+        auto const& protonFx = reduce_single(populations[0].flux()(damn::core::Component::X));
+        auto const& protonFy = reduce_single(populations[0].flux()(damn::core::Component::Y));
+        auto const& protonFz = reduce_single(populations[0].flux()(damn::core::Component::Z));
 
         auto const& alphaParticleDensity = reduce_single(populations[1].particleDensity());
         auto const& alphaChargeDensity   = reduce_single(populations[1].chargeDensity());
-        auto const& alphaFx              = reduce_single(populations[1].flux()(Component::X));
-        auto const& alphaFy              = reduce_single(populations[1].flux()(Component::Y));
-        auto const& alphaFz              = reduce_single(populations[1].flux()(Component::Z));
+        auto const& alphaFx = reduce_single(populations[1].flux()(damn::core::Component::X));
+        auto const& alphaFy = reduce_single(populations[1].flux()(damn::core::Component::Y));
+        auto const& alphaFz = reduce_single(populations[1].flux()(damn::core::Component::Z));
 
 
-        auto const nodes = domain_box(this->layout, primal_centering<dim>());
+        auto const nodes = domain_box(this->layout, damn::core::primal_centering<dim>());
         auto const ix0   = nodes.lower[0];
         auto const ix1   = nodes.upper[0];
 
@@ -438,26 +385,29 @@ struct ParticlesSynchronisedMoverTest : public ::testing::Test
 
         check(protonParticleDensity, ionsBufferCpy[0].particleDensity());
         check(protonChargeDensity, ionsBufferCpy[0].chargeDensity());
-        check(protonFx, ionsBufferCpy[0].flux()(Component::X));
-        check(protonFy, ionsBufferCpy[0].flux()(Component::Y));
-        check(protonFz, ionsBufferCpy[0].flux()(Component::Z));
+        check(protonFx, ionsBufferCpy[0].flux()(damn::core::Component::X));
+        check(protonFy, ionsBufferCpy[0].flux()(damn::core::Component::Y));
+        check(protonFz, ionsBufferCpy[0].flux()(damn::core::Component::Z));
 
         check(alphaParticleDensity, ionsBufferCpy[1].particleDensity());
         check(alphaChargeDensity, ionsBufferCpy[1].chargeDensity());
-        check(alphaFx, ionsBufferCpy[1].flux()(Component::X));
-        check(alphaFy, ionsBufferCpy[1].flux()(Component::Y));
-        check(alphaFz, ionsBufferCpy[1].flux()(Component::Z));
+        check(alphaFx, ionsBufferCpy[1].flux()(damn::core::Component::X));
+        check(alphaFy, ionsBufferCpy[1].flux()(damn::core::Component::Y));
+        check(alphaFz, ionsBufferCpy[1].flux()(damn::core::Component::Z));
 
-        assert(no_nans(ionsBufferCpy.velocity()(Component::X)));
-        check(reduce_single(ions.velocity()(Component::X)), ionsBufferCpy.velocity()(Component::X));
-        check(reduce_single(ions.velocity()(Component::Y)), ionsBufferCpy.velocity()(Component::Y));
-        check(reduce_single(ions.velocity()(Component::Z)), ionsBufferCpy.velocity()(Component::Z));
+        assert(no_nans(ionsBufferCpy.velocity()(damn::core::Component::X)));
+        check(reduce_single(ions.velocity()(damn::core::Component::X)),
+              ionsBufferCpy.velocity()(damn::core::Component::X));
+        check(reduce_single(ions.velocity()(damn::core::Component::Y)),
+              ionsBufferCpy.velocity()(damn::core::Component::Y));
+        check(reduce_single(ions.velocity()(damn::core::Component::Z)),
+              ionsBufferCpy.velocity()(damn::core::Component::Z));
     }
 
 
     void checkDensityIsAsPrescribed()
     {
-        auto const nodes = domain_box(this->layout, primal_centering<dim>());
+        auto const nodes = domain_box(this->layout, damn::core::primal_centering<dim>());
         auto const ix0   = nodes.lower[0];
         auto const ix1   = nodes.upper[0];
 
@@ -540,7 +490,8 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, loadsDomainPatchAndLevelGhostParticle
 
 TYPED_TEST(ParticlesSynchronisedMoverTest, loadsLevelGhostParticlesOnLeftGhostArea)
 {
-    int firstPhysCell = domain_box(this->layout, dual_centering<TypeParam::dimension>()).lower[0];
+    int firstPhysCell
+        = domain_box(this->layout, damn::core::dual_centering<TypeParam::dimension>()).lower[0];
     auto firstAMRCell = to_amr(this->layout, damn::core::Point{firstPhysCell});
 
     if constexpr (TypeParam::dimension == 1)
@@ -613,14 +564,14 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, momentsAreChangedInParticlesAndMoment
 
     assert(ionsBufferCpy.massDensity().data() != this->ions.massDensity().data());
 
-    assert(no_nans(this->ions.velocity()(Component::X)));
+    assert(no_nans(this->ions.velocity()(damn::core::Component::X)));
     this->update(UpdaterMode::all);
     // mode all moves only: the domain deposit follows (after the exchange in a run)
     ParticlesSynchronisedMoverTest<TypeParam>::depositDomain(this->ions, this->layout);
-    assert(no_nans(this->ions.velocity()(Component::X)));
+    assert(no_nans(this->ions.velocity()(damn::core::Component::X)));
 
     this->fillIonsMomentsGhosts();
-    assert(no_nans(this->ions.velocity()(Component::X)));
+    assert(no_nans(this->ions.velocity()(damn::core::Component::X)));
 
     this->computeMoments();
 
@@ -655,9 +606,10 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, thatNoNaNsExistOnPhysicalNodesMoments
 
     this->computeMoments();
 
-    auto const nodes = domain_box(this->layout, primal_centering<TypeParam::dimension>());
-    auto const ix0   = nodes.lower[0];
-    auto const ix1   = nodes.upper[0];
+    auto const nodes
+        = domain_box(this->layout, damn::core::primal_centering<TypeParam::dimension>());
+    auto const ix0 = nodes.lower[0];
+    auto const ix1 = nodes.upper[0];
 
     for (auto& pop : this->ions)
     {
@@ -666,9 +618,9 @@ TYPED_TEST(ParticlesSynchronisedMoverTest, thatNoNaNsExistOnPhysicalNodesMoments
             auto const& density = reduce_single(pop.particleDensity());
             auto const& flux    = pop.flux();
 
-            auto const& fx = reduce_single(flux(Component::X));
-            auto const& fy = reduce_single(flux(Component::Y));
-            auto const& fz = reduce_single(flux(Component::Z));
+            auto const& fx = reduce_single(flux(damn::core::Component::X));
+            auto const& fy = reduce_single(flux(damn::core::Component::Y));
+            auto const& fz = reduce_single(flux(damn::core::Component::Z));
 
             EXPECT_FALSE(std::isnan(density(ix)));
             EXPECT_FALSE(std::isnan(fx(ix)));

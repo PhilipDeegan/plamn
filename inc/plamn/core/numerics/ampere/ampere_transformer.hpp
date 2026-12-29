@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_NUMERICS_AMPERE_AMPERE_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_AMPERE_AMPERE_TRANSFORMER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/ampere/ampere.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
@@ -87,6 +86,10 @@ private:
             mkn::kul::ConstArray<std::uint32_t, dim>(box.amount)};
     }
 };
+
+// the hybrid model's: J on the physical box + 1, what Ohm and the electrons read, so J is never
+//  exchanged (MHD's: the default, the ghost box - 1)
+using HybridAmpereTransformer = AmpereTransformer<AmpereBox{AmpereMode::GrownPhysical, 1}>;
 
 } // namespace plamn::core
 

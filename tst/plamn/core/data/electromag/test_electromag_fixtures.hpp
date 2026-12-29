@@ -7,10 +7,11 @@
 
 #include "plamn/core/data/electromag/electromag.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/vecfield/vecfield.hpp"
 
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
+
+#include "damn/core/data/grid/vecfield.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -67,7 +68,7 @@ auto default_em_init(auto& em, Layout const& patch_layout)
     };
 
     using enum LayoutMode;
-    if constexpr (is_tiled(layout_mde))
+    if constexpr (tiles_fields(layout_mde))
     {
         for (auto& xyz : em.E)
             for (auto& tile : xyz())
@@ -91,7 +92,7 @@ struct UsableElectromagImpl
     using Options  = decltype(opts);
     using Layout_t = Options::Layout_t;
     using Field_t  = Options::Field_t;
-    using Super_t  = Electromag<TensorField<Field_t, HybridQuantity, /*rank*/ 1>>;
+    using Super_t  = Electromag<damn::core::TensorField<Field_t, HybridQuantity, /*rank*/ 1>>;
 };
 
 

@@ -4,7 +4,9 @@
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/amr/cartesian/yee.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/enum.hpp"
 #include "mkn/kul/throw.hpp"
@@ -94,38 +96,54 @@ auto inline componentsQuantities(HybridQuantity::Tensor const qty)
     return HybridQuantity::componentsQuantities(qty);
 }
 
-
-namespace hybrid
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET constexpr auto centering(HybridQuantity::Vector const qty)
 {
-    using namespace centered;
-    using S = HybridQuantity::Scalar;
+    return damn::core::components_centering<dim>(HybridQuantity::componentsQuantities(qty));
+}
 
-    // Yee: B on faces, E and J on edges, moments on primal nodes
-    auto constexpr static quantities = mkn::kul::make_enum_table<S, Quantity>({
-        {S::Bx, {Phys::B, Comp::x, pdd}},
-        {S::By, {Phys::B, Comp::y, dpd}},
-        {S::Bz, {Phys::B, Comp::z, ddp}},
-        {S::Ex, {Phys::E, Comp::x, dpp}},
-        {S::Ey, {Phys::E, Comp::y, pdp}},
-        {S::Ez, {Phys::E, Comp::z, ppd}},
-        {S::Jx, {Phys::J, Comp::x, dpp}},
-        {S::Jy, {Phys::J, Comp::y, pdp}},
-        {S::Jz, {Phys::J, Comp::z, ppd}},
-        {S::rho, {Phys::Rho, Comp::scalar, ppp}},
-        {S::Vx, {Phys::V, Comp::x, ppp}},
-        {S::Vy, {Phys::V, Comp::y, ppp}},
-        {S::Vz, {Phys::V, Comp::z, ppp}},
-        {S::P, {Phys::P, Comp::scalar, ppp}},
-        {S::Mxx, {Phys::M, Comp::xx, ppp}},
-        {S::Mxy, {Phys::M, Comp::xy, ppp}},
-        {S::Mxz, {Phys::M, Comp::xz, ppp}},
-        {S::Myy, {Phys::M, Comp::yy, ppp}},
-        {S::Myz, {Phys::M, Comp::yz, ppp}},
-        {S::Mzz, {Phys::M, Comp::zz, ppp}},
-        {S::AllDual, {Phys::AllDual, Comp::scalar, ddd}},
-    });
-} // namespace hybrid
+template<std::size_t dim>
+MKN_KUL_FN_SIG_RET constexpr auto centering(HybridQuantity::Tensor const qty)
+{
+    return damn::core::components_centering<dim>(HybridQuantity::componentsQuantities(qty));
+}
+} // namespace plamn::core
 
+
+namespace plamn::core::hybrid
+{
+namespace yee = damn::amr::cartesian::yee;
+using S       = HybridQuantity::Scalar;
+
+// Yee: B on faces, E and J on edges, moments on primal nodes
+auto constexpr static quantities = mkn::kul::make_enum_table<S, Quantity>({
+    {S::Bx, {Phys::B, Comp::x, yee::face(0)}},
+    {S::By, {Phys::B, Comp::y, yee::face(1)}},
+    {S::Bz, {Phys::B, Comp::z, yee::face(2)}},
+    {S::Ex, {Phys::E, Comp::x, yee::edge(0)}},
+    {S::Ey, {Phys::E, Comp::y, yee::edge(1)}},
+    {S::Ez, {Phys::E, Comp::z, yee::edge(2)}},
+    {S::Jx, {Phys::J, Comp::x, yee::edge(0)}},
+    {S::Jy, {Phys::J, Comp::y, yee::edge(1)}},
+    {S::Jz, {Phys::J, Comp::z, yee::edge(2)}},
+    {S::rho, {Phys::Rho, Comp::scalar, yee::node()}},
+    {S::Vx, {Phys::V, Comp::x, yee::node()}},
+    {S::Vy, {Phys::V, Comp::y, yee::node()}},
+    {S::Vz, {Phys::V, Comp::z, yee::node()}},
+    {S::P, {Phys::P, Comp::scalar, yee::node()}},
+    {S::Mxx, {Phys::M, Comp::xx, yee::node()}},
+    {S::Mxy, {Phys::M, Comp::xy, yee::node()}},
+    {S::Mxz, {Phys::M, Comp::xz, yee::node()}},
+    {S::Myy, {Phys::M, Comp::yy, yee::node()}},
+    {S::Myz, {Phys::M, Comp::yz, yee::node()}},
+    {S::Mzz, {Phys::M, Comp::zz, yee::node()}},
+    {S::AllDual, {Phys::AllDual, Comp::scalar, yee::cell()}},
+});
+} // namespace plamn::core::hybrid
+
+
+namespace plamn::core
+{
 MKN_KUL_FN_SIG_RET constexpr Quantity quantity(HybridQuantity::Scalar const qty) DAMN_ALL
 {
     auto const idx = static_cast<std::size_t>(qty);
@@ -133,7 +151,6 @@ MKN_KUL_FN_SIG_RET constexpr Quantity quantity(HybridQuantity::Scalar const qty)
         mkn::kul::throw_runtime_error("Wrong hybridQuantity");
     return hybrid::quantities[idx < hybrid::quantities.size() ? idx : 0];
 }
-
 } // namespace plamn::core
 
 #endif

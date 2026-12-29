@@ -4,7 +4,6 @@
 // MultiBorisBackend<AoS>: untiled, a patch at a time, a host loop or a thread per particle:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -28,6 +27,7 @@
 
 #include <cstdlib>
 #include <tuple>
+#include <type_traits>
 
 namespace plamn::core
 {
@@ -269,7 +269,8 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_gpu_c
 
 #if DAMN_HAVE_MKN_GPU
     static_assert(has_gpu_copy);
-    using Deposit_t = core::Interpolator<dim, Layout_t::options.interp_order, /*atomic=*/true>;
+    using Deposit_t = core::Interpolator<core::InterpolatorSpec{
+        .dimension = dim, .interp_order = Layout_t::options.interp_order, .atomic = true}>;
 
     auto view           = in.accessor[i];
     auto [ions, em]     = view.args;
@@ -287,7 +288,8 @@ void MultiBorisBackend<LayoutMode::AoS, ModelAccessor, Interpolator>::move_gpu_c
         auto flux = untiled_view(pop.flux());
 
         auto const launch = [&]<auto type>(auto const& particles) {
-            using Span_t = SoAConstSpanParticles<dim, alloc_mode>;
+            using Span_t
+                = SoAConstSpanParticles<dim, alloc_mode, std::decay_t<decltype(particles)>::spec>;
             Span_t const ps{particles};
             if (ps.size() == 0)
                 return;

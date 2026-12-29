@@ -4,7 +4,6 @@
 // mkn_xyz::ParallelParticlesSynchronisedMover: unified memory, mkn.gpu streams:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
@@ -19,6 +18,7 @@
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/memory/operators.hpp"
 
 #include "mkn/gpu.hpp"
 #include "phlop/timing/scope.hpp"
@@ -48,11 +48,16 @@ class ParallelParticlesSynchronisedMover
     static constexpr auto interp_order = Layout::options.interp_order;
     static constexpr bool atomic_interp
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED;
-    using Interpolator_t  = Interpolator<dimension, interp_order, atomic_interp>;
+    using Interpolator_t  = Interpolator<InterpolatorSpec{
+        .dimension = dimension, .interp_order = interp_order, .atomic = atomic_interp}>;
     using Interpolating_t = Interpolating<dimension, interp_order, atomic_interp>;
 
 public:
     using Boxing_t = Super::Boxing_t;
+
+    // tiles of particles over untiled fields (SoAChunkedWinTS): the level's tiles synced at once
+    //  (sync_level_on_device), each crosser to its owner (no halo), then deposited at once
+    static constexpr bool windows = Particles_t::layout_mode == LayoutMode::SoAChunkedWinTS;
 
     // damn's synchronous pools (DAMN_THREAD_POOL_SYNC): the host steps on this thread too
     auto constexpr static synchronous = damn::core::ThreadPool::synchronous;
@@ -71,10 +76,11 @@ private:
     template<MoveSpec spec, DepositSpec deposit_spec = DepositSpec{}>
     void updateAndDepositAll_(auto& accessor, PatchBoxings auto const& boxings);
 
-    // untiled GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push / deposit
+    // untiled fields in GPU_UNIFIED: moments zeroed on each patch's stream, ahead of its push /
+    //  deposit
     static constexpr bool moments_on_streams
         = Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-          and not is_tiled(Particles_t::layout_mode);
+          and not tiles_fields(Particles_t::layout_mode);
 
     void reset_moments_(auto& accessor, auto& in);
 };
@@ -84,7 +90,24 @@ template<typename Particles_t, typename Layout>
 void ParallelParticlesSynchronisedMover<Particles_t, Layout>::reset_moments_(auto& accessor,
                                                                              auto& in)
 {
-    if constexpr (moments_on_streams)
+    if constexpr (moments_on_streams and std::remove_cvref_t<decltype(in)>::level_wide)
+    { // the level's push next, on the default stream: these before it there
+        for (std::size_t i = 0; i < accessor.size(); ++i)
+        {
+            auto view      = accessor[i];
+            auto [ions, _] = view.args;
+            for (auto& pop : ions)
+            {
+                auto& density = pop.particleDensity();
+                damn::core::mem::fill_async<Particles_t::alloc_mode>(density.data(), density.size(),
+                                                                     0.);
+                for (auto& component : pop.flux())
+                    damn::core::mem::fill_async<Particles_t::alloc_mode>(component.data(),
+                                                                         component.size(), 0.);
+            }
+        }
+    }
+    else if constexpr (moments_on_streams)
     {
         auto zero = [&](auto const i) mutable {
             auto view      = accessor[i];
@@ -150,7 +173,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositDo
     reset_moments_(accessor, in);
     in.template move<MultiBorisMode::COPY>(boxings);
 
-    if constexpr (not synchronous)
+    if constexpr (not synchronous and not decltype(in)::level_wide)
     {
         in.streamer.join();
         in.streamer.dump_times(detail::timings_dir_str + "/updateAndDepositDomain.txt");
@@ -169,13 +192,19 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         return;
 
     using Accessor_t = std::remove_reference_t<decltype(accessor)>;
-    using Tile_vt    = Accessor_t::Model_t::electromag_type::vecfield_type::field_type::value_type;
 
     MultiBoris<Accessor_t, Interpolator_t> in{this->dt_, accessor};
     reset_moments_(accessor, in);
     in.move(boxings);
 
-    if constexpr (spec.sync)
+    if constexpr (spec.sync and windows)
+    { // after every patch's push
+        in.level_step([&]() {
+            MultiBoris<Accessor_t, Interpolator_t>::Backend::template sync_level_on_device<spec>(
+                accessor, boxings);
+        });
+    }
+    else if constexpr (spec.sync)
     {
         auto post_move_sync = [&](auto const i) mutable {
             Super::template post_move_sync<spec>(accessor, boxings, i);
@@ -195,7 +224,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
         // the push (and sync) alone: nothing deposited
     }
     else if constexpr (Particles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                       and is_tiled(Particles_t::layout_mode))
+                       and tiles_fields(Particles_t::layout_mode))
     {
         auto deposit = [&](auto const i) mutable {
             auto view      = accessor[i];
@@ -219,8 +248,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                         auto flux     = untiled_view(pop.flux());
                         Launcher{parts().size(), max_cells, threads}.stream(
                             in.streamer.streams[i], [=] __device__() mutable {
-                                Interpolating_t::template on_tile_cells<Tile_vt, Launcher>(
-                                    parts, flux, pdensity, threads);
+                                Interpolating_t::on_tile_cells(parts, flux, pdensity, threads);
                             });
                     };
                     deposit_tiles(pop.domainParticles());
@@ -238,13 +266,15 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                     with_tile_deposit(mode, [&](auto deposit_c) {
                         using Launcher = damn::core::gpu::ChunkLauncher<false>;
                         Launcher launcher{1, 0};
+                        static_assert(
+                            deposit_spec.warps >= 1 and deposit_spec.warps <= 32,
+                            "DepositSpec warps: 1 to 32 (a block of at most 1024 threads)");
                         launcher.b.x = damn::kernel::warp_size() * deposit_spec.warps;
                         launcher.g.x = domain().size();
                         launcher.ds  = tile_deposit_bytes(deposit_c(), n_points);
                         launcher.stream(in.streamer.streams[i], [=] __device__() mutable {
-                            Interpolating_t::template on_tiles<Tile_vt, decltype(deposit_c)::value,
-                                                               deposit_spec.warps>(domain, flux,
-                                                                                   pdensity);
+                            Interpolating_t::on_tiles(domain, flux, pdensity, deposit_c,
+                                                      deposit_spec.warps);
                         });
                     });
                 }
@@ -256,6 +286,37 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
                 deposit(i);
         else
             in.streamer.host(std::move(deposit));
+    }
+    else if constexpr (windows)
+    { // the level's tile arrays (domain, patch ghosts) in one launch, a warp per cell, each
+      //  array into its patch's fields
+        in.level_step([&]() {
+            using View_t = decltype(accessor[0]);
+            using Pop_t
+                = std::remove_cvref_t<decltype(*std::get<0>(std::declval<View_t&>().args).begin())>;
+            using Deposit_t = Interpolating_t::template ArraysDeposit<
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().particleDensity())>,
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().flux())>,
+                std::remove_cvref_t<decltype(boxings.at(accessor[0].patchID()).layout)>,
+                std::remove_cvref_t<decltype(std::declval<Pop_t&>().domainParticles())>::
+                    inner_vector_t::options.particle>;
+            static thread_local Deposit_t deposit;
+            deposit.clear();
+            for (std::size_t i = 0; i < accessor.size(); ++i)
+            {
+                auto view          = accessor[i];
+                auto const& layout = boxings.at(view.patchID()).layout;
+                for (auto& pop : std::get<0>(view.args))
+                {
+                    deposit.target(pop.particleDensity(), pop.flux(), layout);
+                    for (auto& tile : pop.domainParticles()())
+                        deposit.add(tile());
+                    for (auto& tile : pop.patchGhostParticles()())
+                        deposit.add(tile());
+                }
+            }
+            deposit();
+        });
     }
     else
     {
@@ -286,7 +347,7 @@ void ParallelParticlesSynchronisedMover<Particles_t, Layout>::updateAndDepositAl
             in.streamer.host(std::move(deposit));
     }
 
-    if constexpr (not synchronous)
+    if constexpr (not synchronous and not decltype(in)::level_wide)
     {
         in.streamer.join();
         in.streamer.dump_times(detail::timings_dir_str + "/updateAndDepositAll.txt");

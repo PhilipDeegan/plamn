@@ -8,7 +8,6 @@
 //  mirrors along its face's direction into ghosts of the other faces
 
 #include "plamn/core/boundary/boundary_defs.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
@@ -27,11 +26,14 @@ namespace damn::amr
 template<std::size_t dim>
 struct PhysicalBoundaryRegion;
 } // namespace damn::amr
+
+
 namespace damn::core
 {
 template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
+
 
 namespace plamn::core
 {
@@ -68,25 +70,30 @@ MKN_KUL_FN_SIG_RET BoundaryLocation region_location(BoundaryManager<Quantity> co
             static_cast<Codim3BoundaryLocation>(upper[0] + 2 * upper[1] + 4 * upper[2]));
     throw std::runtime_error("plamn: a physical boundary region without a side");
 }
+} // namespace plamn::core
 
-namespace boundary::detail
+
+namespace plamn::core::boundary::detail
 {
-    template<typename Quantity, typename Field, typename Layout>
-    void fill(Boundary<Quantity> const& boundary, Field& field, BoundaryLocation const location,
-              damn::core::Box<std::uint32_t, Layout::dimension> const& ghost_cells,
-              Layout const& layout)
-    {
-        auto const* condition = boundary.condition(field.physicalQuantity());
-        if (!condition)
-            return;
-        using Q = std::decay_t<decltype(field.physicalQuantity())>;
-        if constexpr (std::is_same_v<Q, typename Quantity::Scalar>)
-            apply_scalar(*condition, field, location, ghost_cells, layout);
-        else
-            apply_vector(*condition, field, location, ghost_cells, layout);
-    }
-} // namespace boundary::detail
+template<typename Quantity, typename Field, typename Layout>
+void fill(Boundary<Quantity> const& boundary, Field& field, BoundaryLocation const location,
+          damn::core::Box<std::uint32_t, Layout::dimension> const& ghost_cells,
+          Layout const& layout)
+{
+    auto const* condition = boundary.condition(field.physicalQuantity());
+    if (!condition)
+        return;
+    using Q = std::decay_t<decltype(field.physicalQuantity())>;
+    if constexpr (std::is_same_v<Q, typename Quantity::Scalar>)
+        apply_scalar(*condition, field, location, ghost_cells, layout);
+    else
+        apply_vector(*condition, field, location, ghost_cells, layout);
+}
+} // namespace plamn::core::boundary::detail
 
+
+namespace plamn::core
+{
 // fields: the patch's scalar and vector fields (each by its physical quantity)
 template<typename Quantity, typename Layout, typename... Fields>
 void fill_physical_boundaries(
@@ -105,7 +112,6 @@ void fill_physical_boundaries(
         (boundary::detail::fill(*b, fields, location, ghost_cells, layout), ...);
     }
 }
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_BOUNDARY_PHYSICAL_BOUNDARIES_HPP

@@ -11,7 +11,6 @@ import shutil
 import unittest
 from pathlib import Path
 
-import h5py
 import numpy as np
 
 import plamn.backend.phare as ph
@@ -72,6 +71,8 @@ def run(fmt):
 
 def vtkhdf_levels(path):
     """per level, the last step's values (None: an empty entry)"""
+    import h5py
+
     with h5py.File(path, "r") as h:
         out = []
         for ln in range(2):
@@ -86,9 +87,11 @@ def vtkhdf_levels(path):
 
 def phareh5_levels(path):
     """the levels with patches at the last time"""
+    import h5py
+
     with h5py.File(path, "r") as h:
         last = sorted(h["t"].keys(), key=float)[-1]
-        return sorted(int(k[2:]) for k in h["t"][last].keys() if k.startswith("pl"))
+        return sorted(int(k[2:]) for k in h["t"][last] if k.startswith("pl"))
 
 
 class CoupledDiagnosticsTest(unittest.TestCase):

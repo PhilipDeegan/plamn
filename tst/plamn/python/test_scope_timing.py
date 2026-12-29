@@ -1,4 +1,4 @@
-"""PHARE_SCOPE_TIMING=1: phlop's scope timers (DAMN_LOG_SCOPE), one file per rank,
+"""PLAMN_SCOPE_TIMING=1: phlop's scope timers (DAMN_LOG_SCOPE), one file per rank,
 .phare/timings/rank.<r>.txt, written when the simulator goes; and pyphare's Simulator.summary().
 On any number of ranks (phlop: --tags mpi runs it on 3):
 
@@ -38,8 +38,7 @@ SCOPES = [
 def config():
     ph.global_vars.sim = None
     ph.clearDict()
-    sim = alfven1d.config(cells=CELLS, time_step_nbr=STEPS, final_time=STEPS * 0.01)
-    sim.largest_patch_size = (PATCH,)
+    sim = alfven1d.config(cells=CELLS, time_step_nbr=STEPS, final_time=STEPS * 0.01, patch=PATCH)
     return sim
 
 
@@ -48,7 +47,7 @@ class ScopeTimingTest(unittest.TestCase):
         cwd = Path.cwd()
         DIR.mkdir(exist_ok=True)
         os.chdir(DIR)
-        os.environ["PHARE_SCOPE_TIMING"] = "1"
+        os.environ["PLAMN_SCOPE_TIMING"] = "1"
         try:
             simulator = ph.Simulator(config(), log_to_file=False).setup().initialize()
             cpp = simulator.cpp_sim
@@ -61,7 +60,7 @@ class ScopeTimingTest(unittest.TestCase):
             )  # the last reference goes with reset: the C++ simulator writes the files
             simulator.reset()
         finally:
-            del os.environ["PHARE_SCOPE_TIMING"]
+            del os.environ["PLAMN_SCOPE_TIMING"]
             os.chdir(cwd)
 
         content = (DIR / f".phare/timings/rank.{rank}.txt").read_bytes()

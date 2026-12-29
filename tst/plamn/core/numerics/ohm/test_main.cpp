@@ -16,6 +16,7 @@
 #include <variant>
 
 using namespace plamn::core;
+using HyperMode = OhmInfo::HyperMode;
 
 
 template<int dim, int interp>
@@ -68,8 +69,8 @@ struct OhmTest : public ::testing::Test
     using GridYee     = HybridTypes::Layout_t;
     auto static constexpr field_opts = plamn::core::TensorFieldOptions<HybridTypes>{};
     using UsableVecFieldND           = UsableVecField<field_opts>;
-    using Grid_t                     = Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
-    using Ohm_t                      = Ohm<GridYee>;
+    using Grid_t = damn::core::Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
+    using Ohm_t  = Ohm<GridYee>;
 
     GridYee layout = NDlayout<dim, interp>::create();
 
@@ -95,10 +96,10 @@ struct OhmTest : public ::testing::Test
 
         if constexpr (dim == 1)
         {
-            auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-            auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-            auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-            auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
+            auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+            auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+            auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+            auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
 
             for (auto ix = gsi_p_X; ix <= gei_p_X; ++ix)
             {
@@ -128,14 +129,14 @@ struct OhmTest : public ::testing::Test
 
         if constexpr (dim == 2)
         {
-            auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-            auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-            auto gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-            auto gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-            auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-            auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
-            auto gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-            auto gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
+            auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+            auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+            auto gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+            auto gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+            auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+            auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
+            auto gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+            auto gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
 
             for (auto ix = gsi_p_X; ix <= gei_p_X; ++ix)
             {
@@ -186,18 +187,18 @@ struct OhmTest : public ::testing::Test
 
         if constexpr (dim == 3)
         {
-            auto gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-            auto gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-            auto gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-            auto gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-            auto gsi_p_Z = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Z);
-            auto gei_p_Z = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Z);
-            auto gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-            auto gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
-            auto gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-            auto gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
-            auto gsi_d_Z = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Z);
-            auto gei_d_Z = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Z);
+            auto gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+            auto gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+            auto gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+            auto gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+            auto gsi_p_Z = this->layout.ghostStartIndex(Centering::primal, Direction::Z);
+            auto gei_p_Z = this->layout.ghostEndIndex(Centering::primal, Direction::Z);
+            auto gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+            auto gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
+            auto gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+            auto gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
+            auto gsi_d_Z = this->layout.ghostStartIndex(Centering::dual, Direction::Z);
+            auto gei_d_Z = this->layout.ghostEndIndex(Centering::dual, Direction::Z);
 
             for (auto ix = gsi_p_X; ix <= gei_p_X; ++ix)
             {

@@ -9,19 +9,27 @@
     ./mkn.py --sync-pools                 # damn's thread pools run tasks on the calling thread
     ./mkn.py --dim 2 --diag-doubles       # diagnostics in double precision, as PHARE_DIAG_DOUBLES=1
     ./mkn.py --dim 2 --cell-jump 1        # jump 1 ghost widths (particles may move 1 cell a step)
-    ./mkn.py --mhd                        # MHD only, 1D: plamn_cpp_1_AoS_CPU_Linear_VanLeer_Rusanov_false
+    ./mkn.py --mhd                        # MHD only, 1D: plamn_cpp_1_AoS_CPU_Linear_VanLeer_Rusanov
     ./mkn.py --mhd --limiter VanLeer MinMod   # every combination of the MHD choices
+    ./mkn.py --layout SoAChunked --delta fixed4 --v float   # the ions' particle precision:
+                                          #  plamn_cpp_1_1_2_SoAChunked_CPU_ions_d_fixed4_v_float_fp64
 
-The permutation is set with compile definitions (PLAMN_SIM_*, see src/python3/plamn_sim.cpp)
+The permutation is a generated header, bin/gen/<module>/plamn_sim_opts.hpp (see
+src/python3/default/plamn_sim_opts.hpp), first on the include path
 and the module named as plamn looks for it: plamn_cpp_<dim>_<interp>_<refined>_<layout>_<alloc>,
 pyphare's simulator id; MHD only (--mhd, no hybrid: interp 0), pyphare's MHD id
-plamn_cpp_<dim>_<layout>_<alloc>_<reconstruction>_<limiter>_<riemann>_<hall> (the time
-integration scheme is a run time choice). Run from the plamn root; py_etc is built once first unless --no-etc.
+plamn_cpp_<dim>_<layout>_<alloc>_<reconstruction>_<limiter>_<riemann> (the time
+integration scheme and Hall are run time choices). A particle precision other than the default
+(--delta, --v, --compute: plamn/particle_precision.py) adds _ions_d_<delta>_v_<v>_<compute> to
+the hybrid id. Run from the plamn root; py_etc is built once first unless --no-etc.
 The modules use MPI: built with res/mkn/mpi's settings (mpicxx) unless -x is given after --.
+On a free-threaded Python (the one mkn's lang.python3 builds for: $PYTHON3_HOME's, else python3
+on PATH; its sysconfig's Py_GIL_DISABLED) everything is built with -DNB_FREE_THREADED, nanobind
+too (mkn's -a reaches the dependencies): its modules then leave the GIL off when imported.
 
 Scopes (DAMN_LOG_SCOPE(level, "name")) up to --log-level (default 2) are phlop scopes; what each
 level records is chosen at build time with --scope-flags <level>=<any of time,mem,perf_light,
-perf_all,io> (default: time), and at run time: PHARE_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
+perf_all,io> (default: time), and at run time: PLAMN_SCOPE_TIMING=1 writes .phare/timings/rank.<r>.txt,
 PHLOP_SCOPE_MEM=1 adds memory, PHLOP_SCOPE_IO=1 the thread's I/O (/proc/thread-self/io),
 PHLOP_PERF_LIGHT / PHLOP_PERF_ALL hardware counters (see
 damn/core/def/phlop.hpp); python3 -m phlop.timing.scope_timer times|perf|variance reads them.
@@ -30,8 +38,12 @@ numbers that include the pools' work.
 """
 
 import argparse
+import functools
+import importlib.util
 import itertools
+import os
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -48,28 +60,39 @@ VALID_REFINED = {
 }
 # plamn::core::LayoutMode (core/data/particles/particles_def.hpp)
 LAYOUTS = ["AoS", "AoSMapped", "AoSCMTS", "AoSTS", "AoSPC", "SoA", "SoATS", "AoSPCTS",
-           "SoAChunked", "AoS4SoAChunked"]
+           "SoAChunked", "AoS4SoAChunked", "SoAChunkedWinTS"]
 ALLOCATORS = ["CPU", "GPU_UNIFIED"]
 
 
-def module_name(dim, interp, refined, layout, allocator):
-    return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}"
+def _particle_precision():
+    """plamn/particle_precision.py, loaded by path: importing plamn needs plamn_etc built"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plamn",
+                        "particle_precision.py")
+    spec = importlib.util.spec_from_file_location("plamn_particle_precision", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann, hall=False):
+particle_precision = _particle_precision()
+
+
+def module_name(dim, interp, refined, layout, allocator, precision=None):
+    suffix = precision.suffix() if precision is not None else ""
+    return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}{suffix}"
+
+
+def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann):
     """pyphare's simulator id of an MHD only simulation (pyphare/cpp/__init__.py)"""
-    return (
-        f"plamn_cpp_{dim}_{layout}_{allocator}_{reconstruction}_{limiter}_{riemann}_"
-        + ("true" if hall else "false")
-    )
+    return f"plamn_cpp_{dim}_{layout}_{allocator}_{reconstruction}_{limiter}_{riemann}"
 
 
 def coupled_module_name(dim, interp, refined, layout, allocator, reconstruction, limiter,
-                        riemann, hall=False):
+                        riemann, precision=None):
     """MHD and hybrid levels in one simulation (AMR/max_mhd_level): the hybrid id, then MHD's"""
     return (
-        f"{module_name(dim, interp, refined, layout, allocator)}_{reconstruction}_{limiter}_"
-        f"{riemann}_" + ("true" if hall else "false")
+        f"{module_name(dim, interp, refined, layout, allocator, precision)}_{reconstruction}_"
+        f"{limiter}_{riemann}"
     )
 
 
@@ -82,7 +105,8 @@ RIEMANNS = ["Rusanov", "HLL", "HLLD"]
 def has_name_option():
     """mkn's -N/--name (build directory bin/<name> for the profile): newer than some mkn builds"""
     try:
-        return "-N/--name" in subprocess.run(["mkn", "-h"], capture_output=True, text=True).stdout
+        help_text = subprocess.run(["mkn", "-h"], capture_output=True, text=True, check=False)
+        return "-N/--name" in help_text.stdout
     except OSError:
         return False
 
@@ -92,10 +116,79 @@ def has_name_option():
 OPTIMISE = ["-O"]
 
 
+# the simulator a module is built for: its SimOpts, written as src/python3/plamn_sim.cpp reads them
+#  (the default: src/python3/default/plamn_sim_opts.hpp); an -I to its directory
+SIM_OPTS = """#ifndef PLAMN_SIM_OPTS_HPP
+#define PLAMN_SIM_OPTS_HPP
+
+// generated by ./mkn.py for {name}
+
+#include "plamn/simulator/simulator_def.hpp"
+
+#define PLAMN_SIM_MODULE {name} // NB_MODULE's name: a token
+
+namespace plamn::python3
+{{
+auto constexpr sim_opts
+    = plamn::SimOpts{{.dimension           = {dim},
+                     .interp_order        = {interp},
+                     .nbRefinedPart       = {refined},
+                     .layout_mode         = plamn::core::LayoutMode::{layout},
+                     .alloc_mode          = damn::AllocatorMode::{allocator},
+                     .reconstruction_type = plamn::MHDOpts::ReconstructionType::{reconstruction},
+                     .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::{limiter},
+                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}{species}}};
+}} // namespace plamn::python3
+
+#endif // PLAMN_SIM_OPTS_HPP
+"""
+
+
+def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDOff",
+             limiter="MHDOff", riemann="MHDOff", precision=None):
+    gen = os.path.join("bin", "gen", name)
+    os.makedirs(gen, exist_ok=True)
+    species = precision.species() if precision is not None else ""
+    if species:
+        species = f",\n                     .species             = {species}"
+    text = SIM_OPTS.format(name=name, dim=dim, interp=interp, refined=refined, layout=layout,
+                           allocator=allocator, reconstruction=reconstruction, limiter=limiter,
+                           riemann=riemann, species=species)
+    path = os.path.join(gen, "plamn_sim_opts.hpp")
+    # rewritten only when it changes: its time stamp is what mkn rebuilds by
+    was = None
+    if os.path.exists(path):
+        with open(path) as f:
+            was = f.read()
+    if was != text:
+        with open(path, "w") as f:
+            f.write(text)
+    # relative: mkn compiles from the project root, and a checkout path with spaces would split
+    #  in -a
+    return f"-I{gen}"
+
+
+@functools.cache
+def free_threaded():
+    """whether the Python mkn's lang.python3 builds for ($PYTHON3_HOME/bin/python3, else python3
+    on PATH, as it looks for it) is free threaded: nanobind is then built so (NB_FREE_THREADED),
+    the libnanobind the modules link and the modules alike (they must agree)"""
+    home = os.environ.get("PYTHON3_HOME")
+    python = os.path.join(home, "bin", "python3") if home else shutil.which("python3")
+    if not python:
+        raise SystemExit("mkn.py: no python3 for mkn's lang.python3 ($PYTHON3_HOME or PATH)")
+    query = "import sysconfig; print(int(bool(sysconfig.get_config_var('Py_GIL_DISABLED'))))"
+    out = subprocess.run([python, "-c", query], capture_output=True, text=True, check=True)
+    return out.stdout.strip() == "1"
+
+
 def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):
-    # mkn rebuilds by timestamps, not compile arguments: each permutation builds in its own
-    # directory (-N), or, with an mkn without -N, in a cleaned bin/<profile> (ccache keeps it
-    # cheap)
+    # mkn builds an object again when its compile command changed, or a file the compile read
+    #  (the compiler's dependency file: the source, its headers): a write time or size changed,
+    #  then the content's hash (maiken's records, bin/<profile>/.mkn/deps). A permutation's own
+    #  command so rebuilds another's objects in a shared bin/<profile>: each builds in its own
+    #  directory (-N), or, with an mkn without -N, in a cleaned bin/<profile> (ccache keeps it
+    #  cheap)
     cmd = ["mkn"]
     if own_dir and not has_name_option():
         cmd += ["clean"]
@@ -106,6 +199,8 @@ def mkn(profile, extra, jobs, defines=(), out=None, own_dir=False):
         cmd += ["-o", out]
     # mkn takes one -a: extra's (e.g. warning flags after --) merged into the defines'
     extra, args = list(extra), list(defines)
+    if free_threaded():
+        args.append("-DNB_FREE_THREADED")
     for flag in ("-a", "--arg"):
         while flag in extra:
             at = extra.index(flag)
@@ -135,8 +230,11 @@ def main(argv):
     parser.add_argument("--reconstruction", nargs="+", default=["Linear"], choices=RECONSTRUCTIONS)
     parser.add_argument("--limiter", nargs="+", default=["VanLeer"], choices=LIMITERS)
     parser.add_argument("--riemann", nargs="+", default=["Rusanov"], choices=RIEMANNS)
-    parser.add_argument("--hall", nargs="+", default=["false"], choices=["false", "true"],
-                        help="--mhd / --coupled: Hall MHD (true), ideal (false), or both")
+    parser.add_argument("--delta", default="double",
+                        help="the ions' delta: double, float, fixed<1-6>, trunc<2-8>")
+    parser.add_argument("--v", default="double", help="the ions' v: double, float, trunc<2-8>")
+    parser.add_argument("--compute", default="fp64", choices=particle_precision.COMPUTES,
+                        help="the ions' push and deposit arithmetic (fp64 only so far)")
     parser.add_argument("--no-etc", action="store_true", help="don't build py_etc")
     parser.add_argument("--jobs", type=int, default=8, help="mkn -t (CI: 4)")
     parser.add_argument("--optimise", type=int, default=None,
@@ -145,7 +243,7 @@ def main(argv):
     parser.add_argument(
         "--scope-print",
         action="store_true",
-        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (PHARE_LOG=RANK_FILES: a file per rank), to compare ranks for deadlocks",
+        help="DAMN_LOG_SCOPE_PRINT: scopes print their names (log_to_file: a file per rank), to compare ranks for deadlocks",
     )
     parser.add_argument(
         "--sync-pools", action="store_true", help="DAMN_THREAD_POOL_SYNC: no pool threads"
@@ -180,6 +278,15 @@ def main(argv):
         args.layout = ["AoS"] if args.mhd else ["AoSMapped"]
     if "-x" not in extra:
         extra += ["-x", "res/mkn/mpi"]
+    try:  # checked before anything builds
+        precision = particle_precision.particle_precision(args.delta, args.v, args.compute)
+        if args.mhd and not precision.is_default():
+            raise ValueError("particle_precision: MHD only modules have no particles")
+        for layout in args.layout:
+            precision.check_layout(layout)
+    except ValueError as e:
+        print(e)
+        return 1
 
     scoping = [] if args.log_level is None else [f"-DDAMN_LOG_LEVEL={args.log_level}"]
     if args.scope_print:  # DAMN_FORCE_LOG_LINE: printed in NDEBUG (-g 0) builds too
@@ -202,24 +309,13 @@ def main(argv):
         return 1
 
     if args.mhd:
-        for dim, layout, allocator, reconstruction, limiter, riemann, hall in itertools.product(
+        for dim, layout, allocator, reconstruction, limiter, riemann in itertools.product(
             args.dim, args.layout, args.allocator, args.reconstruction, args.limiter,
-            args.riemann, args.hall,
+            args.riemann,
         ):
-            hall = hall == "true"
-            name = mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann, hall)
-            defines = [
-                f"-DPLAMN_SIM_DIM={dim}",
-                "-DPLAMN_SIM_INTERP=0",
-                "-DPLAMN_SIM_REFINED=0",
-                f"-DPLAMN_SIM_LAYOUT={layout}",
-                f"-DPLAMN_SIM_ALLOCATOR={allocator}",
-                f"-DPLAMN_SIM_RECONSTRUCTION={reconstruction}",
-                f"-DPLAMN_SIM_LIMITER={limiter}",
-                f"-DPLAMN_SIM_RIEMANN={riemann}",
-                f"-DPLAMN_SIM_HALL={'true' if hall else 'false'}",
-                f"-DPLAMN_SIM_MODULE={name}",
-            ] + scoping
+            name = mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann)
+            defines = [sim_opts(name, dim, 0, 0, layout, allocator, reconstruction, limiter,
+                                riemann)] + scoping
             if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
                 return 1
         return 0
@@ -232,33 +328,21 @@ def main(argv):
         if refined not in valid:
             print(f"refined {refined} is not valid for {dim}D interp {interp}: {valid}")
             return 1
-        defines = [
-            f"-DPLAMN_SIM_DIM={dim}",
-            f"-DPLAMN_SIM_INTERP={interp}",
-            f"-DPLAMN_SIM_REFINED={refined}",
-            f"-DPLAMN_SIM_LAYOUT={layout}",
-            f"-DPLAMN_SIM_ALLOCATOR={allocator}",
-        ] + scoping
         if not args.coupled:
-            name = module_name(dim, interp, refined, layout, allocator)
-            if mkn("py_sim", extra, args.jobs, defines + [f"-DPLAMN_SIM_MODULE={name}"],
-                   out=name, own_dir=True):
+            name = module_name(dim, interp, refined, layout, allocator, precision)
+            defines = [sim_opts(name, dim, interp, refined, layout, allocator,
+                                precision=precision)] + scoping
+            if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
                 return 1
             continue
-        for reconstruction, limiter, riemann, hall in itertools.product(
-            args.reconstruction, args.limiter, args.riemann, args.hall
+        for reconstruction, limiter, riemann in itertools.product(
+            args.reconstruction, args.limiter, args.riemann
         ):
-            hall = hall == "true"
             name = coupled_module_name(dim, interp, refined, layout, allocator, reconstruction,
-                                       limiter, riemann, hall)
-            mhd = [
-                f"-DPLAMN_SIM_RECONSTRUCTION={reconstruction}",
-                f"-DPLAMN_SIM_LIMITER={limiter}",
-                f"-DPLAMN_SIM_RIEMANN={riemann}",
-                f"-DPLAMN_SIM_HALL={'true' if hall else 'false'}",
-                f"-DPLAMN_SIM_MODULE={name}",
-            ]
-            if mkn("py_sim", extra, args.jobs, defines + mhd, out=name, own_dir=True):
+                                       limiter, riemann, precision)
+            defines = [sim_opts(name, dim, interp, refined, layout, allocator, reconstruction,
+                                limiter, riemann, precision)] + scoping
+            if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
                 return 1
     return 0
 

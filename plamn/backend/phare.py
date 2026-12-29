@@ -15,6 +15,8 @@ module does nothing by itself (nothing runs at import: tests import it at module
 
 import importlib
 
+from plamn.knobs import KNOBS
+
 # name -> (module, attribute in it, or None for the module itself)
 _forward = {
     **{
@@ -47,6 +49,10 @@ _forward = {
     "pharesee": ("pyphare.pharesee", None),
     "simulator": ("pyphare.simulator", None),
     "cpp": ("pyphare.cpp", None),
+    # plamn's knobs: Simulation(<knob>=ph.<knob>(...)), plamn/knobs.py
+    **{knob: (module, builder) for knob, (module, builder, _) in KNOBS.items()},
+    # Simulation(particle_precision=ph.particle_precision(...)): picks the module
+    "particle_precision": ("plamn.particle_precision", "particle_precision"),
 }
 
 

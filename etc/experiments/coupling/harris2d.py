@@ -6,7 +6,7 @@ isothermal Te so that the coupling's Pi = max(p - Te n, 0) stays positive (Te 0.
     PYTHONPATH=.:$PHARE/pyphare python3 etc/experiments/coupling/harris2d.py [--steps N]
         [--hybrid-only]
 needs the 2D coupled module (./mkn.py --coupled --dim 2 --layout AoSMapped --reconstruction Linear
---limiter VanLeer --riemann Rusanov --hall false), and the 2D hybrid one for --hybrid-only
+--limiter VanLeer --riemann Rusanov), and the 2D hybrid one for --hybrid-only
 --hybrid-only: the same harris, hybrid on both levels (the reference to compare level 1 with)
 """
 
@@ -34,8 +34,8 @@ def config(a):
             + 1.0 / np.cosh((y - Ly * 0.7) / L) ** 2
         )
 
-    def S(y, y0, l):
-        return 0.5 * (1.0 + np.tanh((y - y0) / l))
+    def S(y, y0, width):
+        return 0.5 * (1.0 + np.tanh((y - y0) / width))
 
     def by(x, y):
         x0, y1, y2 = x - 0.5 * Lx, y - 0.3 * Ly, y - 0.7 * Ly

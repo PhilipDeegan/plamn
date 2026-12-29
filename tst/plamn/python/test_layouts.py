@@ -7,7 +7,7 @@ tagging), on level 0 only, 1 and 2 levels:
   advance_L2                four steps
   advance_L2_warp_cells     advance_L2, GPU: the warp per cell deposit at any density
   advance_L1_tiles          one step, 12 cells per dimension, tiles of at most 6
-                            (DAMN_TILING_MAX_TILE_SIZE): level 0 6 + 6, level 1 (10 fine
+                            (ph.tiling(max_tile_size=6)): level 0 6 + 6, level 1 (10 fine
                             cells) 6 + 4, uneven tiles
 
 tiling_gpu's model (a periodic gaussian density bump, B and the bulk velocity cos products), its
@@ -16,7 +16,8 @@ after initialization and after every step, within atol; the level's domain parti
 sorted (layouts keep particles in their own order).
 
 plamn builds one module per layout (./mkn.py --dim 1 2 3 --layout AoSMapped AoSTS AoSCMTS
-AoSPCTS SoAChunked AoS4SoAChunked; GPU: --layout SoAChunked --allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
+AoSPCTS SoAChunked AoS4SoAChunked SoAChunkedWinTS; GPU: --layout SoAChunked SoAChunkedWinTS
+--allocator GPU_UNIFIED -- -x res/mkn/clang_cuda_mpi):
 each run is its own process (python3 this_file --run ...), which writes what it holds to an
 npz; a layout whose module is not built is skipped.
 """
@@ -44,7 +45,9 @@ LAYOUTS = [
     ("AoSPCTS", "CPU"),
     ("SoAChunked", "CPU"),
     ("AoS4SoAChunked", "CPU"),
+    ("SoAChunkedWinTS", "CPU"),
     ("SoAChunked", "GPU_UNIFIED"),
+    ("SoAChunkedWinTS", "GPU_UNIFIED"),
 ]
 
 # a tile's components() are copies, not views: per cell tiles have no contiguous columns
@@ -86,7 +89,7 @@ CASES = {
         steps=1,
         cells=12,
         boxes=[(3, 7)],  # 5 coarse cells: 10 fine
-        env=dict(DAMN_TILING_MAX_TILE_SIZE="6"),
+        tiling=dict(max_tile_size=6),  # ph.tiling's
         atol=dict(b=1e-15, e=1e-14, moments=1e-14, particles=1e-15),
     ),
 }
@@ -233,7 +236,8 @@ def wrangler_nodes(patch_datas, component, ndim, np):
     return rows, dup
 
 
-def run(case, ndim, layout, allocator, out):
+def run(case, ndim, layout, allocator, out, precision=""):
+    """precision: "<delta>,<v>", the ions' ph.particle_precision (default: doubles)"""
     import numpy as np
     from pyphare.core.box import nDBox
 
@@ -244,6 +248,10 @@ def run(case, ndim, layout, allocator, out):
     c = CASES[case]
     ph.global_vars.sim = None
     ph.clearDict()
+    extra = {"tiling": ph.tiling(**c["tiling"])} if "tiling" in c else {}
+    if precision:
+        delta, v = precision.split(",")
+        extra["particle_precision"] = ph.particle_precision(delta=delta, v=v)
     sim = ph.Simulation(
         time_step_nbr=max(c["steps"], 1),
         time_step=TIME_STEP,
@@ -256,6 +264,7 @@ def run(case, ndim, layout, allocator, out):
         model_layout=layout,
         allocator=allocator,
         hyper_resistivity=0.001,
+        **extra,
     )
     setup_model(ph, sim)
     simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
@@ -293,6 +302,7 @@ class Layouts:
                  str(out)],
                 capture_output=True,
                 text=True,
+                check=False,
                 env={**os.environ, **CASES[case].get("env", {})},
             )
             self.assertEqual(done.returncode, 0, f"{key}\n{done.stdout}\n{done.stderr}")
@@ -301,11 +311,17 @@ class Layouts:
             self.runs[key] = dict(np.load(out))
         return self.runs[key]
 
+    def assert_shared_nodes_agree(self, case, layout, run):
+        """every patch's (and tile's) copy of a shared B node the same bits: nothing makes them
+        agree after a fill, they are computed alike from ghosts that agree"""
+        dups = {k: float(v[0]) for k, v in run.items() if "wrangler_dup_B_" in k and v[0] != 0}
+        self.assertFalse(dups, f"{case} {layout}: shared B nodes differ: {dups}")
+
     def compare(self, case):
         ndim = self.NDIM
         if not module_built(ndim, *REF):
             self.skipTest(f"no {REF} module (./mkn.py --dim {ndim} --layout {REF[0]})")
-        layouts = [l for l in LAYOUTS if module_built(ndim, *l)]
+        layouts = [layout for layout in LAYOUTS if module_built(ndim, *layout)]
         if not layouts:
             self.skipTest(f"no module to compare (./mkn.py --dim {ndim} --layout SoAChunked)")
         import numpy as np
@@ -315,9 +331,11 @@ class Layouts:
         for c in "xyz":
             kind[f"wrangler_B_{c}"] = kind[f"wrangler_dup_B_{c}"] = "b"
         ref = self.run_case(case, *REF)
+        self.assert_shared_nodes_agree(case, REF, ref)
         for layout in layouts:
             with self.subTest(layout=layout):
                 cmp = self.run_case(case, *layout)
+                self.assert_shared_nodes_agree(case, layout, cmp)
                 self.assertEqual(sorted(ref), sorted(cmp))
                 failures, worst = [], {}
                 for key in sorted(ref):
@@ -375,6 +393,6 @@ class Layouts3dTest(Layouts, unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--run":
-        run(*sys.argv[2:7])
+        run(*sys.argv[2:8])
     else:
         unittest.main()

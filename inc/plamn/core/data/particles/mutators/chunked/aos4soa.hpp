@@ -67,10 +67,11 @@ public:
 template<auto opts>
 class AoS4SoAChunkedVector
     : public AoSVector<opts>,
-      public ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>
+      public ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type, opts.alloc_mode>
 {
-    using Super  = AoSVector<opts>;
-    using Chunks = ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type>;
+    using Super = AoSVector<opts>;
+    using Chunks
+        = ChunkState<opts.dim, ChunkContainers<opts.alloc_mode>::template type, opts.alloc_mode>;
 
 public:
     static_assert(opts.alloc_mode == damn::AllocatorMode::CPU, "AoS4SoAChunked: host only");
@@ -85,7 +86,7 @@ public:
     bool sorted() const { return this->sorted_ and this->sorted_size_ == this->size(); }
     std::size_t slots() const { return this->size(); } // its size(): its slots
 
-    Super scratch_; // the particles sort() scatters into, then swaps in
+    Super scratch_; // the particles sort() scatters into, swaps in, then frees
 };
 
 
@@ -256,7 +257,8 @@ private:
         };
     }
 
-    // the particles scattered into the scratch array's slots to(i), swapped in
+    // the particles scattered into the scratch array's slots to(i), swapped in; the old ones
+    //  freed (kept, every array laid out once would hold its particles twice)
     void scatter_sorted_(auto const& to, std::size_t const n, std::size_t const slots_total)
     {
         auto& scratch = this->scratch_;
@@ -267,6 +269,7 @@ private:
             if (auto const slot = to(i); slot != std::numeric_limits<std::size_t>::max())
                 dst[slot] = src[i];
         std::swap(static_cast<AoSVector<opts>&>(*this), scratch);
+        scratch.free();
     }
 };
 

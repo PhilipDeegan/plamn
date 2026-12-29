@@ -3,33 +3,39 @@
 
 // the ions' moments, from the populations' complete (border summed) particle density and flux
 
-#include "plamn/core/data/field/level_fields.hpp"
+#include "plamn/models/level_transform.hpp"
 
+#include "plamn/solver/hybrid/model.hpp"
+
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
-#include "damn/core/memory/allocators.hpp"
 
 #include "phlop/timing/scope.hpp"
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 namespace plamn::solver::hybrid
 {
-// the moments of every Ions visit(fn) calls fn with, their buffers as one set; pops: an Ions to
-//  read the populations' charge and mass from (every Ions' the same, populated or not); charge:
-//  also the charge density (each population's included) and charge flux. All primal: a
-//  population's scalars and vector components are views of the same shapes, a kernel per
-//  population on the device, the first assigning, the last dividing by the mass density
+// the moments of Ions, of(get) the LevelFields of get(ions)'s values (get: an Ions' view); pops:
+//  an Ions to read the populations' charge and mass from; charge: also the charge density (each
+//  population's included) and charge flux. All primal: a population's scalars and vector
+//  components of the same shapes, a kernel per population on the device, the first assigning,
+//  the last dividing by the mass density
 template<auto alloc_mode, bool charge = true>
-void ion_moments(auto const& pops, auto const& visit)
+void ion_moments_of(auto const& pops, auto const& of)
 {
-    using T        = double;
-    using Fields_t = core::LevelFields<alloc_mode>;
-    auto const of  = [&](auto const get) { return core::fields_of<alloc_mode>(visit, get); };
-    auto const components
-        = [&](auto const get) { return core::components_of<alloc_mode>(visit, get); };
+    using T               = double;
+    using Fields_t        = damn::core::LevelFields<alloc_mode>;
+    auto const components = [&](auto const get) {
+        return [&]<std::size_t... c>(std::index_sequence<c...>) {
+            return std::array{of([&](auto& x) -> auto& { return get(x)[c]; })...};
+        }(std::make_index_sequence<3>{});
+    };
 
     auto r = of([](auto& ions) -> auto& { return ions.massDensity(); });
     auto v = components([](auto& ions) -> auto& { return ions.velocity(); });
@@ -78,29 +84,33 @@ void ion_moments(auto const& pops, auto const& visit)
     }
 }
 
-namespace detail
+// the moments of every Ions visit(fn) calls fn with, their buffers as one set
+template<auto alloc_mode, bool charge = true>
+void ion_moments(auto const& pops, auto const& visit)
 {
-    // on the device the level's buffers as one, on the host each patch's on damn's pools
-    template<auto opts, bool charge>
-    void ion_moments_level(auto& level)
-    {
-        auto constexpr am = opts.alloc_mode;
-        if constexpr (am == damn::AllocatorMode::GPU_UNIFIED)
-        {
-            auto const& patches = level.data().data;
-            if (patches.empty())
-                return;
-            ion_moments<am, charge>(patches.front()->ions, [&](auto&& fn) {
-                level.per_patch([&](auto& patch) { fn(patch.ions); });
-            });
-        }
-        else
-            level.per_patch_threaded([](auto& patch) {
-                ion_moments<am, charge>(patch.ions, [&](auto&& fn) { fn(patch.ions); });
-            });
-    }
-} // namespace detail
+    ion_moments_of<alloc_mode, charge>(
+        pops, [&](auto const get) { return damn::core::fields_of<alloc_mode>(visit, get); });
+}
+} // namespace plamn::solver::hybrid
 
+
+namespace plamn::solver::hybrid::detail
+{
+// over the level's sets: a set's regions, one buffer a field
+template<auto opts, bool charge>
+void ion_moments_level(auto& level)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    models::level_transform::per_sets<Patch_t>(level, [](auto& patch, auto const& region) {
+        ion_moments_of<opts.alloc_mode, charge>(
+            patch.ions, [&](auto const get) { return region(get(patch.ions)); });
+    });
+}
+} // namespace plamn::solver::hybrid::detail
+
+
+namespace plamn::solver::hybrid
+{
 // charge and mass density, bulk velocity, charge flux: what the step reads
 template<auto opts>
 void compute_moments(auto&& level)
@@ -115,7 +125,6 @@ void compute_bulk_velocity(auto&& level)
 {
     detail::ion_moments_level<opts, /*charge=*/false>(level);
 }
-
 } // namespace plamn::solver::hybrid
 
 #endif // PLAMN_SOLVER_HYBRID_MOMENTS_HPP

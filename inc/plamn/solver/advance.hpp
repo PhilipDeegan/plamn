@@ -21,7 +21,7 @@ void advance(MHDModel<opts> const& model, auto& level, double const t0, double c
     using R  = MHDModel<opts>::Reconstruction;
     using RS = MHDModel<opts>::Riemann;
     core::MHDSteps<R, RS> const steps{
-        model.gamma, {model.resistivity, model.hyper_resistivity, model.hyper_mode}};
+        model.gamma, {model.resistivity, model.hyper_resistivity, model.hyper_mode}, model.hall};
     switch (model.scheme)
     {
         case MHDOpts::TimeIntegratorType::Euler:

@@ -88,9 +88,9 @@ struct GapsTest : public ::testing::Test
                 for (std::size_t d = 0; d < dim; ++d)
                 {
                     p.iCell()[d] = point[d];
-                    p.delta()[d] = .5;
+                    p.delta()[d] = delta_of(p.weight(), d);
                 }
-                p.v()             = {.1, .2, .3};
+                p.v()             = v_of(p.weight());
                 where[p.weight()] = p.iCell();
                 made.push_back(p);
             }
@@ -110,6 +110,14 @@ struct GapsTest : public ::testing::Test
         ps.sort();
         return ps;
     }
+
+    // each particle's payload its own, from its id: a column copied out of its particles' order
+    //  shows
+    static double delta_of(double const id, std::size_t const d)
+    {
+        return static_cast<double>((static_cast<std::size_t>(id) * (d + 3)) % 97) / 97;
+    }
+    static std::array<double, 3> v_of(double const id) { return {id, -id, 2 * id}; }
 
     // the chunk of cell, its first slot and size
     static auto chunk(Chunked_t const& ps, Cell_t const& cell) { return ps.cell_range(cell); }
@@ -308,6 +316,17 @@ TEST_F(Gaps1D, withoutSlackChunksAreContiguous)
     EXPECT_EQ(slots_of(ps), 200u);
 }
 
+// compact: the particles only, an unclaimed reservation dropped with the slack
+TEST_F(Gaps1D, compactDropsUnclaimedRoom)
+{
+    auto ps = make(.1);
+    ps.expect_arrival(Cell_t{5});
+    ps.reserve_arrivals(); // a slot reserved, never claimed
+    ps.compact();
+    expect_consistent(ps, "compacted");
+    EXPECT_EQ(slots_of(ps), 200u);
+}
+
 TEST_F(Gaps1D, aLeavingParticleFreesTheEndWithTheSmallerGap)
 {
     auto ps          = make(.1);
@@ -438,6 +457,68 @@ std::size_t gap_after(auto const& ps, std::array<int, 2> const& cell)
     auto const [start, size] = ps.cell_range(cell);
     auto const [next, _]     = ps.cell_range(std::array<int, 2>{cell[0], cell[1] + 1});
     return next - (start + size);
+}
+
+// a sort's chunks moved down (less slack: the block shrinks), up within the columns' capacity,
+//  then up past it, each particle whole (every column): in place the columns stay where they
+//  are, past the capacity they are new
+TEST_F(Gaps2D, sortMovesChunksDownThenUpEveryColumnWhole)
+{
+    auto ps          = make(.3);
+    auto const whole = [&](std::string const& when) {
+        expect_consistent(ps, when);
+        damn::core::for_each_point(box, [&](auto const& point) {
+            Cell_t const cell{point[0], point[1]};
+            auto const [start, size] = ps.cell_range(cell);
+            for (std::size_t i = start; i < start + size; ++i)
+            {
+                auto const p = [&](auto const& a) { // dependent: one branch compiled
+                    if constexpr (std::decay_t<decltype(a)>::cells_in_slots)
+                        return a.copy(i);
+                    else
+                        return a.copy(i, cell);
+                }(ps);
+                for (std::size_t d = 0; d < dim; ++d)
+                    EXPECT_EQ(p.delta()[d], delta_of(p.weight(), d)) << when;
+                EXPECT_EQ(p.v(), v_of(p.weight())) << when;
+            }
+        });
+    };
+    // a column's storage, if the layout has columns
+    auto const column = [](auto const& p) -> void const* {
+        if constexpr (requires { p.weight().data(); })
+            return p.weight().data();
+        else
+            return nullptr;
+    };
+    whole("sorted");
+    auto const slots   = slots_of(ps);
+    auto const* before = column(ps);
+    ps.set_slack(0, box);
+    ps.sort();
+    whole("shrunk");
+    EXPECT_EQ(slots_of(ps), box.size() * ppc);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_EQ(column(ps), before); // in place: no second copy
+    }
+    ps.set_slack(.3 * static_cast<double>(box.size()) / static_cast<double>(border_cells(box)),
+                 box);
+    ps.sort();
+    whole("grown back");
+    EXPECT_EQ(slots_of(ps), slots);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_EQ(column(ps), before); // within the capacity: in place
+    }
+    ps.set_slack(50, box);
+    ps.sort();
+    whole("grown past the capacity");
+    EXPECT_GT(slots_of(ps), slots);
+    if (!Chunked_t::cells_in_slots and before)
+    {
+        EXPECT_NE(column(ps), before); // new columns
+    }
 }
 
 TEST_F(Gaps2D, sortLeavesTheSlackBetweenChunksBorderCellsMore)

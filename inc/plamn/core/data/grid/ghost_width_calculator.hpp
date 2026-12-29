@@ -62,11 +62,12 @@ static_assert(nbrGhostsFromInterpOrder<1, 1>() == 2 and nbrGhostsFromInterpOrder
               and nbrGhostsFromInterpOrder<3, 1>() == 4); // jump 1
 
 
-// + 1: Ampere's J is only valid on ghost_width - 1 layers; even, as nbrGhostsFromInterpOrder
+// no layer for J: only the non ideal E reads it, on the domain edges (Hall and the Laplacian one
+//  cell away, inside Ampere's ghost_width - 1 layers); even, as nbrGhostsFromInterpOrder
 template<std::uint32_t reconstruction_nghosts>
 constexpr std::uint32_t nbrGhostsFromReconstruction()
 {
-    return roundUpToEven(reconstruction_nghosts + 1);
+    return roundUpToEven(reconstruction_nghosts);
 }
 
 

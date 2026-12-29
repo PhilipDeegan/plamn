@@ -3,6 +3,7 @@
 //   Dict:  the simulation input, owned by a python object. pyphare's DictPopulator calls
 //          its add_* methods (plamn makes dict_populator.dictator() return it)
 //   enums: the integer values pyphare writes with add_enum_int
+//   MaxwellianProfiles, MaxwellianSpec: what a simulator module's MaxwellianInitializer takes
 
 #include "plamn/initializer/data_provider.hpp"
 
@@ -13,14 +14,22 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn_amr.hpp"
 #include "plamn_dict.hpp"
+#include "plamn_maxwellian.hpp"
 
-#include "plamn/simulator/restart_paths.hpp"
+#include "plamn/input/ohm.hpp"
+#include "plamn/input/time_stepper.hpp"
+#include "plamn/reset.hpp"
+#include "plamn/restarts/paths.hpp"
+
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "damn/comm/comm.hpp"
+#include "damn/comm/node.hpp"
+#include "damn/comm/reduce.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/span.hpp"
 #include "damn/hdf5/damn_hdf5.hpp"
-#include "damn/mpi/damn_mpi.hpp"
+#include "damn/session.hpp"
 #if DAMN_HAS_HIGHFIVE
 #include "damn/hdf5/h5_file.hpp"
 #endif
@@ -33,7 +42,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -45,12 +53,28 @@ namespace nb = nanobind;
 
 namespace
 {
+// this module's damn (RTLD_LOCAL: its own threads): joined before the statics they use go
+auto const session = damn::make_session();
+
 bool mpi_on()
 {
-    int initialized = 0, finalized = 0;
-    MPI_Initialized(&initialized);
-    MPI_Finalized(&finalized);
-    return initialized and !finalized;
+    return damn::comm::initialized() and !damn::comm::finalized();
+}
+
+// every loaded simulator module's plamn::reset: python loads each apart (RTLD_LOCAL), each has
+//  its own damn (its threads, its pools), so each resets its own. Each adds its own on import
+std::vector<void (*)()>& module_resets()
+{
+    static std::vector<void (*)()> resets;
+    return resets;
+}
+
+// this module's and every simulator module's
+void reset_all()
+{
+    plamn::reset();
+    for (auto* const reset : module_resets())
+        reset();
 }
 
 // MPI for python: pyphare's startMPI() makes one (as SamraiLifeCycle), it finalizes at the end
@@ -59,27 +83,20 @@ struct MpiLifeCycle
 {
     MpiLifeCycle()
     {
-        int initialized = 0;
-        MPI_Initialized(&initialized);
-        if (!initialized)
+        if (!damn::comm::initialized())
         {
             // MPI_THREAD_MULTIPLE only for HDF5's subfiling (its concentrator threads call MPI):
-            //  it costs every message elsewhere (locks, transports).
-            //  PHARE_H5_SUB_FILES sets damn's DAMN_H5_SUB_FILES, unless that is set
-            if (auto const* n = std::getenv("PHARE_H5_SUB_FILES");
-                n and !std::getenv("DAMN_H5_SUB_FILES"))
-                setenv("DAMN_H5_SUB_FILES", n, 1);
+            //  it costs every message elsewhere (locks, transports)
             bool multiple = false;
 #if DAMN_HAS_HIGHFIVE
             multiple = damn::hdf5::h5::mpi_thread_multiple_required();
 #endif
-            int provided = 0;
-            MPI_Init_thread(nullptr, nullptr, multiple ? MPI_THREAD_MULTIPLE : MPI_THREAD_FUNNELED,
-                            &provided);
-            if (multiple and provided < MPI_THREAD_MULTIPLE)
+            using damn::comm::Threads;
+            auto const provided
+                = damn::comm::init(multiple ? Threads::multiple : Threads::funneled);
+            if (multiple and provided != Threads::multiple)
                 throw std::runtime_error("plamn: subfiling (DAMN_H5_SUB_FILES) needs "
-                                         "MPI_THREAD_MULTIPLE, MPI provides "
-                                         + std::to_string(provided));
+                                         "MPI_THREAD_MULTIPLE, MPI provides less");
             owns = true;
         }
     }
@@ -87,8 +104,9 @@ struct MpiLifeCycle
 
     void finalize()
     {
+        reset_all(); // no thread outlives MPI
         if (owns and mpi_on())
-            MPI_Finalize();
+            damn::comm::finalize();
         owns = false;
     }
 
@@ -106,14 +124,17 @@ NB_MODULE(plamn_etc, m)
     nb::class_<MpiLifeCycle>(m, "MpiLifeCycle")
         .def(nb::init<>())
         .def("finalize", &MpiLifeCycle::finalize)
-        .def_static("reset", [] {});
+        .def_static("reset", [] { reset_all(); });             // between simulations
+    m.def("add_module_reset", [](std::uintptr_t const reset) { // a simulator module's, on import
+        module_resets().push_back(reinterpret_cast<void (*)()>(reset));
+    });
     // pyphare's restarts: where a time's restart is, and what it was run with
     m.def("restart_path_for_time", [](std::string const& dir, double const time) {
-        return plamn::simulator::restart_dir_for_time(dir, time);
+        return plamn::restarts::restart_dir_for_time(dir, time);
     });
     m.def("serialized_simulation_string", [](std::string const& dir) {
         DAMN_WITH_HIGHFIVE({
-            damn::hdf5::h5::HighFiveFile file{plamn::simulator::restart_file_in(dir),
+            damn::hdf5::h5::HighFiveFile file{plamn::restarts::restart_file_in(dir),
                                               damn::hdf5::h5::HiFile::ReadOnly, false};
             return file.read_attribute<std::string>("/restart", "serialized_simulation");
         })
@@ -122,39 +143,16 @@ NB_MODULE(plamn_etc, m)
     m.def("patch_data_ids", [](std::string const&) { return std::vector<int>{}; }); // SAMRAI's
 
     m.def("mpi_initialized", &mpi_on);
-    m.def("mpi_size", [] {
-        int size = 1;
-        if (mpi_on())
-            MPI_Comm_size(MPI_COMM_WORLD, &size);
-        return size;
-    });
-    m.def("mpi_rank", [] {
-        int rank = 0;
-        if (mpi_on())
-            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        return rank;
-    });
+    m.def("mpi_size", [] { return mpi_on() ? damn::comm::size() : 1; });
+    m.def("mpi_rank", [] { return mpi_on() ? damn::comm::rank() : 0; });
     m.def("mpi_barrier", [] {
         if (mpi_on())
-            MPI_Barrier(MPI_COMM_WORLD);
+            damn::comm::barrier();
     });
     // the max of value over the ranks, on every rank (collective)
-    m.def("mpi_max", [](double value) {
-        if (mpi_on())
-            MPI_Allreduce(MPI_IN_PLACE, &value, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-        return value;
-    });
+    m.def("mpi_max", [](double const value) { return mpi_on() ? damn::comm::max(value) : value; });
     // the lowest rank of each node
-    m.def("mpi_is_root_rank_for_host", [] {
-        if (!mpi_on())
-            return true;
-        MPI_Comm shared;
-        MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &shared);
-        int rank = 0;
-        MPI_Comm_rank(shared, &rank);
-        MPI_Comm_free(&shared);
-        return rank == 0;
-    });
+    m.def("mpi_is_root_rank_for_host", [] { return !mpi_on() or damn::comm::is_node_leader(); });
     using V = std::vector<double>;
 
     nb::class_<Dict>(m, "Dict")
@@ -218,15 +216,17 @@ NB_MODULE(plamn_etc, m)
         .value("SoATS", plamn::core::LayoutMode::SoATS)
         .value("AoSPCTS", plamn::core::LayoutMode::AoSPCTS)
         .value("SoAChunked", plamn::core::LayoutMode::SoAChunked)
-        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked);
+        .value("AoS4SoAChunked", plamn::core::LayoutMode::AoS4SoAChunked)
+        .value("SoAChunkedWinTS", plamn::core::LayoutMode::SoAChunkedWinTS);
 
     nb::enum_<damn::AllocatorMode>(m, "AllocatorMode", nb::is_arithmetic())
         .value("CPU", damn::AllocatorMode::CPU)
         .value("GPU_UNIFIED", damn::AllocatorMode::GPU_UNIFIED);
 
-    nb::enum_<plamn::core::HyperMode>(m, "HyperMode", nb::is_arithmetic())
-        .value("constant", plamn::core::HyperMode::constant)
-        .value("spatial", plamn::core::HyperMode::spatial);
+    using HyperMode = plamn::input::Ohm::HyperMode;
+    nb::enum_<HyperMode>(m, "HyperMode", nb::is_arithmetic())
+        .value("constant", HyperMode::constant)
+        .value("spatial", HyperMode::spatial);
 
     nb::enum_<plamn::core::ExternalFieldType>(m, "ExternalFieldUpdaterType", nb::is_arithmetic())
         .value("dipole", plamn::core::ExternalFieldType::Dipole)
@@ -266,9 +266,11 @@ NB_MODULE(plamn_etc, m)
             .value("HLLD", RiemannSolverType::HLLD);
     }
 
-    nb::enum_<plamn::TimeStepType>(m, "TimeStepType", nb::is_arithmetic())
-        .value("constant", plamn::TimeStepType::constant)
-        .value("adaptive", plamn::TimeStepType::adaptive);
+    using TimeStepMode = plamn::input::TimeStepper::Mode;
+    nb::enum_<TimeStepMode>(m, "TimeStepType", nb::is_arithmetic())
+        .value("constant", TimeStepMode::constant)
+        .value("adaptive", TimeStepMode::adaptive);
 
     plamn::python3::declare_amr(m);
+    plamn::python3::declare_maxwellian(m);
 }

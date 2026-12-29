@@ -15,7 +15,6 @@
 
 namespace plamn::core::aos_transpose
 {
-
 template<std::size_t dim>
 struct Cols
 {
@@ -76,40 +75,44 @@ inline void from_columns_each(Particle<dim>* ps, std::size_t const n, Cols<dim> 
             p.v()[k] = c.v[k][l];
     }
 }
+} // namespace plamn::core::aos_transpose
 
-namespace detail
+
+namespace plamn::core::aos_transpose::detail
 {
 #if defined(PLAMN_AOS_TRANSPOSE_AVX512)
-    // rows r[0..8) of 8 doubles to columns, in place
-    inline void transpose8(__m512d (&r)[8])
+// rows r[0..8) of 8 doubles to columns, in place
+inline void transpose8(__m512d (&r)[8])
+{
+    __m512d t[8], u[8];
+    for (std::size_t i = 0; i < 4; ++i)
     {
-        __m512d t[8], u[8];
-        for (std::size_t i = 0; i < 4; ++i)
-        {
-            t[2 * i]     = _mm512_unpacklo_pd(r[2 * i], r[2 * i + 1]);
-            t[2 * i + 1] = _mm512_unpackhi_pd(r[2 * i], r[2 * i + 1]);
-        }
-        u[0] = _mm512_shuffle_f64x2(t[0], t[2], 0x88);
-        u[1] = _mm512_shuffle_f64x2(t[0], t[2], 0xDD);
-        u[2] = _mm512_shuffle_f64x2(t[1], t[3], 0x88);
-        u[3] = _mm512_shuffle_f64x2(t[1], t[3], 0xDD);
-        u[4] = _mm512_shuffle_f64x2(t[4], t[6], 0x88);
-        u[5] = _mm512_shuffle_f64x2(t[4], t[6], 0xDD);
-        u[6] = _mm512_shuffle_f64x2(t[5], t[7], 0x88);
-        u[7] = _mm512_shuffle_f64x2(t[5], t[7], 0xDD);
-        r[0] = _mm512_shuffle_f64x2(u[0], u[4], 0x88);
-        r[4] = _mm512_shuffle_f64x2(u[0], u[4], 0xDD);
-        r[1] = _mm512_shuffle_f64x2(u[2], u[6], 0x88);
-        r[5] = _mm512_shuffle_f64x2(u[2], u[6], 0xDD);
-        r[2] = _mm512_shuffle_f64x2(u[1], u[5], 0x88);
-        r[6] = _mm512_shuffle_f64x2(u[1], u[5], 0xDD);
-        r[3] = _mm512_shuffle_f64x2(u[3], u[7], 0x88);
-        r[7] = _mm512_shuffle_f64x2(u[3], u[7], 0xDD);
+        t[2 * i]     = _mm512_unpacklo_pd(r[2 * i], r[2 * i + 1]);
+        t[2 * i + 1] = _mm512_unpackhi_pd(r[2 * i], r[2 * i + 1]);
     }
+    u[0] = _mm512_shuffle_f64x2(t[0], t[2], 0x88);
+    u[1] = _mm512_shuffle_f64x2(t[0], t[2], 0xDD);
+    u[2] = _mm512_shuffle_f64x2(t[1], t[3], 0x88);
+    u[3] = _mm512_shuffle_f64x2(t[1], t[3], 0xDD);
+    u[4] = _mm512_shuffle_f64x2(t[4], t[6], 0x88);
+    u[5] = _mm512_shuffle_f64x2(t[4], t[6], 0xDD);
+    u[6] = _mm512_shuffle_f64x2(t[5], t[7], 0x88);
+    u[7] = _mm512_shuffle_f64x2(t[5], t[7], 0xDD);
+    r[0] = _mm512_shuffle_f64x2(u[0], u[4], 0x88);
+    r[4] = _mm512_shuffle_f64x2(u[0], u[4], 0xDD);
+    r[1] = _mm512_shuffle_f64x2(u[2], u[6], 0x88);
+    r[5] = _mm512_shuffle_f64x2(u[2], u[6], 0xDD);
+    r[2] = _mm512_shuffle_f64x2(u[1], u[5], 0x88);
+    r[6] = _mm512_shuffle_f64x2(u[1], u[5], 0xDD);
+    r[3] = _mm512_shuffle_f64x2(u[3], u[7], 0x88);
+    r[7] = _mm512_shuffle_f64x2(u[3], u[7], 0xDD);
+}
 #endif
-} // namespace detail
+} // namespace plamn::core::aos_transpose::detail
 
 
+namespace plamn::core::aos_transpose
+{
 template<std::size_t dim>
 inline void to_columns(Particle<dim> const* ps, std::size_t const n, Cols<dim> const& c)
 {
@@ -186,7 +189,6 @@ inline void from_columns(Particle<dim>* ps, std::size_t const n, Cols<dim> const
     from_columns_each(ps, n, c);
 #endif
 }
-
 } // namespace plamn::core::aos_transpose
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_AOS_TRANSPOSE_HPP */

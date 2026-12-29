@@ -3,6 +3,7 @@
 name: plamn
 property:
   # dependency versions: master on master, latest on latest (a bare dep is the default branch)
+  damn.version: master
   clang.tidy.version: master
   cpp.iwyu.version: master
 
@@ -43,6 +44,8 @@ profile:
   dep: lang.nanobind
   mod: lang.python3#master python3.module#master
   src: src/python3/plamn_sim.cpp
+  # the default plamn_sim_opts.hpp, searched after every -I: mkn.py's generated one wins
+  arg: -idirafter src/python3/default
   mode: shared
   out: plamn_cpp_1_1_2_AoSMapped_CPU
   install: plamn
@@ -54,12 +57,16 @@ profile:
   mode: none
   test: tst/plamn/core/data/grid/test_layout.cpp
         tst/plamn/core/data/field/test_box_copies.cpp
+        tst/plamn/core/data/ion_population/test_maxwellian_draws.cpp
         tst/plamn/core/data/particles/test_particle_components.cpp
+        tst/plamn/core/data/particles/test_particle_spec.cpp
         tst/plamn/core/data/particles/test_particle_synchronisation.cpp
         tst/plamn/core/data/particles/test_soa_chunked_gaps.cpp
+        tst/plamn/core/data/particles/test_soa_chunked_wints.cpp
         tst/plamn/core/data/particles/test_aos4soa_chunked_gaps.cpp
         tst/plamn/core/data/particles/test_aos_transpose.cpp
         tst/plamn/core/numerics/interpolator/test_interpolator.cpp
+        tst/plamn/core/numerics/mesh/test_mesh_ops.cpp
         tst/plamn/core/numerics/boundary_condition/test_field_boundary_condition.cpp
         tst/plamn/core/numerics/boundary_condition/test_field_conditions_none.cpp
         tst/plamn/core/numerics/boundary_condition/test_field_conditions_neumann.cpp
@@ -76,6 +83,7 @@ profile:
         tst/plamn/core/numerics/particles_synchronised_mover/test_updater.cpp
         tst/plamn/core/numerics/particles_synchronised_mover/test_multi_updater.cpp
         tst/plamn/core/numerics/particles_synchronised_mover/test_level_updater.cpp
+        tst/plamn/core/numerics/particles_depositor/test_particles_depositor.cpp
         tst/plamn/core/numerics/faraday/test_tileset_faraday.cpp
         tst/plamn/core/numerics/ampere/test_tileset_ampere.cpp
         tst/plamn/core/numerics/primitive_conservative/test_primitive_conservative.cpp
@@ -83,19 +91,33 @@ profile:
         tst/plamn/core/numerics/stable_dt/test_wave_speeds.cpp
         tst/plamn/core/models/test_external_field.cpp
         tst/plamn/core/numerics/constrained_transport/test_upwind_ct.cpp
+        tst/plamn/core/numerics/constrained_transport/test_hall_electric_field.cpp
         tst/plamn/core/numerics/finite_volume/test_finite_volume_euler.cpp
         tst/plamn/core/numerics/time_integrator/test_mhd_time_integrator.cpp
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
-        tst/plamn/solver/test_mhd_advance.cpp
-        tst/plamn/solver/test_models.cpp
-        tst/plamn/models/mhd/test_patch.cpp
-        tst/plamn/models/test_level_arena.cpp
-        tst/plamn/models/test_level_tile_set.cpp
         tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
         tst/plamn/core/numerics/ohm/test_ohm_work.cpp
+
+- name: test_plamn
+  inc: . tpp/damn
+  self: base
+  dep: google.test
+  mode: none
+  test: tst/plamn/solver/test_mhd_advance.cpp
+        tst/plamn/solver/test_models.cpp
+        tst/plamn/solver/test_work_timeline.cpp
+        tst/plamn/models/mhd/test_patch.cpp
+        tst/plamn/models/test_level_sets.cpp
+        tst/plamn/models/test_level_tile_set.cpp
+        tst/plamn/simulator/test_tiling.cpp
+        tst/plamn/simulator/test_clusters.cpp
         tst/plamn/amr/test_refine_coarsen.cpp
         tst/plamn/amr/test_device_items.cpp
+        tst/plamn/amr/test_wints_regrid.cpp
         tst/plamn/amr/test_tagging.cpp
+        tst/plamn/input/test_from_dict.cpp
+        tst/plamn/input/test_components.cpp
+        tst/plamn/amr/test_regrid_auto.cpp
 
 # C++ diagnostics tests embedding python: the simulation from
 # tst/plamn/simulator/diagnostics_job.py, through pyphare and plamn (py_etc built first:
@@ -116,6 +138,7 @@ profile:
         tst/plamn/simulator/test_diagnostics_2d.cpp
         tst/plamn/simulator/test_diagnostics_3d.cpp
         tst/plamn/simulator/test_simulator_models.cpp
+        tst/plamn/simulator/test_fan_out_routes.cpp
 
 - name: test_plamn_core_slow # ~17M particles, >10 min unoptimised
   parent: test_plamn_core
@@ -127,6 +150,14 @@ profile:
   self: base
   mode: none
   main: etc/bench/particles/bench_mover.cpp
+
+# a level's host domain deposit: patch by patch, a patch a pool, or one work graph: see the file's
+#  header (etc/bench/particles/bench_deposit_level.sh runs every case)
+- name: bench_deposit_level
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/bench/particles/bench_deposit_level.cpp
 
 # the device deposit of SoAChunked GPU_UNIFIED particles, untiled vs by tiles: see the file's header
 - name: bench_deposit_windows
@@ -141,20 +172,28 @@ profile:
   mode: none
   main: etc/bench/numerics/bench_ohm.cpp
 
-# mixed centering kernels per tile for each tile padding (models/tile_padding.hpp): its header
+# mixed centering kernels per tile for each tile padding (damn/core/data/tiles/tile_padding.hpp): its header
 - name: bench_tile_padding
   inc: . tpp/damn
   self: base
   mode: none
   main: etc/bench/models/bench_tile_padding.cpp
 
+# a C++ input run with no Python (doc/simulator/run.md): the 2D Harris, see the file's header
+- name: exec_harris_2d
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/exec/harris_2d.cpp
+  out: exec_harris_2d
+
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn
-  dep: damn&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
+  dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
 
 # damn's HDF5 (HighFive, parallel HDF5): restarts, for the python modules (MPI: -x res/mkn/mpi)
 - name: damn_hdf5
-  dep: damn&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_hdf5]
+  dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_hdf5]
 
 # clang-tidy report (.clang-tidy) over the core tests and the plamn headers they include, needs
 # clang-tidy on PATH
@@ -182,6 +221,7 @@ profile:
 # mpicxx adds MPI's include directories itself, iwyu needs them given (Debian/Ubuntu openmpi)
 - name: iwyu_fix
   parent: base
+  self: damn_hdf5 # HighFive and HDF5: the HDF5 headers parse too
   mode: none
   mod:
   - name: cpp.iwyu

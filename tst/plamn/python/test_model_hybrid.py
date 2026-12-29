@@ -32,17 +32,20 @@ RTOL = 1e-9
 
 # case: (its arguments, slow), the references made with these and --json/--owners
 REFERENCES = {
-    # the gist weak scaling case (100^3 level 0 cells a 200 ranks, refined 45% / 48%), 800 ranks
-    "gist_800": ("--cells 400 100 100 --fractions 0.45 0.48 --partition levels finest "
-                 "--spill 0.05 --topologies 800:40 --threads 1 20 --locality "
+    # the gist case's cells at 4 x 100^3 (refined 45% / 48%), 480 cores of 40 a node: level 0's
+    #  500 patches of 20^3 for at most 480 ranks (every rank holds a level 0 patch)
+    "gist_480": ("--cells 400 100 100 --fractions 0.45 0.48 --partition levels finest "
+                 "--spill 0.05 --topologies 480:40 --threads 1 20 --locality "
                  "--patch 20 20:5/20:10/20", False),
     # harris 400x800x200, 1000 ranks: level 1 over level 0 42% -> 97% on its own rank
     "harris_1000": ("--partition finest --spill 0.05 --topologies 100:10 1000:10 --locality "
                     "--no-exchanges --patch 20 20:5/20:10/20", True),
-    # the gist case at 6400 cores: one process a NUMA zone (20 threads) against one a core
+    # the gist case at 6400 cores: one process a NUMA zone (20 threads) against one a core. Level
+    #  0's patches of 8^3, about a core's share of its cells, so one process a core holds whole
+    #  ones too (every rank holds a level 0 patch)
     "gist_6400_threads": ("--cells 3200 100 100 --fractions 0.45 0.48 --partition levels finest "
                           "--spill 0.05 --topologies 6400:40 --threads 1 20 --locality "
-                          "--no-exchanges --patch 20:5/20:10/20 40:10/40:20/40", True),
+                          "--no-exchanges --patch 8:5/20:10/20 8:5/40:20/40", True),
 }
 
 
@@ -102,8 +105,8 @@ class ModelHybridTest(unittest.TestCase):
             print(f"{case} ({backend}): largest relative difference {worst[0]:.3e} ({worst[1]})")
             self.assertEqual(problems, [], "\n".join(problems))
 
-    def test_gist_800(self):
-        self.check("gist_800")
+    def test_gist_480(self):
+        self.check("gist_480")
 
     def test_harris_1000(self):
         self.check("harris_1000")

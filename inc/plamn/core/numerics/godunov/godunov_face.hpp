@@ -31,36 +31,6 @@ struct GodunovFace
         return Riemann::template solve<dir>(gamma, uL, uR);
     }
 
-    // Hall: the current J reconstructed to the face as B's
-    //  transverse components are (each from its centring to the cell centres, then to the face),
-    //  the Riemann solver given them (the Hall flux; jt, rhot)
-    template<std::size_t dir>
-    MKN_KUL_FN_SIG_RET GodunovFaceResult hall(auto const& ijk, auto const& rho, auto const& V,
-                                              auto const& B, auto const& P,
-                                              auto const& J) const DAMN_ALL
-    {
-        // not "using enum MHDQuantity::Scalar": its rho would hide the rho field
-        using Q             = MHDQuantity::Scalar;
-        auto const [uL, uR] = states_<dir>(ijk, rho, V, B, P);
-        auto const [jxL, jxR]
-            = Reconstruction::template center_reconstruct<dir, Q::Jx, Q::rho>(J[0], ijk);
-        auto const [jyL, jyR]
-            = Reconstruction::template center_reconstruct<dir, Q::Jy, Q::rho>(J[1], ijk);
-        auto const [jzL, jzR]
-            = Reconstruction::template center_reconstruct<dir, Q::Jz, Q::rho>(J[2], ijk);
-        FaceCurrents const j{{jxL, jyL, jzL}, {jxR, jyR, jzR}};
-        return Riemann::template solve<dir>(gamma, uL, uR, &j);
-    }
-
-    // Hall: the face's current and rho averages into the constrained transport's fields
-    static void store_hall(auto const& ijk, GodunovFaceResult const& r, auto& jt,
-                           auto& rhot) DAMN_ALL
-    {
-        for (std::size_t c = 0; c < 3; ++c)
-            jt[c](ijk) = r.jt[c];
-        rhot(ijk) = r.rhot;
-    }
-
 private:
     template<std::size_t dir>
     MKN_KUL_FN_SIG_RET static auto states_(auto const& ijk, auto const& rho, auto const& V,

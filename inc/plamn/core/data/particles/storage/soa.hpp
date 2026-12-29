@@ -3,7 +3,7 @@
 
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/particles/storage/soa/thrust.hpp" // IWYU pragma: keep
+#include "plamn/core/data/particles/storage/soa/zip.hpp" // IWYU pragma: keep
 
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -22,14 +22,12 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <iterator>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 namespace plamn::core
 {
-
 // a chunked array's iCell_: the cell is its chunk's (doc/core/data/particles/mutators/chunked.md)
 struct NoCells
 {
@@ -99,10 +97,14 @@ struct ArrayColumn
 };
 
 
-template<std::size_t dim, typename Column, bool cells = true>
+template<std::size_t dim, typename Column, bool cells = true, ParticleSpec spec_ = {}>
 struct SoAColumns
 {
     auto static constexpr dimension = dim;
+    auto static constexpr spec      = spec_; // the components' encodings: particle_spec.hpp
+
+    using delta_t = component_t<spec.delta>;
+    using v_t     = component_t<spec.v>;
 
     template<typename T>
     using column_t = typename Column::template type<T>;
@@ -116,8 +118,8 @@ struct SoAColumns
     alignas(align<column_t<double>>) column_t<double> weight_;
     [[no_unique_address]] alignas(align<column_t<int>>)
         std::conditional_t<cells, std::array<column_t<int>, dim>, NoCells> iCell_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, dim> delta_;
-    alignas(align<column_t<double>>) std::array<column_t<double>, 3> v_;
+    alignas(align<column_t<delta_t>>) std::array<column_t<delta_t>, dim> delta_;
+    alignas(align<column_t<v_t>>) std::array<column_t<v_t>, 3> v_;
 };
 
 
@@ -176,6 +178,7 @@ struct ColumnsVector : public Columns
     auto size() const DAMN_ALL { return this->weight_.size(); }
     void pop_back();
     void clear();
+    void free(); // empty, every column's memory released
 
     // damn::resize_columns: past the capacity half as much again (appends grow a little each
     //  step), the columns' regrow copies queued before any old buffer is freed: one wait
@@ -188,11 +191,12 @@ struct ColumnsVector : public Columns
 };
 
 
-template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true>
-using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, auto _const_ = 0, bool cells = true,
+         ParticleSpec spec = {}>
+using SoASpan = ColumnsSpan<SoAColumns<dim, SpanColumn<_const_>, cells, spec>, alloc_mode>;
 
-template<std::size_t dim, auto alloc_mode, bool cells = true>
-using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells>, alloc_mode>;
+template<std::size_t dim, auto alloc_mode, bool cells = true, ParticleSpec spec = {}>
+using SoAVector = ColumnsVector<SoAColumns<dim, VectorColumn<alloc_mode>, cells, spec>, alloc_mode>;
 
 
 template<std::size_t dim, std::size_t size_>
@@ -211,36 +215,37 @@ struct SoAArray : public SoAColumns<dim, ArrayColumn<size_>>
     template<typename Particle_t>
     void assign(Particle_t const& src, std::size_t const dst) DAMN_ALL;
 
-#if DAMN_HAVE_THRUST
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
     auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
-#endif
 };
+} // namespace plamn::core
 
 
-namespace detail
+namespace plamn::core::detail
 {
-    // a column's first element: the pointer itself, or a container's data()
-    auto column_data(auto& column) DAMN_ALL
-    {
-        if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
-            return column;
-        else
-            return column.data();
-    }
+// a column's first element: the pointer itself, or a container's data()
+auto column_data(auto& column) DAMN_ALL
+{
+    if constexpr (std::is_pointer_v<std::decay_t<decltype(column)>>)
+        return column;
+    else
+        return column.data();
+}
 
-    template<std::size_t dim>
-    void write_particle(auto& columns, std::size_t const dst, double const weight, auto const& cell,
-                        auto const& delta, auto const& v) DAMN_ALL
-    {
-        columns.weight_[dst] = weight;
-        mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
-        mkn::kul::for_N<dim>([&](auto vi) { columns.delta_[vi][dst] = delta[vi]; });
-        mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
-    }
-} // namespace detail
+template<std::size_t dim>
+void write_particle(auto& columns, std::size_t const dst, double const weight, auto const& cell,
+                    auto const& delta, auto const& v) DAMN_ALL
+{
+    columns.weight_[dst] = weight;
+    mkn::kul::for_N<dim>([&](auto vi) { columns.iCell_[vi][dst] = cell[vi]; });
+    mkn::kul::for_N<dim>([&](auto vi) { store_delta(columns.delta_[vi][dst], delta[vi]); });
+    mkn::kul::for_N<3>([&](auto vi) { columns.v_[vi][dst] = v[vi]; });
+}
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 template<typename Columns, auto alloc_mode_>
 template<typename Src>
 ColumnsSpan<Columns, alloc_mode_>::ColumnsSpan(Src&& src, std::size_t const& beg,
@@ -299,6 +304,13 @@ void ColumnsVector<Columns, alloc_mode_>::clear()
 }
 
 template<typename Columns, auto alloc_mode_>
+void ColumnsVector<Columns, alloc_mode_>::free()
+{
+    mkn::kul::apply(this->as_tuple(),
+                    [](auto& column) { column = std::remove_cvref_t<decltype(column)>{}; });
+}
+
+template<typename Columns, auto alloc_mode_>
 void ColumnsVector<Columns, alloc_mode_>::resize(std::size_t const& size)
 {
     std::apply([&](auto&... column) { damn::resize_columns(size, true, column...); },
@@ -328,9 +340,6 @@ void SoAArray<dim, size_>::assign(Particle_t const& src, std::size_t const dst) 
 template<typename Super_>
 class SoAParticles : public Super_
 {
-    template<typename T>
-    struct iterator_impl;
-
 public:
     using Super                        = Super_;
     using This                         = SoAParticles<Super>;
@@ -342,12 +351,11 @@ public:
     using SIZE_T = damn::core::default_span_size_t;
     using Super::size;
 
-    using Span_t = SoAParticles<SoASpan<dimension, alloc_mode>>;
-    friend class SoAParticles<SoASpan<dimension, alloc_mode>>;
+    using Span_t
+        = SoAParticles<SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
+    friend class SoAParticles<
+        SoASpan<dimension, alloc_mode, /*const*/ 0, /*cells=*/true, Super::spec>>;
 
-
-    using iterator       = iterator_impl<This>;
-    using const_iterator = iterator_impl<This const>;
 
     // public for pybind but avoid otherwise
     using Super::delta_;
@@ -367,8 +375,6 @@ public:
     DAMN_ALL : Super{std::forward<Args>(args)...}
     {
     }
-
-    SoAParticles(iterator start, iterator end);
 
     SoAParticles(This const& that)    = default;
     SoAParticles(This&& that)         = default;
@@ -391,47 +397,22 @@ public:
     auto as_tuple() const DAMN_ALL { return soa_as_tuple<dimension>(*this); }
 
 
-    template<typename T, typename... Args>
-    auto static it(T* t, Args&&... args) DAMN_ALL
-    {
-        if constexpr (storage_mode == StorageMode::SPAN)
-            return iterator_impl<T>{*t, args...};
-        else
-            return iterator_impl<T*>{t, args...};
-    }
-
-    auto begin() const DAMN_ALL { return it(this); }
-    auto begin() DAMN_ALL { return it(this); }
-    auto end() const DAMN_ALL { return it(this, size()); }
-    auto end() DAMN_ALL { return it(this, size()); }
-
-    template<typename Impl, auto S = storage_mode,
-             typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    void push_back(iterator_impl<Impl> const& iter)
-    {
-        this->weight_.push_back(iter.weight());
-        auto const cell = iter.iCell();
-        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->iCell_[i].push_back(cell[i]); });
-        mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->delta_[i].push_back(iter.template delta<dimension, i>()); });
-        mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->v_[i].push_back(iter.template v<dimension, i>()); });
-    }
-
-
     template<typename Particle_t, auto S = storage_mode,
              typename = std::enable_if_t<S == StorageMode::VECTOR>>
     void push_back(Particle_t const& particle)
     {
-        this->weight_.push_back(particle.weight());
-        auto const cell = particle.iCell();
+        // copied first: particle may be a view into these columns, which growing invalidates
+        auto const weight = particle.weight();
+        auto const cell   = particle.iCell();
+        auto const delta  = particle.delta();
+        auto const v      = particle.v();
+        this->weight_.push_back(weight);
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
             [&](auto i) { this->iCell_[i].push_back(cell[i]); });
         mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->delta_[i].push_back(particle.delta()[i]); });
+            [&](auto i) { this->delta_[i].push_back(delta[i]); });
         mkn::kul::for_N<3, mkn::kul::for_N_R_mode::forward_tuple>(
-            [&](auto i) { this->v_[i].push_back(particle.v()[i]); });
+            [&](auto i) { this->v_[i].push_back(v[i]); });
     }
 
 
@@ -469,18 +450,6 @@ public:
         std::apply([&](auto&... v) { (std::swap(v[a], v[b]), ...); }, as_tuple());
     }
 
-
-    template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
-    void erase(iterator_impl<This*> first, iterator_impl<This*> last)
-    {
-        std::apply(
-            [&](auto&... container) {
-                ((container.erase(container.begin() + first.curr_pos,
-                                  container.begin() + last.curr_pos)),
-                 ...);
-            },
-            as_tuple());
-    }
 
     template<auto S = storage_mode, typename = std::enable_if_t<S == StorageMode::VECTOR>>
     std::size_t capacity() const
@@ -533,7 +502,7 @@ public:
         weight_[dst] = src.weight();
         mkn::kul::for_N<dimension>([&](auto d) {
             iCell_[d][dst] = src.iCell()[d];
-            delta_[d][dst] = src.delta()[d];
+            store_delta(delta_[d][dst], src.delta()[d]);
         });
         mkn::kul::for_N<3>([&](auto d) { v_[d][dst] = src.v()[d]; });
     }
@@ -555,165 +524,21 @@ public:
             [&](auto vi) { std::get<vi>(this_tuple)[dst] = std::get<vi>(that_tuple)[idx]; });
     }
 
-#if DAMN_HAVE_THRUST // needs thrust or no compile on non-const access
     auto operator[](std::size_t const& s) DAMN_ALL { return SoAZipParticle(*this, s); }
-#endif
-
-    auto operator[](std::size_t const& s) const DAMN_ALL
-    {
-        return DAMN_WITH_THRUST(SoAZipConstParticle(*this, s));
-        // else
-        DAMN_WITH_THRUST_ELSE(copy(s));
-    }
+    auto operator[](std::size_t const& s) const DAMN_ALL { return SoAZipConstParticle(*this, s); }
 };
 
 
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAVectorParticles = SoAParticles<SoAVector<dim, alloc_mode, /*cells=*/true, spec>>;
 
 // a view of const SoA particles, columns T const*
-template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU>
-using SoAConstSpanParticles = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1>>;
+template<std::size_t dim, auto alloc_mode = damn::AllocatorMode::CPU, ParticleSpec spec = {}>
+using SoAConstSpanParticles
+    = SoAParticles<SoASpan<dim, alloc_mode, /*const*/ 1, /*cells=*/true, spec>>;
 
 template<std::size_t dim, std::size_t size>
 using SoAArrayParticles = SoAParticles<SoAArray<dim, size>>;
-
-
-#if DAMN_HAVE_THRUST
-template<typename OuterSuper>
-template<typename T>
-struct SoAParticles<OuterSuper>::iterator_impl
-{
-    auto static constexpr dimension = OuterSuper::dimension;
-    // T is the array, or a pointer to it: const if what it points to is
-    auto static constexpr is_const
-        = std::is_const_v<std::remove_pointer_t<std::remove_reference_t<T>>>;
-    auto static constexpr is_soa = true;
-
-    using outer_type        = std::decay_t<T>;
-    using difference_type   = std::size_t;
-    using iterator_category = std::forward_iterator_tag;
-    using Particle_t = typename SoAZipParticle_t<SoAParticles<OuterSuper>, is_const>::value_type;
-    using value_type = Particle_t;
-    using pointer    = Particle_t*;
-    using reference  = Particle_t&;
-
-
-    iterator_impl(T& particles_, std::size_t const& s = 0) DAMN_ALL
-        : particles{particles_},
-          curr_pos{s},
-          particle{mkn::kul::deref(particles), curr_pos}
-    {
-    }
-    iterator_impl(iterator_impl&& that)      = default;
-    iterator_impl(iterator_impl const& that) = default;
-
-    auto& set()
-    {
-        if (curr_pos != mkn::kul::deref(particles).size())
-            particle.set(particle_zip_iterator(mkn::kul::deref(particles), curr_pos));
-        return *this;
-    }
-
-    auto& operator++()
-    {
-        ++curr_pos;
-        return set();
-    }
-    auto operator++(int)
-    {
-        auto copy = *this;
-        ++(*this);
-        return copy;
-    }
-
-    auto& operator+=(std::int64_t i) DAMN_ALL
-    {
-        curr_pos += i;
-        return set();
-    }
-
-
-    auto& operator--()
-    {
-        --curr_pos;
-        return set();
-    }
-
-
-    auto operator+(std::int64_t i) const DAMN_ALL
-    {
-        auto copy = *this;
-        copy += i;
-        return copy;
-    }
-    auto operator-(std::int64_t i) const
-    {
-        auto copy = *this;
-        copy -= i;
-        return copy;
-    }
-
-    auto& operator=(iterator_impl const& that)
-    {
-        curr_pos = that.curr_pos;
-        return this->set();
-    }
-    auto& operator=(iterator_impl&& that)
-    {
-        curr_pos = that.curr_pos;
-        return this->set();
-    }
-
-    auto operator==(iterator_impl const& that) const { return curr_pos == that.curr_pos; }
-    auto operator!=(iterator_impl const& that) const { return curr_pos != that.curr_pos; }
-
-    // auto operator==(iterator_impl const& that) const { return curr_pos == that.curr_pos; }
-    // auto operator!=(iterator_impl const& that) const { return curr_pos != that.curr_pos; }
-    // auto operator<(iterator_impl const& that) const { return curr_pos < that.curr_pos; }
-    // auto operator-(iterator_impl const& that) { return curr_pos - that.curr_pos; }
-    // auto& operator()() { return deref(particles); }
-    auto& operator*() DAMN_ALL { return *this; }
-    auto& operator*() const DAMN_ALL { return *this; }
-
-
-    auto copy() const DAMN_ALL { return mkn::kul::deref(particles).copy(curr_pos); }
-
-    T particles;
-    std::size_t curr_pos = 0;
-
-    auto& weight() DAMN_ALL { return particle.weight(); }
-    auto& weight() const DAMN_ALL { return particle.weight(); }
-    // auto& iCell() DAMN_ALL { return deref(particles).iCell_[curr_pos]; }
-
-    decltype(auto) iCell() const DAMN_ALL { return particle.iCell(); } // const copy
-
-    // auto& delta() DAMN_ALL { return deref(particles).delta_[curr_pos]; }
-    auto delta() const DAMN_ALL { return particle.fdelta(); }
-    // auto& v() DAMN_ALL { return deref(particles).v_[curr_pos]; }
-    auto v() const DAMN_ALL { return particle.fv(); }
-
-    Particle_t particle;
-    // auto particle() const { return particle_zip_iterator(deref(particles), curr_pos); }
-};
-#endif // DAMN_HAVE_THRUST
-
-
-} // namespace plamn::core
-
-
-namespace plamn::core
-{
-
-
-template<typename Super>
-SoAParticles<Super>::SoAParticles(SoAParticles<Super>::iterator start,
-                                  SoAParticles<Super>::iterator end)
-    : Super{std::distance(start, end)}
-{
-    std::copy(start, end, this->begin());
-}
-
 } // namespace plamn::core
 
 

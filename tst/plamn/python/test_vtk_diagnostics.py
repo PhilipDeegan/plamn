@@ -135,8 +135,8 @@ def live(level, what, component):
     return {
         "B": lambda: level.getB(component),
         "E": lambda: level.getE(component),
-        "charge_density": lambda: level.getNi(),
-        "mass_density": lambda: level.getMassDensity(),
+        "charge_density": level.getNi,
+        "mass_density": level.getMassDensity,
         "bulkVelocity": lambda: level.getVi(component),
         "charge_flux": lambda: level.getChargeFlux(component),
         "momentum_tensor": lambda: level.getMomentumTensor(component),
@@ -347,7 +347,7 @@ class VtkDiagnosticsTest(unittest.TestCase):
         sim = simulation(self.out)
         ph.FluidDiagnostics(quantity="charge_density", write_timestamps=[0.0])
         list(sim.diagnostics.values())[-1].quantity = "/ions/pressure_tensor"
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception):  # noqa: B017 (the C++ setup refuses it)
             self.simulator = ph.Simulator(sim, log_to_file=False).setup()
 
 

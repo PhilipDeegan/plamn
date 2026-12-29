@@ -95,7 +95,7 @@ template<typename Particles, typename Box>
 void add_ghost_particles(Particles& particles, Box const& box, std::size_t const ppc,
                          std::size_t const ghosts)
 {
-    // add_particles deals in one plain box at a time, so the ghost ring (which excludes
+    // add_particles deals in one plain box at a time, so the ghost halo (which excludes
     // the interior) is decomposed into disjoint fragments first, one call per fragment.
     for (auto const& fragment : damn::core::grow(box, ghosts).remove(box))
         add_particles<ParticleType::Ghost>(particles, fragment, ppc);

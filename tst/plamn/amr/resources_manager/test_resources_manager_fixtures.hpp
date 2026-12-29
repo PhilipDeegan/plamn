@@ -5,6 +5,7 @@
 
 #include <string>
 #include <type_traits>
+#include <utility>
 
 namespace plamn::test
 {
@@ -19,6 +20,20 @@ struct HybridPatch
         : model{args...}
     {
     }
+    // layout refers to this patch's own model: rebound, else a moved patch (a vector growing)
+    //  reads the one it was moved from
+    HybridPatch(HybridPatch const& that)
+        : id{that.id}
+        , model{that.model}
+    {
+    }
+    HybridPatch(HybridPatch&& that) noexcept
+        : id{std::move(that.id)}
+        , model{std::move(that.model)}
+    {
+    }
+    HybridPatch& operator=(HybridPatch const&) = delete;
+    HybridPatch& operator=(HybridPatch&&)      = delete;
 
     struct Model
     {

@@ -146,6 +146,7 @@ public:
     auto size() const { return particles_.size(); }
     auto capacity() const { return particles_.capacity(); }
     void clear() { particles_.clear(); }
+    void free() { particles_ = container_type{}; } // empty, its memory released
     void reserve(std::size_t newSize)
     {
         if (newSize > particles_.capacity())

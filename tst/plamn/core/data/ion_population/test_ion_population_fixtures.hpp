@@ -15,6 +15,10 @@
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 
 #include <cassert>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace plamn::core
 {
@@ -43,18 +47,23 @@ public:
 };
 
 
-auto inline pop_dict(std::string const& name, std::size_t const ppc = 0)
+// populations' input as the ions hold it: shared by copies, so the populations' references
+//  into it stay valid
+using PopulationsInput = std::shared_ptr<std::vector<input::Population> const>;
+
+auto inline populations_input(std::vector<std::string> const& names, std::size_t const ppc = 0)
 {
-    plamn::initializer::Dict popdict;
-    popdict["name"]                           = name;
-    popdict["mass"]                           = 1.0;
-    auto particle_initializer                 = plamn::initializer::Dict{};
-    particle_initializer["nbr_part_per_cell"] = static_cast<int>(ppc);
-    particle_initializer["charge"]            = 1.;
-    particle_initializer["basis"]             = std::string{"cartesian"};
-    popdict["particle_initializer"]           = particle_initializer;
-    return popdict;
+    std::vector<input::Population> pops;
+    for (auto const& name : names)
+        pops.push_back({.name = name, .nbr_part_per_cell = static_cast<int>(ppc)});
+    return std::make_shared<std::vector<input::Population> const>(std::move(pops));
 }
+
+// the ions' input: a base, made before the ions it outlives
+struct HeldPopulations
+{
+    PopulationsInput held;
+};
 
 template<typename _defaults>
 class UsableIonsPopulation : public _defaults::IonPopulation_t
@@ -83,8 +92,9 @@ class UsableIonsPopulation : public _defaults::IonPopulation_t
 
 
 public:
-    UsableIonsPopulation(plamn::initializer::Dict const& dict, Layout_t const& layout)
-        : Super{dict}
+    // input: outliving the population
+    UsableIonsPopulation(input::Population const& input, Layout_t const& layout)
+        : Super{input}
         , layout_{layout}
         , rhoP{this->name() + "_particleDensity", layout_, Quantity::Scalar::rho, 1}
         , rhoC{this->name() + "_chargeDensity", layout_, Quantity::Scalar::rho, 1}
@@ -96,7 +106,7 @@ public:
     }
 
     UsableIonsPopulation(UsableIonsPopulation const& that)
-        : Super{pop_dict(that.name())}
+        : Super{that.input()}
         , layout_{that.layout_}
         , rhoP{that.rhoP}
         , rhoC{that.rhoC}
@@ -126,33 +136,12 @@ public:
 
 
 template<typename _defaults>
-class UsableIons : public Ions<typename _defaults::IonPopulation_t, typename _defaults::Layout_t>
+class UsableIons : private HeldPopulations,
+                   public Ions<typename _defaults::IonPopulation_t, typename _defaults::Layout_t>
 {
     using Quantity = _defaults::Quantity;
     using Layout_t = _defaults::Layout_t;
     using Super    = Ions<typename _defaults::IonPopulation_t, Layout_t>;
-
-
-
-    auto static super(auto const& pop_names, std::size_t const ppc)
-    {
-        plamn::initializer::Dict dict;
-        dict["nbrPopulations"] = pop_names.size();
-        for (std::size_t i = 0; i < pop_names.size(); ++i)
-            dict["pop" + std::to_string(i)] = pop_dict(pop_names[i], ppc);
-        return dict;
-    }
-
-
-
-    auto static super(Super const supe)
-    {
-        plamn::initializer::Dict dict;
-        dict["nbrPopulations"] = supe.size();
-        for (std::size_t i = 0; i < supe.size(); ++i)
-            dict["pop" + std::to_string(i)] = pop_dict(supe[i].name());
-        return dict;
-    }
 
     void set()
     {
@@ -173,8 +162,9 @@ class UsableIons : public Ions<typename _defaults::IonPopulation_t, typename _de
 public:
     using Particles_t = typename _defaults::Particles_t;
 
-    UsableIons(Layout_t const& layout, plamn::initializer::Dict const& dict)
-        : Super{dict}
+    UsableIons(Layout_t const& layout, PopulationsInput populations_)
+        : HeldPopulations{std::move(populations_)}
+        , Super{*held}
         , layout_{layout}
         , rhoM{"massDensity", layout_, Quantity::Scalar::rho, 1}
         , rhoC{"chargeDensity", layout_, Quantity::Scalar::rho, 1}
@@ -184,14 +174,21 @@ public:
     {
         auto& super_pops = Super::getRunTimeResourcesViewList();
         populations.reserve(super_pops.size());
-        for (std::size_t i = 0; i < super_pops.size(); ++i)
-            populations.emplace_back(dict["pop" + std::to_string(i)], layout);
+        for (auto const& pop : *held)
+            populations.emplace_back(pop, layout);
         set();
+    }
+
+    // populations: copied, held by these ions and their copies
+    UsableIons(Layout_t const& layout, std::vector<input::Population> populations_)
+        : UsableIons{layout, std::make_shared<std::vector<input::Population> const>(
+                                 std::move(populations_))}
+    {
     }
 
     UsableIons(Layout_t const& layout, std::vector<std::string> const& pop_names,
                std::size_t const ppc = 0)
-        : UsableIons{layout, super(pop_names, ppc)}
+        : UsableIons{layout, populations_input(pop_names, ppc)}
     {
     }
 
@@ -201,7 +198,8 @@ public:
     }
 
     UsableIons(UsableIons&& that)
-        : Super(super(*that))
+        : HeldPopulations{that.held}
+        , Super(*held)
         , layout_{that.layout_}
         , rhoM{std::move(that.rhoM)}
         , rhoC{std::move(that.rhoC)}
@@ -214,7 +212,8 @@ public:
     }
 
     UsableIons(UsableIons const& that)
-        : Super(super(*that))
+        : HeldPopulations{that.held}
+        , Super(*held)
         , layout_{that.layout_}
         , rhoM{that.rhoM}
         , rhoC{that.rhoC}

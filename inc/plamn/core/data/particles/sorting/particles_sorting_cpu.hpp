@@ -10,39 +10,14 @@
 #include "mkn/kul/tuple.hpp"
 #include "mkn/kul/zip.hpp"
 
+#include <cstddef>
 #include <stdexcept>
 
 namespace plamn::core::detail
 {
 
-template<typename V>
-bool constexpr el_wise_less(V const& v0, V const& v1)
-{
-    for (std::int16_t i = v0.size() - 1; i >= 0; --i)
-    {
-        if (v0[i] < v1[i])
-            return true;
-        if (v0[i] > v1[i])
-            return false;
-    }
-    return false;
-}
-
-template<typename V>
-bool constexpr el_wise_gr8r(V const& v0, V const& v1)
-{
-    for (std::int16_t i = v0.size() - 1; i >= 0; --i)
-    {
-        if (v0[i] > v1[i])
-            return true;
-        if (v0[i] < v1[i])
-            return false;
-    }
-    return false;
-}
-
 template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::CPU, /*impl = */ 0, Particles>
+class ParticleSorter<damn::AllocatorMode::CPU, Particles>
 {
 public:
     using box_t = damn::core::Box<int, Particles::dimension>;
@@ -61,13 +36,11 @@ public:
         using enum LayoutMode;
         if constexpr (is_soa(layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAIteratorAdaptor;
-                auto it          = Iterator_t::make(particles);
-                std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
-                    return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
-                });
-            })
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(particles);
+            std::sort(it + l, it + r, [cf = cell_flattener](auto const& a, auto const& b) {
+                return cf(Iterator_t::iCell(a)) < cf(Iterator_t::iCell(b));
+            });
         }
         else if constexpr (is_tiled_flat(layout_mode))
         {
@@ -113,14 +86,12 @@ public:
 
         if constexpr (is_soa(Particles::layout_mode))
         {
-            DAMN_WITH_THRUST_ELSE_THROW({
-                using Iterator_t = SoAIteratorAdaptor;
-                auto it          = Iterator_t::make(particles);
-                std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
-                    return as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
-                           < as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
-                });
-            })
+            using Iterator_t = SoAIteratorAdaptor;
+            auto it          = Iterator_t::make(particles);
+            std::sort(it + l, it + r, [](auto const& a, auto const& b) -> bool {
+                return mkn::kul::as_tuple(Iterator_t::template fdelta<Particles::dimension>(a))
+                       < mkn::kul::as_tuple(Iterator_t::template fdelta<Particles::dimension>(b));
+            });
         }
         else if constexpr (is_tiled_flat(Particles::layout_mode))
         {
@@ -158,6 +129,19 @@ public:
                               return mkn::kul::as_tuple(a.delta()) < as_tuple(b.delta());
                           });
         }
+        else if constexpr (is_soa(Particles::layout_mode))
+        { // no iterator: its cells' runs by index (zip views), each sorted by deltas
+            std::size_t s = 0;
+            while (s < particles.size())
+            {
+                auto const cell = particles[s].iCell();
+                auto e          = s + 1;
+                while (e < particles.size() and particles[e].iCell() == cell)
+                    ++e;
+                by_deltas(s, e);
+                s = e;
+            }
+        }
         else
         {
             static_assert(!mkn::kul::any_in(Particles::layout_mode, AoSPCTS),
@@ -168,16 +152,18 @@ public:
 
             auto const check = [&]() { return lst != end and lst.iCell() == beg.iCell(); };
 
+            // the runs' offsets counted as scanned: from begin() per run is quadratic over a
+            //  forward iterator (SoA's)
+            std::size_t s = 0;
             while (lst != end)
             {
-                lst = beg + 1;
-                while (check())
+                lst    = beg + 1;
+                auto e = s + 1;
+                for (; check(); ++e)
                     ++lst;
-                auto const s = it_dist(particles.begin(), beg);
-                auto const e = it_dist(particles.begin(), lst);
-                // if (e - s > 1)
                 by_deltas(s, e);
                 beg = lst;
+                s   = e;
             }
         }
 
@@ -189,60 +175,7 @@ private:
     Particles& particles;
     box_t domain_box;
     CellFlattener<box_t> cell_flattener{domain_box};
-
-
-    template<typename V>
-    bool constexpr flat_less(V const& v0, V const& v1) const
-    {
-        return cell_flattener(v0) < cell_flattener(v1);
-    }
-
-    template<typename V>
-    bool constexpr flat_gr8r(V const& v0, V const& v1) const
-    {
-        return cell_flattener(v0) > cell_flattener(v1);
-    }
 };
-
-
-template<typename Particles>
-class ParticleSorter<damn::AllocatorMode::CPU, /*impl = */ 1, Particles>
-{
-public:
-    using box_t = damn::core::Box<int, Particles::dimension>;
-
-    void operator()(std::int64_t const& l, std::int64_t const& r) // basically quicksort
-    {
-        auto i          = l;
-        auto j          = r;
-        auto const half = particles.copy((l + r) / 2).iCell();
-        do
-        {
-            while (el_wise_less(particles.copy(i).iCell(), half))
-                i++;
-            while (el_wise_gr8r(particles.copy(j).iCell(), half))
-                j--;
-            if (i <= j)
-            {
-                particles.swap(i, j);
-                i++;
-                j--;
-            }
-        } while (i <= j);
-        if (l < j)
-            (*this)(l, j);
-        if (i < r)
-            (*this)(i, r);
-    }
-
-    void operator()() { (*this)(0, particles.size() - 1); }
-
-
-    Particles& particles;
-    box_t domain_box;
-};
-
-
 
 } // namespace plamn::core::detail
 

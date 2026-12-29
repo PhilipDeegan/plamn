@@ -10,8 +10,8 @@ same level as one patch: the same push, the same exchanges, nothing duplicated o
 borders and corners.
 
 - level 0: periodic, no level border
-- level 1: a box inside a periodic level 1 domain, its level ghost particles in the ring around
-  it. Patches meeting on the level border hold cells of the ring in common: the corner case where
+- level 1: a box inside a periodic level 1 domain, its level ghost particles in the halo around
+  it. Patches meeting on the level border hold cells of the halo in common: the corner case where
   a level ghost could be held twice
 
 Level ghosts are handled as in the simulator: each is held by one patch, its cell's owner (the

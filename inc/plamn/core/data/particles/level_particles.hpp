@@ -29,6 +29,8 @@ enum class ParticleArray : std::uint8_t {
     level_ghost_new,
 };
 inline constexpr std::size_t particle_array_kinds = 5;
+inline constexpr std::array<char const*, particle_array_kinds> particle_array_names{
+    "domain", "patch_ghost", "level_ghost", "level_ghost_old", "level_ghost_new"};
 
 template<typename Particles>
 class LevelParticles
@@ -96,6 +98,15 @@ public:
                and arrays_[0][slot * pops_].has_value();
     }
     MKN_KUL_FN_SIG_RET std::size_t pops() const { return pops_; }
+
+    // fn(array kind, particles) for every made array, every slot's, every population's
+    void for_each(auto&& fn) const
+    {
+        for (std::size_t a = 0; a < particle_array_kinds; ++a)
+            for (auto const& particles : arrays_[a])
+                if (particles)
+                    fn(static_cast<ParticleArray>(a), *particles);
+    }
     MKN_KUL_FN_SIG_RET std::size_t slots() const { return pops_ ? arrays_[0].size() / pops_ : 0; }
 
 private:

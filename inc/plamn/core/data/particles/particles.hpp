@@ -38,6 +38,14 @@ public:
     using value_type = ParticleDefaults<opts.dim>::Particle_t;
     using view_t     = Particles<opts.with_storage(StorageMode::SPAN)>;
 
+    static_assert(opts.particle.valid(), "ParticleSpec: an encoding / byte count kul has not");
+    static_assert(opts.particle.is_default()
+                      or (storage_of(opts.layout_mode) == Storage::SoA
+                          and is_chunked(opts.layout_mode)),
+                  "ParticleSpec: non-default encodings in chunked SoA storage only, so far");
+    static_assert(opts.particle.compute == ComputeReal::fp64,
+                  "ParticleSpec: pushes and deposits compute in fp64 only, so far");
+
     auto static constexpr options      = opts;
     auto static constexpr dimension    = opts.dim;
     auto static constexpr alloc_mode   = opts.alloc_mode;
@@ -335,7 +343,9 @@ void particles_domain_is_valid(Particles<o> const& particles, auto const& domain
             });
         }
     }
-    else if constexpr (is_tiled(o.layout_mode))
+    // tiles over untiled fields (SoAChunkedWinTS) keep crossers in their halo, outside the tile,
+    //  until the settle: the patch's box only, below
+    else if constexpr (is_tiled(o.layout_mode) and tiles_fields(o.layout_mode))
     {
         for (auto const& tile : particles())
             for (auto const& p : tile())
@@ -417,7 +427,8 @@ void particles_ghost_is_valid(Particles<o> const& particles, auto const& domain_
             });
         }
     }
-    else if constexpr (is_tiled(o.layout_mode))
+    // tiles over untiled fields (SoAChunkedWinTS): the per particle counts below
+    else if constexpr (is_tiled(o.layout_mode) and tiles_fields(o.layout_mode))
     {
         for (std::size_t tidx = 0; tidx < particles().size(); ++tidx)
         {

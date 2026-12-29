@@ -123,7 +123,7 @@ def budget(out, dl, eta, eta_h):
     W0, tot0 = rows[0, 1], rows[0, 1] + np.nan_to_num(rows[0, 2])
     print(f"{out}: level 0 on the Yee grid (dl {dl}, eta {eta}, eta_h {eta_h})")
     print("     t        W_B          K      int D        sum   resid/W_B0")
-    for i, (tt, W, K, D) in enumerate(rows):
+    for i, (tt, W, K, _D) in enumerate(rows):
         tot = W + np.nan_to_num(K) + iD[i]
         print(
             f"{tt:6.3f} {W:10.5f} {K:10.5f} {iD[i]:10.5f} {tot:10.5f}   {(tot - tot0) / W0:+.2e}"

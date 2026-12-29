@@ -6,7 +6,6 @@
 // doc/models/mhd/patch.md
 // not movable: the vector fields are views over members
 
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/models/mhd_state.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
@@ -18,6 +17,7 @@
 #include "plamn/models/patch_storage.hpp"
 #include "plamn/models/set_spec.hpp"
 
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def.hpp"
 
 #include <array>
@@ -63,6 +63,10 @@ struct MHDPatch
                     patch.store_(Super::componentNames()[1], component_qty_(1)),
                     patch.store_(Super::componentNames()[2], component_qty_(2))}
         {
+            bind();
+        }
+        void bind()
+        {
             for (std::size_t i = 0; i < 3; ++i)
                 (*this)[i].setBuffer(&grids[i]);
         }
@@ -83,18 +87,6 @@ struct MHDPatch
     using State_t  = core::MHDState<Storage_t, VecField>;
     using Fluxes_t = core::MHDFaceFluxes<Storage_t, VecField>;
     using CT_t     = core::MHDFaceCT<Storage_t, VecField>;
-
-    // Hall MHD (the build's opts.Hall): the faces' current and rho averages (jt, rhot) the
-    //  constrained transport reads, per face direction; in no other build
-    auto static constexpr hall = opts.Hall;
-    struct HallCT
-    {
-        VecField jt;
-        Storage_t rhot;
-    };
-    struct NoHall
-    {
-    };
 
     // states[s]: a scheme's states, made at the patch's making
     struct States
@@ -119,7 +111,7 @@ struct MHDPatch
                                              bool const under_hybrid         = false,
                                              ExternalFieldSet const external = {})
     {
-        return Storage::make_sets(mhd::sets(n_states, hall, under_hybrid, external), layouts);
+        return Storage::make_sets(mhd::sets(n_states, under_hybrid, external), layouts);
     }
 
     // binding: where its fields are, in its level's sets; none: sets of its own (one patch).
@@ -159,6 +151,14 @@ struct MHDPatch
         }
     }
 
+    // its storage over its slices where its sets lay them out now, its views over its storage:
+    //  after the sets moved its values (LevelSets::take packing), before it is used
+    void bind()
+    {
+        for_each_grid([&](Storage_t& g) { Storage::restore(g, binding_, layout, g.name()); });
+        for_each_vector_([](VecField& v) { v.bind(); });
+    }
+
     MHDPatch(MHDPatch const&)            = delete;
     MHDPatch(MHDPatch&&)                 = delete;
     MHDPatch& operator=(MHDPatch const&) = delete;
@@ -191,7 +191,7 @@ struct MHDPatch
         vector(butcherE);
         vector(flux_sum_E);
         vector(J);
-        vector(E_diss);
+        vector(E_nonideal);
         for (auto* faces : {&fluxes, &butcher, &flux_sum})
             for (auto& f : *faces)
             {
@@ -205,12 +205,6 @@ struct MHDPatch
             for (auto* g : {&c.aL, &c.aR, &c.dL, &c.dR})
                 fn(*g);
         }
-        if constexpr (hall)
-            for (auto& h : hall_ct)
-            {
-                vector(h.jt);
-                fn(h.rhot);
-            }
         for (auto* v : {&external_B, &external_dBdt})
             if (*v)
                 vector(**v);
@@ -245,12 +239,12 @@ struct MHDPatch
                                      fluxes_("sum_y", S::ScalarFlux_y, V::VecFlux_y),
                                      fluxes_("sum_z", S::ScalarFlux_z, V::VecFlux_z)};
     VecField flux_sum_E{*this, "E_sum", V::E};
-    // resistive MHD (MHDSteps: eta > 0): J = curl B, the dissipative E = eta J; Hall: J too
-    VecField J{*this, "J", V::J}, E_diss{*this, "E_diss", V::E};
+    // non ideal MHD (resistive, hyper resistive, Hall): J = curl B and the non ideal E on the
+    //  edges (MHDSteps)
+    VecField J{*this, "J", V::J}, E_nonideal{*this, "E_nonideal", V::E};
     // the input's external field (core/models/external_field.hpp): B0, and dB0/dt when it
     //  depends on time, from the external_field set; none without one
     std::optional<VecField> external_B, external_dBdt;
-    std::conditional_t<hall, std::array<HallCT, 3>, NoHall> hall_ct = hall_ct_();
 
     // under a hybrid level: E at the step's start, its E ghosts interpolate in time between it
     //  and E (simulator/coupling.hpp)
@@ -288,24 +282,30 @@ struct MHDPatch
     std::vector<Storage_t*> grid_table_;
 
 private:
+    // fn(vector) for every vector field of the patch
+    void for_each_vector_(auto&& fn)
+    {
+        for (auto* u : {&old})
+            fn(u->rhoV), fn(u->B), fn(u->V);
+        for (auto& u : states.data)
+            fn(u->rhoV), fn(u->B), fn(u->V);
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_nonideal})
+            fn(*v);
+        for (auto* faces : {&fluxes, &butcher, &flux_sum})
+            for (auto& f : *faces)
+                fn(f.F_rhoV);
+        for (auto& c : ct)
+            fn(c.vt);
+        for (auto* v : {&external_B, &external_dBdt})
+            if (*v)
+                fn(**v);
+        for_each_coupling_vector(*this, fn);
+    }
+
     Fluxes_t fluxes_(std::string const& d, S const sf, V const vf)
     {
         return Fluxes_t{store_("F_rho_" + d, sf), VecField{*this, "F_rhoV_" + d, vf},
                         store_("F_Etot_" + d, sf)};
-    }
-    auto hall_ct_()
-    {
-        if constexpr (hall)
-        {
-            auto const one = [&](std::string const& d, S const sf, V const vf) {
-                return HallCT{VecField{*this, "ct_jt_" + d, vf}, store_("ct_rhot_" + d, sf)};
-            };
-            return std::array{one("x", S::ScalarFlux_x, V::VecFlux_x),
-                              one("y", S::ScalarFlux_y, V::VecFlux_y),
-                              one("z", S::ScalarFlux_z, V::VecFlux_z)};
-        }
-        else
-            return NoHall{};
     }
     CT_t ct_(std::string const& d, S const sf, V const vf)
     {
@@ -320,7 +320,7 @@ private:
             for (auto& g : v.grids)
                 fn(g);
         };
-        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_diss})
+        for (auto* v : {&E, &butcherE, &flux_sum_E, &J, &E_nonideal})
             vector(*v);
         for (auto* faces : {&fluxes, &butcher, &flux_sum})
             for (auto& f : *faces)
@@ -335,12 +335,6 @@ private:
             for (auto* g : {&c.aL, &c.aR, &c.dL, &c.dR})
                 fn(*g);
         }
-        if constexpr (hall)
-            for (auto& h : hall_ct)
-            {
-                vector(h.jt);
-                fn(h.rhot);
-            }
     }
 };
 
@@ -369,7 +363,7 @@ template<auto opts>
     requires(opts.hybrid_enabled)
 void keep_E_old(auto&& level)
 {
-    core::level_copy<opts.alloc_mode>(
+    damn::core::level_copy<opts.alloc_mode>(
         level,
         [](auto& patch, auto& f) {
             if (patch.coupling.under)

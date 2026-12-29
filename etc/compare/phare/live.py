@@ -16,7 +16,6 @@ One rank: the composites are of the local patches (comparisons run on one rank).
 import json
 
 import numpy as np
-
 from compare_physics import compare_pairs, components, composite_of, field
 
 

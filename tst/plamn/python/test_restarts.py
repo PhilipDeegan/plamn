@@ -11,6 +11,8 @@ the same ranks. Run with any number of ranks (the same for both), e.g.
 """
 
 import shutil
+import subprocess
+import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -31,8 +33,8 @@ def setup_model(ppc=100, polytropic=False):
     sim = ph.global_vars.sim
     L = sim.simulation_domain()[0]
 
-    def S(x, x0, l):
-        return 0.5 * (1 + np.tanh((x - x0) / l))
+    def S(x, x0, width):
+        return 0.5 * (1 + np.tanh((x - x0) / width))
 
     def by(x):
         v1, v2 = -1, 1.0
@@ -93,10 +95,12 @@ def simulation(
     restart_options=None,
     setup=True,
     polytropic=False,
+    levels=(),
     **kwargs,
 ):
     """a Simulator, set up and initialized; restart_options: as is, else a restart at
-    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation
+    restart_step (restart_time None) or restarting at restart_time; setup=False: the Simulation;
+    levels: plamn.hier levels added to it (Simulation.add_level)
     """
     ph.global_vars.sim = None
     ph.clearDict()
@@ -117,6 +121,8 @@ def simulation(
     args.update(kwargs)
     sim = ph.Simulation(**args)
     setup_model(polytropic=polytropic)
+    for level in levels:
+        sim.add_level(level)
     if not setup:
         return sim
     return ph.Simulator(sim, log_to_file=False).setup().initialize()
@@ -155,11 +161,18 @@ def state(simulator, restarted=False):
                 out[f"{pop}_flux_{c}@{ln}"] = np.asarray(
                     cpp.level_values(f"{pop}_flux_{c}", ln)
                 )
-            for pd in dw.getPatchLevel(ln).getParticles(pop):  # this rank's patches
-                key = f"{pop}@{ln}:{tuple(pd.lower)}"
-                comps = {name: np.array(view) for name, view in pd.data.components().items()}
-                for name, values in sorted_particles(comps).items():
-                    out[f"{key}:{name}"] = values
+            # this rank's particles of the level, whatever holds them (patches, their tiles:
+            #  a restart may change the tile size)
+            comps = {}
+            for pd in dw.getPatchLevel(ln).getParticles(pop):
+                for name, view in pd.data.components().items():
+                    comps.setdefault(name, []).append(np.array(view))
+            comps = {name: np.concatenate(parts) for name, parts in comps.items()}
+            if "weight" in comps:  # not the chunked layouts' gaps
+                kept = comps["weight"] != 0
+                comps = {name: c[kept] for name, c in comps.items()}
+            for name, values in sorted_particles(comps).items():
+                out[f"{pop}@{ln}:{name}"] = values
     return out
 
 
@@ -195,7 +208,8 @@ class RestartsTest(unittest.TestCase):
             else:
                 self.assertEqual(a[key], b[key], f"{key} {when}")
 
-    def run_both(self, steps, **kwargs):
+    def run_both(self, steps, restarted=None, **kwargs):
+        """restarted: the restarted run's simulation keywords over kwargs (its tiling)"""
         first = simulation(self.dir, **kwargs)
         self.simulators.append(first)
         for _ in range(restart_step):
@@ -204,8 +218,11 @@ class RestartsTest(unittest.TestCase):
         written = Path(plamn.etc.restart_path_for_time(self.dir, restart_time))
         self.assertTrue((written / "restart.h5").exists(), written)
 
-        second = simulation(self.dir, restart_time=restart_time, **kwargs)
+        second = simulation(
+            self.dir, restart_time=restart_time, **{**kwargs, **(restarted or {})}
+        )
         self.simulators.append(second)
+        self.restarted = second
         self.assertEqual(second.cpp_sim.currentTime(), first.cpp_sim.currentTime())
         self.assertSameState(
             state(first, restarted=True), state(second, restarted=True), "at the restart"
@@ -218,6 +235,15 @@ class RestartsTest(unittest.TestCase):
 
     def test_one_level(self):
         self.run_both(steps=8, refinement_boxes={})
+
+    def test_declared_levels(self):
+        """levels added to the simulation: the restart loads them from its file (not their
+        declarations, a maxwell level 1 here)"""
+        from plamn import hier
+
+        levels = [hier.HybridLevel(), hier.HybridLevel([([10], [19])], initialize="maxwell")]
+        first = self.run_both(steps=5, levels=levels)
+        self.assertEqual(first.cpp_sim.n_levels(), 2)
 
     def test_refinement_boxes(self):
         first = self.run_both(steps=5, refinement_boxes={"L0": {"B0": [[10], [19]]}})
@@ -247,13 +273,19 @@ class RestartsTest(unittest.TestCase):
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
     # the chunked layouts: their domains' gaps not written, laid out again after writing as when
-    #  loading (./mkn.py --layout SoAChunked AoS4SoAChunked, else skipped)
-    def chunked(self, layout="SoAChunked"):
+    #  loading (./mkn.py --layout SoAChunked AoS4SoAChunked, else skipped); encoded: the ions'
+    #  delta fixed4 and v float, columns without an HDF5 type written raw
+    def chunked(self, layout="SoAChunked", encoded=False):
         import importlib.util
 
-        if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_CPU") is None:
-            self.skipTest(f"no 1D {layout} module (./mkn.py --layout {layout})")
-        return dict(model_layout=layout)
+        from plamn import particle_precision as pp
+
+        precision = pp.particle_precision(delta="fixed4", v="float") if encoded else None
+        suffix = precision.suffix() if encoded else ""
+        if importlib.util.find_spec(f"plamn.plamn_cpp_1_1_2_{layout}_CPU{suffix}") is None:
+            flags = precision.flags() if encoded else ""
+            self.skipTest(f"no 1D {layout}{suffix} module (./mkn.py --layout {layout}{flags})")
+        return dict(model_layout=layout, **({"particle_precision": precision} if encoded else {}))
 
     def test_one_level_chunked(self):
         self.run_both(steps=8, refinement_boxes={}, **self.chunked())
@@ -264,6 +296,33 @@ class RestartsTest(unittest.TestCase):
         )
         self.assertGreater(first.cpp_sim.n_levels(), 1)
 
+    def test_tagging_chunked_encoded(self):
+        first = self.run_both(
+            steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked(encoded=True)
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_chunked_restart_with_another_precision_refused(self):
+        """encoded particles' checkpoint (delta fixed4, v float) restarted by the default
+        module: refused, the written and the reading schemas named (damn's read_checkpoint)"""
+        if plamn.etc.mpi_size() > 1:
+            self.skipTest("serial: the restart runs in a process of its own")
+        default = self.chunked()  # skipped without the default module
+        first = simulation(self.dir, refinement_boxes={}, **self.chunked(encoded=True))
+        self.simulators.append(first)
+        for _ in range(restart_step):
+            first.advance()
+        restart_time = timestep * restart_step
+        done = subprocess.run(  # another plamn module: its own process
+            [sys.executable, __file__, "--restart", self.dir, repr(restart_time),
+             default["model_layout"]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("written as", done.stdout + done.stderr)
+
     def test_one_level_aos4soa_chunked(self):
         self.run_both(steps=8, refinement_boxes={}, **self.chunked("AoS4SoAChunked"))
 
@@ -271,6 +330,39 @@ class RestartsTest(unittest.TestCase):
         chunked = self.chunked("AoS4SoAChunked")
         first = self.run_both(steps=10, refinement="tagging", max_nbr_levels=3, **chunked)
         self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    # tiled particles: a patch's tiles stored as one array, the tiles not (their size may change)
+    def test_one_level_wints(self):
+        self.run_both(steps=8, refinement_boxes={}, **self.chunked("SoAChunkedWinTS"))
+
+    def test_tagging_wints(self):
+        first = self.run_both(
+            steps=10, refinement="tagging", max_nbr_levels=3, **self.chunked("SoAChunkedWinTS")
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_tagging_wints_encoded(self):
+        first = self.run_both(
+            steps=10,
+            refinement="tagging",
+            max_nbr_levels=3,
+            **self.chunked("SoAChunkedWinTS", encoded=True),
+        )
+        self.assertGreater(first.cpp_sim.n_levels(), 1)
+
+    def test_wints_restarted_with_other_tiles(self):
+        """tiles of at most 10 cells (the default) written, of at most 6 loaded"""
+        first = self.run_both(
+            steps=8,
+            refinement_boxes={},
+            restarted={"tiling": ph.tiling(max_tile_size=6)},
+            **self.chunked("SoAChunkedWinTS"),
+        )
+
+        def tiles(simulator):  # the wrangler's particle patch datas: a tile each
+            return len(simulator.data_wrangler().getPatchLevel(0).getParticles("protons"))
+
+        self.assertGreater(tiles(self.restarted), tiles(first))
 
     def test_restarts_elapsed_time(self):
         """a restart after 1 s of wall time: the first advance after a 2 s wait writes it"""
@@ -364,4 +456,9 @@ class RestartsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--restart":  # a restart in a process of its own
+        ph.startMPI()
+        directory, time, layout = sys.argv[2], float(sys.argv[3]), sys.argv[4]
+        simulation(directory, restart_time=time, refinement_boxes={}, model_layout=layout)
+    else:
+        unittest.main()

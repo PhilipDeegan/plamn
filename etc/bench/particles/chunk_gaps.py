@@ -10,7 +10,7 @@ B: little v x B), every particle's cell changing the same way
       [--case harris_2d|harris_3d] [--vbulk 0] [--steps 20] [--ppc 100] \\
       [--slacks 0,.05,.1,.2] [--repeat 2]
 
-Per run: the steps' wall time and, from the scope timers (PHARE_SCOPE_TIMING=1), the time of
+Per run: the steps' wall time and, from the scope timers (PLAMN_SCOPE_TIMING=1), the time of
 the scopes the gaps change: the post push sync (resettle, or the sync then a sort), the
 exchange's arrivals (copy) and SoAChunked's sorts (and their number). Needs the SoAChunked
 module of the dimension (./mkn.py --dim 2 --layout SoAChunked).
@@ -47,9 +47,8 @@ def child(case, vbulk, steps, ppc):
     import plamn
 
     plamn.patch()
-    from pyphare.simulator.simulator import Simulator, startMPI
-
     import pyphare.pharein as ph
+    from pyphare.simulator.simulator import Simulator, startMPI
 
     if vbulk:
         model = ph.MaxwellianFluidModel
@@ -79,9 +78,9 @@ def scope_times(path):
     """{scope: seconds} summed over every call, from a phlop scope timer file (ns)."""
     from phlop.timing import scope_timer
 
-    lines = [l for l in Path(path).read_text().splitlines(True) if not l.startswith("#")]
+    lines = [line for line in Path(path).read_text().splitlines(True) if not line.startswith("#")]
     timers = scope_timer.lines_parser(lines)  # without damn's '#clock' header
-    totals = {name: 0.0 for name in SCOPES}
+    totals = dict.fromkeys(SCOPES, 0.0)
     totals["sorts"] = 0
     stack = list(timers.roots)
     while stack:
@@ -98,18 +97,16 @@ def scope_times(path):
 def run(slack, args):
     with tempfile.TemporaryDirectory() as tmp:
         paths = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(":") if p]
-        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PHARE_SCOPE_TIMING="1",
+        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PLAMN_SCOPE_TIMING="1",
                    PYTHONPATH=":".join([str(ROOT)] + paths))  # run in tmp
-        env.pop("PHARE_THREAD_POOLS", None)
-        env.pop("PHARE_THREADS_PER_POOL", None)
         out = subprocess.run(
             [sys.executable, __file__, "--child", "--case", args.case, "--vbulk",
              str(args.vbulk), "--steps", str(args.steps), "--ppc", str(args.ppc)],
-            cwd=tmp, env=env, capture_output=True, text=True,
+            cwd=tmp, env=env, capture_output=True, text=True, check=False,
         )
         if out.returncode:
             sys.exit(out.stdout[-3000:] + out.stderr[-3000:])
-        line = next(l for l in out.stdout.splitlines() if l.startswith("RESULT"))
+        line = next(ln for ln in out.stdout.splitlines() if ln.startswith("RESULT"))
         seconds, levels, particles = line.split()[1:]
         timings = Path(tmp) / ".phare" / "timings" / "rank.0.txt"
         scopes = scope_times(timings) if timings.exists() else {}

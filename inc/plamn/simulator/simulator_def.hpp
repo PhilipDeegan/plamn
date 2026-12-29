@@ -13,46 +13,10 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
 #include <string>
-#include <vector>
 
 namespace plamn
 {
-
-// simulation/time_step/mode: a fixed dt, or recomputed each step
-enum class TimeStepType : std::uint8_t { constant = 0, adaptive };
-
-class ISimulator
-{
-public:
-    virtual double startTime()   = 0;
-    virtual double endTime()     = 0;
-    virtual double currentTime() = 0;
-    virtual double timeStep()    = 0;
-
-    virtual void initialize() = 0;
-    virtual double advance()  = 0;
-
-    virtual std::vector<int> const& domainBox() const    = 0;
-    virtual std::vector<double> const& cellWidth() const = 0;
-    virtual std::size_t interporder() const              = 0;
-
-    virtual std::string to_str() const = 0;
-
-    virtual ~ISimulator() {}
-
-    virtual bool dump_diagnostics(double /*timestamp*/, double /*timestep*/)
-    {
-        return false; // overriding optional
-    }
-    // closes the diagnostic files flush_every left open (pyphare's Simulator.run, at its end)
-    virtual void flush_diagnostics() {} // overriding optional
-    virtual bool dump_restarts(double /*timestamp*/, double /*timestep*/)
-    {
-        return false; // overriding optional
-    }
-};
 
 constexpr std::size_t defaultNbrRefinedParts(std::size_t dim, std::size_t interp);
 
@@ -68,11 +32,13 @@ struct SimOpts
     MHDOpts::ReconstructionType reconstruction_type = MHDOpts::ReconstructionType::MHDOff;
     MHDOpts::SlopeLimiterType slope_limiter_type    = MHDOpts::SlopeLimiterType::MHDOff;
     MHDOpts::RiemannSolverType riemann_solver_type  = MHDOpts::RiemannSolverType::MHDOff;
-    bool Hall                                       = false;
 
     // derived — two independent axes, never one as the other's negation
     bool hybrid_enabled = interp_order > 0;
     bool mhd_enabled    = reconstruction_type != MHDOpts::ReconstructionType::MHDOff;
+
+    // each species' particle storage / compute precision (core/data/particles/particle_spec.hpp)
+    core::SpeciesSpecs species{};
 
     // all MHD axes must agree on off-ness; a member fn keeps SimOpts an aggregate
     constexpr bool mhd_axes_consistent() const
@@ -110,7 +76,6 @@ SimOpts inline SimOpts::FROM(plamn::initializer::Dict const& dict)
         enum_from("reconstruction", defaults.reconstruction_type),
         enum_from("limiter", defaults.slope_limiter_type),
         enum_from("riemann", defaults.riemann_solver_type),
-        cppdict::get_value(dict, "hall", defaults.Hall),
     };
 }
 
@@ -125,7 +90,7 @@ constexpr bool operator==(SimOpts const& lhs, SimOpts const& rhs)
            and lhs.reconstruction_type == rhs.reconstruction_type //
            and lhs.slope_limiter_type == rhs.slope_limiter_type   //
            and lhs.riemann_solver_type == rhs.riemann_solver_type //
-           and lhs.Hall == rhs.Hall;
+           and lhs.species == rhs.species;
 }
 
 constexpr auto inline possibleSimulators()

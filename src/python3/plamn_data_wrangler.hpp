@@ -7,15 +7,17 @@
 
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
+#include "plamn_layout.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
-#include "damn/mpi/damn_mpi.hpp"
+#include "damn/comm/gather.hpp"
+#include "damn/core/data/grid/component.hpp"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -226,6 +228,40 @@ public:
         return out;
     }
 
+    // every local patch's layout, by patch id: Python's own (PyLayout, its tiling and clusters
+    //  copied), valid after the simulator
+    auto getLayouts()
+    {
+        std::map<std::string, PyLayout<typename Patch_t::Layout_t>> out;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            out.emplace(id_(patch), PyLayout<typename Patch_t::Layout_t>{data.layout});
+        });
+        return out;
+    }
+
+    // a population's domain particles on these patches (patch id: array, each made on that
+    //  patch's layout: getLayouts) copied in, between the level's init_particles and
+    //  init_moments: the moments are the copies'
+    void setParticles(std::string const& pop, nb::dict const& arrays)
+    {
+        if (sim_.initialized() or sim_.init_phase(lvl_) != 3)
+            throw std::runtime_error("plamn DataWrangler: particles set between level "
+                                     + std::to_string(lvl_)
+                                     + "'s init_particles and init_moments only");
+        std::size_t found = 0;
+        for_each_patch_([&](auto const& patch, auto& data) {
+            auto const id = id_(patch);
+            if (!arrays.contains(id.c_str()))
+                return;
+            population_(data, pop).domainParticles()
+                = nb::cast<Particles_t const&>(arrays[id.c_str()]);
+            ++found;
+        });
+        if (found != arrays.size())
+            throw std::runtime_error("plamn DataWrangler: a patch id not of this rank's level "
+                                     + std::to_string(lvl_));
+    }
+
 private:
     static auto& population_(Patch_t& patch, std::string const& name)
     {
@@ -266,13 +302,13 @@ private:
     //  patches: each its own contiguous data, layout and ghosts; their domains do not overlap)
     static void add_field_(std::vector<FieldData>& out, std::string const& id, auto const& layout,
                            auto& field)
-        requires(!core::TiledField<decltype(field)>)
+        requires(!damn::core::TiledField<decltype(field)>)
     {
         set_(out.emplace_back(), id, layout);
         out.back().data = field_view<dim>(field);
     }
     static void add_field_(std::vector<FieldData>& out, std::string const& id, auto const&,
-                           core::TiledField auto& field)
+                           damn::core::TiledField auto& field)
     {
         for (std::size_t t = 0; t < field().size(); ++t)
         {
@@ -293,7 +329,7 @@ private:
 
     auto vector_(std::string const& c, auto&& get)
     {
-        auto const component = core::Components::componentMap().at(c);
+        auto const component = damn::core::Components::componentMap().at(c);
         return fields_([&](auto& data) -> auto& { return get(data)(component); });
     }
 
@@ -366,18 +402,7 @@ DataWrangler<Simulator>::sync(std::vector<typename Level_t::FieldData> const& in
         put(mine, pd.data.data(), n * sizeof(double));
     }
 
-    int const bytes = static_cast<int>(mine.size());
-    std::vector<int> counts(sim_.ranks()), displs(sim_.ranks());
-    MPI_Gather(&bytes, 1, MPI_INT, counts.data(), 1, MPI_INT, 0, MPI_COMM_WORLD);
-    std::vector<std::byte> all;
-    if (sim_.rank() == 0)
-    {
-        for (std::size_t r = 1; r < counts.size(); ++r)
-            displs[r] = displs[r - 1] + counts[r - 1];
-        all.resize(static_cast<std::size_t>(displs.back() + counts.back()));
-    }
-    MPI_Gatherv(mine.data(), bytes, MPI_BYTE, all.data(), counts.data(), displs.data(), MPI_BYTE, 0,
-                MPI_COMM_WORLD);
+    auto const all = damn::comm::gather_flat_to(0, std::span<std::byte const>{mine});
     if (sim_.rank() != 0)
         return {};
 
@@ -497,9 +522,23 @@ void declare_particle_array(nb::module_& m, char const* name)
             std::array<char const*, 3> constexpr xyz{"_x", "_y", "_z"};
             std::size_t const n = self.slots();
             nb::dict out;
-            auto const live = [&](std::string const& key, double* data) {
+            // doubles as views of the columns; other encodings (particle_spec.hpp) decoded
+            //  into copies
+            auto const live = [&](std::string const& key, auto* data) {
                 std::size_t const shape[1] = {n};
-                out[key.c_str()] = nb::ndarray<nb::numpy, double, nb::ndim<1>>(data, 1, shape, h);
+                if constexpr (std::is_same_v<
+                                  std::remove_cv_t<std::remove_pointer_t<decltype(data)>>, double>)
+                    out[key.c_str()]
+                        = nb::ndarray<nb::numpy, double, nb::ndim<1>>(data, 1, shape, h);
+                else
+                {
+                    auto* copy       = new std::vector<double>(data, data + n);
+                    nb::capsule free = nb::capsule(copy, [](void* q) noexcept {
+                        delete static_cast<std::vector<double>*>(q);
+                    });
+                    out[key.c_str()]
+                        = nb::ndarray<nb::numpy, double, nb::ndim<1>>(copy->data(), 1, shape, free);
+                }
             };
             live("weight", self.weight_.data());
             for (std::size_t d = 0; d < dim; ++d)
@@ -587,7 +626,9 @@ void declare_data_wrangler(nb::module_& m)
         .def("getDensity", &Level::getDensity)
         .def("getMomentumTensor", &Level::getMomentumTensor, nb::arg("c"), nb::arg("pop") = "")
         .def("getParticles", // per patch, or per tile (tiled layouts): one of two overloads
-             [](Level& level, std::string const& pop) { return level.getParticles(pop); });
+             [](Level& level, std::string const& pop) { return level.getParticles(pop); })
+        .def("getLayouts", &Level::getLayouts)
+        .def("setParticles", &Level::setParticles, nb::arg("pop"), nb::arg("arrays"));
 
     nb::class_<DW>(m, "DataWrangler")
         .def(nb::init<Simulator&, nb::handle>(), nb::keep_alive<1, 2>())

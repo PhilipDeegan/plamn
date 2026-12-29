@@ -5,18 +5,14 @@
 // sets, LevelSets); the resources damn's schedules may move: doc/models/hybrid/patch.md
 // not movable: the views, and the electrons' copies of the ions and J views, point at members
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
-#include "plamn/core/models/external_field.hpp"
+#include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-#include "plamn/core/utilities/variants.hpp"
 #include "plamn/plamn_core.hpp"
 
 #include "plamn/amr/untiled.hpp"
@@ -24,10 +20,16 @@
 #include "plamn/models/hybrid/sets.hpp"
 #include "plamn/models/patch_storage.hpp"
 
+#include "plamn/input/external_field.hpp"
+#include "plamn/input/population.hpp"
+#include "plamn/input/simulation.hpp"
+
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/core/overloads.hpp"
 
-#include "dict.hpp"
+#include "mkn/kul/dao/one_of.hpp"
 #include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 
@@ -41,7 +43,9 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -72,6 +76,9 @@ struct HybridPatch
     static constexpr core::MoverSpec mover_spec         = core::mover_spec<Particles_t>();
     static constexpr bool per_patch_mover               = core::caller_threads_patches<mover_spec>;
     static constexpr core::DepositorSpec depositor_spec = core::depositor_spec<Particles_t>();
+    // a level's patches' (pointers) domain moments zeroed, a level operation (its depositor's
+    //  domain deposit, through simulator::LevelAccessor): models::zero_domain_moments
+    static void zero_domain_moments(auto const& patches);
     using Boxing_t = core::MoverBoxing_t<Particles_t, Layout_t>;
     using Box_t    = damn::core::Box<int, dimension>;
 
@@ -88,36 +95,37 @@ struct HybridPatch
     template<std::size_t N>
     using Stores = std::array<Storage_t, N>;
 
-    // the sets of this model's patches (models/hybrid/sets.hpp): dict the "simulation" node
-    static std::vector<SetSpec<Qty>> set_specs(initializer::Dict const& dict,
-                                               bool const over_mhd = false)
+    // the sets of this model's patches (models/hybrid/sets.hpp)
+    static std::vector<SetSpec<Qty>> set_specs(input::Simulation const& sim,
+                                               bool const over_mhd = false, bool const sync = false,
+                                               bool const reflux = false)
     {
         std::vector<std::string> populations;
-        auto const& ions = dict["ions"];
-        auto const n     = ions["nbrPopulations"].template to<std::size_t>();
-        for (std::size_t i = 0; i < n; ++i)
-            populations.push_back(
-                ions["pop" + std::to_string(i)]["name"].template to<std::string>());
-        return hybrid::sets(
-            populations, core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]),
-            {core::has_external_field(dict),
-             core::has_external_field(dict) and core::external_field_depends_on_time(dict)},
-            over_mhd);
+        for (auto const& pop : sim.ions)
+            populations.push_back(pop.name);
+        auto const& ef     = sim.external_field;
+        bool const in_time = ef and ef->mode == core::ExternalFieldType::UserDefined
+                             and ef->get<core::ExternalFieldType::UserDefined>().time_derivative;
+        return hybrid::sets(populations, core::hybrid::make_electron_closure(sim.electrons),
+                            {ef.has_value(), in_time}, over_mhd, sync, reflux ? dimension : 0);
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
-    //  the level over an MHD level
-    static std::shared_ptr<Sets_t> make_sets(initializer::Dict const& dict,
+    //  the level over an MHD level, sync / reflux: its feedback syncs / refluxes
+    static std::shared_ptr<Sets_t> make_sets(input::Simulation const& sim,
                                              std::vector<Layout_t> const& layouts,
-                                             bool const over_mhd = false)
+                                             bool const over_mhd = false, bool const sync = false,
+                                             bool const reflux = false)
     {
-        return Storage::make_sets(set_specs(dict, over_mhd), layouts,
-                                  dict["ions"]["nbrPopulations"].template to<std::size_t>());
+        return Storage::make_sets(set_specs(sim, over_mhd, sync, reflux), layouts, sim.ions.size());
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
     Storage_t store_(std::string const& set_name, std::string const& view_name, Qty const qty)
     {
+        if (auto const [it, in] = fields_.try_emplace(view_name, set_name);
+            !in and it->second != set_name)
+            throw std::runtime_error("HybridPatch: " + view_name + " over two fields");
         return Storage::store(binding_, layout, set_name, view_name, qty);
     }
     Storage_t store_(auto const& view, std::string const& set_name)
@@ -159,7 +167,6 @@ struct HybridPatch
                 return patch.store_(component, component, view[i].physicalQuantity());
             })}
         {
-            bind(view, stores);
         }
         ElectronComponents(ElectronComponents const&)            = delete;
         ElectronComponents(ElectronComponents&&)                 = delete;
@@ -186,11 +193,6 @@ struct HybridPatch
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
             , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
         {
-            auto&& [F, M, pd, cd, arrays] = pop.getCompileTimeResourcesViewList();
-            bind(F, flux); // M: over scratch grids when computed (solver/hybrid/computed.hpp)
-            pd.setBuffer(&density);
-            cd.setBuffer(&charge_density);
-            arrays.setBuffer(&particles);
         }
 
         PopulationData(PopulationData const&) = delete;
@@ -204,17 +206,23 @@ struct HybridPatch
     // a new array of the patch's: the domain's chunks with gaps between them (chunked layouts,
     //  mutators/chunked.hpp): changes of cell without a sort (on the device: the push's ChunkMove
     //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction,
-    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside)
-    static Particles_t make_particles_(Layout_t const& layout, core::ParticleArray const array)
+    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside). The level
+    //  ghosts' gaps in the ghost layer: some cross cells there
+    static Particles_t make_particles(Layout_t const& layout, core::ParticleArray const array)
     {
         auto particles = core::make_particles<Particles_t>(layout);
         if constexpr (core::is_chunked(Particles_t::layout_mode))
+        {
+            static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
+            auto const fraction        = core::over_alloc_fraction<Particles_t::layout_mode>();
             if (array == core::ParticleArray::domain)
-            {
-                static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-                particles.set_slack(core::over_alloc_fraction<Particles_t::layout_mode>(),
-                                    layout.cells, border);
-            }
+                particles.set_slack(fraction, layout.cells, border);
+            else if constexpr (core::is_tiled(Particles_t::layout_mode))
+                if (array != core::ParticleArray::patch_ghost) // the level ghosts' (all three:
+                    //  the current one is refilled by copies of the old); an untiled array's
+                    //  level ghost sync compacts and sorts, gaps unused
+                    particles.set_ghost_slack(fraction, layout.cells, border);
+        }
         return particles;
     }
 
@@ -227,18 +235,18 @@ struct HybridPatch
         std::vector<Box_t> owned_elsewhere;
     };
 
-    // dict: the "simulation" node
+    // sim: the input, outliving the patch
     // binding: where its fields are, in its level's sets; none: sets of its own (one patch)
-    HybridPatch(Layout_t const& layout_, initializer::Dict const& dict,
+    HybridPatch(Layout_t const& layout_, input::Simulation const& sim,
                 Surroundings const& surroundings, Binding binding = {})
         : layout{layout_}
-        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(dict, {layout_}), 0}}
-        , em{dict["electromag"]}
+        , binding_{binding.sets ? std::move(binding) : Binding{make_sets(sim, {layout_}), 0}}
+        , em{"EM"}
         , emPred{"EMPred"}
         , emAvg{"EMAvg"}
         , J{"J", core::HybridQuantity::Vector::J}
         , Bold{"EM_B_old", core::HybridQuantity::Vector::B}
-        , ions{dict["ions"]}
+        , ions{sim.ions}
         , boxing{std::in_place, layout, surroundings.non_level_ghost}
         , level_ghost_not_owned{surroundings.owned_elsewhere}
         , emE{stores_(em.E, "EM_E")}
@@ -256,53 +264,37 @@ struct HybridPatch
         , oldB{like_("EM_B_old", core::HybridQuantity::B())}
         , fluxSumE{like_("EM_fluxSum_E", core::HybridQuantity::E())}
     {
-        bind(em.E, emE);
-        bind(em.B, emB);
-        bind(emPred.E, predE);
-        bind(emPred.B, predB);
-        bind(emAvg.E, avgE);
-        bind(emAvg.B, avgB);
-        bind(J, Jxyz);
-        bind(Bold, oldB);
         if (binding_.sets->has("EM_B0_x"))
         {
             external_Bxyz.emplace(like_("EM_B0", core::HybridQuantity::B()));
-            bind(external_B.emplace("EM_B0", core::HybridQuantity::Vector::B), *external_Bxyz);
+            external_B.emplace("EM_B0", core::HybridQuantity::Vector::B);
         }
         if (binding_.sets->has("EM_dB0dt_x"))
         {
             external_dBdtxyz.emplace(like_("EM_dB0dt", core::HybridQuantity::B()));
-            bind(external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B),
-                 *external_dBdtxyz);
+            external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B);
         }
 
-        auto&& [bV, M, cd, md, cF] = ions.getCompileTimeResourcesViewList();
-        bind(bV, bulkVelocity); // M: over scratch grids when computed
-        cd.setBuffer(&chargeDensity);
-        md.setBuffer(&massDensity);
-        bind(cF, chargeFlux);
         binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
-            return make_particles_(layout, array);
+            return make_particles(layout, array);
         });
         for (std::size_t i = 0; auto& pop : ions)
             populations.emplace_back(std::make_unique<PopulationData>(*this, pop, i++));
 
-        // the electrons copy the ions and J views: made once those point at data
-        electrons_.emplace(dict["electrons"], ions, J);
+        // the electrons copy the ions and J views: bound with the patch's (bind_views_)
+        electrons_.emplace(ions, J);
         auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
         auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
         auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
         electronVelocity.emplace(stores_(ve, "Ve"));
         electronPressure.emplace(store_(pressure, "Pe"));
-        bind(ve, *electronVelocity);
-        pressure.setBuffer(&*electronPressure);
 
         // the electrons' own fields, as the input's closure declares them: the same on every
         //  patch (a fixed grid order, grid_table)
-        auto const fields = core::hybrid::electron_fields(
-            core::hybrid::make_electron_closure(dict["electrons"]["pressure_closure"]));
+        auto const fields
+            = core::hybrid::electron_fields(core::hybrid::make_electron_closure(sim.electrons));
         for (auto const& f : fields)
-            std::visit(core::overloads{
+            std::visit(damn::core::overloads{
                            [&](core::hybrid::ScalarFieldDescriptor const& d) {
                                electron_fields.emplace_back(std::in_place_type<Storage_t>,
                                                             store_(d.name, d.name, d.qty));
@@ -325,6 +317,23 @@ struct HybridPatch
                         auto const* name = hybrid::mhd_prim_names[i];
                         return store_(name, name, core::HybridQuantity::Scalar::AllDual);
                     }));
+        if (binding_.sets->has(hybrid::mhd_reflux_names(0)[0]))
+            reflux_sums.emplace(
+                mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>([&](auto d) {
+                    auto const names = hybrid::mhd_reflux_names(d);
+                    return mkn::kul::for_N<5, mkn::kul::for_N_R_mode::make_array>([&](auto i) {
+                        return store_(names[i], names[i], hybrid::mhd_reflux_qty(d));
+                    });
+                }));
+        if (binding_.sets->has(hybrid::mhd_sync_names[0]))
+            to_mhd.emplace(
+                mkn::kul::for_N<hybrid::mhd_sync_names.size(), mkn::kul::for_N_R_mode::make_array>(
+                    [&](auto i) {
+                        auto const* name = hybrid::mhd_sync_names[i];
+                        return store_(name, name, core::HybridQuantity::Scalar::AllDual);
+                    }));
+
+        bind_views_();
 
         // debug: every value NaN until set, so a point nothing filled is found (Simulator's
         //  check_set_) rather than read
@@ -357,6 +366,35 @@ struct HybridPatch
         if (over_mhd)
             for (auto& g : *over_mhd)
                 fn(g);
+        if (to_mhd)
+            for (auto& g : *to_mhd)
+                fn(g);
+        if (reflux_sums)
+            for (auto& faces : *reflux_sums)
+                for (auto& g : faces)
+                    fn(g);
+    }
+
+    // its storage over the slot's slices where its sets lay them out now, its views over its
+    //  storage: after the sets moved its values (LevelSets::take packing), before it is used
+    void bind()
+    {
+        for_each_grid(
+            [&](Storage_t& g) { Storage::restore(g, binding_, layout, fields_.at(g.name())); });
+        for (std::size_t i = 0; auto& pop : populations)
+            pop->particles = {&binding_.sets->particles(), binding_.index, i++};
+        bind_views_();
+    }
+
+    // the sets' field a view of the patch is over (a vector's: its components' less _x)
+    MKN_KUL_FN_SIG_RET std::string const& set_field(std::string const& view_name) const
+    {
+        return fields_.at(view_name);
+    }
+    MKN_KUL_FN_SIG_RET std::string vector_field(auto const& view) const
+    {
+        auto const& x = set_field(view[0].name());
+        return x.substr(0, x.size() - 2);
     }
 
     HybridPatch(HybridPatch const&)            = delete;
@@ -376,6 +414,8 @@ struct HybridPatch
     Layout_t layout;
     // where its fields are (the sets kept alive while it is)
     Binding binding_;
+    // each storage's field in the sets, by its (view's) name: before the storage, made with it
+    std::unordered_map<std::string, std::string> fields_;
 
     // views
     Electromag_t em, emPred, emAvg;
@@ -420,16 +460,20 @@ struct HybridPatch
     std::deque<ElectronField> electron_fields; // emplaced in place, never moved
     // over an MHD level: its primitives (hybrid::mhd_prim_names), refined each coarser step
     std::optional<std::array<Storage_t, hybrid::mhd_prim_names.size()>> over_mhd;
+    // and its feedback syncs: the state it gives MHD (hybrid::mhd_sync_names)
+    std::optional<std::array<Storage_t, hybrid::mhd_sync_names.size()>> to_mhd;
+    // and its feedback refluxes: its flux sums per direction (hybrid::mhd_reflux_names(d))
+    std::optional<std::array<std::array<Storage_t, 5>, dimension>> reflux_sums;
 
     // fn(name, grid) for each grid of the electrons' own fields, in their declared order
     void for_each_electron_grid(auto&& fn)
     {
         for (auto& field : electron_fields)
-            std::visit(core::overloads{[&](Storage_t& g) { fn(g.name(), g); },
-                                       [&](auto& components) {
-                                           for (auto& g : components.stores)
-                                               fn(g.name(), g);
-                                       }},
+            std::visit(damn::core::overloads{[&](Storage_t& g) { fn(g.name(), g); },
+                                             [&](auto& components) {
+                                                 for (auto& g : components.stores)
+                                                     fn(g.name(), g);
+                                             }},
                        field);
     }
     // an electron field by its index (the closure's Field enum: its declared order and type)
@@ -455,46 +499,129 @@ struct HybridPatch
     std::vector<Storage_t*> grid_table_;
 
 private:
+    // every view over its storage (the electrons' copies of the ions and J views too)
+    void bind_views_()
+    {
+        bind(em.E, emE);
+        bind(em.B, emB);
+        bind(emPred.E, predE);
+        bind(emPred.B, predB);
+        bind(emAvg.E, avgE);
+        bind(emAvg.B, avgB);
+        bind(J, Jxyz);
+        bind(Bold, oldB);
+        if (external_B)
+            bind(*external_B, *external_Bxyz);
+        if (external_dBdt)
+            bind(*external_dBdt, *external_dBdtxyz);
+        bind_ions_(ions);
+
+        auto&& [moments]        = electrons_->getCompileTimeResourcesViewList();
+        auto&& [flux, pressure] = moments.getCompileTimeResourcesViewList();
+        auto&& [ve, ions_, J_]  = flux.getCompileTimeResourcesViewList();
+        bind_ions_(ions_);
+        bind(J_, Jxyz);
+        bind(ve, *electronVelocity);
+        pressure.setBuffer(&*electronPressure);
+        for (auto& field : electron_fields)
+            std::visit(damn::core::overloads{
+                           [](Storage_t&) {},
+                           [](auto& components) { bind(components.view, components.stores); }},
+                       field);
+    }
+
+    // ions' views over the patch's ion storage (M, the momentum tensor: over scratch grids when
+    //  computed, solver/hybrid/computed.hpp)
+    void bind_ions_(Ions_t& of)
+    {
+        auto&& [bV, M, cd, md, cF] = of.getCompileTimeResourcesViewList();
+        bind(bV, bulkVelocity);
+        cd.setBuffer(&chargeDensity);
+        md.setBuffer(&massDensity);
+        bind(cF, chargeFlux);
+        for (std::size_t i = 0; auto& pop : of)
+        {
+            auto& data                      = *populations[i++];
+            auto&& [F, PM, pd, pcd, arrays] = pop.getCompileTimeResourcesViewList();
+            bind(F, data.flux);
+            pd.setBuffer(&data.density);
+            pcd.setBuffer(&data.charge_density);
+            arrays.setBuffer(&data.particles);
+        }
+    }
+
     std::optional<Electrons_t> electrons_;
 };
+} // namespace plamn::models
 
-namespace detail
+
+namespace plamn::models::detail
 {
-    // after the fills: a deposit that is a host loop over device memory (tiled GPU) waits for
-    //  them, a device deposit follows them on the stream
-    template<auto opts>
-    void before_host_deposit()
-        requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                 and core::tiles_fields(opts.layout_mode))
-    {
-        core::host_waits_for_device<opts.alloc_mode>();
-    }
-    template<auto opts>
-    void before_host_deposit()
-        requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
-                   and core::tiles_fields(opts.layout_mode)))
-    {
-    }
-} // namespace detail
-
-// what a domain deposit sums into, zeroed per sets object (a cluster of patches: a level's, and
-//  a regrid's new patches' when they did not fit it), not per patch: every population set, one
-//  fill each
+// after the fills: a deposit that is a host loop over device memory (tiled GPU) waits for
+//  them, a device deposit follows them on the stream
 template<auto opts>
-void zero_domain_moments(auto& level)
+void before_host_deposit()
+    requires(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+             and core::tiles_fields(opts.layout_mode))
 {
-    std::vector<typename HybridPatch<opts>::Sets_t*> done;
-    level.per_patch([&](auto& patch) {
-        auto* const sets = patch.binding_.sets.get();
-        if (std::ranges::find(done, sets) != done.end())
-            return;
-        done.push_back(sets);
-        for (auto const& pop : patch.ions)
-            sets->zero("pop_" + pop.name());
-    });
+    damn::core::host_waits_for_device<opts.alloc_mode>();
+}
+template<auto opts>
+void before_host_deposit()
+    requires(!(opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED
+               and core::tiles_fields(opts.layout_mode)))
+{
+}
+} // namespace plamn::models::detail
+
+
+namespace plamn::models
+{
+// what a domain deposit sums into, of a level's patches (pointers), zeroed per sets object (a
+//  cluster of patches: a level's, and a regrid's new patches' when they did not fit it), not per
+//  patch: every population set, one fill each
+template<auto opts>
+void zero_domain_moments(auto const& patches)
+{
+    using Sets_t = HybridPatch<opts>::Sets_t;
+    // per sets: its patches here and its used slots; a sets object they fill one fill a set,
+    //  else their slices only (a coupling cluster shares the level's sets with the other)
+    struct Count
+    {
+        Sets_t* sets;
+        std::size_t here = 0, used = 0;
+    };
+    thread_local std::vector<Count> counts;
+    counts.clear();
+    for (auto const& patch : patches)
+    {
+        auto* const s = patch->binding_.sets.get();
+        auto it       = std::ranges::find(counts, s, &Count::sets);
+        if (it == counts.end())
+        {
+            it = counts.insert(counts.end(), {s});
+            for (std::size_t slot = 0; slot < s->slots(); ++slot)
+                it->used += s->used(slot);
+        }
+        ++it->here;
+    }
+    for (auto const& c : counts)
+        if (c.here == c.used)
+            for (auto const& pop : patches.front()->ions)
+                c.sets->zero("pop_" + pop.name());
+    for (auto const& patch : patches)
+        if (auto const& c = *std::ranges::find(counts, patch->binding_.sets.get(), &Count::sets);
+            c.here != c.used)
+            for (auto const& pop : patch->ions)
+                c.sets->zero("pop_" + pop.name(), patch->binding_.index);
     detail::before_host_deposit<opts>();
 }
 
+template<auto opts>
+void HybridPatch<opts>::zero_domain_moments(auto const& patches)
+{
+    models::zero_domain_moments<opts>(patches);
+}
 } // namespace plamn::models
 
 #endif // PLAMN_MODELS_HYBRID_PATCH_HPP

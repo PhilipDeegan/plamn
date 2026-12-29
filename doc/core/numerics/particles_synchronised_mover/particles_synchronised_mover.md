@@ -86,6 +86,35 @@ would come back as a duplicate.
   from tile `ti`. Distinct tiles can be synced concurrently, then `post_move_sync_finalize`
   runs once per patch. For AoSCMTS, only the cells of a tile's ghost layer outside the patch
   domain are visited, through the tile's cellmap; level ghosts only live in patch border tiles.
+- **SoAChunkedWinTS** (`moving/detail/soa_chunked_wints_moving.hpp`, the backend's
+  `sync_level`): the level's tiles at once, on the push's work graph: each tile's resettle, its
+  crossers into a neighbour's cell kept in its halo, then each tile takes the outboxes' particles
+  whose cells it owns. Last, per patch, the leavers go into its patch ghosts. The halo's particles
+  go to their owners after the deposit: `ParticlesSynchronisedMover::settle()` (a no-op for the
+  other layouts; [tile_halos.md](../../data/particles/mutators/tile_halos.md)).
+- **SoAChunkedWinTS, device** (unified memory, `mkn_xyz::ParallelParticlesSynchronisedMover`):
+  the push is the level's at once (the backend's `move_level`, from `MultiBoris::move` between
+  two barriers of its streams): one launch over every tile array of the level (each patch's
+  populations' domain and level ghost tiles), a warp a chunk, each array with its patch
+  population's fields and coefficients from a table, REF keying each slot, COPY depositing its
+  copies. The sync is the level's at once, after every patch's push (the streams meet at a
+  barrier, one runs it, the others wait at the next): `detail::LevelSyncOnDevice`
+  (`syncing/detail/soa_chunked_wints_syncing_mkn.hpp`), each step a launch over every tile array
+  of the level, an array found from a block's index in the table of their ranges. Each particle
+  that changed cell goes straight to the tile array owning its new cell (the domain's, the level
+  ghosts', the patch ghosts'; `tile_of` on the device), or is dropped: no halo on the device, the
+  halo is the host's way of keeping a thread to its own array. The movers are counted per array
+  and per chunk (leavers and arrivals), which tells each chunk's room before anything moves
+  (its region less what it keeps), so the host reads the counts once: the staging's size, the
+  arrays' totals, the arrays to lay out. Then the movers are staged with their destination and
+  rank in its chunk, their chunks compacted, room split in each chunk's region, and placed. An
+  array short of room, or without the device layout, is laid out again (sorted on the device)
+  after the compaction: a wait and a read more, as the flat sync. The deposit is the level's too,
+  one launch over every tile array's cells, a warp a cell, each array into its patch's fields
+  (`Interpolating::ArraysDeposit`: a dense array's cells reduce-scattered at interp 1, the
+  others' a particle an atomic). Nothing to settle: no halo. The steps still slower than they
+  need be are `DAMN_SUBOPTIMAL`: logged once, thrown in a release build (damn's
+  `doc/core/suboptimal.md`).
 
 Layouts that place every particle themselves after a push (`is_synced_on_move`: the push
 records the moves and the layout's own post push step applies them) skip the generic
@@ -121,9 +150,10 @@ level ghost particles.
 | Layouts | Mover | Patches |
 |---|---|---|
 | AoSMapped (`movers/aos_mapped_mover.hpp`) | its own | one after another on the calling thread: the caller threads them (`caller_threads_patches`: `per_patch_threaded`, a patch at a time, timed for the load balancing) |
-| tiled | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
+| tiled (tiled fields) | `ParallelParticlesSynchronisedMover` (`movers/tiled_mover.hpp`) | damn's pools, a task per tile |
 | untiled | `FlatParallelParticlesSynchronisedMover` (`movers/flat_mover.hpp`) | damn's pools, a task per patch |
-| unified memory, tiled or not | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
+| SoAChunkedWinTS (tiled particles, untiled fields) | `FlatParallelParticlesSynchronisedMover`, backend `soa_chunked_wints_moving.hpp` | one `damn::core::WorkGraph` over the level's tiles, a patch's tiles a group sharing its fields: the push (`point` extent), the copy push with its deposit (the deposit's stencil), the sync, the settle |
+| unified memory, tiled or not (SoAChunkedWinTS too) | `mkn_xyz::ParallelParticlesSynchronisedMover` (`movers/tiled_mover_mkn.hpp`) | mkn.gpu's `ThreadedStreamLauncher` (a host thread and stream per patch), device deposit kernels |
 
 The three level movers are behind `ParticlesSynchronisedMover<spec>`'s primary template until they
 move to `MoverSpec` themselves.

@@ -91,9 +91,10 @@ struct TileDeposit
                                              .alloc_mode   = alloc};
     using RefTypes                 = PLAMN_Types<ref_opts>::Hybrid;
     using Layout_t                 = PLAMN_Types<opts>::Hybrid::Layout_t;
-    using Interpolator_t           = Interpolator<dim, interp, /*atomic=*/true>;
-    using Box_t                    = damn::core::Box<int, dim>;
-    using Span_t                   = SoAConstSpanParticles<dim, alloc>;
+    using Interpolator_t
+        = Interpolator<InterpolatorSpec{.dimension = dim, .interp_order = interp, .atomic = true}>;
+    using Box_t  = damn::core::Box<int, dim>;
+    using Span_t = SoAConstSpanParticles<dim, alloc>;
 
     // nodes a particle of a window's cells deposits on, beyond its cells: interp on either side,
     //  one more above (primal)
@@ -311,11 +312,7 @@ struct TileDeposit
     }
 
     // the simulator's per direction stencil start (local to the box given p2m_setup) and weights
-    struct Stencil : Interpolator_t
-    {
-        using Interpolator_t::primal_startIndex_;
-        using Interpolator_t::primal_weights_;
-    };
+    using Stencil = Interpolator_t;
 
     // a warp per window of W^dim cells, no shared memory. A cell's particles deposit on a fixed set
     //  of (primal) nodes per direction, the union of their stencils: iCell..iCell+1 at interp 1,
@@ -409,14 +406,18 @@ struct TileDeposit
                         double u[dim][side];
                         mkn::kul::for_N<dim>([&](auto id) {
                             std::size_t constexpr d = id();
-                            auto const off          = static_cast<int>(st.primal_startIndex_[d]);
+                            auto const off          = static_cast<int>(
+                                st.stencil().template start<Centering::primal>(d));
                             mkn::kul::for_N<side>([&](auto in) {
                                 int constexpr n = in();
                                 double x        = 0;
                                 mkn::kul::for_N<side - support + 1>([&](auto io) {
                                     int constexpr o = io();
                                     if constexpr (n - o >= 0 and n - o < static_cast<int>(support))
-                                        x = off == o ? st.primal_weights_[d][n - o] : x;
+                                        x = off == o
+                                                ? st.stencil().template weight<Centering::primal>(
+                                                      d)[n - o]
+                                                : x;
                                 });
                                 u[d][n] = x;
                             });

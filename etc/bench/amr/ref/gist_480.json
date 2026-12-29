@@ -1,0 +1,539 @@
+{
+ "args": {
+  "cells": [
+   400,
+   100,
+   100
+  ],
+  "fractions": [
+   0.45,
+   0.48
+  ],
+  "ratio": 2,
+  "ppc": 100,
+  "refined_nbr": 6,
+  "patch": [
+   "20",
+   "20:5/20:10/20"
+  ],
+  "topologies": [
+   "480:40"
+  ],
+  "numa": 2,
+  "backend": "python",
+  "partition": [
+   "levels",
+   "finest"
+  ],
+  "spill": [
+   0.05
+  ],
+  "threads": [
+   1,
+   20
+  ],
+  "tiles": "damn",
+  "tile": 10,
+  "main_busy": 0.0,
+  "thread_eff": 1.0,
+  "no_exchanges": false,
+  "locality": true
+ },
+ "costs": {
+  "particles": 1.259e-07,
+  "cells": 2.472e-07,
+  "ghost": 1.703e-07,
+  "patch": 0.0002087
+ },
+ "reach": 4,
+ "rows": [
+  {
+   "key": "20|480:40|1|levels",
+   "patch": "20",
+   "topology": "480:40",
+   "threads": 1,
+   "partition": "levels",
+   "spill": null,
+   "processes": 480,
+   "serial": 1901.3563013600005,
+   "step": 4.342613892800001,
+   "levels": [
+    {
+     "patches": 500,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "ae5d3107a335c3e7c910fe7efeececd950ca315d509b62dfef585e212f05848d",
+     "imbalance": 1.9200000000000006,
+     "ghosts": {
+      "same NUMA": 2588800.0,
+      "other NUMA": 505600.0,
+      "other node": 1651200.0
+     }
+    },
+    {
+     "patches": 1600,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "1f48391665fd83967b8cffe66637e46f069390e07c16296f377bfffce4c9765c",
+     "imbalance": 1.1999999999999997,
+     "ghosts": {
+      "same NUMA": 6991680.0,
+      "other NUMA": 806400.0,
+      "other node": 2389120.0
+     },
+     "over_coarser": {
+      "same process": 0.008806818181818181,
+      "same NUMA": 0.16676136363636362,
+      "other NUMA": 0.16045454545454546,
+      "other node": 0.6639772727272727
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "321d99fa134ad194cd351b3203760ccbd7843e19db8a49655de089fde31883d2",
+     "imbalance": 1.0499999999999998,
+     "ghosts": {
+      "same NUMA": 15724800.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.0475,
+      "same NUMA": 0.658125,
+      "other NUMA": 0.121875,
+      "other node": 0.1725
+     }
+    }
+   ]
+  },
+  {
+   "key": "20|480:40|1|finest_0.05",
+   "patch": "20",
+   "topology": "480:40",
+   "threads": 1,
+   "partition": "finest",
+   "spill": 0.05,
+   "processes": 480,
+   "serial": 1901.3563013600005,
+   "step": 4.518583644800001,
+   "levels": [
+    {
+     "patches": 500,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "b3748f6ab241de426342c66bb6c358aa441bd8eba025e7f346214dc58f7cf303",
+     "imbalance": 1.9200000000000006,
+     "ghosts": {
+      "same NUMA": 1606400.0,
+      "other NUMA": 489600.0,
+      "other node": 2643200.0
+     }
+    },
+    {
+     "patches": 1600,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "407cd1b8de49b1d39e94198cc9ac844e6207fbf997c9272454d01106b125c684",
+     "imbalance": 1.4999999999999998,
+     "ghosts": {
+      "same NUMA": 5926720.0,
+      "other NUMA": 833920.0,
+      "other node": 3772800.0
+     },
+     "over_coarser": {
+      "same process": 0.15414772727272727,
+      "same NUMA": 0.3341477272727273,
+      "other NUMA": 0.08715909090909091,
+      "other node": 0.42454545454545456
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "321d99fa134ad194cd351b3203760ccbd7843e19db8a49655de089fde31883d2",
+     "imbalance": 1.0499999999999998,
+     "ghosts": {
+      "same NUMA": 15724800.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.6015625,
+      "same NUMA": 0.221875,
+      "other NUMA": 0.03703125,
+      "other node": 0.13953125
+     }
+    }
+   ]
+  },
+  {
+   "key": "20|480:40|20|levels",
+   "patch": "20",
+   "topology": "480:40",
+   "threads": 20,
+   "partition": "levels",
+   "spill": null,
+   "processes": 24,
+   "serial": 1901.3563013600005,
+   "step": 3.989467105172733,
+   "levels": [
+    {
+     "patches": 500,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "fd995db371df4af9081a5f6c5825a1d84ccbcdaa84901294bba7234a72288173",
+     "imbalance": 1.0188679245283019,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 496000.0,
+      "other node": 1651200.0
+     }
+    },
+    {
+     "patches": 1600,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "f43f2cf71676fa0f4df6b93d9bb25de193aed1a3706b7dd4de826307b7b9a2f0",
+     "imbalance": 1.0067567567567568,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 806400.0,
+      "other node": 2389120.0
+     },
+     "over_coarser": {
+      "same process": 0.17806818181818182,
+      "same NUMA": 0.0,
+      "other NUMA": 0.15795454545454546,
+      "other node": 0.6639772727272727
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "7640abae8aa33801a2ae9cf9fab9b10123a11cce60f1ea55e16c0eb5daa4d06d",
+     "imbalance": 0.9999999999999999,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.705625,
+      "same NUMA": 0.0,
+      "other NUMA": 0.121875,
+      "other node": 0.1725
+     }
+    }
+   ]
+  },
+  {
+   "key": "20|480:40|20|finest_0.05",
+   "patch": "20",
+   "topology": "480:40",
+   "threads": 20,
+   "partition": "finest",
+   "spill": 0.05,
+   "processes": 24,
+   "serial": 1901.3563013600005,
+   "step": 4.009463667900006,
+   "levels": [
+    {
+     "patches": 500,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "db144a9273936ab1cc729e0f482d418069623f7e46ed9c22bdbfbbaf718f5655",
+     "imbalance": 1.0188679245283019,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 361600.0,
+      "other node": 2009600.0
+     }
+    },
+    {
+     "patches": 1600,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "c7d990dad19272f93d7d2735bc08706eedb16ab253f8b4bde3c353bfcb1a8571",
+     "imbalance": 1.0379106992417857,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 766080.0,
+      "other node": 2741120.0
+     },
+     "over_coarser": {
+      "same process": 0.6778409090909091,
+      "same NUMA": 0.0,
+      "other NUMA": 0.055965909090909094,
+      "other node": 0.2661931818181818
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "7640abae8aa33801a2ae9cf9fab9b10123a11cce60f1ea55e16c0eb5daa4d06d",
+     "imbalance": 0.9999999999999999,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.8540625,
+      "same NUMA": 0.0,
+      "other NUMA": 0.03921875,
+      "other node": 0.10671875
+     }
+    }
+   ]
+  },
+  {
+   "key": "20:5/20:10/20|480:40|1|levels",
+   "patch": "20:5/20:10/20",
+   "topology": "480:40",
+   "threads": 1,
+   "partition": "levels",
+   "spill": null,
+   "processes": 480,
+   "serial": 1919.2698356000003,
+   "step": 4.328481366400001,
+   "levels": [
+    {
+     "patches": 13100,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "136e336d3af96b3074ec1c91f001ac2f0b6ae9b04a2b95043fa42420c8596b8d",
+     "imbalance": 1.6163177151915782,
+     "ghosts": {
+      "same NUMA": 2744240.0,
+      "other NUMA": 524160.0,
+      "other node": 1810040.0
+     }
+    },
+    {
+     "patches": 8000,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "30342c412943e501df7b9a35de4e973a7e815aa68fec8c5e269de2b62ef5483a",
+     "imbalance": 1.1483181223412342,
+     "ghosts": {
+      "same NUMA": 6883200.0,
+      "other NUMA": 824160.0,
+      "other node": 2910400.0
+     },
+     "over_coarser": {
+      "same process": 0.015596590909090909,
+      "same NUMA": 0.2112784090909091,
+      "other NUMA": 0.16201704545454546,
+      "other node": 0.6111079545454545
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "321d99fa134ad194cd351b3203760ccbd7843e19db8a49655de089fde31883d2",
+     "imbalance": 1.0499999999999998,
+     "ghosts": {
+      "same NUMA": 15724800.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.1078125,
+      "same NUMA": 0.76125,
+      "other NUMA": 0.07046875,
+      "other node": 0.06046875
+     }
+    }
+   ]
+  },
+  {
+   "key": "20:5/20:10/20|480:40|1|finest_0.05",
+   "patch": "20:5/20:10/20",
+   "topology": "480:40",
+   "threads": 1,
+   "partition": "finest",
+   "spill": 0.05,
+   "processes": 480,
+   "serial": 1919.2698356000003,
+   "step": 4.182585664000001,
+   "levels": [
+    {
+     "patches": 13100,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "fc728a57d2e6599c8329c2fb7c023d7467de296d2d6966d4af4dd17363113e39",
+     "imbalance": 1.0495034884896794,
+     "ghosts": {
+      "same NUMA": 5182160.0,
+      "other NUMA": 739200.0,
+      "other node": 1983600.0
+     }
+    },
+    {
+     "patches": 8000,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "99de717f951421ee3d4f8cd2c3db7749d69cf77eaa73c1508fa0940dc38df625",
+     "imbalance": 1.0241590611706175,
+     "ghosts": {
+      "same NUMA": 9439680.0,
+      "other NUMA": 1136800.0,
+      "other node": 3059520.0
+     },
+     "over_coarser": {
+      "same process": 0.6526278409090909,
+      "same NUMA": 0.3333664772727273,
+      "other NUMA": 0.005625,
+      "other node": 0.008380681818181818
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "321d99fa134ad194cd351b3203760ccbd7843e19db8a49655de089fde31883d2",
+     "imbalance": 1.0499999999999998,
+     "ghosts": {
+      "same NUMA": 15724800.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.925,
+      "same NUMA": 0.075,
+      "other NUMA": 0.0,
+      "other node": 0.0
+     }
+    }
+   ]
+  },
+  {
+   "key": "20:5/20:10/20|480:40|20|levels",
+   "patch": "20:5/20:10/20",
+   "topology": "480:40",
+   "threads": 20,
+   "partition": "levels",
+   "spill": null,
+   "processes": 24,
+   "serial": 1919.2698356000003,
+   "step": 4.021615091400006,
+   "levels": [
+    {
+     "patches": 13100,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "f5a1b09326ec5b17d52b6c8f5969dd0b914113c495c8daee2e1e7f3fb62110e4",
+     "imbalance": 1.0232575815836014,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 524160.0,
+      "other node": 1810040.0
+     }
+    },
+    {
+     "patches": 8000,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "b0523bb27edb8fcc246bcb3b7b9792aa32e2763ca907dbfd5ffd88af4208eadf",
+     "imbalance": 1.0056520955699662,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 824160.0,
+      "other node": 2910400.0
+     },
+     "over_coarser": {
+      "same process": 0.226875,
+      "same NUMA": 0.0,
+      "other NUMA": 0.16201704545454546,
+      "other node": 0.6111079545454545
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "7640abae8aa33801a2ae9cf9fab9b10123a11cce60f1ea55e16c0eb5daa4d06d",
+     "imbalance": 0.9999999999999999,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 0.8690625,
+      "same NUMA": 0.0,
+      "other NUMA": 0.07046875,
+      "other node": 0.06046875
+     }
+    }
+   ]
+  },
+  {
+   "key": "20:5/20:10/20|480:40|20|finest_0.05",
+   "patch": "20:5/20:10/20",
+   "topology": "480:40",
+   "threads": 20,
+   "partition": "finest",
+   "spill": 0.05,
+   "processes": 24,
+   "serial": 1919.2698356000003,
+   "step": 4.022930756042112,
+   "levels": [
+    {
+     "patches": 13100,
+     "cells": 4000000.0,
+     "particles": 400000000.0,
+     "owners_sha256": "f7ddf49bd9744947590d99b2bb1629caab1f14711adfead1ad5679a379016dda",
+     "imbalance": 1.0336687319772773,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 739200.0,
+      "other node": 1983600.0
+     }
+    },
+    {
+     "patches": 8000,
+     "cells": 14080000.0,
+     "particles": 1056000000.0,
+     "owners_sha256": "a9758812179785220e954f39491c668f3ebd211258db5c26527edbb60a71fcce",
+     "imbalance": 1.0065846858763896,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 1136800.0,
+      "other node": 3059520.0
+     },
+     "over_coarser": {
+      "same process": 0.9859943181818182,
+      "same NUMA": 0.0,
+      "other NUMA": 0.005625,
+      "other node": 0.008380681818181818
+     }
+    },
+    {
+     "patches": 6400,
+     "cells": 51200000.0,
+     "particles": 2880000000.0,
+     "owners_sha256": "7640abae8aa33801a2ae9cf9fab9b10123a11cce60f1ea55e16c0eb5daa4d06d",
+     "imbalance": 0.9999999999999999,
+     "ghosts": {
+      "same NUMA": 0.0,
+      "other NUMA": 1628800.0,
+      "other node": 4812800.0
+     },
+     "over_coarser": {
+      "same process": 1.0,
+      "same NUMA": 0.0,
+      "other NUMA": 0.0,
+      "other node": 0.0
+     }
+    }
+   ]
+  }
+ ]
+}

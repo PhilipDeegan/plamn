@@ -141,15 +141,16 @@ struct LevelRun
     explicit LevelRun(Crossing)
         : crossing{true}
         , domain{crossing_particles({level_box})}
-        , level_ghosts{refined ? crossing_particles(ring()) : crossing_particles({})}
+        , level_ghosts{refined ? crossing_particles(halo()) : crossing_particles({})}
     {
     }
     bool const crossing = false;
 
-    // the level ghost cells: the ring of width pgw around the level box
-    MKN_KUL_FN_SIG_RET std::vector<Box_t> ring() const
+    // the level ghost cells: the halo of width pgw around the level box
+    MKN_KUL_FN_SIG_RET std::vector<Box_t> halo() const
     {
-        return grow(level_box, mkn::kul::ConstArray<int, dim>(pgw)).remove(level_box);
+        auto const pieces = grow(level_box, mkn::kul::ConstArray<int, dim>(pgw)).remove(level_box);
+        return {pieces.begin(), pieces.end()};
     }
 
     // a particle's direction: its velocity's sign per direction (crossing particles)
@@ -182,7 +183,7 @@ struct LevelRun
         return ps;
     }
 
-    // the level's particles, once: domain on the level box, level ghosts on the ring around it
+    // the level's particles, once: domain on the level box, level ghosts on the halo around it
     AoS_t const domain = [&]() {
         auto ps = make_particles<AoS_t>(*TestLayout<Layout_t>{level_box});
         add_particles(ps, level_box, ppc);
@@ -379,7 +380,7 @@ struct LevelRun
             // fn(resource) of a field: tiled ones reduced, their tiles' deposits (ghosts included)
             //  summed into one patch grid
             auto const with_resource = [&](auto& field, auto&& fn) {
-                if constexpr (is_field_tile_set_v<std::decay_t<decltype(field)>>)
+                if constexpr (damn::core::is_field_tile_set_v<std::decay_t<decltype(field)>>)
                 {
                     auto grid = reduce(field);
                     fn(amr::field_resource<gw>(grid));
@@ -672,7 +673,7 @@ struct CrossingTest : public ::testing::Test
                     run.push(l);
                     run.exchange(l);
                     if (Param::refined)
-                        run.resplit(l); // the level ghost ring full again
+                        run.resplit(l); // the level ghost halo full again
                 }
                 for (auto& patch : l.patches)
                 {

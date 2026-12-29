@@ -42,35 +42,40 @@ As at the level initialization:
 4. the border sums complete every patch's copy of a shared node (`IonPopBorderSum`);
 5. the ions' totals from the populations' moments.
 
+Per patch movers push a patch at a time with `gather_leaving` after (`per_patch_then_copy`), and
+on host memory deposit a patch's domain and level ghost particles in one task, the border sums
+after: in the work mode `distance_first_overlaps` each copy is in flight while the patches run
+([work_mode.md](../../simulator/work_mode.md)).
+
 The border sums are the first exchange after the push: time waiting there is mostly other ranks'
 longer pushes.
 
 ## Level services
 
-`level` is the simulator's services for one level (`Simulator::LevelServices`):
+`level` is a hybrid level (`solver::hybrid::HybridLevel`, `solver/hybrid/level.hpp`: the
+hierarchy, the models, the decomposition log, the level number). After a regrid moved its data,
+`solver::hybrid::regridded` (`solver/hybrid/regrid.hpp`) refines its new cells, its ghosts, its
+moments and closure state again.
 
 | Call | What |
 |---|---|
 | `number()` | the level number |
 | `data()` | its patch data (`LevelData` of `HybridPatch`) |
 | `per_patch_threaded(fn)` | `fn(patch)` for every local patch, on the pool's threads (`fn` touches its patch only, never python) |
+| `per_patch_then_copy(fn, how, what)` | `per_patch_threaded(fn)`, then `copy(how, what)`, in the level's work mode ([work_mode.md](../../simulator/work_mode.md)) |
 | `copy(how, key)` | damn's copy of a resource key between its patches |
 | `fill_magnetic_ghosts(key, t)`, `fill_electric_ghosts(key, t)` | patch ghosts, then level ghosts from the coarser level at `t` |
 | `alpha(t)` | `t` within the coarser level's step, in `[0, 1]` |
 
 ## Host and device
 
-Each level operation has an overload per memory kind. Where the unified memory column says
-untiled, tiled fields in unified memory take the per patch path too:
+The field operations run over the level's sets (`models/level_transform.hpp`), not over the
+patches' views, the same code for both memory kinds:
 
-| Operation | Unified memory (GPU) | Host memory |
-|---|---|---|
-| ion totals (`compute_moments`, `solver/hybrid/moments.hpp`) | the same sums (`ion_moments`) over the level's buffers as one, tiled or not: a few kernels for the whole level | the same sums over each patch's buffers, on the pools |
-| Ampere | one launch for the level, its item list kept (an item per patch, or per tile), tiled or not | per patch |
-| electrons' Ve | one launch for the level (untiled) | per patch |
-| Faraday | one launch for the level (untiled) | per patch |
-| Ohm | one launch for the level (untiled) | per patch (tiled: the transformer's tiles path) |
-| average | one kernel for the whole level | per patch |
-| domain deposits | the moments zeroed in one kernel, then the device deposits | per patch |
+| Operation | How |
+|---|---|
+| Ampere, Faraday (the step's and the reflux's), Ohm, electrons' Ve | `on_level`: an item per tile (untiled: per patch) from the sets' layouts; device: one launch for the level, host: the items in turn |
+| ion totals (`compute_moments`, `ion_moments_of`), average, flux sum, isothermal Pe | `on_regions` / `per_sets`: elementwise over each set's regions (one buffer a field, the free space between patches too); device: a kernel per pass |
+| domain deposits | the moments zeroed per sets object, then per patch (the device deposits, or the pools) |
 
 The item lists are `static thread_local` and cleared per call, so nothing is allocated once warm.

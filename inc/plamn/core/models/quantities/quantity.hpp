@@ -7,14 +7,14 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace plamn::core
 {
-enum class QtyCentering : std::uint8_t { primal = 0, dual = 1 };
+using damn::core::Centering;
 
 enum class Phys : std::uint8_t {
     B,
@@ -39,7 +39,7 @@ struct Quantity
 {
     Phys phys;
     Comp comp = Comp::scalar;
-    std::array<QtyCentering, 3> centering{};
+    damn::core::Centerings<3> centering{};
 };
 
 MKN_KUL_FN_SIG_RET constexpr bool same_physics(Quantity const& a, Quantity const& b) DAMN_ALL
@@ -50,28 +50,20 @@ MKN_KUL_FN_SIG_RET constexpr bool same_physics(Quantity const& a, Quantity const
 template<std::size_t dim>
 MKN_KUL_FN_SIG_RET constexpr auto centering(Quantity const& q) DAMN_ALL
 {
-    std::array<QtyCentering, dim> c;
+    damn::core::Centerings<dim> c;
     for (std::size_t i = 0; i < dim; ++i)
         c[i] = q.centering[i];
     return c;
 }
 
-
-namespace centered
+// a model's scalar quantity: its table's entry (quantity(qty))
+template<std::size_t dim, typename Scalar>
+    requires requires(Scalar s) { quantity(s); }
+MKN_KUL_FN_SIG_RET constexpr damn::core::Centerings<dim> centering(Scalar const qty) DAMN_ALL
 {
-    auto constexpr static p = QtyCentering::primal;
-    auto constexpr static d = QtyCentering::dual;
-
-    auto constexpr static ppp = std::array{p, p, p};
-    auto constexpr static ddd = std::array{d, d, d};
-    auto constexpr static pdd = std::array{p, d, d}; // x face
-    auto constexpr static dpd = std::array{d, p, d}; // y face
-    auto constexpr static ddp = std::array{d, d, p}; // z face
-    auto constexpr static dpp = std::array{d, p, p}; // x edge
-    auto constexpr static pdp = std::array{p, d, p}; // y edge
-    auto constexpr static ppd = std::array{p, p, d}; // z edge
-} // namespace centered
-
+    return centering<dim>(quantity(qty));
+}
 } // namespace plamn::core
+
 
 #endif // PLAMN_CORE_MODELS_QUANTITIES_QUANTITY_HPP

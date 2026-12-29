@@ -268,6 +268,60 @@ class AmrTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             plamn_etc.decompose_2(*args, patch_size=[8, 8], partition="nope", ppc=ppc)
 
+    def test_decouple_chops_the_classes_apart(self):
+        # band and edge through plamn_etc: no level 0 patch straddles the coupled / edge /
+        # decoupled cells of the level above, coupling_2 classes each patch as a per cell brute
+        # force does; coupling_2 classes any hierarchy, decoupled or not
+        domain = ([0, 0], [63, 47])
+        fine = [([20, 16], [43, 39]), ([100, 60], [119, 79])]
+        base = (*domain, [True, False], 2, [], 0, [[domain], fine], [0, 1, 2])
+
+        def cell_class(x, y, band, edge):
+            far = None
+            for lo, up in fine:
+                d = []
+                for i, (c, lo_, up_) in enumerate(zip((x, y), lo, up)):
+                    clo, cup = lo_ // 2, up_ // 2
+                    gap = max(clo - c, c - cup, 0)
+                    if i == 0:  # periodic in x: the nearest image
+                        gap = min(gap, max(clo - (c + 64), c + 64 - cup, 0),
+                                  max(clo - (c - 64), c - 64 - cup, 0))
+                    d.append(gap)
+                far = max(d) if far is None else min(far, max(d))
+            return "coupled" if far <= band else "edge" if far <= band + edge else "decoupled"
+
+        for partition in ("levels", "finest", "aligned"):
+            for band, edge in ((2, 0), (2, 4)):
+                levels = plamn_etc.decompose_2(*base, patch_size=[16, 16], partition=partition,
+                                               ppc=[1.0, 1.0], band=band, edge=edge)
+                classes = plamn_etc.coupling_2(*domain, [True, False], 2, levels, band, edge)
+                seen = set()
+                for (lo, up, _), got in zip(levels[0], classes[0]):
+                    cells = {cell_class(x, y, band, edge)
+                             for x in range(lo[0], up[0] + 1) for y in range(lo[1], up[1] + 1)}
+                    self.assertEqual(cells, {got}, (partition, band, edge, lo, up))
+                    seen.add(got)
+                self.assertEqual("edge" in seen, edge > 0, (partition, edge))
+                self.assertIn("coupled", seen)
+                self.assertIn("decoupled", seen)
+                self.assertEqual(set(classes[1]), {"decoupled"})
+
+        plain = plamn_etc.decompose_2(*base, patch_size=[16, 16], ppc=[1.0, 1.0])
+        crossing = plamn_etc.coupling_2(*domain, [True, False], 2, plain, 2, 0)
+        self.assertEqual(len(crossing[0]), len(plain[0]))
+
+    def test_a_logged_hierarchy_couples_by_its_reach(self):
+        # a decomposition log's hierarchy (an MHD one: interp_order 0, no hybrid ghost width):
+        #  its default band the logged reach + 1
+        from plamn.amr import NoDataHierarchy
+
+        levels = [[([0, 0], [63, 47], 0)], [([20, 16], [43, 39], 0)]]
+        h = NoDataHierarchy(2, ([0, 0], [63, 47]), [True, False], 2, [0.1, 0.1], [0.0, 0.0], 0,
+                            [0], levels, [[1.0], [1.0]], reach=2)
+        self.assertEqual(h.field_ghosts, 2)
+        self.assertEqual(h.coupling(), h.coupling(band=3))
+        self.assertEqual(len(h.metrics()), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

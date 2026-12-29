@@ -14,7 +14,7 @@ member names they expect.
 | `fluxes` | per face direction, of the last flux computation |
 | `ct` | the upwind constrained transport inputs of those fluxes |
 | `butcher`, `butcherE` | the scheme's weighted sums of the fluxes and E: the step's fluxes and E, what a reflux replaces under a finer level |
-| `J`, `E_diss` | resistive MHD: `J = curl B` and the dissipative E (`eta J`), added to the constrained transport E and to the face fluxes; Hall MHD needs `J` too |
+| `J`, `E_nonideal` | non ideal MHD (resistive, hyper resistive, Hall): `J = curl B` and the non ideal E on the edges, added to the constrained transport E and to the face fluxes |
 | `flux_sum`, `flux_sum_E` | the step fluxes and E summed over the level's substeps in its coarser level's step: what its reflux coarsens |
 | `coupling` | for a hybrid level over this one, in builds with both models: `E_old`, E at the step's start (`keep_E_old`); the hybrid level's E ghosts interpolate in time between it and `E`. Only on the finest MHD level (`under_hybrid`) |
 

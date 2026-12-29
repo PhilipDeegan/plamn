@@ -1,26 +1,51 @@
 # Level sets
 
 `inc/plamn/models/level_sets.hpp`, a model's declarations (`inc/plamn/models/hybrid/sets.hpp`):
-a model's scalar fields in sets. Each set is one allocation per level: for every field of the set
-a region of the level's capacity for its centering, every local patch's slice of it in order.
-The patches' fields are views into those regions. A model with particles (hybrid) has the
-level's particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
+a model's scalar fields in sets. Each set is one allocation per level (`LevelArena`): a region per
+field, every region of the level's capacity. A model with particles (hybrid) has the level's
+particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
+
+Every region is laid out as its centering's layout (primal or dual per direction: 2^dim of
+them), the same in every field of that centering whatever its set or quantity. What a patch is in
+a layout is `LevelSetsResolver`'s, per case; `LevelSets` uses only its names (`SpanLayout`,
+`Spans`, a patch's `Leaves`):
+
+| fields   | layout                              | a patch                                  |
+|----------|-------------------------------------|------------------------------------------|
+| untiled  | `mkn::kul::NestedSpanLayout<1>`     | a span: an offset and a size             |
+| tiled    | `mkn::kul::NestedSpanLayout<2>`     | a node, its tiles the leaves             |
+
+A leaf is a tile's values (untiled: the patch's), its alloc shape (ghosts, the primal directions'
+extra node, `tile_shape`), each leaf aligned. A field's values are a `NestedSpanSet` over its
+region (`LevelSets::spans(name)`): `.at(node)` the patch (tiled: `.at(node, t)` its tile t),
+`node(slot, centering)` a patch's node. A patch's views can then be made from its
+slot alone, and a regrid that moves a patch changes its centerings' layouts, not anything per
+field. Fields of one centering hold their patches at the same places: a level wide operation
+over them walks their regions together.
+
+A layout's nodes are in memory order, free space between patches a node of its own: a
+freed patch's node becomes free space (merged with its neighbours'), a placed patch takes the
+first free node it fits, what it leaves free space up to the next node, so no other patch moves.
 
 ## What a regrid does
 
-A level stays in one allocation per set. A patch has a slot there (its `Binding`'s index): per
-field, a slice of the field's region, the space between slices free. On regrid, per rank:
+A level stays in one allocation per set. A patch has a slot there (its `Binding`'s index), a node
+in each centering's layout, the space between them free. On regrid, per rank:
 
 1. the kept patches stay where they are (their slices the regrid's sources, as the dropped
    patches' are while it reads them)
-2. the new patches are placed in the free space, first fit per field (`LevelSets::place`): holes
+2. the new patches are placed in the free space, first fit per centering (`LevelSets::place`): holes
    left by earlier regrids, then the region's tail; if they do not all fit, they are made in sets
-   of their own (`regrid_make_`)
-3. after the regrid (`PatchStorage::settle`, from `regrid_leased_`): the dropped patches' slots
-   freed, their space free for the next regrid. A patch made apart stays in its sets (the level
-   then in more than one, until those patches are dropped): a bound patch's slices do not move,
-   as its views point at their values. Packing a level (`LevelArena::pack`, `LevelSets::take`:
-   values moved with damn's `SpanMoves`) waits on views bound per visit instead of per patch
+   of their own (`solver::regrid_make`). With clusters (all, blocks) a level has sets per
+   cluster (`damn::core::storage_key`), and this is per cluster: a new patch goes into its cluster's
+   sets, a new cluster's patches into sets of their own, which it keeps
+3. after the regrid (`PatchStorage::settle`, from `hierarchy::regrid`): the dropped patches' slots
+   freed, their space free for the next regrid; the patches made apart taken in (per sets)
+   (`LevelSets::take`), every value and their particle arrays with them: into the free space if
+   they fit, else the level packed (the layouts packed per centering, values moved with damn's
+   `SpanMoves`, the memory grown if need be). The level is in one allocation per set again, and
+   every patch is bound where its slices now are (`bind()`: its storage and views, the
+   electrons' copies of the ions and J views too)
 
 Per set, what the regrid does with the values:
 
@@ -67,7 +92,7 @@ per patch depends on its tiling (`LevelSets::layout`'s values, the patch type's
 | `mhd_old` | `rho_old`, `rhoV_old`, `B_old`, `Etot_old`, `V_old`, `P_old` | move |
 | `mhd_E` | `E`, `butcherE` | move |
 | `mhd_butcher`, `mhd_flux_sum` | the butcher fluxes, the summed fluxes per face direction, `E_sum` | move |
-| `mhd_fluxes`, `mhd_ct`, `mhd_dissipation`, `mhd_hall_ct` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_diss`, Hall's | remap |
+| `mhd_fluxes`, `mhd_ct`, `mhd_non_ideal` | the last flux computation's fluxes and constrained transport inputs, `J`, `E_nonideal` | remap |
 | `external_field` | `EM_B0`, `EM_dB0dt` when time dependent (no set without an external field) | remap |
 | `mhd_coupling` | `E_old`, E at the step's start: the finest MHD level's only, a hybrid level over it (`under_hybrid`) | move |
 
@@ -79,7 +104,7 @@ A neighbouring model's set: see Hybrid's.
 together on the level's local patches, a field found by its name. A patch, hybrid or MHD, is
 made with a `Binding` (its level's sets, its place there, `models/patch_storage.hpp`): each of
 its fields is over its slice (`Storage_t`: a `Field` view, or a `GridTileSet` over it when
-tiled), named as the core view it backs. A level allocated whole (`allocate_level_`:
+tiled), named as the core view it backs. A level allocated whole (`solver::allocate`:
 initialization, restarts) is one allocation per set, its patches at slots 0, 1, ... in order; a
 regrid keeps it in that allocation (What a regrid does). A patch made without a binding (a prototype)
 has sets of its own; the sets live while a patch bound to them does (a `shared_ptr` in its

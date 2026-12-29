@@ -7,23 +7,22 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/grid/layout.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 
+#include "plamn/input/external_field.hpp"
+
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/scratch.hpp"
 
-#include "dict.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/math.hpp"
@@ -33,31 +32,16 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 namespace plamn::core
 {
-// whether the simulation node declares an external field, and one depending on time
-MKN_KUL_FN_SIG_RET inline bool has_external_field(initializer::Dict const& sim)
-{
-    return sim.contains("external_field");
-}
-MKN_KUL_FN_SIG_RET inline bool external_field_depends_on_time(initializer::Dict const& sim)
-{
-    if (!has_external_field(sim))
-        return false;
-    auto const& ef = sim["external_field"];
-    return static_cast<ExternalFieldType>(ef["type"].template to<int>())
-               == ExternalFieldType::UserDefined
-           and ef["is_time_dependent"].template to<bool>();
-}
-
 // a magnetic dipole at position, of moment (one component per direction), the field uniform
 //  within radius of it (0: a point dipole). A0 = m x r / (4 pi |r|^3) in 3D, its z component
 //  (m x r)_z / (2 pi |r|^2) in 2D (a line dipole), |r| taken at least radius
@@ -103,30 +87,37 @@ struct Dipole
     std::array<double, dim> moment;
     double radius2;
 };
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // the E components of a field's quantity kind: A0's centering
-    MKN_KUL_FN_SIG_RET constexpr auto e_components(HybridQuantity::Scalar)
-    {
-        return HybridQuantity::E();
-    }
-    MKN_KUL_FN_SIG_RET constexpr auto e_components(MHDQuantity::Scalar)
-    {
-        return MHDQuantity::E();
-    }
-} // namespace detail
+// the E components of a field's quantity kind: A0's centering
+MKN_KUL_FN_SIG_RET constexpr auto e_components(HybridQuantity::Scalar)
+{
+    return HybridQuantity::E();
+}
+MKN_KUL_FN_SIG_RET constexpr auto e_components(MHDQuantity::Scalar)
+{
+    return MHDQuantity::E();
+}
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 template<std::size_t dim>
 class ExternalField
 {
 public:
     using Functions = std::array<initializer::SpaceTimeFunction, 3>;
 
-    // sim: the simulation node, with an external_field entry
-    explicit ExternalField(initializer::Dict const& sim)
-        : ExternalField{sim["external_field"], 0}
+    explicit ExternalField(input::ExternalField const& ef)
+        : potential_{potential_of_(ef)}
     {
+        if (ef.mode == ExternalFieldType::UserDefined)
+            if (auto const& d = ef.get<ExternalFieldType::UserDefined>().time_derivative)
+                derivative_ = functions_(*d);
     }
 
     MKN_KUL_FN_SIG_RET bool depends_on_time() const { return derivative_.has_value(); }
@@ -137,7 +128,7 @@ public:
     void operator()(VecField& b0, std::type_identity_t<VecField>* db0dt, Layout const& layout,
                     double const t) const
     {
-        if constexpr (has_tiled_field_type_c<VecField>)
+        if constexpr (damn::core::has_tiled_field_type_c<VecField>)
             for (std::size_t ti = 0; ti < tile_count(b0); ++ti)
             {
                 auto b0_t = tile_at(b0, ti);
@@ -154,51 +145,30 @@ public:
     }
 
 private:
-    ExternalField(initializer::Dict const& ef, int)
-        : potential_{potential_of_(ef)}
+    static std::variant<Dipole<dim>, Functions> potential_of_(input::ExternalField const& ef)
     {
-        if (ef.contains("is_time_dependent") and ef["is_time_dependent"].template to<bool>())
-            derivative_ = functions_(ef, "potential_time_derivative");
-    }
-
-    static std::variant<Dipole<dim>, Functions> potential_of_(initializer::Dict const& ef)
-    {
-        if (!ef.contains("type"))
-            throw std::runtime_error("external field requires a 'type'");
-        switch (static_cast<ExternalFieldType>(ef["type"].template to<int>()))
+        input::check(ef, dim);
+        if (ef.mode == ExternalFieldType::UserDefined)
+            return functions_(ef.get<ExternalFieldType::UserDefined>().potential);
+        if constexpr (dim == 1)
+            throw std::runtime_error("a dipole in 1D makes no sense");
+        else
         {
-            case ExternalFieldType::Dipole:
-                if constexpr (dim == 1)
-                    throw std::runtime_error("a dipole in 1D makes no sense");
-                else
-                    return dipole_(ef);
-            case ExternalFieldType::UserDefined: return functions_(ef, "potential");
+            auto const& d = ef.get<ExternalFieldType::Dipole>();
+            damn::core::Point<double, dim> position;
+            std::array<double, dim> moment{};
+            for (std::size_t i = 0; i < dim; ++i)
+            {
+                position[i] = d.position[i];
+                moment[i]   = d.moment[i];
+            }
+            return Dipole<dim>{position, moment, *d.radius};
         }
-        throw std::runtime_error("external field: unknown type");
     }
 
-    static Dipole<dim> dipole_(initializer::Dict const& ef)
-        requires(dim > 1)
+    static Functions functions_(std::array<input::TimeProfile, 3> const& a)
     {
-        if (!ef.contains("radius")) // no default: 0 (a point dipole) must be explicit
-            throw std::runtime_error("dipole external field requires a 'radius'");
-        damn::core::Point<double, dim> position;
-        std::array<double, dim> moment{};
-        std::array<char const*, 3> constexpr xyz{"x", "y", "z"};
-        for (std::size_t d = 0; d < dim; ++d)
-        {
-            position[d] = ef["position"][xyz[d]].template to<double>();
-            moment[d]   = ef["moment"][xyz[d]].template to<double>();
-        }
-        return {position, moment, ef["radius"].template to<double>()};
-    }
-
-    static Functions functions_(initializer::Dict const& ef, std::string const& name)
-    {
-        auto const& node = ef[name];
-        return {node["x"].template to<initializer::SpaceTimeFunction>(),
-                node["y"].template to<initializer::SpaceTimeFunction>(),
-                node["z"].template to<initializer::SpaceTimeFunction>()};
+        return {a[0].function, a[1].function, a[2].function};
     }
 
     // A0 (or dA0/dt) at t on E's centering, over its ghost box: the user's functions
@@ -220,8 +190,8 @@ private:
             constexpr std::size_t c = ic();
             auto& a                 = A[c];
             auto const qty          = a.physicalQuantity();
-            auto const centering    = core::centering(layout, qty);
-            damn::core::for_each_point(qty_ghost_box(layout, qty), [&](auto const& amr) {
+            auto const centering    = ::damn::core::centering(layout, qty);
+            damn::core::for_each_point(centered_ghost_box(layout, qty), [&](auto const& amr) {
                 a(to_local(layout, amr))
                     = dipole.template potential<c>(coordinate(layout.dx, amr, centering));
             });
@@ -250,7 +220,8 @@ private:
     {
         auto constexpr qtys
             = detail::e_components(std::decay_t<decltype(b0[0].physicalQuantity())>{});
-        using A_t = Field<dim, std::decay_t<decltype(qtys[0])>, double, damn::AllocatorMode::CPU>;
+        using A_t = damn::core::Field<dim, std::decay_t<decltype(qtys[0])>, double,
+                                      damn::AllocatorMode::CPU>;
 
         std::array<std::array<std::uint32_t, dim>, 3> shapes{};
         std::array<std::size_t, 4> at{}; // each component's first value in the scratch
@@ -276,7 +247,6 @@ private:
     std::variant<Dipole<dim>, Functions> potential_;
     std::optional<Functions> derivative_;
 };
-
 } // namespace plamn::core
 
 #endif // PLAMN_CORE_MODELS_EXTERNAL_FIELD_HPP

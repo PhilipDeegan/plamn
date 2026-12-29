@@ -1,7 +1,7 @@
 """live, zero-copy access to plamn's simulation data through pyphare's hierarchy_from_sim:
 needs a pyphare with the live DataWrangler
 
-    PYTHONPATH=.:$PHARE_WRANGLER/pyphare:tst/plamn/python \
+    PYTHONPATH=.:<pyphare wrangler>/pyphare:tst/plamn/python \
         python3 -m phlop.run.test_cases -i tst/plamn/python/test_data_wrangler.py
 """
 
@@ -15,7 +15,7 @@ import plamn.backend.phare as ph
 try:
     from pyphare.pharesee.hierarchy.fromsim import hierarchy_from_sim
     from pyphare.pharesee.hierarchy.patchdata import (
-        LiveParticleData,
+        LiveParticleData,  # noqa: F401 (only its presence)
     )
 except ImportError:  # a pyphare without the live DataWrangler
     hierarchy_from_sim = None
@@ -48,8 +48,9 @@ class DataWranglerTest(unittest.TestCase):
     def setUp(self):
         ph.global_vars.sim = None
         ph.clearDict()
-        sim = alfven1d.config(cells=CELLS, time_step_nbr=10, final_time=0.1)
-        sim.largest_patch_size = (PATCH,)
+        sim = alfven1d.config(
+            cells=CELLS, time_step_nbr=10, final_time=0.1, patch=PATCH
+        )
         self.simulator = ph.Simulator(sim, log_to_file=False).setup().initialize()
         self.cpp = self.simulator.cpp_sim
 

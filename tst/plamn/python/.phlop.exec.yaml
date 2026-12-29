@@ -1,7 +1,34 @@
-# every test runs once in its own process; the files below also run on 3 ranks with --tags mpi
-# (CI)
+# every test runs once in its own process; the files below also run on 3 ranks with --tags mpi (mpi,@: both)
+# (CI). The timing phase's tests measure wall time: tagged timing, so not in the main loop, and
+# run alone (cores: 4, the whole of CI's -c 4) by their own step:
+#   python3 -m phlop.run.test_cases -i tst/plamn/python -c 4 --phases timing --tags timing
+
+# tst/.phlop.exec.yaml's stall timeouts, again for runs from this directory (the timing step)
+env: {PHLOP_STALL_TIMEOUT: 300, PHLOP_STALL_BUSY_TIMEOUT: 300}
+phases:
+  - name: timing
+    tags: [timing]
+    cores: 4
+    test_busy_time.py:
+      - {}
+      - prefix: "mpirun --oversubscribe -n 3"
 
 test_load_balancing.py:
+  - {}
+  - tags: [mpi]
+    prefix: "mpirun --oversubscribe -n 3"
+
+test_work_modes.py:
+  - {}
+  - tags: [mpi]
+    prefix: "mpirun --oversubscribe -n 3"
+
+test_step_hooks.py:
+  - {}
+  - tags: [mpi]
+    prefix: "mpirun --oversubscribe -n 3"
+
+test_cluster_sets.py:
   - {}
   - tags: [mpi]
     prefix: "mpirun --oversubscribe -n 3"
@@ -62,6 +89,11 @@ test_adaptive_levels.py:
     prefix: "mpirun --oversubscribe -n 3"
 
 test_particle_dt.py:
+  - {}
+  - tags: [mpi]
+    prefix: "mpirun --oversubscribe -n 3"
+
+test_mhd_shared_faces.py:
   - {}
   - tags: [mpi]
     prefix: "mpirun --oversubscribe -n 3"

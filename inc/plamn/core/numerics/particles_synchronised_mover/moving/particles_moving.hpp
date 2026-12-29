@@ -8,6 +8,7 @@
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/aos_moving.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_moving.hpp" // IWYU pragma: export
+#include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_chunked_wints_moving.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/soa_moving.hpp" // IWYU pragma: export
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/tiled_moving.hpp" // IWYU pragma: export
 

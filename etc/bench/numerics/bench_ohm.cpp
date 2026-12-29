@@ -39,10 +39,10 @@ char const* name_of(Terms const t)
 OhmInfo info_of(Terms const t)
 {
     if (t == Terms::ideal)
-        return {/*eta=*/0., /*nu=*/0., HyperMode::constant};
+        return {/*eta=*/0., /*nu=*/0., OhmInfo::HyperMode::constant};
     if (t == Terms::hyper_constant)
-        return {/*eta=*/1., /*nu=*/0.01, HyperMode::constant};
-    return {/*eta=*/1., /*nu=*/0.01, HyperMode::spatial};
+        return {/*eta=*/1., /*nu=*/0.01, OhmInfo::HyperMode::constant};
+    return {/*eta=*/1., /*nu=*/0.01, OhmInfo::HyperMode::spatial};
 }
 
 // smooth, non-zero values everywhere (ghosts included): n divides in spatial hyper-resistivity
@@ -68,7 +68,7 @@ void run(Terms const terms, std::uint32_t const cells, std::size_t const repeats
     using Layout_t         = HybridTypes::Layout_t;
     auto constexpr fopts   = TensorFieldOptions<HybridTypes>{};
     using UsableVecField_t = UsableVecField<fopts>;
-    using Grid_t           = Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
+    using Grid_t = damn::core::Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
 
     Layout_t layout = ::TestLayout<Layout_t>{0.1, cells}; // cells^dim, dx 0.1
     layout.level    = 2; // spatial hyper-resistivity's 1 / 4^level not 1

@@ -1,7 +1,6 @@
 // box copies (tiles <-> untiled temporaries) against the per tile host functions they replace;
 //  tiles of uneven sizes, each tile's values its own (overlapping ghosts differ)
 
-#include "plamn/core/data/field/box_copies.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/plamn_core.hpp"
@@ -11,6 +10,8 @@
 #include "tst/plamn/core/data/field/test_field_reduce.hpp"
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 
+#include "damn/core/data/grid/box_copies.hpp"
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -26,10 +27,9 @@
 namespace plamn::core
 {
 
-bool static const premain = [] {
-    setenv("DAMN_TILING_MAX_TILE_SIZE", "5", 1); // 12 cells: tiles of 5, 5, 2
-    return true;
-}();
+// 12 cells: tiles of 5, 5, 2
+damn::core::TilingSpec const tiles_of_5
+    = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>({.max_tile_size = 5});
 
 template<std::size_t _dim, auto _layout_mode, auto _alloc_mode>
 struct TestParam
@@ -74,7 +74,11 @@ struct BoxCopiesTest : public ::testing::Test
 
     double const sum_rel = Param::alloc_mode == damn::AllocatorMode::CPU ? 0 : 1e-14;
 
-    TestLayout<Layout_t> const layout{12u};
+    TestLayout<Layout_t> const layout = [] {
+        TestLayout<Layout_t> layout{12u};
+        layout.tiling = &tiles_of_5;
+        return layout;
+    }();
     Tiles_t tiles{"rho", layout, pq};
 };
 
@@ -99,7 +103,8 @@ TYPED_TEST(BoxCopiesTest, owned_into)
     Grid_t ref{"ref", this->layout, this->pq}, cmp{"cmp", this->layout, this->pq};
     reduce_single(*ref, this->tiles);
     (*cmp).fill(-1.); // every value overwritten
-    auto& copies = box_copies<TestFixture::Tiles_t::alloc_mode, TestFixture::Tiles_t::dimension>();
+    auto& copies = damn::core::box_copies<TestFixture::Tiles_t::alloc_mode,
+                                          TestFixture::Tiles_t::dimension>();
     owned_into(copies, *cmp, this->tiles);
     copies.run();
     this->expect_near((*ref).data(), (*cmp).data(), (*ref).size(), 0);
@@ -112,7 +117,8 @@ TYPED_TEST(BoxCopiesTest, summed_into)
     Grid_t ref{"ref", this->layout, this->pq}, cmp{"cmp", this->layout, this->pq};
     reduce_into(*ref, this->tiles);
     (*cmp).fill(-1.); // zeroed by the run
-    auto& copies = box_copies<TestFixture::Tiles_t::alloc_mode, TestFixture::Tiles_t::dimension>();
+    auto& copies = damn::core::box_copies<TestFixture::Tiles_t::alloc_mode,
+                                          TestFixture::Tiles_t::dimension>();
     summed_into(copies, *cmp, this->tiles);
     copies.run();
     this->expect_near((*ref).data(), (*cmp).data(), (*ref).size(), this->sum_rel);
@@ -129,7 +135,7 @@ TYPED_TEST(BoxCopiesTest, into_tile_ghosts)
     this->set_tiles(ref, 0);
     this->set_tiles(cmp, 0); // values outside the ghost boxes kept: the same in both
     copy_fields(ref, *src);
-    auto& copies = box_copies<Tiles_t::alloc_mode, Tiles_t::dimension>();
+    auto& copies = damn::core::box_copies<Tiles_t::alloc_mode, Tiles_t::dimension>();
     into_tile_ghosts(copies, cmp, *src);
     copies.run();
     for (std::size_t t = 0; t < ref().size(); ++t)

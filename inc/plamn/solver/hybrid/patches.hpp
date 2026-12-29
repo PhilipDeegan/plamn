@@ -9,6 +9,8 @@
 
 #include "plamn/solver/hybrid/model.hpp"
 
+#include "plamn/input/simulation.hpp"
+
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -20,7 +22,6 @@
 #include <cstddef>
 #include <format>
 #include <memory>
-#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -106,10 +107,9 @@ MKN_KUL_FN_SIG_RET auto surroundings(HybridModel<opts> const&, damn::amr::Hierar
                         damn::amr::owned_elsewhere(h, ln, box, pgw)};
 }
 
-// sim: the input's "simulation"
 template<auto opts>
 MKN_KUL_FN_SIG_RET auto make_patch(HybridModel<opts> const& model, auto const& layout,
-                                   auto const& sim, auto const& surroundings,
+                                   input::Simulation const& sim, auto const& surroundings,
                                    typename HybridModel<opts>::Patch_t::Binding binding = {})
 {
     using Patch_t = HybridModel<opts>::Patch_t;
@@ -126,20 +126,15 @@ MKN_KUL_FN_SIG_RET auto make_patch(HybridModel<opts> const& model, auto const& l
 // layout -> the particles the populations' initial functions put in its cells (populated
 //  cells: density above each population's cut off), before any exists
 template<auto opts>
-MKN_KUL_FN_SIG_RET auto initial_particle_counter(HybridModel<opts> const&, auto const& sim)
+MKN_KUL_FN_SIG_RET auto initial_particle_counter(HybridModel<opts> const&,
+                                                 input::Simulation const& sim)
 {
     using Patch_t       = HybridModel<opts>::Patch_t;
     using Initializers  = Patch_t::Types::ParticleInitializerFactory_t;
-    auto const& ions    = sim["ions"];
-    auto const nbr_pops = ions["nbrPopulations"].template to<std::size_t>();
-    using Initializer_t = decltype(Initializers::create(ions["pop0"]["particle_initializer"]));
+    using Initializer_t = decltype(Initializers::create(sim.ions.at(0)));
     std::vector<Initializer_t> initializers;
-    for (std::size_t i = 0; i < nbr_pops; ++i)
-    {
-        auto const& pop = ions["pop" + std::to_string(i)];
-        initializers.push_back(Initializers::create(pop["particle_initializer"],
-                                                    pop["name"].template to<std::string>()));
-    }
+    for (auto const& pop : sim.ions)
+        initializers.push_back(Initializers::create(pop));
     return [initializers = std::move(initializers)](auto const& layout) {
         double n = 0;
         for (auto const& initializer : initializers)

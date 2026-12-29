@@ -92,3 +92,11 @@ crossover (~25 per cell, 3D, RTX 5080):
 | a thread per particle, ms | 0.04 | 0.05 | 0.19 | 0.60 | 1.06 |
 
 bench_mover, 3D: push+sync+dep minus push+sync, the same build for both.
+
+### Many arrays in one launch
+
+`ArraysDeposit` (SoAChunkedWinTS on the device: a level's tile arrays) runs the same per cell
+bodies, `warp_cell_` and `chunk_cell_` (a warp's lanes over a chunk, a particle an atomic), over
+every array's cells in one launch. A table in unified memory holds each array's columns, chunks,
+shell, first cell and fields; a warp finds its array by a binary search of the first cells. Each
+array picks its body by `warp_cell_min_ppc`, as one array's deposit does.

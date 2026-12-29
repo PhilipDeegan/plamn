@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_PRIMITIVE_CONSERVATIVE_PRIMITIVE_CONSERVATIVE_TRANSFORMER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 

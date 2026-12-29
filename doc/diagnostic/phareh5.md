@@ -2,7 +2,7 @@
 
 `inc/plamn/diagnostic/phareh5.hpp` holds the pieces of the phareh5 diagnostics, pharein's default
 format, as pharesee reads it. `Simulator::dump_phareh5_`
-(`simulator_diagnostics.hpp`) writes them, a file per quantity:
+(`simulator/diagnostics.hpp`) writes them, a file per quantity:
 `/ions/pop/protons/flux` goes to `ions_pop_protons_flux.h5`.
 
 ## Layout

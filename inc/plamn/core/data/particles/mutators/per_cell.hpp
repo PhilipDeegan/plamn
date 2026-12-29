@@ -36,9 +36,6 @@
 #include <utility>
 #include <vector>
 
-#if DAMN_HAVE_THRUST
-#include "plamn/core/data/particles/storage/soa.hpp"
-#endif
 
 namespace plamn::core
 {

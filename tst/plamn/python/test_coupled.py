@@ -36,8 +36,9 @@ def const(v):
     return lambda x: v + 0.0 * x
 
 
-def run(coupled, seed, ppc=PPC):
-    """level 1 at the end and at SAMPLES: its particle count, density per node"""
+def simulation(coupled, seed, ppc=PPC, **extra):
+    """the input: level 0 MHD and level 1 hybrid (coupled), else hybrid on both; extra: more
+    Simulation arguments"""
     ph.global_vars.sim = None
     ph.clearDict()
     common = dict(
@@ -53,6 +54,7 @@ def run(coupled, seed, ppc=PPC):
         nu=0.0,
         gamma=5.0 / 3.0,
         hall=False,
+        **extra,
     )
     species = {"charge": 1, "mass": 1, "nbr_part_per_cell": ppc, "init": {"seed": seed}}
     if coupled:
@@ -84,6 +86,10 @@ def run(coupled, seed, ppc=PPC):
         )
     ph.ElectronModel(closure="isothermal", Te=TE)
 
+
+def run(coupled, seed, ppc=PPC):
+    """level 1 at the end and at SAMPLES: its particle count, density per node"""
+    simulation(coupled, seed, ppc)
     simulator = ph.Simulator(ph.global_vars.sim, log_to_file=False).setup().initialize()
     cpp = simulator.cpp_sim
     samples = {}
@@ -145,6 +151,29 @@ class CoupledUniformTest(unittest.TestCase):
                 sigma = values.std(ddof=1) / np.sqrt(n)
                 self.assertLess(abs(values.mean() - expected[name]), 3 * sigma,
                                 f"step {step} {name}: {values} vs {expected[name]}")
+
+    def test_decoupled_level_0_patches_are_one_class_each(self):
+        """decoupling: the MHD level 0 chopped with level 1's boxes known (refinement boxes),
+        each of its patches all coupled, all edge or all decoupled cells (classed cell by cell)"""
+        from plamn import plamn_etc
+
+        band, edge = 3, 2
+        simulation(True, SEEDS[0], decoupling=ph.decoupling(mode="band", band=band, edge=edge))
+        simulator = ph.Simulator(ph.global_vars.sim, log_to_file=False).setup().initialize()
+        cpp = simulator.cpp_sim
+        coarse, fine = cpp.all_patch_boxes(0), cpp.all_patch_boxes(1)
+        simulator.reset()
+        cells = [([c], [c]) for c in range(CELLS)]
+        classes = plamn_etc.coupling_1(
+            [0], [CELLS - 1], [True], 2,
+            [[(lo, up, 0) for lo, up in cells], [(lo, up, 0) for lo, up in fine]], band, edge,
+        )[0]
+        seen = set()
+        for lo, up in coarse:
+            got = set(classes[lo[0] : up[0] + 1])
+            self.assertEqual(len(got), 1, (lo, up, got))
+            seen |= got
+        self.assertEqual(seen, {"coupled", "edge", "decoupled"})
 
     def tearDown(self):
         ph.clearDict()

@@ -1,6 +1,6 @@
 // Fields of different centerings operated on together per tile, over a 3D level laid out by
-//  LevelTileSet, for each tile padding (models/tile_padding.hpp): which layouts damn's padding
-//  strategies (damn #110) should offer, and their defaults. One core. Per tile:
+//  LevelTileSet, for each tile padding (damn/core/data/tiles/tile_padding.hpp): which layouts
+//  damn's padding strategies (damn #110) should offer, and their defaults. One core. Per tile:
 //   curl_x   Jx = d_y Bz - d_z By      Jx (dual, primal, primal), By (d, p, d), Bz (d, d, p)
 //   to_dual  Ez = (n(k) + n(k + 1)) / 2  a primal moment onto the dual rows of Ez (p, p, d)
 //   add      Ez += n at the same index: an elementwise op across centerings (n one longer along
@@ -15,18 +15,18 @@
 //  every padding: the same values computed), and per add way whether its Ez is the loop's
 //  (y / n, - when not run).
 //
-//   mkn build -p bench_tile_padding -a "-DNDEBUG -O3 -march=native" -x res/mkn/clang -g 0 -t 4 \
-//     -w mkn.avx
+//   A="-DNDEBUG -O3 -march=native"
+//   mkn build -p bench_tile_padding -a "$A" -w mkn.avx -x res/mkn/clang -g 0 -t 4
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
-//  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: DAMN_TILING_MAX_TILE_SIZE etc.
+//  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: damn's default tiling
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_tile_set.hpp"
-#include "plamn/models/tile_padding.hpp"
 
+#include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // mkn -w mkn.avx: the add ways on avx lanes
 #include "mkn/avx/grid.hpp"
@@ -49,19 +49,19 @@
 
 namespace
 {
-using plamn::core::QtyCentering;
+using damn::core::Centering;
+using damn::core::TilePadding;
+using damn::core::TileShape;
 using plamn::models::LevelTileSet;
-using plamn::models::TilePadding;
-using plamn::models::TileShape;
 
 std::size_t constexpr dim  = 3;
 std::uint32_t constexpr gw = 2;
 using Box_t                = damn::core::Box<int, dim>;
-using Centering            = std::array<QtyCentering, dim>;
+using Centerings           = damn::core::Centerings<dim>;
 using Shape                = TileShape<dim>;
 
-auto constexpr P = QtyCentering::primal;
-auto constexpr D = QtyCentering::dual;
+auto constexpr P = Centering::primal;
+auto constexpr D = Centering::dual;
 
 struct Free
 {
@@ -72,7 +72,7 @@ struct Free
 template<bool tiled>
 struct LevelField
 {
-    LevelField(LevelTileSet<dim, tiled> const& set, Centering const& c)
+    LevelField(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, Centerings const& c)
         : centering{c}
     {
         std::size_t at = 0;
@@ -86,12 +86,13 @@ struct LevelField
         std::fill_n(data.get(), values, 0.);
     }
 
-    double* tile(LevelTileSet<dim, tiled> const& set, std::size_t const p, std::size_t const t)
+    double* tile(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, std::size_t const p,
+                 std::size_t const t)
     {
         return data.get() + starts[p] + set.offsets(centering, p)[t];
     }
 
-    Centering centering;
+    Centerings centering;
     std::vector<std::size_t> starts;
     std::size_t values = 0;
     std::unique_ptr<double[], Free> data;
@@ -99,7 +100,8 @@ struct LevelField
 
 // smooth values of the node's global index (the same whatever the layout), padding left 0
 template<bool tiled>
-void fill(LevelTileSet<dim, tiled> const& set, LevelField<tiled>& f, double const phase)
+void fill(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, LevelField<tiled>& f,
+          double const phase)
 {
     for (std::size_t p = 0; p < set.patches(); ++p)
         for (std::size_t t = 0; t < set.tiles(p).size(); ++t)
@@ -265,7 +267,7 @@ void run(char const* label, std::vector<Box_t> const& patches, std::size_t const
     std::size_t packed_values = 0;
     for (auto const& [name, padding] : paddings)
     {
-        LevelTileSet<dim, tiled> const set{patches, gw, padding};
+        LevelTileSet<{.dim = dim, .tiled = tiled}> const set{patches, gw, padding};
         LevelField<tiled> Jx{set, {D, P, P}}, Bx{set, {P, D, D}}, By{set, {D, P, D}},
             Bz{set, {D, D, P}}, Ez{set, {P, P, D}}, n{set, {P, P, P}};
         fill(set, Bx, 0.1), fill(set, By, 0.2), fill(set, Bz, 0.3), fill(set, n, 0.4);

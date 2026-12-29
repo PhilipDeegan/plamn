@@ -8,8 +8,6 @@
 
 namespace plamn::core
 {
-
-
 template<auto src_layout_mde, auto src_alloc_mde, auto dst_layout_mde, auto dst_alloc_mde>
 template<typename PS0, typename PS1>
 mkn::kul::EqualityReport
@@ -19,12 +17,6 @@ ParticlesComparator<src_layout_mde, src_alloc_mde, dst_layout_mde, dst_alloc_mde
     return particles_equals(ps0, ps1, atol);
 }
 
-} // namespace plamn::core
-
-namespace plamn::core
-{
-
-
 template<typename PS0, typename PS1>
 auto static compare_particles(PS0 const& ps0, PS1 const& ps1, double const atol = 1e-15)
 {
@@ -33,10 +25,6 @@ auto static compare_particles(PS0 const& ps0, PS1 const& ps1, double const atol 
 
     return Comparator{}(ps0, ps1, atol);
 }
-
-
-
-
 } // namespace plamn::core
 
 

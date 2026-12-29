@@ -26,36 +26,40 @@ namespace plamn::core
 {
 using enum LayoutMode;
 using enum damn::AllocatorMode;
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    template<typename Dst, typename Src>
-    void soa_chunked_into(Src const& src, Dst& out)
-    {
-        out.reserve(out.size() + src.size());
-        src.for_each_particle([&](auto const& p) { out.emplace_back(p); });
-    }
+template<typename Dst, typename Src>
+void soa_chunked_into(Src const& src, Dst& out)
+{
+    out.reserve(out.size() + src.size());
+    src.for_each_particle([&](auto const& p) { out.emplace_back(p); });
+}
 
-    template<typename Dst, typename Src, typename Layout>
-    Dst into_soa_chunked(Src const& src, Layout const& layout)
+template<typename Dst, typename Src, typename Layout>
+Dst into_soa_chunked(Src const& src, Layout const& layout)
+{
+    auto out = make_particles<Dst>(layout);
+    if (src.size() == 0)
     {
-        auto out = make_particles<Dst>(layout);
-        if (src.size() == 0)
-        {
-            out.empty_chunks();
-            return out;
-        }
-        out.reserve(src.size());
-        for (auto const& p : src)
-            out.expect_arrival(p.iCell());
-        out.reserve_arrivals();
-        for (auto const& p : src)
-            out.append_reserved(p);
+        out.empty_chunks();
         return out;
     }
-} // namespace detail
+    out.reserve(src.size());
+    for (auto const& p : src)
+        out.expect_arrival(p.iCell());
+    out.reserve_arrivals();
+    for (auto const& p : src)
+        out.append_reserved(p);
+    return out;
+}
+} // namespace plamn::core::detail
 
 
+namespace plamn::core
+{
 template<>
 template<typename Dst, typename Src, typename Layout>
 Dst ParticlesConverter<SoAChunked, CPU, AoS, CPU>::operator()( //
@@ -80,6 +84,31 @@ Dst ParticlesConverter<SoAChunked, GPU_UNIFIED, AoS, CPU>::operator()( //
     return out;
 }
 
+// its tiles one after another, each as SoAChunked
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunkedWinTS, CPU, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    auto out = make_particles<Dst>(layout);
+    for (auto const& tile : src())
+        detail::soa_chunked_into(tile(), out);
+    return out;
+}
+
+// unified memory read on the host after the device's work on it, its tiles one after another
+template<>
+template<typename Dst, typename Src, typename Layout>
+Dst ParticlesConverter<SoAChunkedWinTS, GPU_UNIFIED, AoS, CPU>::operator()( //
+    Src const& src, Layout const& layout)
+{
+    DAMN_WITH_MKN_GPU(mkn::gpu::sync());
+    auto out = make_particles<Dst>(layout);
+    for (auto const& tile : src())
+        detail::soa_chunked_into(tile(), out);
+    return out;
+}
+
 template<>
 template<typename Dst, typename Src, typename Layout>
 Dst ParticlesConverter<AoS, CPU, SoAChunked, CPU>::operator()( //
@@ -95,7 +124,6 @@ Dst ParticlesConverter<AoSMapped, CPU, SoAChunked, CPU>::operator()( //
 {
     return detail::into_soa_chunked<Dst>(src, layout);
 }
-
 } // namespace plamn::core
 
 #endif /* PLAMN_CORE_DATA_PARTICLES_CONVERTING_DETAIL_SOA_CHUNKED_CONVERTING */

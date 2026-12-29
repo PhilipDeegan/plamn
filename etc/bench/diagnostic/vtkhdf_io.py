@@ -26,7 +26,7 @@ taskset; mpirun --bind-to none inside them). Per configuration, per dump (the me
     fsync ms   the files flushed to the device after the last dump (rank 0): the dumps above
                land in the page cache
 
-Run from the plamn root, the 2D module built (./mkn.py --dim 2, with PHARE_SCOPE_TIMING's
+Run from the plamn root, the 2D module built (./mkn.py --dim 2, with PLAMN_SCOPE_TIMING's
 scopes: the default). PYPHARE: the checkout pyphare is imported from. --momentum adds the
 momentum tensors (a deposit and a border sum: not IO). Results: --json writes them
 """
@@ -64,6 +64,7 @@ def simulation(args, out):
     ph.global_vars.sim = None
     ph.clearDict()
     sim = ph.Simulation(
+        threading={"pools": args.pools[0]},  # plamn's knob (plamn/threads.py): run mode, one
         time_step_nbr=args.dumps,  # the timestamps within the run; it never advances
         time_step=0.001,
         cells=[args.cells] * 2,
@@ -160,6 +161,7 @@ def scope_ms(path, key):
 def run(args):
     """one configuration: every rank dumps, writes its numbers, rank 0 gathers them"""
     import numpy as np
+
     import plamn
 
     plamn.patch()
@@ -248,10 +250,10 @@ def run(args):
         )
         for k in range(args.dumps)
     ]
-    med = lambda key: statistics.median(d[key] for d in per_dump)  # noqa: E731
+    med = lambda key: statistics.median(d[key] for d in per_dump)
     result = dict(
         ranks=size,
-        pools=int(os.environ.get("PHARE_THREAD_POOLS", "1")),
+        pools=args.pools[0],
         mb=mb,
         dump_ms=med("ms"),
         posix_mbs=mb / posix_s,
@@ -286,7 +288,7 @@ def sweep(args):
     env = dict(
         os.environ,
         PYTHONPATH=os.pathsep.join([str(ROOT), str(PYPHARE / "pyphare")]),
-        PHARE_SCOPE_TIMING="1",
+        PLAMN_SCOPE_TIMING="1",
         OMP_NUM_THREADS="1",
     )
     results = []
@@ -323,15 +325,16 @@ def sweep(args):
             ).items()
         ]
         cmd += ["--momentum"] if args.momentum else []
-        cmd += [f"--flush-every={args.flush_every}"]
+        cmd += [f"--flush-every={args.flush_every}", f"--pools={pools}"]
         p = subprocess.run(
             cmd,
             cwd=d,
-            env=dict(env, PHARE_THREAD_POOLS=str(pools), **driver_env),
+            env=dict(env, **driver_env),
             capture_output=True,
             text=True,
+            check=False,
         )
-        lines = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
+        lines = [line for line in p.stdout.splitlines() if line.startswith("RESULT ")]
         if p.returncode or not lines:
             print(
                 f"{label} {ranks:>5} {pools:>5}  failed:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"

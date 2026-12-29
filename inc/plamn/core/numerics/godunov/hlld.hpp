@@ -2,7 +2,7 @@
 #define PLAMN_CORE_NUMERICS_GODUNOV_HLLD_HPP
 
 // HLLD flux at one face (Miyoshi & Kusano 2005) (a fixed operation order: bit equal
-//  comparisons, etc/compare/phare), ideal MHD (Hall: not yet): the outer fast speeds SL, SR (as
+//  comparisons, etc/compare/phare), ideal MHD (Hall: the edge E): the outer fast speeds SL, SR (as
 //  HLL), the contact SM, the rotational SL*, SR*; the four intermediate states L*, L**, R**, R*,
 //  and the flux of the region the face is in. Where the rotational waves (nearly) coincide with the
 //  outer ones, an HLLC fallback (as idefix / PLUTO): the magnetic field of the star states from the
@@ -26,8 +26,7 @@ namespace plamn::core
 {
 template<std::size_t dir>
 MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const& uL,
-                                          MHDPrimitive const& uR,
-                                          FaceCurrents const* const j = nullptr) DAMN_ALL
+                                          MHDPrimitive const& uR) DAMN_ALL
 {
     std::size_t constexpr t0 = dir == 0 ? 1 : 0; // the transverse directions, in order
     std::size_t constexpr t1 = dir == 2 ? 1 : 2;
@@ -82,12 +81,6 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
         }
         for (std::size_t c = 0; c < 3; ++c)
             r.vt[c] = (sr * uL.V[c] - sl * uR.V[c]) * inv;
-        if (j) // the Riemann averages with the clipped speeds
-        {
-            for (std::size_t c = 0; c < 3; ++c)
-                r.jt[c] = (sr * j->L[c] - sl * j->R[c]) * inv;
-            r.rhot = (sr * uL.rho - sl * uR.rho) * inv;
-        }
     }
 
     // the intermediate states (hlld_intermediate_states_)
@@ -99,8 +92,8 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
     auto const etotR            = eos_p_to_etot(gamma, uR.rho, vxR, vyR, vzR, bxR, byR, bzR, uR.P);
     auto const p_tot_L = uL.P + 0.5 * (uL.B[0] * uL.B[0] + uL.B[1] * uL.B[1] + uL.B[2] * uL.B[2]);
     auto const p_tot_R = uR.P + 0.5 * (uR.B[0] * uR.B[0] + uR.B[1] * uR.B[1] + uR.B[2] * uR.B[2]);
-    auto const fL      = j ? hall_mhd_flux<dir>(gamma, uL, j->L) : ideal_mhd_flux<dir>(gamma, uL);
-    auto const fR      = j ? hall_mhd_flux<dir>(gamma, uR, j->R) : ideal_mhd_flux<dir>(gamma, uR);
+    auto const fL      = ideal_mhd_flux<dir>(gamma, uL);
+    auto const fR      = ideal_mhd_flux<dir>(gamma, uR);
 
     auto const B_hll = [&](std::size_t const t) {
         return (SR * uR.B[t] - SL * uL.B[t] + fL.B[t] - fR.B[t]) / (SR - SL);
@@ -220,11 +213,10 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
 struct HLLDRiemann
 {
     template<std::size_t dir>
-    MKN_KUL_FN_SIG_RET static GodunovFaceResult
-    solve(double const gamma, MHDPrimitive const& uL, MHDPrimitive const& uR,
-          FaceCurrents const* const j = nullptr) DAMN_ALL
+    MKN_KUL_FN_SIG_RET static GodunovFaceResult solve(double const gamma, MHDPrimitive const& uL,
+                                                      MHDPrimitive const& uR) DAMN_ALL
     {
-        return hlld<dir>(gamma, uL, uR, j);
+        return hlld<dir>(gamma, uL, uR);
     }
 };
 

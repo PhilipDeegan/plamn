@@ -1,30 +1,27 @@
 #ifndef PLAMN_OHM_HPP
 #define PLAMN_OHM_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 
+#include "plamn/input/ohm.hpp"
+
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
-
-#include "dict.hpp"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include <stdexcept>
 #include <type_traits>
 
 namespace plamn::core
 {
-enum class HyperMode : std::uint8_t { constant = 0, spatial, count };
-
 struct OhmInfo
 {
+    using HyperMode = input::Ohm::HyperMode;
+
     double const eta;
     double const nu;
     HyperMode const hyper_mode = HyperMode::spatial;
@@ -32,11 +29,15 @@ struct OhmInfo
     bool isResistive() const { return eta > 0.0; }
     bool isHyperResistive() const { return nu > 0.0; }
 
-    OhmInfo static FROM(plamn::initializer::Dict const& dict)
+    // checked: the resistivities finite and >= 0, hyper_mode one of the modes
+    OhmInfo static FROM(input::Ohm const& ohm)
     {
-        return {dict["resistivity"].template to<double>(),
-                dict["hyper_resistivity"].template to<double>(),
-                cppdict::get_value(dict, "hyper_mode", HyperMode::constant)};
+        auto const resistivity = [](double const v) { return std::isfinite(v) and v >= 0; };
+        if (!resistivity(ohm.resistivity) or !resistivity(ohm.hyper_resistivity))
+            throw std::runtime_error("plamn ohm: resistivity and hyper_resistivity finite, >= 0");
+        if (ohm.hyper_mode >= HyperMode::count)
+            throw std::runtime_error("plamn ohm: hyper_mode constant or spatial");
+        return {ohm.resistivity, ohm.hyper_resistivity, ohm.hyper_mode};
     }
 };
 
@@ -63,7 +64,7 @@ public:
     void operator()(auto const& ijk, auto const& n, auto const& F, auto const& gradPe_c,
                     auto const& B, auto const& J, auto& E) const DAMN_ALL
     {
-        static_assert(Components::check<c>());
+        static_assert(damn::core::Components::check<c>());
 
         auto E_ = ideal_<c>(n, F, B, J, ijk) + pressure_<c>(n, gradPe_c, ijk);
 
@@ -96,9 +97,9 @@ private:
         auto const G = [&]<auto c, auto Fq, auto Eq>() {
             return [&](Point_t const& ijk) { return project<Fq, Eq>(F(c), ijk) - J(c)(ijk); };
         };
-        auto const Gx = G.template operator()<Component::X, Scalar::Vx, Scalar::Ex>();
-        auto const Gy = G.template operator()<Component::Y, Scalar::Vy, Scalar::Ey>();
-        auto const Gz = G.template operator()<Component::Z, Scalar::Vz, Scalar::Ez>();
+        auto const Gx = G.template operator()<damn::core::Component::X, Scalar::Vx, Scalar::Ex>();
+        auto const Gy = G.template operator()<damn::core::Component::Y, Scalar::Vy, Scalar::Ey>();
+        auto const Gz = G.template operator()<damn::core::Component::Z, Scalar::Vz, Scalar::Ez>();
 
         // B_c / n on the B_c node times the G component Gq (on Eq nodes) averaged to it
         auto const wG = [&]<auto c, auto Bq, auto Eq>(auto const& Gq) {
@@ -107,23 +108,23 @@ private:
             };
         };
 
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
             return -project<Scalar::Bz, Scalar::Ex>(
-                       wG.template operator()<Component::Z, Scalar::Bz, Scalar::Ey>(Gy), index)
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ey>(Gy), index)
                    + project<Scalar::By, Scalar::Ex>(
-                       wG.template operator()<Component::Y, Scalar::By, Scalar::Ez>(Gz), index);
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ez>(Gz), index);
 
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
             return project<Scalar::Bz, Scalar::Ey>(
-                       wG.template operator()<Component::Z, Scalar::Bz, Scalar::Ex>(Gx), index)
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ex>(Gx), index)
                    - project<Scalar::Bx, Scalar::Ey>(
-                       wG.template operator()<Component::X, Scalar::Bx, Scalar::Ez>(Gz), index);
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ez>(Gz), index);
 
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
             return -project<Scalar::By, Scalar::Ez>(
-                       wG.template operator()<Component::Y, Scalar::By, Scalar::Ex>(Gx), index)
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ex>(Gx), index)
                    + project<Scalar::Bx, Scalar::Ez>(
-                       wG.template operator()<Component::X, Scalar::Bx, Scalar::Ey>(Gy), index);
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ey>(Gy), index);
     }
 
 
@@ -131,14 +132,14 @@ private:
     auto pressure_(Field const& n, auto const& gradPe,
                    damn::core::Point<std::size_t, Field::dimension> index) const DAMN_ALL
     {
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             auto const nOnEx = project<Scalar::rho, Scalar::Ex>(n, index);
 
             return -gradPe(index) / nOnEx;
         }
 
-        else if constexpr (component == Component::Y)
+        else if constexpr (component == damn::core::Component::Y)
         {
             if constexpr (dimension >= 2)
             {
@@ -152,7 +153,7 @@ private:
             }
         }
 
-        else if constexpr (component == Component::Z)
+        else if constexpr (component == damn::core::Component::Z)
         {
             if constexpr (dimension >= 3)
             {
@@ -175,19 +176,19 @@ private:
     {
         auto const& Jxyx = J(component);
 
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             auto const jxOnEx = project<Scalar::Jx, Scalar::Ex>(Jxyx, index);
             return eta * jxOnEx;
         }
 
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
         {
             auto const jyOnEy = project<Scalar::Jy, Scalar::Ey>(Jxyx, index);
             return eta * jyOnEy;
         }
 
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
         {
             auto const jzOnEz = project<Scalar::Jz, Scalar::Ez>(Jxyx, index);
             return eta * jzOnEz;
@@ -231,24 +232,24 @@ private:
 
         auto constexpr min_density = 0.1;
         auto computeHR             = [&]<auto dst>() {
-            auto const BxOnE = project<Scalar::Bx, dst>(B(Component::X), index);
-            auto const ByOnE = project<Scalar::By, dst>(B(Component::Y), index);
-            auto const BzOnE = project<Scalar::Bz, dst>(B(Component::Z), index);
+            auto const BxOnE = project<Scalar::Bx, dst>(B(damn::core::Component::X), index);
+            auto const ByOnE = project<Scalar::By, dst>(B(damn::core::Component::Y), index);
+            auto const BzOnE = project<Scalar::Bz, dst>(B(damn::core::Component::Z), index);
             auto const nOnE  = project<Scalar::rho, dst>(n, index);
             auto b           = std::sqrt(BxOnE * BxOnE + ByOnE * ByOnE + BzOnE * BzOnE);
 
             return -nu * (b / (nOnE + min_density) + 1) * lvlCoeff
                    * laplacian(layout_, J(component), index);
         };
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             return computeHR.template operator()<Scalar::Ex>();
         }
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
         {
             return computeHR.template operator()<Scalar::Ey>();
         }
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
         {
             return computeHR.template operator()<Scalar::Ez>();
         }

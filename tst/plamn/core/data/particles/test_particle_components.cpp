@@ -1,6 +1,8 @@
 // compared as sets: SoAChunked keeps the particles by cell
 
 #include "plamn/core/data/particles/particle_components.hpp"
+#include "plamn/core/data/particles/partitioning/particles_partitioning.hpp"
+#include "plamn/core/data/particles/sorting/particles_sorting.hpp"
 
 #include "tst/plamn/core/data/particles/test_particles.hpp"
 
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <set>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -118,6 +121,78 @@ TYPED_TEST(ParticleComponentsTest, readsAndWritesTheArraysOwnStorage)
         ++n;
     });
     EXPECT_EQ(n, 1 + 2 * dim + 3);
+}
+
+// a particle copied out of a const SoA array's [] (the zip view: weight, iCell, delta, v)
+TYPED_TEST(ParticleComponentsTest, constIndexingGivesAParticleToCopy)
+{
+    using Particles_t  = TestFixture::Particles_t;
+    auto constexpr dim = TypeParam::dim;
+    if constexpr (Particles_t::layout_mode != LayoutMode::SoA)
+        GTEST_SKIP() << "SoA's const indexing";
+    else
+    {
+        damn::core::Box<int, dim> const box{mkn::kul::ConstArray<int, dim>(0),
+                                            mkn::kul::ConstArray<int, dim>(3)};
+        Particles_t src, dst;
+        fill(src, box, 3);
+        ASSERT_GT(src.size(), 0u);
+        auto const& from = src;
+        for (std::size_t i = 0; i < from.size(); ++i)
+            dst.push_back(from[i]);
+        EXPECT_EQ(rows<dim>(components(dst)), rows<dim>(components(src)));
+
+        // into itself: its columns grow while the view points into them
+        auto const n = src.size();
+        for (std::size_t i = 0; i < n; ++i)
+            src.push_back(std::as_const(src)[i]);
+        ASSERT_EQ(src.size(), 2 * n);
+        auto const once = rows<dim>(components(dst));
+        auto twice      = once;
+        twice.insert(twice.end(), once.begin(), once.end());
+        std::sort(twice.begin(), twice.end());
+        EXPECT_EQ(rows<dim>(components(src)), twice);
+    }
+}
+
+// SoA sorted (each cell's particles together, by delta within) and partitioned without an
+//  iterator of its own: by index and its zip iterator
+TYPED_TEST(ParticleComponentsTest, soaSortsAndPartitions)
+{
+    using Particles_t  = TestFixture::Particles_t;
+    auto constexpr dim = TypeParam::dim;
+    if constexpr (Particles_t::layout_mode != LayoutMode::SoA)
+        GTEST_SKIP() << "SoA's sort and partition";
+    else
+    {
+        using Box_t = damn::core::Box<int, dim>;
+        Box_t const box{mkn::kul::ConstArray<int, dim>(0), mkn::kul::ConstArray<int, dim>(3)};
+        Box_t const inner{mkn::kul::ConstArray<int, dim>(1), mkn::kul::ConstArray<int, dim>(2)};
+        Particles_t ps;
+        fill(ps, box, 3);
+        auto const before = rows<dim>(components(ps));
+
+        sort_particles(ps, box);
+        EXPECT_EQ(rows<dim>(components(ps)), before); // the same particles
+        std::set<std::array<int, dim>> done;
+        for (std::size_t i = 0; i < ps.size(); ++i)
+        {
+            auto const cell = ps[i].iCell();
+            if (i == 0 or cell != ps[i - 1].iCell())
+                EXPECT_TRUE(done.insert(cell).second) << "a cell's particles apart";
+            else
+                EXPECT_LE(ps[i - 1].delta(), ps[i].delta());
+        }
+
+        std::size_t in = 0;
+        for (auto const& row : before)
+            in += isIn(damn::core::Point<int, dim>{std::get<1>(row)}, inner);
+        auto const range = partition_particles(ps, inner);
+        ASSERT_EQ(static_cast<std::size_t>(range.size()), in);
+        for (std::size_t i = 0; i < in; ++i)
+            EXPECT_TRUE(isIn(damn::core::Point<int, dim>{ps[i].iCell()}, inner));
+        EXPECT_EQ(rows<dim>(components(ps)), before);
+    }
 }
 
 } // namespace plamn::core

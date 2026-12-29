@@ -14,57 +14,141 @@
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/untiled.hpp"
 
-#include "plamn/models/hybrid/patch.hpp"
-
 #include "plamn/solver/hybrid/advance.hpp"
-#include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/moments.hpp"
 
-#include "damn/amr/copy.hpp"
+#include "plamn/input/population.hpp"
+#include "plamn/input/simulation.hpp"
+
+#include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/core/logger.hpp"
+
+#include "phlop/timing/scope.hpp"
 
 #include <cstddef>
+#include <format>
+#include <memory>
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace plamn::solver::hybrid
 {
-// the root level from the user's functions; sim: the input's "simulation"
+// a hybrid level's initialization in phases (doc/simulator/initialization.md): its fields, its
+//  particles, then its moments and what follows from them; each phase from the user's functions,
+//  or refined from the coarser level
+
+// level 0's B and E from the user's functions (sim: the input), E's to be from Ohm's law
+//  (ohm_fields) once the moments are in. The patches on the pools unless a profile is python
 template<auto opts>
-void initialize_root(HybridModel<opts>& model, auto&& level, auto const& sim)
+void fields_from_functions(HybridModel<opts> const&, auto&& level, input::Simulation const& sim)
 {
-    using Patch_t = HybridModel<opts>::Patch_t;
-    level.per_patch([&](auto& patch) {
-        core::ElectromagInitializer<opts.dimension>{sim["electromag"]}(patch.em, patch.layout);
-        for (auto& pop : patch.ions)
-        {
-            auto initializer = Patch_t::Types::ParticleInitializerFactory_t::create(
-                pop.particleInitializerInfo(), pop.name());
-            initializer->loadParticles(pop.domainParticles(), patch.layout);
-        }
-    });
+    DAMN_LOG_SCOPE(1, "hybrid::fields_from_functions");
+    if (level.number() > 0)
+        throw std::runtime_error("plamn: a refined level's fields from the functions, not yet");
+    auto const fill = [&](auto& patch) {
+        core::ElectromagInitializer<opts.dimension>{sim.electromag}(patch.em, patch.layout);
+    };
+    if (input::python(sim.electromag.magnetic))
+        level.per_patch(fill);
+    else
+        level.per_patch_threaded(fill, "fields_from_functions");
     level.copy(damn::amr::fill_ghosts, "EM_B");
     // a node on a periodic boundary is initialized twice (at 0 and at L; they differ where the
     //  profile is not periodic): every patch holding it takes the max of its copies, once, after
     //  the ghost fill (the max runs over whole ghost overlaps), before anything reads B
     level.copy(damn::amr::max_borders, "EM_B");
     level.copy(damn::amr::fill_ghosts, "EM_E");
-    level.check_set("EM_B", "root initialization"); // E: from Ohm's law below
+    level.check_set("EM_B", "root initialization"); // E: from Ohm's law
+}
 
-    // moments from the particles, completed across patch borders
-    models::zero_domain_moments<opts>(level);
-    level.per_patch(
-        [&](auto& patch) { detail::deposit_patch<opts, core::ParticleType::Domain>(patch); });
+// every population's domain particles from its initializer (the input's: Maxwellian), the
+//  draws on the pools. A python profile's patches evaluated first, one after the other on this
+//  thread (it holds the GIL), the draws after; else each patch evaluates its own
+template<auto opts>
+void load_particles(HybridModel<opts> const&, auto&& level)
+{
+    DAMN_LOG_SCOPE(1, "hybrid::load_particles");
+    using Patch_t    = HybridModel<opts>::Patch_t;
+    using Factory    = Patch_t::Types::ParticleInitializerFactory_t;
+    using Maxwellian = Factory::Maxwellian;
+    using Load       = Maxwellian::PatchLoad;
+
+    bool python = false;
+    level.per_patch([&](auto& patch) {
+        for (auto const& pop : patch.ions)
+            python = python or input::python(pop.input());
+    });
+    if (!python)
+        return level.per_patch_threaded(
+            [](auto& patch) {
+                for (auto& pop : patch.ions)
+                    Factory::maxwellian(pop.input())
+                        .loadParticles(pop.domainParticles(), patch.layout);
+            },
+            "load_particles");
+
+    struct Prepared
+    {
+        Maxwellian maxwellian;
+        Load load;
+    };
+    std::unordered_map<Patch_t const*, std::vector<Prepared>> prepared;
+    level.per_patch([&](auto& patch) {
+        auto& of = prepared[&patch];
+        of.reserve(patch.ions.size());
+        for (auto const& pop : patch.ions)
+        {
+            auto maxwellian = Factory::maxwellian(pop.input());
+            auto load       = maxwellian.prepare(patch.layout);
+            of.emplace_back(std::move(maxwellian), std::move(load));
+        }
+    });
+    level.per_patch_threaded(
+        [&](auto& patch) {
+            auto const* of = prepared.at(&patch).data(); // in the populations' order
+            for (auto& pop : patch.ions)
+            {
+                of->maxwellian.draw(pop.domainParticles(), of->load);
+                ++of;
+            }
+        },
+        "load_particles");
+}
+
+// a level's moments from its particles: the domain's, a refined level's level ghosts too (each
+//  held by one patch, at the coarser step's start), completed across patch borders
+template<auto opts>
+void level_moments(auto&& level)
+{
+    detail::deposit_level<opts, core::ParticleType::Domain>(level);
+    if (level.number() > 0)
+        detail::deposit_level<opts, core::ParticleType::LevelGhost>(level, 0.);
     fill_ion_borders(level);
     compute_moments<opts>(level);
+}
 
-    // the closure's state from the input, then J from B, the electrons, E from Ohm's law
-    seed_level(model, level, sim);
+// J from B, the electrons, E from Ohm's law over the moments, its ghosts (level 0: its own
+//  patches', a refined level's from the coarser level at t)
+template<auto opts>
+void ohm_fields(HybridModel<opts> const& model, auto&& level, double const t)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
     ampere_ohm<&Patch_t::em>(model, level);
-    level.copy(damn::amr::fill_ghosts, "EM_E");
-    level.check_set("EM_E", "root initialization");
+    if (level.number() == 0)
+    {
+        level.copy(damn::amr::fill_ghosts, "EM_E");
+        level.check_set("EM_E", "root initialization");
+    }
+    else
+        level.fill_electric_ghosts("EM_E", t);
 }
 
 // a new level's B from the coarser level's: refined, then the divergence free touch up (its
@@ -101,22 +185,54 @@ void sort_refined_particles(HybridModel<opts> const&, auto&& level)
         });
 }
 
+// J from B (E refined, or from the functions with its level ghosts)
+template<auto opts>
+void ampere_fields(HybridModel<opts> const&, auto&& level)
+{
+    level.per_patch(
+        [&](auto& patch) { core::HybridAmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
+}
+
 // a refined level's moments and J from its particles: as the ions moved (advance.hpp), the
 //  domain particles, the level ghosts (each held by one patch), then the border sums
 template<auto opts>
-void refined_moments(HybridModel<opts> const&, auto&& level)
+void refined_moments(HybridModel<opts> const& model, auto&& level)
 {
-    models::zero_domain_moments<opts>(level);
-    level.per_patch([&](auto& patch) {
-        detail::deposit_patch<opts, core::ParticleType::Domain>(patch);
-        detail::deposit_patch<opts, core::ParticleType::LevelGhost>(patch, 0.); // the step's start
-    });
-    fill_ion_borders(level);
-    compute_moments<opts>(level);
+    level_moments<opts>(level);
+    ampere_fields(model, level);
+}
 
-    // J from B; E was refined
-    level.per_patch(
-        [&](auto& patch) { core::AmpereTransformer{}(patch.layout, patch.em.B, patch.J); });
+// a refined level's B and E from the coarser level at t, their ghosts too
+template<auto opts>
+void refine_fields(HybridModel<opts> const& model, auto&& level, double const t)
+{
+    refine_magnetic(model, level);
+    level.refine(amr::FieldRefiner{}, damn::amr::LevelRegion::Interior,
+                 amr::vector_pairs("EM_E", "EM_E"));
+    level.fill_magnetic_ghosts("EM_B", t);
+    level.fill_electric_ghosts("EM_E", t);
+}
+
+// a refined level's domain particles split from the coarser level's
+template<auto opts>
+void refine_particles(HybridModel<opts> const& model, auto&& level)
+{
+    level.refine(amr::ParticleSplitter<typename HybridModel<opts>::Splitter_t>{},
+                 damn::amr::LevelRegion::Interior, model.particle_routes->interior_splits);
+}
+
+// a refined level's level ghost particles split from the coarser level's domain particles, as at
+//  the coarser step's end (the old ones, and the current ones a copy)
+template<auto opts>
+void split_level_ghosts(HybridModel<opts> const& model, auto&& level)
+{
+    level.refine(amr::ParticleSplitter<typename HybridModel<opts>::Splitter_t>{},
+                 damn::amr::LevelRegion::LevelGhosts, model.particle_routes->old_ghost_splits);
+    own_level_ghosts(level, /*new_ghosts=*/false);
+    level.per_patch([](auto& patch) {
+        for (auto& pop : patch.ions)
+            pop.levelGhostParticles() = pop.levelGhostParticlesOld();
+    });
 }
 
 // a refined level from its coarser level at t: B, E and the particles, the level ghost particles
@@ -124,25 +240,11 @@ void refined_moments(HybridModel<opts> const&, auto&& level)
 template<auto opts>
 void initialize_refined(HybridModel<opts> const& model, auto&& level, double const t)
 {
-    using damn::amr::LevelRegion;
-    using Splitter_t = HybridModel<opts>::Splitter_t;
-    refine_magnetic(model, level);
-    level.refine(amr::FieldRefiner{}, LevelRegion::Interior, amr::vector_pairs("EM_E", "EM_E"));
-    level.fill_magnetic_ghosts("EM_B", t);
-    level.fill_electric_ghosts("EM_E", t);
-
-    auto const& routes = *model.particle_routes;
-    level.refine(amr::ParticleSplitter<Splitter_t>{}, LevelRegion::Interior,
-                 routes.interior_splits);
-    level.refine(amr::ParticleSplitter<Splitter_t>{}, LevelRegion::LevelGhosts,
-                 routes.old_ghost_splits);
-    own_level_ghosts(level, /*new_ghosts=*/false);
-    level.per_patch([](auto& patch) {
-        for (auto& pop : patch.ions)
-            pop.levelGhostParticles() = pop.levelGhostParticlesOld();
-    });
+    DAMN_LOG_SCOPE(1, "hybrid::initialize_refined");
+    refine_fields(model, level, t);
+    refine_particles(model, level);
+    split_level_ghosts(model, level);
     sort_refined_particles(model, level);
-
     refined_moments(model, level);
 }
 

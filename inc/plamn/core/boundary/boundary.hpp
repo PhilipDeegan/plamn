@@ -3,24 +3,19 @@
 
 // a model's physical boundaries, as values: doc/core/boundary/boundary.md
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 
-#include "damn/core/def.hpp"
+#include "plamn/input/boundaries.hpp"
 
-#include "dict.hpp"
+#include "damn/core/def.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
-#include <map>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -161,58 +156,20 @@ make_boundary(BoundaryLocation const location, BoundaryType const type,
     }
 }
 
-// the boundary at `location` from its input (simulation/grid/domain_boundaries/<location>: type,
-//  and for an inflow density, pressure, velocity/{x,y,z}, B/{x,y,z})
+// the boundary at `location` from its input (input/boundaries.hpp)
 template<typename Quantity>
 MKN_KUL_FN_SIG_RET Boundary<Quantity>
-make_boundary(BoundaryLocation const location, initializer::Dict const& dict,
+make_boundary(BoundaryLocation const location, input::Boundary const& in,
               std::vector<typename Quantity::Scalar> const& scalars,
               std::vector<typename Quantity::Vector> const& vectors, double const gamma = 0.)
 {
-    auto const type = cppdict::get_value(dict, "type", BoundaryType::None);
     std::optional<InflowState> inflow;
-    if (type == BoundaryType::SuperMagnetofastInflow)
-    {
-        auto const xyz = [&](std::string const& key) {
-            if (!dict.contains(key))
-                throw std::runtime_error("plamn: a super magnetofast inflow needs its " + key);
-            return std::array{dict[key]["x"].template to<double>(),
-                              dict[key]["y"].template to<double>(),
-                              dict[key]["z"].template to<double>()};
-        };
-        inflow = InflowState{.density  = dict["density"].template to<double>(),
-                             .pressure = dict["pressure"].template to<double>(),
-                             .velocity = xyz("velocity"),
-                             .B        = xyz("B")};
-    }
-    return make_boundary<Quantity>(location, type, scalars, vectors, inflow, gamma);
-}
-
-// every non periodic direction's faces declare a boundary (not none)
-template<std::size_t dim>
-void validate_physical_boundaries(initializer::Dict const& grid)
-{
-    if (!grid.contains("periodicities"))
-        return;
-    constexpr std::array<char const*, 3> xyz{"x", "y", "z"};
-    for (std::size_t d = 0; d < dim; ++d)
-    {
-        if (grid["periodicities"][xyz[d]].template to<bool>())
-            continue;
-        for (auto const* side : {"lower", "upper"})
-        {
-            auto const location = std::string{xyz[d]} + side;
-            bool const declared = grid.contains("domain_boundaries")
-                                  and grid["domain_boundaries"].contains(location)
-                                  and cppdict::get_value(grid["domain_boundaries"][location],
-                                                         "type", BoundaryType::None)
-                                          != BoundaryType::None;
-            if (!declared)
-                throw std::runtime_error("plamn: direction " + std::string{xyz[d]}
-                                         + " is not periodic but " + location
-                                         + " declares no boundary");
-        }
-    }
+    if (in.inflow)
+        inflow = InflowState{.density  = in.inflow->density,
+                             .pressure = in.inflow->pressure,
+                             .velocity = in.inflow->velocity,
+                             .B        = in.inflow->B};
+    return make_boundary<Quantity>(location, in.type, scalars, vectors, inflow, gamma);
 }
 
 template<typename Quantity>
@@ -226,20 +183,18 @@ struct BoundaryManager
 
     BoundaryManager() = default;
 
-    // from simulation/grid/domain_boundaries (absent: no physical boundary)
-    BoundaryManager(initializer::Dict const& domain_boundaries,
+    // the input's faces (a face it does not give: no physical boundary)
+    BoundaryManager(input::Boundaries const& in,
                     std::vector<typename Quantity::Scalar> const& scalars,
                     std::vector<typename Quantity::Vector> const& vectors, double const gamma = 0.,
                     Priority const priority_ = Priority::ByDirection)
         : priority{priority_}
     {
-        if (!domain_boundaries.isNode())
-            return;
-        for (auto const& [key, sub] : domain_boundaries)
+        for (std::size_t i = 0; i < boundaries.size(); ++i)
         {
-            auto const location = boundary_location(key);
-            boundaries[static_cast<std::size_t>(location)]
-                = make_boundary<Quantity>(location, *sub, scalars, vectors, gamma);
+            auto const location = static_cast<BoundaryLocation>(i);
+            if (auto const& face = in[location])
+                boundaries[i] = make_boundary<Quantity>(location, *face, scalars, vectors, gamma);
         }
     }
 

@@ -11,46 +11,54 @@ namespace damn
 {
 enum class AllocatorMode : std::uint16_t;
 } // namespace damn
+
+
 namespace damn::core
 {
 template<typename Type, std::size_t dim>
 struct Box;
 } // namespace damn::core
 
+
 namespace plamn::core
 {
 enum class LayoutMode : std::uint16_t;
+} // namespace plamn::core
 
-namespace detail
+
+namespace plamn::core::detail
 {
-    // indexes given one at a time, merged into ranges of consecutive ones: fn(start, size) per
-    //  range, the last on flush()
-    template<typename Fn>
-    struct IndexRuns
+// indexes given one at a time, merged into ranges of consecutive ones: fn(start, size) per
+//  range, the last on flush()
+template<typename Fn>
+struct IndexRuns
+{
+    void operator()(std::size_t const i)
     {
-        void operator()(std::size_t const i)
+        if (size and i == start + size)
         {
-            if (size and i == start + size)
-            {
-                ++size;
-                return;
-            }
-            flush();
-            start = i;
-            size  = 1;
+            ++size;
+            return;
         }
-        void flush()
-        {
-            if (size)
-                fn(start, size);
-            size = 0;
-        }
+        flush();
+        start = i;
+        size  = 1;
+    }
+    void flush()
+    {
+        if (size)
+            fn(start, size);
+        size = 0;
+    }
 
-        Fn& fn;
-        std::size_t start = 0, size = 0;
-    };
-} // namespace detail
+    Fn& fn;
+    std::size_t start = 0, size = 0;
+};
+} // namespace plamn::core::detail
 
+
+namespace plamn::core
+{
 // the particles whose cell is in a box, visited as contiguous index ranges, each layout by what
 //  it knows of its cells
 template<auto layout_mde, auto alloc_mde>
@@ -69,7 +77,6 @@ struct ParticlesSelector
     template<typename Src, std::size_t dim>
     std::size_t count(Src const& src, damn::core::Box<int, dim> const& box) const;
 };
-
 } // namespace plamn::core
 
 

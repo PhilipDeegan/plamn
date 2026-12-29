@@ -1,99 +1,60 @@
 #ifndef PLAMN_PARTICLE_INITIALIZER_FACTORY_HPP
 #define PLAMN_PARTICLE_INITIALIZER_FACTORY_HPP
 
-#include "plamn/initializer/data_provider.hpp"
-
 #include "maxwellian_particle_initializer.hpp"
+#include "maxwellian_spec.hpp"
 #include "particle_initializer.hpp"
 #include "plamn/core/def.hpp"
 
-#include "dict.hpp"
+#include "plamn/input/population.hpp"
 
 #include <array>
-#include <cstddef>
-#include <functional>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 
-namespace plamn
+namespace plamn::core
 {
-namespace core
+template<typename Particles, typename Layout>
+class ParticleInitializerFactory
 {
-    template<typename Particles, typename Layout>
-    class ParticleInitializerFactory
+    using ParticleInitializerT      = ParticleInitializer<Particles, Layout>;
+    static constexpr auto dimension = Layout::dimension;
+
+
+public:
+    using Maxwellian = MaxwellianParticleInitializer<Particles, Layout>;
+
+    // a population's initializer from its input: a Maxwellian
+    MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
+    create(input::Population const& pop)
     {
-        using ParticleInitializerT      = ParticleInitializer<Particles, Layout>;
-        static constexpr auto dimension = Layout::dimension;
+        return std::make_unique<Maxwellian>(maxwellian(pop));
+    }
 
-
-    public:
-        MKN_KUL_FN_SIG_RET static std::unique_ptr<ParticleInitializerT>
-        create(plamn::initializer::Dict const& dict, std::string const& populationName = "")
+    MKN_KUL_FN_SIG_RET static Maxwellian maxwellian(input::Population const& pop)
+    {
+        auto const functions = [](auto const& profiles) {
+            return std::array{profiles[0].function, profiles[1].function, profiles[2].function};
+        };
+        MaxwellianProfiles profiles{pop.density.function, functions(pop.bulk_velocity),
+                                    functions(pop.thermal_velocity)};
+        MaxwellianSpec spec{.nppc              = static_cast<std::uint32_t>(pop.nbr_part_per_cell),
+                            .seed              = pop.seed,
+                            .densityCutOff     = pop.density_cut_off,
+                            .densityBackground = pop.density_background,
+                            .populationName    = pop.name,
+                            .overAlloc         = .05,
+                            .draws             = pop.draws};
+        if (pop.basis == Basis::Magnetic)
         {
-            using FunctionType = plamn::initializer::InitFunction;
-
-            auto initializerName = dict["name"].template to<std::string>();
-
-            if (initializerName == "maxwellian")
-            {
-                auto& density = dict["density"].template to<FunctionType>();
-
-                auto& bulkVelx = dict["bulk_velocity_x"].template to<FunctionType>();
-
-                auto& bulkVely = dict["bulk_velocity_y"].template to<FunctionType>();
-
-                auto& bulkVelz = dict["bulk_velocity_z"].template to<FunctionType>();
-
-                auto& vthx = dict["thermal_velocity_x"].template to<FunctionType>();
-
-                auto& vthy = dict["thermal_velocity_y"].template to<FunctionType>();
-
-                auto& vthz = dict["thermal_velocity_z"].template to<FunctionType>();
-
-                auto densityCutOff = cppdict::get_value(dict, "density_cut_off", double{1e-16});
-
-                // the density's constant part, added to the density function
-                auto densityBackground = cppdict::get_value(dict, "density_background", double{0.});
-
-                auto nbrPartPerCell = dict["nbr_part_per_cell"].template to<int>();
-
-                auto basisName = dict["basis"].template to<std::string>();
-
-                std::array<FunctionType, 3> v = {bulkVelx, bulkVely, bulkVelz};
-
-                std::array<FunctionType, 3> vth = {vthx, vthy, vthz};
-
-                std::optional<std::size_t> seed;
-                if (dict.contains("init") && dict["init"].contains("seed"))
-                    seed = dict["init"]["seed"].template to<std::optional<std::size_t>>();
-
-                std::array<FunctionType, 3> magneticField = {nullptr, nullptr, nullptr};
-
-                if (basisName == "cartesian")
-                {
-                    return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(
-                        density, v, vth, nbrPartPerCell, seed, Basis::Cartesian, magneticField,
-                        densityCutOff, populationName, .05, densityBackground);
-                }
-                else if (basisName == "magnetic")
-                {
-                    magneticField[0] = dict["magnetic_x"].template to<FunctionType>();
-                    magneticField[1] = dict["magnetic_x"].template to<FunctionType>();
-                    magneticField[2] = dict["magnetic_x"].template to<FunctionType>();
-
-                    return std::make_unique<MaxwellianParticleInitializer<Particles, Layout>>(
-                        density, v, vth, nbrPartPerCell, seed, Basis::Magnetic, magneticField,
-                        densityCutOff, populationName, .05, densityBackground);
-                }
-            }
-            // TODO throw?
-            return nullptr;
+            profiles.magneticField = functions(pop.magnetic);
+            spec.basis             = Basis::Magnetic;
         }
-    };
-
-} // namespace core
-
-} // namespace plamn
+        return Maxwellian{profiles, spec};
+    }
+};
+} // namespace plamn::core
 
 #endif

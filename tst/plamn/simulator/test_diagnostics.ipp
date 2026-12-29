@@ -13,9 +13,16 @@
 
 #include "plamn/core/data/grid/layout_defs.hpp"
 
-#include "plamn/simulator/simulator.hpp"
+#include "plamn/input/from_dict.hpp"
+#include "plamn/input/simulation.hpp"
 
+#include "plamn/simulator/diagnostics.hpp"
+#include "plamn/simulator/simulator.hpp"
+#include "plamn/simulator/simulator_def.hpp"
+
+#include "damn/comm/comm.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
@@ -33,7 +40,6 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <mpi.h>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -51,10 +57,15 @@ auto constexpr opts = plamn::SimOpts{.dimension     = dim,
                                      .layout_mode   = plamn::core::LayoutMode::AoSMapped,
                                      .alloc_mode    = damn::AllocatorMode::CPU};
 using Simulator     = plamn::Simulator<opts>;
-using Patch         = plamn::solver::HybridModel<opts>::Patch_t;
-using Grid          = Patch::Field_t; // the views: the patch's storage, the computed grids'
-using Box           = damn::core::Box<int, dim>;
-using Point         = damn::core::Point<int, dim>;
+// a dict's input as the python module reads it: the build's dimension and models
+plamn::input::Simulation input_of(plamn::initializer::Dict const& dict)
+{
+    return plamn::input::from_dict(dict, opts.dimension, !Simulator::Models_t::hybrid_on);
+}
+using Patch = plamn::solver::HybridModel<opts>::Patch_t;
+using Grid  = Patch::Field_t; // the views: the patch's storage, the computed grids'
+using Box   = damn::core::Box<int, dim>;
+using Point = damn::core::Point<int, dim>;
 
 // diagnostics_job.py's populations: name, mass, charge
 std::vector<std::tuple<std::string, double, double>> const populations{{"protons", 1., 1.},
@@ -65,9 +76,7 @@ std::string out_dir;
 
 int rank()
 {
-    int r = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &r);
-    return r;
+    return damn::comm::rank();
 }
 
 // a quantity's grids on a patch, components in file order, straight from the patch's storage
@@ -132,7 +141,7 @@ std::string file_of(std::string const& quantity)
 // the grid's value on a primal node: the mean of its dual neighbours, per dual direction
 double expected(Grid const& grid, Box const& cells, Point const& node)
 {
-    auto const centering = plamn::core::centering<dim>(grid);
+    auto const centering = damn::core::centering<dim>(grid);
     auto constexpr gw    = Patch::field_ghost_width;
     double sum           = 0;
     std::size_t n        = 0;
@@ -143,14 +152,14 @@ double expected(Grid const& grid, Box const& cells, Point const& node)
         for (std::size_t i = 0; i < dim; ++i)
         {
             bool const high = (corner >> i) & 1u;
-            if (centering[i] == plamn::core::QtyCentering::primal)
+            if (centering[i] == plamn::core::Centering::primal)
                 valid = valid and !high;
             else if (!high)
                 p[i] -= 1; // the dual cells node - 1 and node
         }
         if (!valid)
             continue;
-        sum += grid(plamn::core::amr_to_local(cells, p, gw).toArray());
+        sum += grid(damn::core::amr_to_local(cells, p, gw).toArray());
         ++n;
     }
     return sum / static_cast<double>(n);
@@ -291,10 +300,13 @@ void check_file(Simulator& sim, std::string const& quantity)
 
 TEST(SimulatorDiagnosticsTest, allFromPython)
 {
-    Simulator sim{*dict};
+    Simulator sim{input_of(*dict)};
+    plamn::simulator::Diagnostics diagnostics;
+    plamn::simulator::attach_diagnostics(sim, diagnostics);
     sim.initialize();
-    EXPECT_TRUE(sim.dump_diagnostics(/*timestamp=*/0, sim.timeStep()));
-    MPI_Barrier(MPI_COMM_WORLD); // every rank's rows written (the files closed: flush_every 1)
+    EXPECT_TRUE(
+        plamn::simulator::dump_diagnostics(sim, diagnostics, /*timestamp=*/0, sim.timeStep()));
+    damn::comm::barrier(); // every rank's rows written (the files closed: flush_every 1)
 
     ASSERT_EQ(sim.n_levels(), 2u);
     for (auto const& quantity : quantities())
@@ -331,18 +343,19 @@ TEST(SimulatorDiagnosticsTest, unsupportedQuantityThrows)
     auto copy = *dict;
     cppdict::add("simulation/diagnostics/fluid/fluid0/quantity",
                  std::string{"/ions/pressure_tensor"}, copy);
-    EXPECT_THROW(Simulator{copy}, std::runtime_error);
+    Simulator sim{input_of(copy)};
+    plamn::simulator::Diagnostics diagnostics;
+    EXPECT_THROW(plamn::simulator::setup_diagnostics(sim, diagnostics), std::runtime_error);
 }
 
 
 int main(int argc, char** argv)
 {
-    MPI_Init(&argc, &argv);
+    damn::comm::init(argc, argv);
     ::testing::InitGoogleTest(&argc, argv);
-    int size = 0;
-    MPI_Comm_size(MPI_COMM_WORLD, &size);
-    out_dir = "phare_outputs/plamn_test_diagnostics_" + std::to_string(dim) + "d/"
-              + std::to_string(size); // concurrent runs on other rank counts
+    int const size = damn::comm::size();
+    out_dir        = "phare_outputs/plamn_test_diagnostics_" + std::to_string(dim) + "d/"
+                     + std::to_string(size); // concurrent runs on other rank counts
     setenv("PLAMN_TEST_DIM", std::to_string(dim).c_str(), 1);
     setenv("PLAMN_DIAGS_TEST_DIR", out_dir.c_str(), 1);
 
@@ -373,13 +386,13 @@ plamn_dict = plamn.current_dict().address()
     Py_Finalize();
 
     // a failed run's files kept to look at
-    MPI_Barrier(MPI_COMM_WORLD);
+    damn::comm::barrier();
     if (result == 0 and rank() == 0)
     {
         std::filesystem::remove_all(out_dir);
         std::error_code ec; // the binary's directory too, once no other rank count uses it
         std::filesystem::remove(std::filesystem::path{out_dir}.parent_path(), ec);
     }
-    MPI_Finalize();
+    damn::comm::finalize();
     return result;
 }

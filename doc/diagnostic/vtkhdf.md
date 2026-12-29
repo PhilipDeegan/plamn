@@ -5,7 +5,7 @@ itself is `damn/hdf5/vtkhdf.hpp`'s), and what both formats share.
 
 | Piece | What |
 |---|---|
-| `Diagnostic`, `diagnostics_from(dict)` | what pyphare declared, `simulation/diagnostics/<type>/<type><N>`: quantity, `write_timestamps`, `flush_every`, attributes. Types `electromag`, `fluid`, `mhd`, and `particle` (phareh5 only); others are not written |
+| `Diagnostic`, `diagnostics_from(input)` | the input's diagnostics (`input::Diagnostics`, [input.md](../input.md); the dict's `simulation/diagnostics/<type>/<type><N>`), each with its schedule's state (`next`, `dumps`). Types `electromag`, `fluid`, `mhd`, and `particle` (phareh5 only); others are not read |
 | `due(diagnostic, t, dt)` | the schedule, below |
 | `file_name(quantity)` | `/ions/pop/protons/flux` goes to `ions_pop_protons_flux.vtkhdf` |
 | `primal_into(...)` | a patch's field written straight into its rows |

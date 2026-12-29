@@ -119,7 +119,7 @@ def covered_cells(geom):
     """Boolean array over the level's cells: True where a patch of the level is."""
     cover = np.zeros(tuple(geom.domain_cells), dtype=bool)
     for lo, hi in zip(geom.lower, geom.upper):
-        cover[tuple(slice(l, h + 1) for l, h in zip(lo, hi))] = True
+        cover[tuple(slice(lo_d, hi_d + 1) for lo_d, hi_d in zip(lo, hi))] = True
     return cover
 
 
@@ -130,7 +130,7 @@ def covered_from_finer(geom, fine):
         return cover
     ratio = fine.domain_cells // geom.domain_cells
     for lo, hi in zip(fine.lower // ratio, fine.upper // ratio):
-        cover[tuple(slice(l, h + 1) for l, h in zip(lo, hi))] = True
+        cover[tuple(slice(lo_d, hi_d + 1) for lo_d, hi_d in zip(lo, hi))] = True
     return cover
 
 
@@ -194,22 +194,22 @@ def compare_level(quantity, time, ref_ld, cmp_ld, ref_fine, cmp_fine, margin, re
             continue
         worst = ValueDiff(quantity, comp, time, ref_ld.level, 0, 0.0, 0.0, ())
         for a, b, lo, hi in zip(pairs.a, pairs.b, pairs.lo, pairs.hi):
-            nodes = tuple(slice(l, h + 2) for l, h in zip(lo, hi))
+            nodes = tuple(slice(lo_d, hi_d + 2) for lo_d, hi_d in zip(lo, hi))
             m = mask[nodes]
             if not m.any():
                 continue
             worst.fp32 |= ref_ld.dtype == np.float32 or cmp_ld.dtype == np.float32
-            ra = ref_ld.view(a, comp)[tuple(slice(l - o, h + 2 - o)
-                                            for l, h, o in zip(lo, hi, rg.lower[a]))]
-            cb = cmp_ld.view(b, comp)[tuple(slice(l - o, h + 2 - o)
-                                            for l, h, o in zip(lo, hi, cg.lower[b]))]
+            ra = ref_ld.view(a, comp)[tuple(slice(lo_d - o, hi_d + 2 - o)
+                                            for lo_d, hi_d, o in zip(lo, hi, rg.lower[a]))]
+            cb = cmp_ld.view(b, comp)[tuple(slice(lo_d - o, hi_d + 2 - o)
+                                            for lo_d, hi_d, o in zip(lo, hi, cg.lower[b]))]
             diff = np.where(m, np.abs(ra - cb), 0.0)
             worst.nodes += int(m.sum())
             worst.scale = max(worst.scale, float(np.abs(ra[m]).max()))
             i = np.unravel_index(np.argmax(diff), diff.shape)
             if not worst.where or diff[i] > worst.max_abs:
                 worst.max_abs = float(diff[i])
-                worst.where = tuple(int(l + k) for l, k in zip(lo, i))
+                worst.where = tuple(int(lo_d + k) for lo_d, k in zip(lo, i))
         report.values.append(worst)
 
 
@@ -378,7 +378,7 @@ def _h5_patches(group):
     for name in sorted(group.keys()):
         p = group[name]
         data = {k: (p[k][:], int(p[k].attrs.get("ghosts", p.attrs.get("ghosts", 0))))
-                for k in p.keys()}
+                for k in p}
         out.append((np.asarray(p.attrs["lower"], dtype=np.int64),
                     np.asarray(p.attrs["upper"], dtype=np.int64), data, dict(p.attrs)))
     return out
@@ -467,9 +467,11 @@ def _compare_h5_level(stem, time, level, rp, cp, rgeom, cgeom, cell_mask, report
             if primal not in masks:
                 masks[primal] = _points_mask(cell_mask, primal, rgeom.periodic)
             hip = hi + np.array(primal, dtype=np.int64)  # last point
-            sel_r = tuple(slice(l - o + rg, h - o + rg + 1) for l, h, o in zip(lo, hip, rp[a][0]))
-            sel_c = tuple(slice(l - o + cg, h - o + cg + 1) for l, h, o in zip(lo, hip, cp[b][0]))
-            m = masks[primal][tuple(slice(l, h + 1) for l, h in zip(lo, hip))]
+            sel_r = tuple(slice(lo_d - o + rg, hi_d - o + rg + 1)
+                          for lo_d, hi_d, o in zip(lo, hip, rp[a][0]))
+            sel_c = tuple(slice(lo_d - o + cg, hi_d - o + cg + 1)
+                          for lo_d, hi_d, o in zip(lo, hip, cp[b][0]))
+            m = masks[primal][tuple(slice(lo_d, hi_d + 1) for lo_d, hi_d in zip(lo, hip))]
             if not m.any():
                 continue
             x, y = ra[sel_r], cb[sel_c]
@@ -480,7 +482,7 @@ def _compare_h5_level(stem, time, level, rp, cp, rgeom, cgeom, cell_mask, report
             i = np.unravel_index(np.argmax(diff), diff.shape)
             if not worst.where or diff[i] > worst.max_abs:
                 worst.max_abs = float(diff[i])
-                worst.where = tuple(int(l + k) for l, k in zip(lo, i))
+                worst.where = tuple(int(lo_d + k) for lo_d, k in zip(lo, i))
         report.values.append(worst)
 
 
@@ -497,7 +499,7 @@ def compare_h5_runs(ref_dir, cmp_dir, min_overlap=0.9, margin=2, quantities=None
     stems = sorted((set(ref_files) & set(cmp_files)) - particle_stems)
     if quantities:
         stems = [s for s in stems if s in quantities]
-    for stem in sorted((set(ref_files) ^ set(cmp_files))):
+    for stem in sorted(set(ref_files) ^ set(cmp_files)):
         if not quantities or stem in quantities:
             report.fail(f"{stem}: only in {'ref' if stem in ref_files else 'cmp'}")
     for stem in stems:
@@ -507,8 +509,8 @@ def compare_h5_runs(ref_dir, cmp_dir, min_overlap=0.9, margin=2, quantities=None
             for t in sorted(rt ^ ct):
                 report.fail(f"{stem}: time {t} in {'ref' if t in rt else 'cmp'} only")
             for t in sorted(rt & ct, key=float):
-                rl = {int(k[2:]): _h5_patches(rf["t"][t][k]) for k in rf["t"][t].keys()}
-                cl = {int(k[2:]): _h5_patches(cf["t"][t][k]) for k in cf["t"][t].keys()}
+                rl = {int(k[2:]): _h5_patches(rf["t"][t][k]) for k in rf["t"][t]}
+                cl = {int(k[2:]): _h5_patches(cf["t"][t][k]) for k in cf["t"][t]}
                 for lvl in sorted(set(rl) ^ set(cl)):
                     report.fail(f"{stem} t={t}: level {lvl} in {'ref' if lvl in rl else 'cmp'} only")
                 for lvl in sorted(set(rl) & set(cl)):
@@ -576,9 +578,9 @@ def compare_h5_particles(ref_dir, cmp_dir, report, atol=1e-12):
                     g = min(ghosts) if ghosts else 0
                     masks = []
                     for pp in parts:
-                        def within(b, by):
-                            return (_in_boxes(pp["icell"], b[0] - by, b[1] + by) if len(b[0])
-                                    else np.zeros(len(pp["icell"]), bool))
+                        def within(b, by, icell=pp["icell"]):
+                            return (_in_boxes(icell, b[0] - by, b[1] + by) if len(b[0])
+                                    else np.zeros(len(icell), bool))
                         inside = [within(b, 0) for b in boxes]
                         ring = [within(b, g) for b in boxes]
                         masks.append(inside[0] & inside[1] if kind == "domain"

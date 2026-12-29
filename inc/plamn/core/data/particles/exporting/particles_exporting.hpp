@@ -4,6 +4,7 @@
 #include "plamn/core/data/particles/exporting/detail/aos4soa_chunked_exporting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/exporting/detail/aos_exporting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/exporting/detail/def_exporting.hpp"
+#include "plamn/core/data/particles/exporting/detail/soa_chunked_wints_exporting.hpp" // IWYU pragma: keep
 #include "plamn/core/data/particles/exporting/detail/soa_exporting.hpp" // IWYU pragma: keep
 
 #include "damn/core/logger.hpp"

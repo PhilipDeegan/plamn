@@ -25,6 +25,7 @@
 #include "plamn/solver/model_def.hpp"
 
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def/constants.hpp"
 
 #include <cstddef>
@@ -36,6 +37,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+
 
 
 namespace plamn::solver
@@ -55,6 +57,8 @@ struct HybridModel<opts, true>
                                       amr::RefinedParticlesConst<opts.nbRefinedPart>>;
 
     std::map<int, LevelData_t> levels;
+    // what moves together between patches, by key (the transfers' hierarchy/transfers.hpp)
+    std::map<std::string, std::vector<damn::amr::ResourcePair>> resources{};
     // damn's field copies by accessors, per resource key: resolved once
     std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
     std::optional<core::OhmInfo> ohm; // from the input, at setup

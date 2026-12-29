@@ -10,12 +10,16 @@ import numpy as np
 
 from .plamn_etc import (  # noqa: F401
     AllocatorMode,
-    MpiLifeCycle,
+    Basis,
     BoundaryType,
     Dict,
     ExternalFieldUpdaterType,
     HyperMode,
     LayoutMode,
+    MaxwellianDraws,
+    MaxwellianProfiles,
+    MaxwellianSpec,
+    MpiLifeCycle,
     ReconstructionType,
     RiemannSolverType,
     SlopeLimiterType,
