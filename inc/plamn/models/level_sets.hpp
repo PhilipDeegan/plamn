@@ -4,7 +4,7 @@
 // a model's sets on a level: an arena per set, every field's region laid out as its centering's
 //  layout (each patch's place: LevelSetsResolver per case), the same in every field of the
 //  centering whatever its set or quantity; a model with particles: the level's particle arrays,
-//  slot for slot: doc/models/level_sets.md
+//  a species' each, slot for slot: doc/models/level_sets.md
 
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
@@ -36,31 +36,22 @@
 namespace plamn::models
 {
 // opts: the simulation's (its dimension, allocator, and through LevelSetsResolver what its patches
-//  lay out: level_sets_resolver_t); Particles: the model's particle arrays' type, void without
-//  particles
-template<auto opts, typename Scalar, typename Particles = void>
+//  lay out: level_sets_resolver_t); Particles: the particle arrays' type of each of the model's
+//  species, none without particles
+template<auto opts, typename Scalar, typename... Particles>
 class LevelSets
 {
-    struct NoParticles
-    {
-        explicit NoParticles(std::size_t) {}
-        void resize(std::size_t) {}
-        void free(std::size_t) {}
-        void take(NoParticles&, auto const&, auto const&) {}
-    };
-    template<typename P>
-    struct ParticlesOf
-    {
-        using type = core::LevelParticles<P>;
-    };
-
 public:
     static constexpr std::size_t dimension = opts.dimension;
     static constexpr auto alloc_mode       = opts.alloc_mode;
     using Scalar_t                         = Scalar;
-    static constexpr bool has_particles    = !std::is_void_v<Particles>;
-    using Particles_t = std::conditional_t<has_particles, ParticlesOf<Particles>,
-                                           std::type_identity<NoParticles>>::type;
+    static constexpr std::size_t n_species = sizeof...(Particles);
+    static constexpr bool has_particles    = n_species > 0;
+    // species S's arrays
+    template<std::size_t S = 0>
+    using Particles_t = std::tuple_element_t<S, std::tuple<core::LevelParticles<Particles>...>>;
+    // per species, its populations
+    using Pops = std::array<std::size_t, n_species>;
 
     using Arena      = LevelArena<opts.alloc_mode>;
     using Slice      = Arena::Slice;
@@ -80,10 +71,9 @@ public:
         std::size_t set, field, centering;
     };
 
-    // pops: the populations of a model with particles
-    explicit LevelSets(std::vector<Spec> specs, std::size_t const pops = 0)
+    explicit LevelSets(std::vector<Spec> specs, Pops const& pops = {})
         : specs_{std::move(specs)}
-        , particles_{pops}
+        , particles_{species_(pops, std::make_index_sequence<n_species>{})}
     {
         for (std::size_t s = 0; s < specs_.size(); ++s)
         {
@@ -113,7 +103,7 @@ public:
         for (std::size_t c = 0; c < n_centerings; ++c)
             build_(c);
         reserve_(extent_());
-        particles_.resize(slots());
+        for_each_species([&](auto, auto& species) { species.resize(slots()); });
     }
 
     // more patches (a regrid's new ones) in the free space of every set, the patches there
@@ -123,7 +113,7 @@ public:
     {
         auto const slots = fit_(patches_(layouts));
         if (slots)
-            particles_.resize(this->slots());
+            for_each_species([&](auto, auto& species) { species.resize(this->slots()); });
         return slots;
     }
 
@@ -155,7 +145,7 @@ public:
                 build_(c);
             }
         boxes_[slot].clear();
-        particles_.free(slot);
+        for_each_species([&](auto, auto& species) { species.free(slot); });
     }
 
     MKN_KUL_FN_SIG_RET bool used(std::size_t const slot) const
@@ -195,8 +185,10 @@ public:
         for (std::size_t s = 0; s < arenas_.size(); ++s)
             arenas_[s].move(capacity, moves[s]);
         capacity_ = capacity;
-        particles_.resize(this->slots());
-        particles_.take(other.particles_, from, *slots);
+        for_each_species([&](auto const s, auto& species) {
+            species.resize(this->slots());
+            species.take(std::get<s>(other.particles_), from, *slots);
+        });
         return *slots;
     }
 
@@ -290,11 +282,19 @@ public:
     MKN_KUL_FN_SIG_RET std::size_t size() const { return std::min(extent_(), capacity_); }
     MKN_KUL_FN_SIG_RET std::size_t capacity() const { return capacity_; }
 
-    // the level's particle arrays (a model with particles)
-    MKN_KUL_FN_SIG_RET Particles_t& particles()
-        requires(has_particles)
+    // the level's particle arrays of species S (a model with particles)
+    template<std::size_t S = 0>
+    MKN_KUL_FN_SIG_RET Particles_t<S>& particles()
+        requires(S < n_species)
     {
-        return particles_;
+        return std::get<S>(particles_);
+    }
+    // fn(S, species S's arrays), S an std::integral_constant, for every species
+    void for_each_species(auto&& fn)
+    {
+        [&]<std::size_t... S>(std::index_sequence<S...>) {
+            (fn(std::integral_constant<std::size_t, S>{}, std::get<S>(particles_)), ...);
+        }(std::make_index_sequence<n_species>{});
     }
 
     MKN_KUL_FN_SIG_RET std::vector<Spec> const& specs() const { return specs_; }
@@ -302,6 +302,13 @@ public:
     MKN_KUL_FN_SIG_RET Arena const& arena(std::size_t const s) const { return arenas_[s]; }
 
 private:
+    template<std::size_t... S>
+    static auto species_(Pops const& pops, std::index_sequence<S...>)
+    {
+        return std::tuple<core::LevelParticles<Particles>...>{
+            core::LevelParticles<Particles>{pops[S]}...};
+    }
+
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
 
     using Leaves = Resolver::Leaves;
@@ -523,7 +530,7 @@ private:
     std::array<bool, n_centerings> centered_{}; // per centering: a field has it
     std::unordered_map<std::string, Where> where_;
     std::size_t capacity_ = 0; // values per field region, every set's
-    Particles_t particles_;
+    std::tuple<core::LevelParticles<Particles>...> particles_;
 };
 
 } // namespace plamn::models

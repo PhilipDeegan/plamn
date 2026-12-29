@@ -2,8 +2,12 @@
 
 `inc/plamn/models/level_sets.hpp`, a model's declarations (`inc/plamn/models/hybrid/sets.hpp`):
 a model's scalar fields in sets. Each set is one allocation per level (`LevelArena`): a region per
-field, every region of the level's capacity. A model with particles (hybrid) has the level's
-particle arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`).
+field, every region of the level's capacity. A model with particles has the level's particle
+arrays there too, slot for slot (`doc/core/data/particles/level_particles.md`): a
+`LevelParticles` per species, each of its own type (`LevelSets<opts, Scalar, Particles...>`:
+none for MHD, the ions for hybrid, the ions and electrons for the fully kinetic model).
+`particles<S>()` is species S's, `for_each_species(fn)` walks them; laying out, freeing, placing
+and taking a slot does every species'.
 
 Every region is laid out as its centering's layout (primal or dual per direction: 2^dim of
 them), the same in every field of that centering whatever its set or quantity. What a patch is in

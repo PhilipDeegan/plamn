@@ -13,7 +13,7 @@
 namespace plamn::input::dict
 {
 
-// pyphare's model_options names: HybridModel, MHDModel; none given, the build's
+// pyphare's model_options names: HybridModel, MHDModel, FullyKineticModel; none given, the build's
 inline std::vector<Model> models(Reader& r)
 {
     std::vector<Model> out;
@@ -23,6 +23,8 @@ inline std::vector<Model> models(Reader& r)
             out.push_back(Model::hybrid);
         else if (name == "MHDModel")
             out.push_back(Model::mhd);
+        else if (name == "FullyKineticModel")
+            out.push_back(Model::fully_kinetic);
         else
             input::detail::fail("simulation/models: no model " + name);
     return out;

@@ -2,9 +2,11 @@
 #define PLAMN_SOLVER_MODELS_HPP
 
 // the models of a simulation and which levels each owns: levels [0, mhd_levels) MHD, the rest
-//  hybrid (the input's simulation/AMR/max_mhd_level). With one model enabled, every level is that
-//  model's and visit is a direct call, without a run time test
+//  hybrid (the input's simulation/AMR/max_mhd_level); the fully kinetic model alone in its build,
+//  every level its. With one model enabled, every level is that model's and visit is a direct
+//  call, without a run time test
 
+#include "plamn/solver/fully_kinetic/model.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/model_def.hpp"
@@ -35,15 +37,24 @@ inline constexpr bool is_hybrid_model_v = false;
 template<auto opts>
 inline constexpr bool is_hybrid_model_v<HybridModel<opts, true>> = true;
 
+template<typename Model>
+inline constexpr bool is_fk_model_v = false;
+
+template<auto opts>
+inline constexpr bool is_fk_model_v<FKModel<opts, true>> = true;
+
 template<auto opts>
 struct Models
 {
     static constexpr bool hybrid_on = has_hybrid_v<opts>;
     static constexpr bool mhd_on    = has_mhd_v<opts>;
-    static_assert(hybrid_on or mhd_on, "plamn: a simulation needs a model");
+    static constexpr bool fk_on     = has_fk_v<opts>;
+    static_assert(hybrid_on or mhd_on or fk_on, "plamn: a simulation needs a model");
+    static_assert(!fk_on or !(hybrid_on or mhd_on), "plamn: the fully kinetic model alone");
 
     HybridModel<opts> hybrid{};
     MHDModel<opts> mhd{};
+    FKModel<opts> fk{};
     int mhd_levels = 0; // levels below it are MHD
     int max_levels = 1; // the input's AMR/max_nbr_levels
 
@@ -54,6 +65,7 @@ struct Models
     {
         return hybrid_on and mhd_levels < max_levels;
     }
+    MKN_KUL_FN_SIG_RET bool has_fk_levels() const { return fk_on; }
 
     MKN_KUL_FN_SIG_RET bool is_mhd(std::size_t const ln) const
     {
@@ -68,7 +80,9 @@ struct Models
     // fn(the model owning level ln)
     decltype(auto) visit(std::size_t const ln, auto&& fn)
     {
-        if constexpr (!mhd_on)
+        if constexpr (fk_on)
+            return fn(fk);
+        else if constexpr (!mhd_on)
             return fn(hybrid);
         else if constexpr (!hybrid_on)
             return fn(mhd);
@@ -83,6 +97,8 @@ struct Models
             fn(mhd);
         if constexpr (hybrid_on)
             fn(hybrid);
+        if constexpr (fk_on)
+            fn(fk);
     }
 
     // the levels from n on gone
@@ -99,8 +115,17 @@ struct Models
         auto const has = [&](input::Model const m) {
             return std::ranges::find(sim.models, m) != sim.models.end();
         };
-        if ((has(input::Model::hybrid) and !hybrid_on) or (has(input::Model::mhd) and !mhd_on))
+        if ((has(input::Model::hybrid) and !hybrid_on) or (has(input::Model::mhd) and !mhd_on)
+            or has(input::Model::fully_kinetic) != fk_on)
             throw std::runtime_error("plamn: the build does not enable the models of the input");
+        if constexpr (fk_on)
+        {
+            if (max_levels != 1)
+                throw std::runtime_error("plamn: the fully kinetic model on one level ("
+                                         + std::to_string(max_levels)
+                                         + " max_nbr_levels): refinement to come");
+            return;
+        }
         mhd_levels = input::mhd_levels(sim.models, sim.max_mhd_level, max_levels, !hybrid_on);
         if (!mhd_on and mhd_levels > 0)
             throw std::runtime_error("plamn: MHD levels (max_mhd_level "

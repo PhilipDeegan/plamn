@@ -11,6 +11,7 @@
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/log.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
@@ -123,10 +124,11 @@ struct Simulation
     Boundaries boundaries{}; // the grid's physical boundaries
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
-    std::vector<Model> models{};        // none: the build's
-    std::optional<int> max_mhd_level{}; // input/models.hpp: mhd_levels
-    std::optional<Mhd> mhd{};           // MHD levels need it
-    Coupling coupling{};                // a hybrid level over an MHD level
+    std::vector<Model> models{};                 // none: the build's
+    std::optional<int> max_mhd_level{};          // input/models.hpp: mhd_levels
+    std::optional<Mhd> mhd{};                    // MHD levels need it
+    std::optional<FullyKinetic> fully_kinetic{}; // the fully kinetic model's, with it alone
+    Coupling coupling{};                         // a hybrid level over an MHD level
     Decoupling decoupling = Decoupling::of<DecouplingMode::none>();
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};

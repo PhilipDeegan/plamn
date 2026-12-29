@@ -117,7 +117,8 @@ struct HybridPatch
                                              bool const over_mhd = false, bool const sync = false,
                                              bool const reflux = false)
     {
-        return Storage::make_sets(set_specs(sim, over_mhd, sync, reflux), layouts, sim.ions.size());
+        return Storage::make_sets(set_specs(sim, over_mhd, sync, reflux), layouts,
+                                  {sim.ions.size()});
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)

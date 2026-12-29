@@ -33,9 +33,15 @@ struct SimOpts
     MHDOpts::SlopeLimiterType slope_limiter_type    = MHDOpts::SlopeLimiterType::MHDOff;
     MHDOpts::RiemannSolverType riemann_solver_type  = MHDOpts::RiemannSolverType::MHDOff;
 
-    // derived — two independent axes, never one as the other's negation
-    bool hybrid_enabled = interp_order > 0;
+    // particles of every species, electrons included (interp_order: their shapes'), alone in its
+    //  build: no hybrid or MHD levels
+    bool fully_kinetic = false;
+
+    // derived — hybrid and MHD independent axes, never one as the other's negation; the fully
+    //  kinetic model in place of hybrid's
+    bool hybrid_enabled = interp_order > 0 and !fully_kinetic;
     bool mhd_enabled    = reconstruction_type != MHDOpts::ReconstructionType::MHDOff;
+    bool fk_enabled     = interp_order > 0 and fully_kinetic;
 
     // each species' particle storage / compute precision (core/data/particles/particle_spec.hpp)
     core::SpeciesSpecs species{};
@@ -46,6 +52,11 @@ struct SimOpts
         bool const mhd_is_off = !mhd_enabled;
         return mhd_is_off == (slope_limiter_type == MHDOpts::SlopeLimiterType::MHDOff)
                && mhd_is_off == (riemann_solver_type == MHDOpts::RiemannSolverType::MHDOff);
+    }
+    // the fully kinetic model alone, with its particles' shapes
+    constexpr bool fk_consistent() const
+    {
+        return !fully_kinetic or (interp_order > 0 and !mhd_enabled);
     }
 
     static SimOpts FROM(plamn::initializer::Dict const& dict);
@@ -76,6 +87,7 @@ SimOpts inline SimOpts::FROM(plamn::initializer::Dict const& dict)
         enum_from("reconstruction", defaults.reconstruction_type),
         enum_from("limiter", defaults.slope_limiter_type),
         enum_from("riemann", defaults.riemann_solver_type),
+        cppdict::get_value(dict, "fully_kinetic", 0) != 0,
     };
 }
 
@@ -90,6 +102,7 @@ constexpr bool operator==(SimOpts const& lhs, SimOpts const& rhs)
            and lhs.reconstruction_type == rhs.reconstruction_type //
            and lhs.slope_limiter_type == rhs.slope_limiter_type   //
            and lhs.riemann_solver_type == rhs.riemann_solver_type //
+           and lhs.fully_kinetic == rhs.fully_kinetic             //
            and lhs.species == rhs.species;
 }
 

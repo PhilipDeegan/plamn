@@ -83,10 +83,11 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
                                 used += sets->values(field.name, slot) * sizeof(double);
                     allocated += std::as_const(*sets).arena(s).bytes();
                 }
-                if constexpr (std::remove_cvref_t<decltype(*sets)>::has_particles)
-                    sets->particles().for_each([&](auto const array, auto const& particles) {
+                sets->for_each_species([&](auto, auto& species) {
+                    species.for_each([&](auto const array, auto const& particles) {
                         arrays[static_cast<std::size_t>(array)] += core::particle_memory(particles);
                     });
+                });
             }
             rows.emplace_back(level + "/fields", fields, used, allocated);
             for (std::size_t a = 0; a < arrays.size(); ++a)

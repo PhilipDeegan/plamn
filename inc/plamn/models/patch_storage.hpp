@@ -22,8 +22,8 @@ template<typename Scalar>
 struct SetSpec;
 
 // Types: a model's types (core::PLAMN_Types<opts>::Hybrid, ::MHD), Qty its scalar quantities,
-//  Particles its particle arrays' type (void: none)
-template<auto opts, typename Types, typename Qty, typename Particles = void>
+//  Particles its species' particle arrays' types (none: no particles)
+template<auto opts, typename Types, typename Qty, typename... Particles>
 struct PatchStorage
 {
     using Layout_t = Types::Layout_t;
@@ -36,18 +36,18 @@ struct PatchStorage
     using Storage_t             = std::conditional_t<tiled, Grid_t, Field_t>;
 
     // the level's sets a patch is laid out in (its particle arrays too), and its place there
-    using Sets_t = LevelSets<opts, Qty, Particles>;
+    using Sets_t = LevelSets<opts, Qty, Particles...>;
     struct Binding
     {
         std::shared_ptr<Sets_t> sets;
         std::size_t index = 0;
     };
 
-    // sets laid out on these patches' layouts (a level's local patches, in its order); pops: the
-    //  particle populations
+    // sets laid out on these patches' layouts (a level's local patches, in its order); pops: per
+    //  species, its populations
     static std::shared_ptr<Sets_t> make_sets(std::vector<SetSpec<Qty>> specs,
                                              std::vector<Layout_t> const& layouts,
-                                             std::size_t const pops = 0)
+                                             typename Sets_t::Pops const& pops = {})
     {
         auto sets = std::make_shared<Sets_t>(std::move(specs), pops);
         sets->layout(layouts);

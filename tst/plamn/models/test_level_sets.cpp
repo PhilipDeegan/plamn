@@ -375,7 +375,7 @@ TEST(LevelSets, a_level_s_particle_arrays_slot_for_slot)
     };
 
     std::size_t constexpr pops = 2;
-    PartedSets sets{{em()}, pops}, apart{{em()}, pops};
+    PartedSets sets{{em()}, {pops}}, apart{{em()}, {pops}};
     sets.layout(std::vector{layout(0, 0, 10), layout(10, 0, 10), layout(0, 10, 10)});
     for (std::size_t slot = 0; slot < 3; ++slot)
         sets.particles().make(slot, make(slot));
@@ -407,6 +407,50 @@ TEST(LevelSets, a_level_s_particle_arrays_slot_for_slot)
     EXPECT_EQ(sets.take(apart, {0}), std::vector<std::size_t>{0});
     EXPECT_EQ(sets.particles().at(ParticleArray::patch_ghost, 0, 1), (Particles{7, 1, 1}));
     EXPECT_FALSE(apart.particles().made(0));
+}
+
+TEST(LevelSets, a_species_arrays_each_of_its_own_type)
+{
+    // two species, ions and electrons: arrays of their own types and populations, slot for slot
+    using Ions        = std::vector<int>;
+    using Electrons   = std::vector<float>;
+    using SpeciedSets = LevelSets<opts, Scalar, Ions, Electrons>;
+    using core::ParticleArray;
+    static_assert(SpeciedSets::n_species == 2);
+    static_assert(std::is_same_v<SpeciedSets::Particles_t<1>, core::LevelParticles<Electrons>>);
+
+    SpeciedSets sets{{em()}, {2, 1}}, apart{{em()}, {2, 1}};
+    sets.layout(std::vector{layout(0, 0, 10), layout(10, 0, 10)});
+    auto const make = [](auto&& sets, std::size_t const slot) {
+        sets.template particles<0>().make(slot, [&](ParticleArray const array, std::size_t pop) {
+            return Ions{static_cast<int>(slot), static_cast<int>(array), static_cast<int>(pop)};
+        });
+        sets.template particles<1>().make(slot, [&](ParticleArray const, std::size_t) {
+            return Electrons{static_cast<float>(slot) + .5f};
+        });
+    };
+    for (std::size_t slot = 0; slot < 2; ++slot)
+        make(sets, slot);
+    EXPECT_EQ(sets.particles<0>().at(ParticleArray::domain, 1, 1), (Ions{1, 0, 1}));
+    EXPECT_EQ(sets.particles<1>().at(ParticleArray::domain, 1, 0), (Electrons{1.5f}));
+
+    std::size_t n_species = 0;
+    sets.for_each_species([&](auto const s, auto& species) {
+        EXPECT_EQ(s(), n_species++);
+        EXPECT_EQ(species.slots(), 2u);
+    });
+    EXPECT_EQ(n_species, 2u);
+
+    // a slot freed and a patch taken in: every species' arrays
+    sets.free(0);
+    EXPECT_FALSE(sets.particles<0>().made(0));
+    EXPECT_FALSE(sets.particles<1>().made(0));
+    apart.layout(std::vector{layout(0, 0, 8)});
+    make(apart, 0);
+    EXPECT_EQ(sets.take(apart, {0}), std::vector<std::size_t>{0});
+    EXPECT_EQ(sets.particles<1>().at(ParticleArray::patch_ghost, 0, 0), (Electrons{.5f}));
+    EXPECT_EQ(sets.particles<0>().at(ParticleArray::patch_ghost, 0, 1), (Ions{0, 1, 1}));
+    EXPECT_FALSE(apart.particles<1>().made(0));
 }
 
 } // namespace plamn::models
