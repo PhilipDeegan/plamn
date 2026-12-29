@@ -1,7 +1,7 @@
 # Ampère–Maxwell
 
 `inc/plamn/core/numerics/ampere_maxwell/ampere_maxwell.hpp`: the fully kinetic model's electric
-field, `E += dt (c/V_A)^2 (curl B - J)` in PHARE's units.
+field, `E += dt (c/V_A)^2 (curl B - J)` in normalized units (lengths in ion inertial lengths, speeds in Alfvén speeds).
 
 | | |
 |---|---|

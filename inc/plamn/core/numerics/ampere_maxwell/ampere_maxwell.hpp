@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <type_traits>
 
-// E += dt (c/V_A)^2 (curl B - J): Ampere-Maxwell in PHARE units, the fully kinetic model's E
+// E += dt (c/V_A)^2 (curl B - J): Ampere-Maxwell in normalized units, the fully kinetic model's E
 //  (doc/core/numerics/ampere_maxwell.md)
 
 namespace plamn::core
