@@ -23,6 +23,7 @@
 #include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include "mkn/kul/std/array.hpp"
 
@@ -123,7 +124,7 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
         }
     // B^2 / 2 of the cell centred B, as MHD's Etot and the sync have it (faces meaned): by
     //  resource, tiled fields' too
-    auto const cell = mkn::kul::ConstArray<core::QtyCentering, dimension>(core::QtyCentering::dual);
+    auto const cell = mkn::kul::ConstArray<core::Centering, dimension>(core::Centering::dual);
     for (std::size_t c = 0; c < 3; ++c)
     {
         std::string const name = std::string{"EM_B_"} + "xyz"[c];
@@ -135,7 +136,7 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
             damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                 if constexpr (damn::amr::BoxData<std::decay_t<decltype(r)>, dimension>)
                 {
-                    auto const from = core::centering<dimension>(*r.field);
+                    auto const from = damn::core::centering<dimension>(*r.field);
                     damn::core::for_each_point(cells, [&](auto const& p) {
                         if (!uncovered(p))
                             return;

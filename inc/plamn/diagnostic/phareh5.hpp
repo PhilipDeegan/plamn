@@ -5,7 +5,6 @@
 // doc/diagnostic/phareh5.md. A dump of one level only (fine_dump_lvl_max): its time holds that
 // level only
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particle_components.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
@@ -14,7 +13,9 @@
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/untiled.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ void field_values_untiled_(Field const& field, damn::core::Box<int, Field::dimen
     static_assert(G <= gw, "plamn's field ghosts narrower than phareh5's");
     auto constexpr dim    = Field::dimension;
     auto const resource   = amr::field_resource<gw>(const_cast<Field&>(field));
-    auto const centerings = core::centering<dim>(field);
+    auto const centerings = damn::core::centering<dim>(field);
 
     damn::core::Point<int, dim> lower;
     shape.assign(dim, 0);
@@ -85,7 +86,7 @@ void field_values_untiled_(Field const& field, damn::core::Box<int, Field::dimen
     {
         lower[i] = cells.lower[i] - static_cast<int>(G);
         shape[i] = static_cast<std::size_t>(cells.upper[i] - cells.lower[i] + 1)
-                   + (centerings[i] == core::QtyCentering::primal ? 1 : 0) + 2 * G;
+                   + (centerings[i] == core::Centering::primal ? 1 : 0) + 2 * G;
         n *= shape[i];
     }
     out.resize(n);

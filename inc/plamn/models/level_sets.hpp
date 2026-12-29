@@ -6,13 +6,14 @@
 //  centering whatever its set or quantity; a model with particles: the level's particle arrays,
 //  slot for slot: doc/models/level_sets.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
+#include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_arena.hpp"
 #include "plamn/models/level_sets_resolver.hpp"
 #include "plamn/models/set_spec.hpp"
 
+#include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/geometry/box.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -66,7 +67,7 @@ public:
     using Spec       = SetSpec<Scalar>;
     using Resolver   = level_sets_resolver_t<opts>;
     using Tiles      = Resolver::Tiles;
-    using Centering  = Tiles::Centering;
+    using Centerings = Tiles::Centerings;
     using Box_t      = damn::core::Box<int, dimension>;
     using SpanLayout = Resolver::SpanLayout; // a centering's: its patches, in memory order
     using Spans      = Resolver::Spans;
@@ -248,12 +249,12 @@ public:
         return spans_(w.set, w.field);
     }
     // the patch at slot's node in centering c's layout
-    MKN_KUL_FN_SIG_RET std::size_t node(std::size_t const slot, Centering const& c) const
+    MKN_KUL_FN_SIG_RET std::size_t node(std::size_t const slot, Centerings const& c) const
     {
         return laid_[Tiles::index_of(c)].node[slot];
     }
     // centering c's layout
-    MKN_KUL_FN_SIG_RET SpanLayout const& layout(Centering const& c) const
+    MKN_KUL_FN_SIG_RET SpanLayout const& layout(Centerings const& c) const
     {
         return *laid_[Tiles::index_of(c)].layout;
     }
@@ -336,8 +337,8 @@ private:
         for (auto const& l : layouts)
             boxes.push_back(l.cells);
         Tiles const tiles{boxes, Layout::ghost_width, Tiles::default_padding,
-                          layouts.empty() ? core::tiling_of(Layout{})
-                                          : core::tiling_of(layouts[0])};
+                          layouts.empty() ? damn::core::tiling_of(Layout{})
+                                          : damn::core::tiling_of(layouts[0])};
         std::vector<Patch> patches(layouts.size());
         for (std::size_t p = 0; p < layouts.size(); ++p)
         {

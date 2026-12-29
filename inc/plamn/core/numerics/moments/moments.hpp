@@ -1,8 +1,9 @@
 #ifndef MOMENTS_HPP
 #define MOMENTS_HPP
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
+
+#include "damn/core/data/grid/field_tiles.hpp"
 
 
 namespace plamn::core
@@ -16,7 +17,7 @@ void resetMoments(Ions& ions, auto const&... tile_idx)
         maybe_tile_at(pop.particleDensity(), tile_idx...).zero();
         maybe_tile_at(pop.flux(), tile_idx...).zero();
     }
-    host_waits_for_device<Ions::particles_type::alloc_mode>();
+    damn::core::host_waits_for_device<Ions::particles_type::alloc_mode>();
 }
 
 

@@ -49,7 +49,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <functional>
 #include <future>
 #include <limits>
@@ -640,6 +639,7 @@ template<auto opts>
 void lagged_chain(HybridModel<opts>& model, auto& level, auto& chain);
 template<typename Level>
 struct LagChain;
+
 template<auto opts>
 void lag_chunks(auto& level);
 template<auto opts>

@@ -2,12 +2,11 @@
 #define PLAMN_OHM_HPP
 
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 
 #include "plamn/input/ohm.hpp"
 
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/math/fixed_fma.hpp"
@@ -65,7 +64,7 @@ public:
     void operator()(auto const& ijk, auto const& n, auto const& Ve, auto const& gradPe_c,
                     auto const& B, auto const& J, auto& E) const DAMN_ALL
     {
-        static_assert(Components::check<c>());
+        static_assert(damn::core::Components::check<c>());
 
         auto E_ = ideal_<c>(Ve, B, ijk) + pressure_<c>(n, gradPe_c, ijk);
 
@@ -84,13 +83,13 @@ private:
     auto ideal_(VecField const& Ve, VecField const& B,
                 damn::core::Point<std::size_t, dimension> index) const DAMN_ALL
     {
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
-            auto const& Vy = Ve(Component::Y);
-            auto const& Vz = Ve(Component::Z);
+            auto const& Vy = Ve(damn::core::Component::Y);
+            auto const& Vz = Ve(damn::core::Component::Z);
 
-            auto const& By = B(Component::Y);
-            auto const& Bz = B(Component::Z);
+            auto const& By = B(damn::core::Component::Y);
+            auto const& Bz = B(damn::core::Component::Z);
 
             auto const vyOnEx = project<Scalar::Vy, Scalar::Ex>(Vy, index);
             auto const vzOnEx = project<Scalar::Vz, Scalar::Ex>(Vz, index);
@@ -100,12 +99,12 @@ private:
             return damn::core::sum_of_products(-vyOnEx, bzOnEx, vzOnEx, byOnEx);
         }
 
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
         {
-            auto const& Vx = Ve(Component::X);
-            auto const& Vz = Ve(Component::Z);
-            auto const& Bx = B(Component::X);
-            auto const& Bz = B(Component::Z);
+            auto const& Vx = Ve(damn::core::Component::X);
+            auto const& Vz = Ve(damn::core::Component::Z);
+            auto const& Bx = B(damn::core::Component::X);
+            auto const& Bz = B(damn::core::Component::Z);
 
             auto const vxOnEy = project<Scalar::Vx, Scalar::Ey>(Vx, index);
             auto const vzOnEy = project<Scalar::Vz, Scalar::Ey>(Vz, index);
@@ -115,12 +114,12 @@ private:
             return damn::core::sum_of_products(-vzOnEy, bxOnEy, vxOnEy, bzOnEy);
         }
 
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
         {
-            auto const& Vx = Ve(Component::X);
-            auto const& Vy = Ve(Component::Y);
-            auto const& Bx = B(Component::X);
-            auto const& By = B(Component::Y);
+            auto const& Vx = Ve(damn::core::Component::X);
+            auto const& Vy = Ve(damn::core::Component::Y);
+            auto const& Bx = B(damn::core::Component::X);
+            auto const& By = B(damn::core::Component::Y);
 
             auto const vxOnEz = project<Scalar::Vx, Scalar::Ez>(Vx, index);
             auto const vyOnEz = project<Scalar::Vy, Scalar::Ez>(Vy, index);
@@ -136,14 +135,14 @@ private:
     auto pressure_(Field const& n, auto const& gradPe,
                    damn::core::Point<std::size_t, Field::dimension> index) const DAMN_ALL
     {
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             auto const nOnEx = project<Scalar::rho, Scalar::Ex>(n, index);
 
             return -gradPe(index) / nOnEx;
         }
 
-        else if constexpr (component == Component::Y)
+        else if constexpr (component == damn::core::Component::Y)
         {
             if constexpr (dimension >= 2)
             {
@@ -157,7 +156,7 @@ private:
             }
         }
 
-        else if constexpr (component == Component::Z)
+        else if constexpr (component == damn::core::Component::Z)
         {
             if constexpr (dimension >= 3)
             {
@@ -180,19 +179,19 @@ private:
     {
         auto const& Jxyx = J(component);
 
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             auto const jxOnEx = project<Scalar::Jx, Scalar::Ex>(Jxyx, index);
             return eta * jxOnEx;
         }
 
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
         {
             auto const jyOnEy = project<Scalar::Jy, Scalar::Ey>(Jxyx, index);
             return eta * jyOnEy;
         }
 
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
         {
             auto const jzOnEz = project<Scalar::Jz, Scalar::Ez>(Jxyx, index);
             return eta * jzOnEz;
@@ -236,24 +235,24 @@ private:
 
         auto constexpr min_density = 0.1;
         auto computeHR             = [&]<auto dst>() {
-            auto const BxOnE = project<Scalar::Bx, dst>(B(Component::X), index);
-            auto const ByOnE = project<Scalar::By, dst>(B(Component::Y), index);
-            auto const BzOnE = project<Scalar::Bz, dst>(B(Component::Z), index);
+            auto const BxOnE = project<Scalar::Bx, dst>(B(damn::core::Component::X), index);
+            auto const ByOnE = project<Scalar::By, dst>(B(damn::core::Component::Y), index);
+            auto const BzOnE = project<Scalar::Bz, dst>(B(damn::core::Component::Z), index);
             auto const nOnE  = project<Scalar::rho, dst>(n, index);
             auto b           = std::sqrt(BxOnE * BxOnE + ByOnE * ByOnE + BzOnE * BzOnE);
 
             return -nu * (b / (nOnE + min_density) + 1) * lvlCoeff
                    * laplacian(layout_, J(component), index);
         };
-        if constexpr (component == Component::X)
+        if constexpr (component == damn::core::Component::X)
         {
             return computeHR.template operator()<Scalar::Ex>();
         }
-        if constexpr (component == Component::Y)
+        if constexpr (component == damn::core::Component::Y)
         {
             return computeHR.template operator()<Scalar::Ey>();
         }
-        if constexpr (component == Component::Z)
+        if constexpr (component == damn::core::Component::Z)
         {
             return computeHR.template operator()<Scalar::Ez>();
         }

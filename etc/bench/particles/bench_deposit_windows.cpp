@@ -407,17 +407,17 @@ struct TileDeposit
                         mkn::kul::for_N<dim>([&](auto id) {
                             std::size_t constexpr d = id();
                             auto const off          = static_cast<int>(
-                                st.stencil().template start<QtyCentering::primal>(d));
+                                st.stencil().template start<Centering::primal>(d));
                             mkn::kul::for_N<side>([&](auto in) {
                                 int constexpr n = in();
                                 double x        = 0;
                                 mkn::kul::for_N<side - support + 1>([&](auto io) {
                                     int constexpr o = io();
                                     if constexpr (n - o >= 0 and n - o < static_cast<int>(support))
-                                        x = off == o ? st.stencil()
-                                                           .template weight<QtyCentering::primal>(
-                                                               d)[n - o]
-                                                     : x;
+                                        x = off == o
+                                                ? st.stencil().template weight<Centering::primal>(
+                                                      d)[n - o]
+                                                : x;
                                 });
                                 u[d][n] = x;
                             });

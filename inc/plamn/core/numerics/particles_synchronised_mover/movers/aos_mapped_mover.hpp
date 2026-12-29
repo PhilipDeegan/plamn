@@ -4,7 +4,6 @@
 // ParticlesSynchronisedMover: one AoSMapped patch:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
@@ -225,7 +224,7 @@ void ParticlesSynchronisedMover<spec, Accessor_t>::move_(auto& ions, auto const&
                 auto const nearbyBox
                     = damn::core::grow(damn::core::Box(particle.iCell(), particle.iCell()), 3);
                 for (auto const& xyz : em.E)
-                    if (auto const overlap = nearbyBox * qty_ghost_box(layout, xyz))
+                    if (auto const overlap = nearbyBox * centered_ghost_box(layout, xyz))
                         for_each_amr_local(layout, *overlap, [&](auto const& bix, auto const& lix) {
                             DAMN_LOG_LINE_SS(xyz.name() << " at:" << bix << ":" << xyz(lix));
                         });

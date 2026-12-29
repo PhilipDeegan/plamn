@@ -258,7 +258,7 @@ class StepHooksTest(unittest.TestCase):
             plain, run_cs(lambda cpp: cpp.advance_with(Staged()), None), "level"
         )
         by_cluster = dict(work_mode=ph.work_mode(clusters=True))
-        blocks = ph.clusters(mode="blocks", side=1)
+        blocks = ph.clusters(mode="blocks", cells=cs.PATCH[0])
         cs.assert_close(self, plain, run_cs(lambda cpp: cpp.advance(), blocks), "sets")
         plain = run_cs(
             lambda cpp: cpp.advance(), blocks, **by_cluster
@@ -275,7 +275,7 @@ class StepHooksTest(unittest.TestCase):
     def test_held_stages_are_advance(self):
         ph.startMPI()
         by_cluster = dict(work_mode=ph.work_mode(clusters=True))
-        blocks = ph.clusters(mode="blocks", side=1)
+        blocks = ph.clusters(mode="blocks", cells=cs.PATCH[0])
         plain = run_cs(lambda cpp: cpp.advance(), blocks, **by_cluster)
         for g in (False, True):
             hooks = Held(greedy=g)
@@ -295,7 +295,7 @@ class StepHooksTest(unittest.TestCase):
         ph.startMPI()
         boxes = {"L0": {"B0": [(15, 15), (19, 19)]}}
         by_cluster = dict(refinement_boxes=boxes, work_mode=ph.work_mode(clusters=True))
-        blocks = ph.clusters(mode="blocks", side=1)
+        blocks = ph.clusters(mode="blocks", cells=cs.PATCH[0])
 
         def run(step):
             simulator = (
@@ -376,7 +376,7 @@ class StepHooksTest(unittest.TestCase):
             with self.subTest(stages.__name__), self.assertRaises(RuntimeError):
                 run_cs(
                     lambda cpp, stages=stages: cpp.advance_with(Hooks(stages)),
-                    ph.clusters(mode="blocks", side=1),
+                    ph.clusters(mode="blocks", cells=cs.PATCH[0]),
                     work_mode=ph.work_mode(clusters=True),
                 )
 

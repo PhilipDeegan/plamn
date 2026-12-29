@@ -5,11 +5,11 @@
 //  doc/models/level_sets.md
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "plamn/models/set_spec.hpp"
 
+#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/overloads.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -114,7 +114,7 @@ sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure 
                                set.vector(d.name, core::componentsQuantities(d.qty));
                            },
                            [&](core::hybrid::TensorFieldDescriptor const& d) {
-                               auto const names = core::detail::tensor_field_names<2>(d.name);
+                               auto const names = damn::core::detail::tensor_field_names<2>(d.name);
                                auto const qtys  = core::componentsQuantities(d.qty);
                                for (std::size_t c = 0; c < names.size(); ++c)
                                    set.scalar(names[c], qtys[c]);

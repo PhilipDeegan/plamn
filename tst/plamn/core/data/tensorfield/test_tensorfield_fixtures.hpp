@@ -1,7 +1,6 @@
 #ifndef PLAMN_TEST_CORE_DATA_TEST_TENSORFIELD_FIXTURES_HPP
 #define PLAMN_TEST_CORE_DATA_TEST_TENSORFIELD_FIXTURES_HPP
 
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/plamn_core.hpp"
@@ -9,6 +8,7 @@
 #include "tst/plamn/core/data/field/test_field_fixtures.hpp"
 #include "tst/plamn/core/data/grid/test_grid_fixtures.hpp"
 
+#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include "mkn/kul/equality.hpp"
@@ -47,7 +47,7 @@ struct UsableTensorFieldImpl
     using Grid_t   = Options::Grid_t;
     using Field_t  = Options::Field_t;
     using Quantity = decltype(Layout_t::options)::FieldOptions::Quantity; // Hybrid or MHD
-    using Super_t  = TensorField<Field_t, Quantity, opts.rank>;
+    using Super_t  = damn::core::TensorField<Field_t, Quantity, opts.rank>;
 };
 
 
@@ -66,7 +66,7 @@ class UsableTensorField : public UsableTensorFieldImpl<opts>::Super_t
 {
     using Options = decltype(opts);
 
-    auto constexpr static N_elements = detail::tensor_field_dim_from_rank<opts.rank>();
+    auto constexpr static N_elements = damn::core::detail::tensor_field_dim_from_rank<opts.rank>();
     using Impl_t                     = UsableTensorFieldImpl<opts>;
     using This                       = UsableTensorField;
 
@@ -182,7 +182,7 @@ mkn::kul::EqualityReport compare_reduced_tensor_fields(UsableTensorField<o0> con
                                                        double const diff)
 {
     static_assert(o0.rank == o1.rank);
-    auto constexpr static N_elements = detail::tensor_field_dim_from_rank<o0.rank>();
+    auto constexpr static N_elements = damn::core::detail::tensor_field_dim_from_rank<o0.rank>();
 
     std::stringstream log;
     log << std::endl;
@@ -200,10 +200,11 @@ mkn::kul::EqualityReport compare_reduced_tensor_fields(UsableTensorField<o0> con
 
 template<typename F0, typename F1, typename PhysicalQuantity, std::size_t rank>
 mkn::kul::EqualityReport
-compare_reduced_tensor_fields(TensorField<F0, PhysicalQuantity, rank> const& ref,
-                              TensorField<F1, PhysicalQuantity, rank> const& cmp, double const diff)
+compare_reduced_tensor_fields(damn::core::TensorField<F0, PhysicalQuantity, rank> const& ref,
+                              damn::core::TensorField<F1, PhysicalQuantity, rank> const& cmp,
+                              double const diff)
 {
-    auto constexpr static N_elements = detail::tensor_field_dim_from_rank<rank>();
+    auto constexpr static N_elements = damn::core::detail::tensor_field_dim_from_rank<rank>();
 
     if (ref.componentNames() != cmp.componentNames())
         return mkn::kul::EqualityReport{false, "Tensorfield component mismatch"};
@@ -235,7 +236,7 @@ mkn::kul::EqualityReport compare_tensor_fields(UsableTensorField<o0> const& ref,
                                                UsableTensorField<o1> const& cmp, double const diff)
 {
     static_assert(o0.rank == o1.rank);
-    auto constexpr static N_elements = detail::tensor_field_dim_from_rank<o0.rank>();
+    auto constexpr static N_elements = damn::core::detail::tensor_field_dim_from_rank<o0.rank>();
 
     std::stringstream log;
     log << std::endl;
@@ -252,11 +253,12 @@ mkn::kul::EqualityReport compare_tensor_fields(UsableTensorField<o0> const& ref,
 
 
 template<typename F0, typename F1, typename PhysicalQuantity, std::size_t rank>
-mkn::kul::EqualityReport compare_tensor_fields(TensorField<F0, PhysicalQuantity, rank> const& ref,
-                                               TensorField<F1, PhysicalQuantity, rank> const& cmp,
-                                               double const diff)
+mkn::kul::EqualityReport
+compare_tensor_fields(damn::core::TensorField<F0, PhysicalQuantity, rank> const& ref,
+                      damn::core::TensorField<F1, PhysicalQuantity, rank> const& cmp,
+                      double const diff)
 {
-    auto constexpr static N_elements = detail::tensor_field_dim_from_rank<rank>();
+    auto constexpr static N_elements = damn::core::detail::tensor_field_dim_from_rank<rank>();
 
     if (ref.componentNames() != cmp.componentNames())
         return mkn::kul::EqualityReport{false, "Tensorfield component mismatch"};
@@ -289,7 +291,7 @@ std::ostream& operator<<(std::ostream& out, UsableTensorField<o> const& ts)
 
 
 template<typename F0, typename PhysicalQuantity, std::size_t rank>
-void zero_ghost_layer(TensorField<F0, PhysicalQuantity, rank>& tf, auto const& layout)
+void zero_ghost_layer(damn::core::TensorField<F0, PhysicalQuantity, rank>& tf, auto const& layout)
 {
     for (auto& f : tf)
         zero_ghost_layer(f, layout);

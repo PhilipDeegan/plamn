@@ -1,6 +1,6 @@
 // Fields of different centerings operated on together per tile, over a 3D level laid out by
-//  LevelTileSet, for each tile padding (models/tile_padding.hpp): which layouts damn's padding
-//  strategies (damn #110) should offer, and their defaults. One core. Per tile:
+//  LevelTileSet, for each tile padding (damn/core/data/tiles/tile_padding.hpp): which layouts
+//  damn's padding strategies (damn #110) should offer, and their defaults. One core. Per tile:
 //   curl_x   Jx = d_y Bz - d_z By      Jx (dual, primal, primal), By (d, p, d), Bz (d, d, p)
 //   to_dual  Ez = (n(k) + n(k + 1)) / 2  a primal moment onto the dual rows of Ez (p, p, d)
 //   add      Ez += n at the same index: an elementwise op across centerings (n one longer along
@@ -20,13 +20,13 @@
 //   taskset -c 2 ./bin/bench_tile_padding/plamn
 //  PLAMN_BENCH_CASE=cache|dram for one level size only; tiles: damn's default tiling
 
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/models/level_tile_set.hpp"
-#include "plamn/models/tile_padding.hpp"
 
+#include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #if defined(MKN_WITH_MKN_AVX) // mkn -w mkn.avx: the add ways on avx lanes
 #include "mkn/avx/grid.hpp"
@@ -49,19 +49,19 @@
 
 namespace
 {
-using plamn::core::QtyCentering;
+using damn::core::Centering;
+using damn::core::TilePadding;
+using damn::core::TileShape;
 using plamn::models::LevelTileSet;
-using plamn::models::TilePadding;
-using plamn::models::TileShape;
 
 std::size_t constexpr dim  = 3;
 std::uint32_t constexpr gw = 2;
 using Box_t                = damn::core::Box<int, dim>;
-using Centering            = std::array<QtyCentering, dim>;
+using Centerings           = damn::core::Centerings<dim>;
 using Shape                = TileShape<dim>;
 
-auto constexpr P = QtyCentering::primal;
-auto constexpr D = QtyCentering::dual;
+auto constexpr P = Centering::primal;
+auto constexpr D = Centering::dual;
 
 struct Free
 {
@@ -72,7 +72,7 @@ struct Free
 template<bool tiled>
 struct LevelField
 {
-    LevelField(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, Centering const& c)
+    LevelField(LevelTileSet<{.dim = dim, .tiled = tiled}> const& set, Centerings const& c)
         : centering{c}
     {
         std::size_t at = 0;
@@ -92,7 +92,7 @@ struct LevelField
         return data.get() + starts[p] + set.offsets(centering, p)[t];
     }
 
-    Centering centering;
+    Centerings centering;
     std::vector<std::size_t> starts;
     std::size_t values = 0;
     std::unique_ptr<double[], Free> data;

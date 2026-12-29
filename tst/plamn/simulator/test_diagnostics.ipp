@@ -22,6 +22,7 @@
 
 #include "damn/comm/comm.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
@@ -140,7 +141,7 @@ std::string file_of(std::string const& quantity)
 // the grid's value on a primal node: the mean of its dual neighbours, per dual direction
 double expected(Grid const& grid, Box const& cells, Point const& node)
 {
-    auto const centering = plamn::core::centering<dim>(grid);
+    auto const centering = damn::core::centering<dim>(grid);
     auto constexpr gw    = Patch::field_ghost_width;
     double sum           = 0;
     std::size_t n        = 0;
@@ -151,14 +152,14 @@ double expected(Grid const& grid, Box const& cells, Point const& node)
         for (std::size_t i = 0; i < dim; ++i)
         {
             bool const high = (corner >> i) & 1u;
-            if (centering[i] == plamn::core::QtyCentering::primal)
+            if (centering[i] == plamn::core::Centering::primal)
                 valid = valid and !high;
             else if (!high)
                 p[i] -= 1; // the dual cells node - 1 and node
         }
         if (!valid)
             continue;
-        sum += grid(plamn::core::amr_to_local(cells, p, gw).toArray());
+        sum += grid(damn::core::amr_to_local(cells, p, gw).toArray());
         ++n;
     }
     return sum / static_cast<double>(n);

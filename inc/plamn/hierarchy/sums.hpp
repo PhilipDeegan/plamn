@@ -13,6 +13,7 @@
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 
 #include <algorithm>
 #include <array>
@@ -85,14 +86,14 @@ void sums(Hierarchy<dim> const& h, auto& models, std::size_t const ln, char cons
                     using R = std::decay_t<decltype(r)>;
                     if constexpr (damn::amr::BoxData<R, dim>)
                     {
-                        auto const cent = core::centering<dim>(*r.field);
+                        auto const cent = damn::core::centering<dim>(*r.field);
                         damn::core::for_each_point(ghost_box(r, cells), [&](auto const& p) {
                             bool level_node = true, owned = true;
                             Pt k;
                             for (std::size_t d = 0; d < dim; ++d)
                             {
                                 k[d]            = p[d];
-                                bool const prim = cent[d] == core::QtyCentering::primal;
+                                bool const prim = cent[d] == core::Centering::primal;
                                 level_node
                                     = level_node and p[d] >= llo[d] and p[d] <= lhi[d] + prim;
                                 owned = owned

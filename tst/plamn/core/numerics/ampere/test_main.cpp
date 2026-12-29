@@ -1,4 +1,3 @@
-#include "plamn/core/data/field/field.hpp"
 #include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
@@ -9,6 +8,7 @@
 #include "tst/plamn/core/data/field/test_field.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
+#include "damn/core/data/grid/field.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include "gmock/gmock.h"
@@ -118,8 +118,8 @@ TEST_F(Ampere1DTest, ampere1DCalculatedOk)
     auto expectedJy  = read(filename_jy);
     auto expectedJz  = read(filename_jz);
 
-    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    std::uint32_t gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
+    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    std::uint32_t gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
 
     auto& [Bx, By, Bz]       = B();
     auto const& [Jx, Jy, Jz] = J();
@@ -134,8 +134,8 @@ TEST_F(Ampere1DTest, ampere1DCalculatedOk)
 
     Ampere_t{}(layout, B, J);
 
-    auto psi_p_X = this->layout.physicalStartIndex(QtyCentering::primal, Direction::X);
-    auto pei_p_X = this->layout.physicalEndIndex(QtyCentering::primal, Direction::X);
+    auto psi_p_X = this->layout.physicalStartIndex(Centering::primal, Direction::X);
+    auto pei_p_X = this->layout.physicalEndIndex(Centering::primal, Direction::X);
 
     for (std::uint32_t ix = psi_p_X; ix <= pei_p_X; ++ix)
     {
@@ -154,14 +154,14 @@ TEST_F(Ampere2DTest, ampere2DCalculatedOk)
     auto expectedJy  = read(filename_jy);
     auto expectedJz  = read(filename_jz);
 
-    std::uint32_t gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-    std::uint32_t gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    std::uint32_t gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
-    std::uint32_t gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-    std::uint32_t gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-    std::uint32_t gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-    std::uint32_t gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
+    std::uint32_t gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+    std::uint32_t gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    std::uint32_t gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
+    std::uint32_t gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+    std::uint32_t gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+    std::uint32_t gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+    std::uint32_t gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
 
     auto& [Bx, By, Bz]       = B();
     auto const& [Jx, Jy, Jz] = J();
@@ -198,14 +198,14 @@ TEST_F(Ampere2DTest, ampere2DCalculatedOk)
 
     Ampere_t{}(layout, B, J);
 
-    auto psi_p_X = this->layout.physicalStartIndex(QtyCentering::primal, Direction::X);
-    auto pei_p_X = this->layout.physicalEndIndex(QtyCentering::primal, Direction::X);
-    auto psi_d_X = this->layout.physicalStartIndex(QtyCentering::dual, Direction::X);
-    auto pei_d_X = this->layout.physicalEndIndex(QtyCentering::dual, Direction::X);
-    auto psi_p_Y = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Y);
-    auto pei_p_Y = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Y);
-    auto psi_d_Y = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Y);
-    auto pei_d_Y = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Y);
+    auto psi_p_X = this->layout.physicalStartIndex(Centering::primal, Direction::X);
+    auto pei_p_X = this->layout.physicalEndIndex(Centering::primal, Direction::X);
+    auto psi_d_X = this->layout.physicalStartIndex(Centering::dual, Direction::X);
+    auto pei_d_X = this->layout.physicalEndIndex(Centering::dual, Direction::X);
+    auto psi_p_Y = this->layout.physicalStartIndex(Centering::primal, Direction::Y);
+    auto pei_p_Y = this->layout.physicalEndIndex(Centering::primal, Direction::Y);
+    auto psi_d_Y = this->layout.physicalStartIndex(Centering::dual, Direction::Y);
+    auto pei_d_Y = this->layout.physicalEndIndex(Centering::dual, Direction::Y);
 
     std::array<std::uint32_t, 2> nPts_ = alloc_shape(this->layout, HybridQuantity::Scalar::Jx);
 
@@ -252,18 +252,18 @@ TEST_F(Ampere3DTest, ampere3DCalculatedOk)
     auto expectedJy  = read(filename_jy);
     auto expectedJz  = read(filename_jz);
 
-    std::uint32_t gsi_p_X = this->layout.ghostStartIndex(QtyCentering::primal, Direction::X);
-    std::uint32_t gei_p_X = this->layout.ghostEndIndex(QtyCentering::primal, Direction::X);
-    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(QtyCentering::dual, Direction::X);
-    std::uint32_t gei_d_X = this->layout.ghostEndIndex(QtyCentering::dual, Direction::X);
-    std::uint32_t gsi_p_Y = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Y);
-    std::uint32_t gei_p_Y = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Y);
-    std::uint32_t gsi_d_Y = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Y);
-    std::uint32_t gei_d_Y = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Y);
-    std::uint32_t gsi_p_Z = this->layout.ghostStartIndex(QtyCentering::primal, Direction::Z);
-    std::uint32_t gei_p_Z = this->layout.ghostEndIndex(QtyCentering::primal, Direction::Z);
-    std::uint32_t gsi_d_Z = this->layout.ghostStartIndex(QtyCentering::dual, Direction::Z);
-    std::uint32_t gei_d_Z = this->layout.ghostEndIndex(QtyCentering::dual, Direction::Z);
+    std::uint32_t gsi_p_X = this->layout.ghostStartIndex(Centering::primal, Direction::X);
+    std::uint32_t gei_p_X = this->layout.ghostEndIndex(Centering::primal, Direction::X);
+    std::uint32_t gsi_d_X = this->layout.ghostStartIndex(Centering::dual, Direction::X);
+    std::uint32_t gei_d_X = this->layout.ghostEndIndex(Centering::dual, Direction::X);
+    std::uint32_t gsi_p_Y = this->layout.ghostStartIndex(Centering::primal, Direction::Y);
+    std::uint32_t gei_p_Y = this->layout.ghostEndIndex(Centering::primal, Direction::Y);
+    std::uint32_t gsi_d_Y = this->layout.ghostStartIndex(Centering::dual, Direction::Y);
+    std::uint32_t gei_d_Y = this->layout.ghostEndIndex(Centering::dual, Direction::Y);
+    std::uint32_t gsi_p_Z = this->layout.ghostStartIndex(Centering::primal, Direction::Z);
+    std::uint32_t gei_p_Z = this->layout.ghostEndIndex(Centering::primal, Direction::Z);
+    std::uint32_t gsi_d_Z = this->layout.ghostStartIndex(Centering::dual, Direction::Z);
+    std::uint32_t gei_d_Z = this->layout.ghostEndIndex(Centering::dual, Direction::Z);
 
     auto& [Bx, By, Bz]       = B();
     auto const& [Jx, Jy, Jz] = J();
@@ -315,20 +315,20 @@ TEST_F(Ampere3DTest, ampere3DCalculatedOk)
 
     Ampere_t{}(layout, B, J);
 
-    auto psi_p_X = this->layout.physicalStartIndex(QtyCentering::primal, Direction::X);
-    auto pei_p_X = this->layout.physicalEndIndex(QtyCentering::primal, Direction::X);
-    auto psi_d_X = this->layout.physicalStartIndex(QtyCentering::dual, Direction::X);
-    auto pei_d_X = this->layout.physicalEndIndex(QtyCentering::dual, Direction::X);
+    auto psi_p_X = this->layout.physicalStartIndex(Centering::primal, Direction::X);
+    auto pei_p_X = this->layout.physicalEndIndex(Centering::primal, Direction::X);
+    auto psi_d_X = this->layout.physicalStartIndex(Centering::dual, Direction::X);
+    auto pei_d_X = this->layout.physicalEndIndex(Centering::dual, Direction::X);
 
-    auto psi_p_Y = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Y);
-    auto pei_p_Y = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Y);
-    auto psi_d_Y = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Y);
-    auto pei_d_Y = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Y);
+    auto psi_p_Y = this->layout.physicalStartIndex(Centering::primal, Direction::Y);
+    auto pei_p_Y = this->layout.physicalEndIndex(Centering::primal, Direction::Y);
+    auto psi_d_Y = this->layout.physicalStartIndex(Centering::dual, Direction::Y);
+    auto pei_d_Y = this->layout.physicalEndIndex(Centering::dual, Direction::Y);
 
-    auto psi_p_Z = this->layout.physicalStartIndex(QtyCentering::primal, Direction::Z);
-    auto pei_p_Z = this->layout.physicalEndIndex(QtyCentering::primal, Direction::Z);
-    auto psi_d_Z = this->layout.physicalStartIndex(QtyCentering::dual, Direction::Z);
-    auto pei_d_Z = this->layout.physicalEndIndex(QtyCentering::dual, Direction::Z);
+    auto psi_p_Z = this->layout.physicalStartIndex(Centering::primal, Direction::Z);
+    auto pei_p_Z = this->layout.physicalEndIndex(Centering::primal, Direction::Z);
+    auto psi_d_Z = this->layout.physicalStartIndex(Centering::dual, Direction::Z);
+    auto pei_d_Z = this->layout.physicalEndIndex(Centering::dual, Direction::Z);
 
     std::array<std::uint32_t, 3> nPts_ = alloc_shape(this->layout, HybridQuantity::Scalar::Jx);
 
@@ -382,11 +382,11 @@ TEST_F(Ampere2DTest, grownPhysicalBoxIsExactOnQuadraticB)
 
     auto const x
         = [&](auto const& field, std::uint32_t const i, std::uint32_t const iy, Direction const d) {
-              auto const c = ::plamn::core::centering(layout, field)[static_cast<std::size_t>(d)];
+              auto const c = ::damn::core::centering(layout, field)[static_cast<std::size_t>(d)];
               auto const n = d == Direction::X ? i : iy;
               auto const s = static_cast<double>(n) - layout.physicalStartIndex(field, d);
               return s * dl[static_cast<std::size_t>(d)]
-                     + (c == QtyCentering::dual ? 0.5 * dl[static_cast<std::size_t>(d)] : 0.);
+                     + (c == Centering::dual ? 0.5 * dl[static_cast<std::size_t>(d)] : 0.);
           };
 
     auto const bx = [](double const X, double const Y) { return 0.3 * Y * Y + 0.5 * X * Y; };

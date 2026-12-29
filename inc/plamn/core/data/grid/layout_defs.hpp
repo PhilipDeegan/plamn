@@ -5,12 +5,14 @@
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "damn/core/def/damn_config.hpp"
-#include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -32,19 +34,6 @@ struct WeightPoint
 };
 
 // using LinearCombination = std::vector<WeightPoint>;
-
-
-
-template<typename T, std::size_t dim>
-MKN_KUL_FN_SIG_RET damn::core::Box<T, dim>
-toCenteredBox(damn::core::Box<T, dim> box, std::array<QtyCentering, dim> const& centerings)
-{
-    for (std::size_t i = 0; i < dim; ++i)
-        if (centerings[i] == QtyCentering::primal)
-            ++box.upper[i];
-
-    return box;
-}
 
 
 template<auto src, auto dst, std::size_t order = 2>
@@ -69,9 +58,9 @@ project(Field const& field, damn::core::Point<std::size_t, Field::dimension> con
 enum class InterpDir { DualToPrimal = 0, PrimalToDual = 1 };
 
 
-MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(QtyCentering source)
+MKN_KUL_FN_SIG_RET constexpr std::array<int, 2> linearRecenteringOffsets(Centering source)
 {
-    if (source == QtyCentering::primal)
+    if (source == Centering::primal)
         return {0, 1};
     return {-1, 0};
 }
@@ -87,7 +76,7 @@ MKN_KUL_FN_SIG_RET consteval auto directionalInterp()
     else
     {
         constexpr int baseidx = linearRecenteringOffsets(
-            interpDir == InterpDir::PrimalToDual ? QtyCentering::primal : QtyCentering::dual)[1];
+            interpDir == InterpDir::PrimalToDual ? Centering::primal : Centering::dual)[1];
 
         auto make_p = [](auto offset) {
             damn::core::Point<int, dim> p{};
@@ -212,8 +201,8 @@ MKN_KUL_FN_SIG_RET consteval auto recenteringStencilImpl(std::index_sequence<k..
     constexpr std::size_t dim = src.size();
     return tensorProduct<diff[k]...>(
         directionalInterp<dim, diff[k],
-                          (src[diff[k]] == QtyCentering::primal ? InterpDir::PrimalToDual
-                                                                : InterpDir::DualToPrimal),
+                          (src[diff[k]] == Centering::primal ? InterpDir::PrimalToDual
+                                                             : InterpDir::DualToPrimal),
                           order>()...);
 }
 
@@ -257,6 +246,28 @@ MKN_KUL_FN_SIG_RET consteval auto recenteringStencil()
         constexpr auto diff = detail::differingDirectionsArray<src, dst, p>();
         return detail::recenteringStencilImpl<src, dst, order, diff>(std::make_index_sequence<p>{});
     }
+}
+
+// field, a src quantity, recentered at index of the dst quantity's grid
+template<auto src, auto dst, std::size_t order = 2, typename Field>
+    requires(std::is_enum_v<decltype(src)>)
+MKN_KUL_FN_SIG_RET auto
+project(Field const& field, damn::core::Point<std::size_t, Field::dimension> const& index) DAMN_ALL
+{
+    auto constexpr dim = Field::dimension;
+    if constexpr (not DAMN_DEVICE_PASS) // host only: std::string, throw
+    {
+        DAMN_DEBUG_DO(if constexpr (damn::core::HasPhysicalQuantity<Field>) {
+            if (damn::core::centering<dim>(field) != centering<dim>(src))
+            {
+                std::string msg = "project: field centering does not match the source quantity";
+                if constexpr (requires { field.name(); }) // basic:: tile views: no name
+                    msg += ": " + field.name();
+                throw std::runtime_error(msg);
+            }
+        })
+    }
+    return project<centering<dim>(src), centering<dim>(dst), order>(field, index);
 }
 } // namespace plamn::core
 

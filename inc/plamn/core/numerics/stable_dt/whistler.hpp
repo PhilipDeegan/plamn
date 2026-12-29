@@ -10,9 +10,9 @@
 // vw_d the whistler phase speed at the grid's shortest wavelength along d (k = pi / dx_d): the
 //  Alfven speed on coarse grids, pi / dx_d (Hall dominated) on fine ones
 
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -41,7 +41,7 @@ MKN_KUL_FN_SIG_RET inline double whistler_speed(double const inv_dx, double cons
 template<typename Layout>
 MKN_KUL_FN_SIG_RET double whistler_dt(Layout const& layout, auto const& rho, auto const& B,
                                       double const cfl_wave)
-    requires(!TiledField<decltype(rho)>)
+    requires(!damn::core::TiledField<decltype(rho)>)
 {
     auto constexpr dim = Layout::dimension;
     using Scalar       = std::decay_t<decltype(Layout::options)>::FieldOptions::Scalar;
@@ -69,8 +69,8 @@ MKN_KUL_FN_SIG_RET double whistler_dt(Layout const& layout, auto const& rho, aut
 // tiled: tile by tile, on each tile's layout and views (B's tile ghosts current after its ghost
 //  fill)
 template<typename Layout>
-MKN_KUL_FN_SIG_RET double whistler_dt(Layout const&, TiledField auto const& rho, auto const& B,
-                                      double const cfl_wave)
+MKN_KUL_FN_SIG_RET double whistler_dt(Layout const&, damn::core::TiledField auto const& rho,
+                                      auto const& B, double const cfl_wave)
 {
     double dt = std::numeric_limits<double>::max();
     for (std::size_t ti = 0; ti < rho().size(); ++ti)

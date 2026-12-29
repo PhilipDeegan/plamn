@@ -3,11 +3,6 @@
 
 #include "plamn/core/data/electromag/electromag.hpp"
 #include "plamn/core/data/electrons/electrons.hpp"
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/grid.hpp"
-#include "plamn/core/data/grid/grid_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/ions/ion_population/ion_population.hpp"
 #include "plamn/core/data/ions/ions.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_particle_initializer.hpp"
@@ -15,13 +10,18 @@
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
-#include "plamn/core/data/vecfield/vecfield.hpp"
 #include "plamn/core/models/options/hybrid_options.hpp"
 #include "plamn/core/models/options/mhd_options.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
+#include "damn/core/data/grid/grid.hpp"
+#include "damn/core/data/grid/grid_tiles.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
+#include "damn/core/data/grid/tensorfield.hpp"
+#include "damn/core/data/grid/vecfield.hpp"
 #include "damn/core/data/ndarray/ndarray_vector.hpp"
 #include "damn/core/def/damn_config.hpp" // IWYU pragma: keep
 
@@ -47,8 +47,8 @@ struct UsingResolver
 
     using Scalar  = decltype(Layout_t::options)::FieldOptions::Scalar;
     using Array_t = damn::core::NdArrayVector<dimension, field_value_type, c_ordering, A_>;
-    using Grid_t  = Grid<Array_t, Scalar>;
-    using Field_t = Field<dimension, Scalar, field_value_type, A_>;
+    using Grid_t  = damn::core::Grid<Array_t, Scalar>;
+    using Field_t = damn::core::Field<dimension, Scalar, field_value_type, A_>;
 };
 
 template<typename Layout_t, auto L_, auto A_>
@@ -58,12 +58,13 @@ struct UsingResolver<Layout_t, L_, A_>
     bool static constexpr c_ordering = true;
     auto static constexpr dimension  = Layout_t::dimension;
 
-    using Scalar          = decltype(Layout_t::options)::FieldOptions::Scalar;
-    using base_types      = UsingResolver<Layout_t, LayoutMode::AoS, A_>;
-    using Grid_base_type  = base_types::Grid_t;
-    using Field_base_type = basic::Field<FieldOpts<Scalar, field_value_type>{dimension, A_}>;
-    using Grid_t          = GridTileSet<Layout_t, Grid_base_type, Field_base_type>;
-    using Field_t         = FieldTileSet<Layout_t, Grid_base_type, Field_base_type>;
+    using Scalar         = decltype(Layout_t::options)::FieldOptions::Scalar;
+    using base_types     = UsingResolver<Layout_t, LayoutMode::AoS, A_>;
+    using Grid_base_type = base_types::Grid_t;
+    using Field_base_type
+        = damn::core::basic::Field<damn::core::FieldOpts<Scalar, field_value_type>{dimension, A_}>;
+    using Grid_t  = damn::core::GridTileSet<Layout_t, Grid_base_type, Field_base_type>;
+    using Field_t = damn::core::FieldTileSet<Layout_t, Grid_base_type, Field_base_type>;
 };
 
 
@@ -79,7 +80,7 @@ struct PLAMN_Types
         auto static constexpr opts           = opts_;
         auto static constexpr field_options  = HybridFieldOptions<opts>{};
         auto static constexpr hybrid_options = HybridOptions<field_options>{};
-        using Layout_t                       = PatchLayout<hybrid_options>;
+        using Layout_t                       = damn::core::PatchLayout<hybrid_options>;
 
         using Resolver_t = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
@@ -89,8 +90,8 @@ struct PLAMN_Types
         using Grid_t  = Resolver_t::Grid_t;  // layout dependent
         using Field_t = Resolver_t::Field_t; // layout dependent
 
-        using VecField_t       = VecField<Field_t, HybridQuantity>;
-        using SymTensorField_t = SymTensorField<Field_t, HybridQuantity>;
+        using VecField_t       = damn::core::VecField<Field_t, HybridQuantity>;
+        using SymTensorField_t = damn::core::SymTensorField<Field_t, HybridQuantity>;
         using Electromag_t     = Electromag<VecField_t>;
 
         using Particle_t = Particle<dimension>;
@@ -128,7 +129,7 @@ struct PLAMN_Types
         auto static constexpr opts          = opts_;
         auto static constexpr field_options = MHDFieldOptions<opts>{};
         auto static constexpr mhd_options   = MHDOptions<field_options>{};
-        using Layout_t                      = PatchLayout<mhd_options>;
+        using Layout_t                      = damn::core::PatchLayout<mhd_options>;
         using Resolver_t                    = UsingResolver<Layout_t, layout_mode, allocator_mode>;
 
         using Array_t = damn::core::NdArrayVector<dimension, field_value_type,
@@ -136,8 +137,8 @@ struct PLAMN_Types
 
         using Grid_t           = Resolver_t::Grid_t;  // layout dependent
         using Field_t          = Resolver_t::Field_t; // layout dependent
-        using VecField_t       = VecField<Field_t, MHDQuantity>;
-        using SymTensorField_t = SymTensorField<Field_t, MHDQuantity>;
+        using VecField_t       = damn::core::VecField<Field_t, MHDQuantity>;
+        using SymTensorField_t = damn::core::SymTensorField<Field_t, MHDQuantity>;
         using Electromag_t     = Electromag<VecField_t>;
     };
 };

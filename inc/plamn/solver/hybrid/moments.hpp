@@ -3,12 +3,11 @@
 
 // the ions' moments, from the populations' complete (border summed) particle density and flux
 
-#include "plamn/core/data/field/level_fields.hpp"
-
 #include "plamn/models/level_transform.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/logger.hpp"
 
@@ -31,7 +30,7 @@ template<auto alloc_mode, bool charge = true>
 void ion_moments_of(auto const& pops, auto const& of)
 {
     using T               = double;
-    using Fields_t        = core::LevelFields<alloc_mode>;
+    using Fields_t        = damn::core::LevelFields<alloc_mode>;
     auto const components = [&](auto const get) {
         return [&]<std::size_t... c>(std::index_sequence<c...>) {
             return std::array{of([&](auto& x) -> auto& { return get(x)[c]; })...};
@@ -90,7 +89,7 @@ template<auto alloc_mode, bool charge = true>
 void ion_moments(auto const& pops, auto const& visit)
 {
     ion_moments_of<alloc_mode, charge>(
-        pops, [&](auto const get) { return core::fields_of<alloc_mode>(visit, get); });
+        pops, [&](auto const get) { return damn::core::fields_of<alloc_mode>(visit, get); });
 }
 } // namespace plamn::solver::hybrid
 

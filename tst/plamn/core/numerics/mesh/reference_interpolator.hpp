@@ -4,11 +4,11 @@
 // the interpolator before the mesh ops (doc/core/numerics/mesh_ops.md), as it was: the reference
 //  test_mesh_ops compares the walks with
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -164,7 +164,7 @@ MKN_KUL_FN_SIG_RET auto static resolve_start_index_and_weights(auto const& index
     auto constexpr centerings                              = centering<Layout::dimension>(quantity);
     auto const& [d_starts, d_weights, p_starts, p_weights] = indexWeights;
 
-    if constexpr (centerings[dimdex] == QtyCentering::primal)
+    if constexpr (centerings[dimdex] == Centering::primal)
         return std::forward_as_tuple(p_starts[dimdex], p_weights[dimdex]);
     else
         return std::forward_as_tuple(d_starts[dimdex], d_weights[dimdex]);
@@ -506,7 +506,7 @@ protected:
     {
         auto& [dSi, dw, pSi, pw] = tup;
 
-        if constexpr (centering == QtyCentering::dual)
+        if constexpr (centering == Centering::dual)
             return std::forward_as_tuple(dSi, dw);
         else
             return std::forward_as_tuple(pSi, pw);
@@ -531,7 +531,7 @@ protected:
                                               auto const& delta) DAMN_ALL
     {
         // dual weights require -.5 to take the correct position weight
-        auto constexpr offset = centering == QtyCentering::dual ? .5 : 0.;
+        auto constexpr offset = centering == Centering::dual ? .5 : 0.;
 
         auto const& [startIndex_, weights_] = centered_index_and_weights<centering>();
 
@@ -585,8 +585,8 @@ public:
         auto const& iCell = particle.iCell();
         auto const& delta = particle.delta();
 
-        indexAndWeights_<QtyCentering::dual>(layout, iCell, delta);
-        indexAndWeights_<QtyCentering::primal>(layout, iCell, delta);
+        indexAndWeights_<Centering::dual>(layout, iCell, delta);
+        indexAndWeights_<Centering::primal>(layout, iCell, delta);
         auto indexWeights = std::forward_as_tuple(dual_startIndex_, dual_weights_,
                                                   primal_startIndex_, primal_weights_);
         E_B_tuple particle_EB;
@@ -617,7 +617,7 @@ public:
         auto& startIndex_           = primal_startIndex_;
         auto& weights_              = primal_weights_;
         auto& [xFlux, yFlux, zFlux] = flux();
-        indexAndWeights_<QtyCentering::primal>(amrBox, particle.iCell(), particle.delta());
+        indexAndWeights_<Centering::primal>(amrBox, particle.iCell(), particle.delta());
 
         if constexpr (atomic_ops)
         {
@@ -648,12 +648,12 @@ public:
 
     void p2m_setup(auto const& particle, auto const& layout) DAMN_ALL
     {
-        indexAndWeights_<QtyCentering::primal>(layout, particle.iCell(), particle.delta());
+        indexAndWeights_<Centering::primal>(layout, particle.iCell(), particle.delta());
     }
     // as particleToMesh(particle, ..., amrBox), for one component at a time via p2m_per_component
     void p2m_setup(auto const& particle, damn::core::Box<int, dim> const& amrBox) DAMN_ALL
     {
-        indexAndWeights_<QtyCentering::primal>(amrBox, particle.iCell(), particle.delta());
+        indexAndWeights_<Centering::primal>(amrBox, particle.iCell(), particle.delta());
     }
     template<std::uint8_t IDX>
     void p2m_per_component(auto const& particle, auto& feeld, double coef = 1.) DAMN_ALL
@@ -709,7 +709,7 @@ public:
 
         if constexpr (interpOrder == 1)
         {
-            if constexpr (centering == QtyCentering::primal)
+            if constexpr (centering == Centering::primal)
                 return 0;
             else
                 return (delta < .5 ? 1 : 0);
@@ -717,7 +717,7 @@ public:
 
         else if constexpr (interpOrder == 2)
         {
-            if constexpr (centering == QtyCentering::primal)
+            if constexpr (centering == Centering::primal)
                 return (delta < .5 ? 1 : 0);
             else
                 return 1;
@@ -725,7 +725,7 @@ public:
 
         else if constexpr (interpOrder == 3)
         {
-            if constexpr (centering == QtyCentering::primal)
+            if constexpr (centering == Centering::primal)
                 return 1;
             else
                 return (delta < .5 ? 2 : 1);
@@ -783,8 +783,8 @@ public:
 
         for (auto currPart = begin; currPart != end; ++currPart)
         {
-            this->template indexAndWeights_<QtyCentering::primal>(layout, currPart.iCell(),
-                                                                  currPart.delta());
+            this->template indexAndWeights_<Centering::primal>(layout, currPart.iCell(),
+                                                               currPart.delta());
 
             this->particleToMesh_(
                 xx, *currPart, [](auto const& part) { return part.v()[0] * part.v()[0]; },

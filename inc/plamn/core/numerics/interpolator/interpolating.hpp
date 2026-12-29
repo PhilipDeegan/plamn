@@ -3,7 +3,6 @@
 
 #include "interpolator.hpp"
 #include "plamn/core/data/electromag/electromag.hpp" // IWYU pragma: keep (basic::Electromag: GPU builds)
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp" // IWYU pragma: keep (GPU builds)
 #include "plamn/core/data/particles/particle_iteration.hpp"
@@ -11,10 +10,10 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/data/particles/particles_detail.hpp"
 #include "plamn/core/data/particles/storage/soa.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/interpolator/deposit_dao.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
 
+#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -503,7 +502,7 @@ public:
                 std::uint32_t constexpr n = in();
                 double s                  = pw;
                 mkn::kul::for_N<dim>([&](auto id) {
-                    s *= st.stencil().template weight<QtyCentering::primal>(
+                    s *= st.stencil().template weight<Centering::primal>(
                         id())[(n >> (dim - 1 - id())) & 1];
                 });
                 v[n * 4 + 0] += s;
@@ -693,7 +692,7 @@ public:
         auto const threads = dao.threads;
         auto const coef    = dao.coef;
         using Scalar_vt    = std::decay_t<decltype(Rhop[0]())>; // a tile's field
-        using VecField_vt  = basic::VecField<Scalar_vt>;
+        using VecField_vt  = damn::core::basic::VecField<Scalar_vt>;
 
         auto const tidx   = Launcher::tile_idx();
         auto& cps         = particles()[tidx]();
@@ -849,7 +848,7 @@ public:
         auto& Rhop               = dao.rho;
         auto const coef          = dao.coef;
         using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
-        using VecField_vt        = basic::VecField<Scalar_vt>;
+        using VecField_vt        = damn::core::basic::VecField<Scalar_vt>;
 
         auto& rhop_tile = Rhop[blockIdx.x];
         auto const ft   = Flux.template as<VecField_vt>([&](auto& c) { return c[blockIdx.x](); });
@@ -899,7 +898,7 @@ public:
         auto const& halfdt       = dao.halfdt;
         auto const coef          = dao.coef;
         using Scalar_vt          = std::decay_t<decltype(Rhop[0]())>; // a tile's field
-        using VecField_vt        = basic::VecField<Scalar_vt>;
+        using VecField_vt        = damn::core::basic::VecField<Scalar_vt>;
         using Electromag_vt      = basic::Electromag<VecField_vt>;
         using Particle_t         = ParticleDefaults<dim>::Particle_t;
 
@@ -992,7 +991,7 @@ public:
     static void on_cpu_tiles(auto& particles, auto& /*layout*/, double coef = 1.) DAMN_ALL
     {
         using Component_t = Field::Super;
-        using VecField_t  = basic::VecField<Component_t>;
+        using VecField_t  = damn::core::basic::VecField<Component_t>;
 
         for (auto& tile : particles())
         {

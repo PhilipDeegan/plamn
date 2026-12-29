@@ -1,11 +1,10 @@
 #ifndef PLAMN_ELECTRONS_HPP
 #define PLAMN_ELECTRONS_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include <array>
@@ -49,16 +48,19 @@ struct ElectronVelocityTransformer
         using S = HybridQuantity::Scalar;
         run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
             if (c == 0)
-                it.Ve(Component::X)(ijk)
-                    = (it.F(Component::X)(ijk) - project<S::Jx, S::Vx>(it.J(Component::X), ijk))
+                it.Ve(damn::core::Component::X)(ijk)
+                    = (it.F(damn::core::Component::X)(ijk)
+                       - project<S::Jx, S::Vx>(it.J(damn::core::Component::X), ijk))
                       / it.Ne(ijk);
             else if (c == 1)
-                it.Ve(Component::Y)(ijk)
-                    = (it.F(Component::Y)(ijk) - project<S::Jy, S::Vy>(it.J(Component::Y), ijk))
+                it.Ve(damn::core::Component::Y)(ijk)
+                    = (it.F(damn::core::Component::Y)(ijk)
+                       - project<S::Jy, S::Vy>(it.J(damn::core::Component::Y), ijk))
                       / it.Ne(ijk);
             else
-                it.Ve(Component::Z)(ijk)
-                    = (it.F(Component::Z)(ijk) - project<S::Jz, S::Vz>(it.J(Component::Z), ijk))
+                it.Ve(damn::core::Component::Z)(ijk)
+                    = (it.F(damn::core::Component::Z)(ijk)
+                       - project<S::Jz, S::Vz>(it.J(damn::core::Component::Z), ijk))
                       / it.Ne(ijk);
         });
     }

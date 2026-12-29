@@ -26,7 +26,7 @@ arguments made into it ([knobs.md](knobs.md)).
   `damn::core::TilingSpec`, `input::Execution::tiling`: every mode's tree given is held, `mode`
   the active one; an unknown mode throws, and a mode without its tree fails `input::check`. The
   `Simulator` keeps it, and each patch's layout points at it
-  (`PatchLayout::tiling`): fields (`GridTileSet`), particles (`make_particles(layout)`) and level
+  (`damn::core::PatchLayout::tiling`): fields (`GridTileSet`), particles (`make_particles(layout)`) and level
   sets (`LevelTileSet`) are tiled from the layout.
 - Without `tiling`: damn's `default_tiling()`, greedy with tiles of 4 to 10 cells. Layouts made
   outside a simulator (tests, tools) have no tiling and get it too; a test wanting other tiles

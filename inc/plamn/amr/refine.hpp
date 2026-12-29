@@ -12,6 +12,7 @@
 #include "plamn/amr/split/splitter.hpp"
 
 #include "damn/amr/inter_level.hpp" // IWYU pragma: keep (GPU builds: DeviceItemBlock)
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/detail/mkn_gpu.hpp"
@@ -19,6 +20,7 @@
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -48,10 +50,10 @@ struct Row
     std::size_t size = 0;
 };
 
-MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::QtyCentering const centering, int const fine)
+MKN_KUL_FN_SIG_ALL_RET inline Row refine_row(core::Centering const centering, int const fine)
 {
     bool const odd = (fine % 2) != 0;
-    if (centering == core::QtyCentering::primal)
+    if (centering == core::Centering::primal)
         return odd ? Row{{{{0, .5}, {1, .5}, {0, 0.}}}, 2} : Row{{{{0, 1.}, {0, 0.}, {0, 0.}}}, 1};
     double const sign = odd ? 1 : -1; // right, left child
     return Row{{{{-1, -sign / 8}, {0, 1.}, {1, sign / 8}}}, 3};
@@ -90,7 +92,7 @@ struct FieldRefiner
     {
         auto constexpr dim   = Field::dimension;
         auto constexpr last  = dim - 1;
-        auto const centering = core::centering<dim>(*dst.field);
+        auto const centering = damn::core::centering<dim>(*dst.field);
         detail::Row const by_parity[2]{detail::refine_row(centering[last], 0),
                                        detail::refine_row(centering[last], 1)};
         struct Line
@@ -158,7 +160,7 @@ struct FieldRefiner
         damn::core::Box<int, dim> out_box; // the fine field's ghost box
         double const* in;
         damn::core::Box<int, dim> in_box; // the coarse values'
-        std::array<core::QtyCentering, dim> centering;
+        std::array<core::Centering, dim> centering;
         bool operator==(Target const&) const = default;
     };
 
@@ -171,7 +173,7 @@ struct FieldRefiner
     {
         auto const out = box_span(dst, cells);
         return Target<Field::dimension>{out.ptr, out.box, coarse.data, coarse.box,
-                                        core::centering<Field::dimension>(*dst.field)};
+                                        damn::core::centering<Field::dimension>(*dst.field)};
     }
 
     template<std::size_t dim>

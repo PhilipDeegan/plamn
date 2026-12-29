@@ -4,7 +4,6 @@
 
 #include "plamn/core/boundary/boundary_defs.hpp"
 #include "plamn/core/boundary/physical_boundaries.hpp"
-#include "plamn/core/data/grid/layout.hpp"
 #include "plamn/core/models/options/mhd_options_def.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 
@@ -21,6 +20,7 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/physical_boundary.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 
 #include "gtest/gtest.h"
 
@@ -100,10 +100,9 @@ namespace
         auto const& l  = p.layout;
         auto const set = [&](auto& f, auto&& fn) {
             auto const centering = core::centering_of<1>(f);
-            damn::core::for_each_point(core::ghost_box(l, f), [&](auto const& ijk) {
-                auto const amr = core::to_amr(l, ijk);
-                f(ijk)
-                    = fn((amr[0] + (centering[0] == core::QtyCentering::dual ? .5 : 0.)) / cells);
+            damn::core::for_each_point(damn::core::ghost_box(l, f), [&](auto const& ijk) {
+                auto const amr = damn::core::to_amr(l, ijk);
+                f(ijk) = fn((amr[0] + (centering[0] == core::Centering::dual ? .5 : 0.)) / cells);
             });
         };
         set(u.rho, rho);
@@ -121,7 +120,7 @@ namespace
     double total(auto const& layout, auto const& f)
     {
         double sum = 0;
-        damn::core::for_each_point(core::domain_box(layout, f),
+        damn::core::for_each_point(damn::core::domain_box(layout, f),
                                    [&](auto const& ijk) { sum += f(ijk); });
         return sum;
     }
@@ -200,13 +199,13 @@ TEST(MHDAdvance, uniformStaysUniformBetweenOpenBoundaries)
         WalledLevel level{p, model};
         level.fill_state_ghosts(0, 0);
         auto const& u     = p.states[0];
-        auto const first  = core::domain_box(layout, u.rho).lower;
+        auto const first  = damn::core::domain_box(layout, u.rho).lower;
         double const rho  = u.rho(first);
         double const Etot = u.Etot(first);
         double const rhoV = u.rhoV[0](first);
         for (std::size_t i = 0; i < 5; ++i)
             advance(model, level, i * dt, (i + 1) * dt);
-        damn::core::for_each_point(core::domain_box(layout, u.rho), [&](auto const& ijk) {
+        damn::core::for_each_point(damn::core::domain_box(layout, u.rho), [&](auto const& ijk) {
             EXPECT_NEAR(u.rho(ijk), rho, 1e-14) << static_cast<int>(scheme);
             EXPECT_NEAR(u.Etot(ijk), Etot, 1e-14) << static_cast<int>(scheme);
             EXPECT_NEAR(u.rhoV[0](ijk), rhoV, 1e-14) << static_cast<int>(scheme);
@@ -235,15 +234,15 @@ TEST(MHDAdvance, nothingCrossesReflectiveWalls)
             return std::array{total(layout, u.rho), total(layout, u.Etot), total(layout, u.B[1])};
         };
         auto const before = totals();
-        auto const rho0   = u.rho(core::domain_box(layout, u.rho).upper);
+        auto const rho0   = u.rho(damn::core::domain_box(layout, u.rho).upper);
         for (std::size_t i = 0; i < 40; ++i)
             advance(model, level, i * dt, (i + 1) * dt);
         auto const after = totals();
         for (std::size_t q = 0; q < before.size(); ++q)
             EXPECT_NEAR(after[q], before[q], 1e-12 * std::abs(before[q]))
                 << "scheme " << static_cast<int>(scheme) << " quantity " << q;
-        EXPECT_NE(u.rho(core::domain_box(layout, u.rho).upper), rho0); // something moved
-        damn::core::for_each_point(core::domain_box(layout, u.rho), [&](auto const& ijk) {
+        EXPECT_NE(u.rho(damn::core::domain_box(layout, u.rho).upper), rho0); // something moved
+        damn::core::for_each_point(damn::core::domain_box(layout, u.rho), [&](auto const& ijk) {
             ASSERT_GT(u.rho(ijk), 0.);
             ASSERT_TRUE(std::isfinite(u.Etot(ijk)));
         });

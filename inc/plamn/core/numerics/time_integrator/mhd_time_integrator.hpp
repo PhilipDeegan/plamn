@@ -1,8 +1,7 @@
 #ifndef PLAMN_CORE_NUMERICS_TIME_INTEGRATOR_MHD_TIME_INTEGRATOR_HPP
 #define PLAMN_CORE_NUMERICS_TIME_INTEGRATOR_MHD_TIME_INTEGRATOR_HPP
 
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/constrained_transport/hall_electric_field.hpp"
@@ -15,6 +14,7 @@
 #include "plamn/core/numerics/ohm/ohm.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 
@@ -35,7 +35,7 @@ namespace plamn::core::detail
 // fn(layout, views...) once per tile of tiled fields, or once with the patch layout
 void on_views(auto const& layout, auto&& fn, auto& field0, auto&... fields)
 {
-    if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
+    if constexpr (damn::core::is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
         tile_exec_with_layout(
             [&](auto const& tile_layout, auto&&... views) { fn(tile_layout, views...); }, field0,
             fields...);
@@ -50,7 +50,7 @@ void on_arrays(auto&& fn, auto& field0, auto&... fields)
         auto const n = f0.size();
         fn(n, f0.data(), fs.data()...);
     };
-    if constexpr (is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
+    if constexpr (damn::core::is_field_tile_set_v<std::remove_cvref_t<decltype(field0)>>)
         for (std::size_t ti = 0; ti < tile_count(field0); ++ti)
             one(tile_at(field0, ti), tile_at(fields, ti)...);
     else

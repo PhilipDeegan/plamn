@@ -10,7 +10,7 @@
 #include <cstdint>
 
 
-// a Layout (PatchLayout) made from a cell count and mesh size, origin 0, level 0
+// a Layout (damn::core::PatchLayout) made from a cell count and mesh size, origin 0, level 0
 //   cells only: mesh size 1/cells, AMR box from 0
 //   amrbox only: mesh size .1
 //   amrbox and mesh size: a patch anywhere in a level of that mesh size (a refined level's)

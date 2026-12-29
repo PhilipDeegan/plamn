@@ -7,19 +7,17 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/grid/layout.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
-#include "plamn/core/models/quantities/quantity.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 
 #include "plamn/input/external_field.hpp"
 
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -130,7 +128,7 @@ public:
     void operator()(VecField& b0, std::type_identity_t<VecField>* db0dt, Layout const& layout,
                     double const t) const
     {
-        if constexpr (has_tiled_field_type_c<VecField>)
+        if constexpr (damn::core::has_tiled_field_type_c<VecField>)
             for (std::size_t ti = 0; ti < tile_count(b0); ++ti)
             {
                 auto b0_t = tile_at(b0, ti);
@@ -192,8 +190,8 @@ private:
             constexpr std::size_t c = ic();
             auto& a                 = A[c];
             auto const qty          = a.physicalQuantity();
-            auto const centering    = core::centering(layout, qty);
-            damn::core::for_each_point(qty_ghost_box(layout, qty), [&](auto const& amr) {
+            auto const centering    = ::damn::core::centering(layout, qty);
+            damn::core::for_each_point(centered_ghost_box(layout, qty), [&](auto const& amr) {
                 a(to_local(layout, amr))
                     = dipole.template potential<c>(coordinate(layout.dx, amr, centering));
             });
@@ -222,7 +220,8 @@ private:
     {
         auto constexpr qtys
             = detail::e_components(std::decay_t<decltype(b0[0].physicalQuantity())>{});
-        using A_t = Field<dim, std::decay_t<decltype(qtys[0])>, double, damn::AllocatorMode::CPU>;
+        using A_t = damn::core::Field<dim, std::decay_t<decltype(qtys[0])>, double,
+                                      damn::AllocatorMode::CPU>;
 
         std::array<std::array<std::uint32_t, dim>, 3> shapes{};
         std::array<std::size_t, 4> at{}; // each component's first value in the scratch

@@ -4,7 +4,6 @@
 // MultiBorisBackend<AoS>: untiled, a patch at a time, a host loop or a thread per particle:
 //  doc/core/numerics/particles_synchronised_mover/moving/particles_moving.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"

@@ -3,10 +3,10 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/def/damn_config.hpp"
 
 #include "dict.hpp"
@@ -38,6 +38,14 @@ public:
 
     VecFieldT E, B;
 };
+
+// its vecfields' plain views (damn::core::untiled_view's hook)
+template<typename VecFieldT>
+auto untiled_view_of(Electromag<VecFieldT> const& em)
+{
+    using V_t = decltype(damn::core::untiled_view(em.E));
+    return Electromag<V_t>{damn::core::untiled_view(em.E), damn::core::untiled_view(em.B)};
+}
 } // namespace plamn::core::basic
 
 

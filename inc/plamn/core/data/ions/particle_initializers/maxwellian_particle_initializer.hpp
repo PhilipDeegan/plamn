@@ -3,7 +3,6 @@
 
 #include "plamn/initializer/data_provider.hpp"
 
-#include "plamn/core/data/grid/coordinates.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
 #include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
 #include "plamn/core/data/ions/particle_initializers/particle_initializer.hpp"
@@ -18,6 +17,8 @@
 
 #include "damn/core/def.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/geometry/centering.hpp"
+#include "damn/core/geometry/coordinates.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/math/random.hpp"
@@ -363,7 +364,7 @@ public:
     struct PatchLoad
     {
         Layout const& layout;
-        CoordinateVectors<dimension> cells;
+        damn::core::CoordinateVectors<dimension> cells;
         MaxwellianInitFunctions fns;
         std::vector<double> n;
         std::uint64_t seed;
@@ -373,9 +374,8 @@ public:
     //  holds the GIL: on the calling thread), draw touches none (on any thread)
     PatchLoad prepare(Layout const& layout) const
     {
-        auto cells
-            = coordinate_vectors(layout.dx, layout.cells,
-                                 mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
+        auto cells = damn::core::coordinate_vectors(
+            layout.dx, layout.cells, mkn::kul::ConstArray<Centering, dimension>(Centering::dual));
         MaxwellianInitFunctions fns{density_,       bulkVelocity_, thermalVelocity_,
                                     magneticField_, basis_,        cells.spans()};
         auto const density = std::get<0>(fns());
@@ -465,8 +465,8 @@ MaxwellianParticleInitializer<Particles_t, Layout>::nbrParticles(Layout const& l
     if (densityBackground_ >= densityCutOff_)
         return layout.cells.size() * nbrParticlePerCell_;
 
-    auto const cells = coordinate_vectors(
-        layout.dx, layout.cells, mkn::kul::ConstArray<QtyCentering, dimension>(QtyCentering::dual));
+    auto const cells = damn::core::coordinate_vectors(
+        layout.dx, layout.cells, mkn::kul::ConstArray<Centering, dimension>(Centering::dual));
     auto const n = density_(cells.spans());
 
     std::size_t populated = 0;

@@ -3,9 +3,6 @@
 
 // plamn data as damn::amr resources, small handles made on the fly: doc/amr/resources.md
 
-#include "plamn/core/data/clusters.hpp"
-#include "plamn/core/data/grid/layout.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/data/particles/mutators/chunked.hpp"
 #include "plamn/core/data/particles/mutators/chunked/on_device.hpp"
 #include "plamn/core/data/particles/mutators/tiled/device_items.hpp"
@@ -15,7 +12,10 @@
 #include "plamn/core/data/particles/selecting/particles_selecting.hpp"
 #include "plamn/core/def.hpp"
 
+#include "damn/core/data/clusters.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/box_span.hpp"
@@ -70,15 +70,15 @@ template<typename Field, std::uint32_t gw>
 MKN_KUL_FN_SIG_RET auto domain_box(FieldResource<Field, gw> const& r,
                                    damn::core::Box<int, Field::dimension> const& cells)
 {
-    return core::qty_box(cells, core::centering<Field::dimension>(*r.field));
+    return damn::core::centered_box(cells, damn::core::centering<Field::dimension>(*r.field));
 }
 
 template<typename Field, std::uint32_t gw>
 MKN_KUL_FN_SIG_RET auto ghost_box(FieldResource<Field, gw> const& r,
                                   damn::core::Box<int, Field::dimension> const& cells)
 {
-    return damn::core::Box<int, Field::dimension>{
-        core::qty_ghost_box(cells, core::centering<Field::dimension>(*r.field), gw)};
+    return damn::core::Box<int, Field::dimension>{damn::core::centered_ghost_box(
+        cells, damn::core::centering<Field::dimension>(*r.field), gw)};
 }
 
 template<typename Field, std::uint32_t gw>
@@ -86,7 +86,7 @@ MKN_KUL_FN_SIG_RET auto& value(FieldResource<Field, gw> const& r,
                                damn::core::Box<int, Field::dimension> const& cells,
                                damn::core::Point<int, Field::dimension> const& amr)
 {
-    return (*r.field)(core::amr_to_local(cells, amr, gw).toArray());
+    return (*r.field)(damn::core::amr_to_local(cells, amr, gw).toArray());
 }
 
 
@@ -716,13 +716,14 @@ void items_appended_together(std::span<ParticleResource<Particles, gw>> const ds
     auto constexpr dim = Particles::dimension;
     for (auto& r : dsts)
         detail::append_staged_children(r);
-    core::ClustersSpec const* spec = nullptr; // the level's: any set's
+    damn::core::ClustersSpec const* spec = nullptr; // the level's: any set's
     for (auto const& r : dsts)
         if (!spec)
             spec = r.particles->clusters;
-    std::map<core::ClusterKey<dim>, std::vector<Particles*>> clusters;
+    std::map<damn::core::ClusterKey<dim>, std::vector<Particles*>> clusters;
     for (std::size_t i = 0; i < dsts.size(); ++i)
-        clusters[core::cluster_key(spec, dsts[i].particles->box(), i)].push_back(dsts[i].particles);
+        clusters[damn::core::cluster_key(spec, dsts[i].particles->box(), i)].push_back(
+            dsts[i].particles);
     for (auto const& [_, sets] : clusters)
         core::place_incoming_in_tiles(std::span<Particles* const>{sets});
     for (auto& r : dsts)

@@ -6,8 +6,6 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/refine.hpp"
@@ -19,6 +17,8 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/comm/reduce.hpp"
+#include "damn/core/data/grid/component.hpp"
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -104,7 +104,7 @@ struct Transformer
     auto item(auto const& layout, auto const& Ne, auto const& Pe, auto const& s_old, auto const& s,
               auto const& tmp, auto const& Ve) const
     {
-        return make_item(Ve, core::inverse_mesh_size(layout),
+        return make_item(Ve, damn::core::inverse_mesh_size(layout),
                          ghosts ? ghost_box(layout, Pe) : domain_box(layout, Pe), Ne, Pe, s_old, s,
                          tmp);
     }
@@ -117,10 +117,11 @@ struct Transformer
 
 auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields)
 {
-    using core::Component;
+    using damn::core::Component;
     return Item{std::forward<decltype(fields)>(fields)...,
-                std::array{Ve(Component::X), Ve(Component::Y), Ve(Component::Z)}, inv_dx,
-                std::array{box}};
+                std::array{Ve(damn::core::Component::X), Ve(damn::core::Component::Y),
+                           Ve(damn::core::Component::Z)},
+                inv_dx, std::array{box}};
 }
 
 // kernel(item, point) at every point of every tile of the level, over the domains (or, with

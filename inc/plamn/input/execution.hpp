@@ -1,12 +1,11 @@
 #ifndef PLAMN_INPUT_EXECUTION_HPP
 #define PLAMN_INPUT_EXECUTION_HPP
 
-#include "plamn/core/data/clusters.hpp"
-
 #include "plamn/solver/work_mode.hpp"
 
 #include "plamn/input/def.hpp"
 
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 
 #include "mkn/kul/dao.hpp"
@@ -66,8 +65,9 @@ struct WorkGroups
 struct Execution
 {
     Threading threading{};
-    damn::core::TilingSpec tiling  = damn::core::default_tiling();
-    core::ClustersSpec clusters    = core::ClustersSpec::of<core::ClustersMode::patch>();
+    damn::core::TilingSpec tiling = damn::core::default_tiling();
+    damn::core::ClustersSpec clusters
+        = damn::core::ClustersSpec::of<damn::core::ClustersMode::patch>();
     solver::WorkModeSpec work_mode = solver::WorkModeSpec::of<solver::WorkMode::whole_patch>();
     bool cluster_steps             = false;
     WorkGroups groups{};

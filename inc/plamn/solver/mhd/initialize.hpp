@@ -18,10 +18,10 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace plamn::core
+namespace damn::core
 {
 enum class Component : std::uint16_t;
-} // namespace plamn::core
+} // namespace damn::core
 
 namespace plamn::solver::mhd
 {
@@ -35,7 +35,8 @@ void initialize_state(MHDModel<opts> const& model, typename MHDModel<opts>::Patc
     auto const vector  = [&](auto& v, std::array<input::Profile, 3> const& profiles) {
         for (std::size_t c = 0; c < 3; ++c)
             FieldUserFunctionInitializer::initialize(
-                v.getComponent(static_cast<core::Component>(c)), layout, profiles[c].function);
+                v.getComponent(static_cast<damn::core::Component>(c)), layout,
+                profiles[c].function);
     };
     FieldUserFunctionInitializer::initialize(u.rho, layout, state.density.function);
     vector(u.V, state.velocity);

@@ -8,8 +8,10 @@
 
 #include "plamn/amr/resources.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/input/amr.hpp"
 
 #include <algorithm>
@@ -40,7 +42,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
                                        damn::core::Point<int, Field::dimension> const& c)
 {
     auto constexpr dim   = Field::dimension;
-    auto const centering = core::centering<dim>(*r.field);
+    auto const centering = damn::core::centering<dim>(*r.field);
     double sum           = 0;
     int n                = 0;
     std::array<int, dim> at{}; // corner offsets
@@ -54,7 +56,7 @@ MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
         std::size_t d = 0;
         for (; d < dim; ++d)
         {
-            if (centering[d] == core::QtyCentering::primal and at[d] == 0)
+            if (centering[d] == core::Centering::primal and at[d] == 0)
             {
                 at[d] = 1;
                 break;

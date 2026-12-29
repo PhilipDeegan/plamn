@@ -1,7 +1,6 @@
 // SoAChunked particles in unified memory leaving their patches: damn's device gather (as
 //  columns, through plamn's device item hooks) gives what the host's gives
 
-#include "plamn/core/data/clusters.hpp"
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
@@ -13,6 +12,7 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
+#include "damn/core/data/clusters.hpp"
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -165,25 +165,25 @@ TEST(DeviceItems, leavingParticlesOnTheDeviceAreTheHosts)
 }
 
 // tile sets (several tiles a patch) received by cluster (the sets' clusters: none, a patch, blocks
-//  of 1 and 2 patches a side, all): the host's SoAChunked's particles, domains holding some already
-//  (some chunks full, some with room)
+//  of 8 and 16 cells a side: 1 and 2 patches, all): the host's SoAChunked's particles, domains
+//  holding some already (some chunks full, some with room)
 TEST(DeviceItems, leavingTileSetsOnTheDeviceAreTheHosts)
 {
     using Tiles_t = Particles_t<damn::AllocatorMode::GPU_UNIFIED, SoAChunkedWinTS>;
     // 8 cell patches: 2 tiles a side
     static auto const tiles_of_4
         = damn::core::TilingSpec::of<damn::core::TilingMode::greedy>({.max_tile_size = 4});
-    using enum core::ClustersMode;
-    using core::ClustersSpec;
-    std::array<ClustersSpec, 4> const specs{
-        ClustersSpec::of<patch>(), ClustersSpec::of<blocks>({.side = 1}),
-        ClustersSpec::of<blocks>({.side = 2}), ClustersSpec::of<all>()};
+    using enum damn::core::ClustersMode;
+    using damn::core::ClustersSpec;
+    std::array<damn::core::ClustersSpec, 4> const specs{
+        damn::core::ClustersSpec::of<patch>(), damn::core::ClustersSpec::of<blocks>({.cells = 8}),
+        damn::core::ClustersSpec::of<blocks>({.cells = 16}), damn::core::ClustersSpec::of<all>()};
     for (std::size_t s = 0; s <= specs.size(); ++s)
     {
-        ClustersSpec const* const spec = s < specs.size() ? &specs[s] : nullptr;
+        damn::core::ClustersSpec const* const spec = s < specs.size() ? &specs[s] : nullptr;
         std::string const clusters
             = spec ? std::string{spec->name()}
-                         + (spec->mode == blocks ? std::to_string(spec->get<blocks>().side) : "")
+                         + (spec->mode == blocks ? std::to_string(spec->get<blocks>().cells) : "")
                    : "none";
         damn::amr::Hierarchy<2> h;
         h.domain   = Box2{std::array{0, 0}, std::array{23, 15}};

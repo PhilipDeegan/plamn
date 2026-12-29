@@ -1,7 +1,6 @@
 #ifndef PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_GODUNOV_GODUNOV_TRANSFORMER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/godunov/godunov_face.hpp"
 #include "plamn/core/numerics/godunov/hll.hpp"

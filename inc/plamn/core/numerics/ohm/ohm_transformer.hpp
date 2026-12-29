@@ -1,12 +1,11 @@
 #ifndef PLAMN_CORE_NUMERICS_OHM_OHM_TRANSFORMER_HPP
 #define PLAMN_CORE_NUMERICS_OHM_OHM_TRANSFORMER_HPP
 
-#include "plamn/core/data/grid/patch_layout.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/numerics/differential_operators.hpp"
 #include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)
@@ -80,11 +79,11 @@ public:
                             ijk, it.n, it.Ve, gradPe_c, it.B, it.J, it.E);
                     };
                     if (c == 0)
-                        apply.template operator()<Component::X>(it.gradPe.x);
+                        apply.template operator()<damn::core::Component::X>(it.gradPe.x);
                     else if (c == 1)
-                        apply.template operator()<Component::Y>(it.gradPe.y);
+                        apply.template operator()<damn::core::Component::Y>(it.gradPe.y);
                     else
-                        apply.template operator()<Component::Z>(it.gradPe.z);
+                        apply.template operator()<damn::core::Component::Z>(it.gradPe.z);
                 });
             });
     }

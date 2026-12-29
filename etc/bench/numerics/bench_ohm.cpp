@@ -68,7 +68,7 @@ void run(Terms const terms, std::uint32_t const cells, std::size_t const repeats
     using Layout_t         = HybridTypes::Layout_t;
     auto constexpr fopts   = TensorFieldOptions<HybridTypes>{};
     using UsableVecField_t = UsableVecField<fopts>;
-    using Grid_t           = Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
+    using Grid_t = damn::core::Grid<damn::core::NdArrayVector<dim>, HybridQuantity::Scalar>;
 
     Layout_t layout = ::TestLayout<Layout_t>{0.1, cells}; // cells^dim, dx 0.1
     layout.level    = 2; // spatial hyper-resistivity's 1 / 4^level not 1

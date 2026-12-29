@@ -10,6 +10,7 @@
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
@@ -347,7 +348,8 @@ TEST(LevelSets, tiled_each_tile_a_span_of_its_patch_s)
             {
                 auto const tile = spans.at(node, t);
                 EXPECT_EQ(tile.size(),
-                          tile_shape(sets.tiles(p)[t], c, TiledLayout::ghost_width, TilePadding{})
+                          damn::core::tile_shape(sets.tiles(p)[t], c, TiledLayout::ghost_width,
+                                                 damn::core::TilePadding{})
                               .values());
                 EXPECT_TRUE(aligned(tile.data()));
                 EXPECT_GE(tile.data(), end);

@@ -50,9 +50,9 @@ namespace
             for (auto* g : {&x, &y, &z})
             {
                 auto r               = field_resource<gw>(*g);
-                auto const centering = core::centering<2>(*g);
+                auto const centering = damn::core::centering<2>(*g);
                 damn::core::for_each_point(ghost_box(r, cells), [&](auto const& p) {
-                    double const at = p[0] + (centering[0] == core::QtyCentering::dual ? .5 : 0.);
+                    double const at    = p[0] + (centering[0] == core::Centering::dual ? .5 : 0.);
                     value(r, cells, p) = fn(g == &x ? 0 : g == &y ? 1 : 2, at);
                 });
             }

@@ -12,12 +12,12 @@
 //  non-finite speed: the first such cell logged, -1 returned (the caller reduces over the ranks
 //  and stops every one: a throw here would leave the others in the reduction)
 
-#include "plamn/core/data/field/field_tiles.hpp"
-#include "plamn/core/data/grid/patch_layout.hpp"
+#include "plamn/core/data/grid/layout_defs.hpp"
 #include "plamn/core/numerics/godunov/rusanov.hpp"
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative.hpp"
 #include "plamn/core/numerics/stable_dt/whistler.hpp"
 
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -46,7 +46,7 @@ struct MHDStableDt
 template<typename Layout>
 MKN_KUL_FN_SIG_RET double mhd_dt(Layout const& layout, auto const& rho, auto const& rhoV,
                                  auto const& B, auto const& Etot, MHDStableDt const& in)
-    requires(!TiledField<decltype(rho)>)
+    requires(!damn::core::TiledField<decltype(rho)>)
 {
     auto constexpr dim = Layout::dimension;
     using Scalar       = std::decay_t<decltype(Layout::options)>::FieldOptions::Scalar;
@@ -110,8 +110,9 @@ MKN_KUL_FN_SIG_RET double mhd_dt(Layout const& layout, auto const& rho, auto con
 
 // tiled: tile by tile, on each tile's layout and views
 template<typename Layout>
-MKN_KUL_FN_SIG_RET double mhd_dt(Layout const&, TiledField auto const& rho, auto const& rhoV,
-                                 auto const& B, auto const& Etot, MHDStableDt const& in)
+MKN_KUL_FN_SIG_RET double mhd_dt(Layout const&, damn::core::TiledField auto const& rho,
+                                 auto const& rhoV, auto const& B, auto const& Etot,
+                                 MHDStableDt const& in)
 {
     double dt = std::numeric_limits<double>::max();
     for (std::size_t ti = 0; ti < rho().size(); ++ti)

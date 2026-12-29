@@ -8,7 +8,6 @@
 // #define DAMN_UNDEF_ASSERT
 
 #include "plamn/core/data/field/field_algorithm.hpp"
-#include "plamn/core/data/field/field_tiles_gpu.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
@@ -20,6 +19,7 @@
 #include "tst/plamn/core/data/tensorfield/test_tensorfield_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
+#include "damn/core/data/grid/field_tiles_gpu.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/core/memory/allocators.hpp"

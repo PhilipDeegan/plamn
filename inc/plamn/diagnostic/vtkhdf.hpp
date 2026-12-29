@@ -4,7 +4,6 @@
 // pharevtkhdf diagnostics (the file: damn/hdf5/vtkhdf.hpp), and what both
 // formats share: the declared diagnostics, their schedule: doc/diagnostic/vtkhdf.md
 
-#include "plamn/core/data/grid/patch_layout.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
 #include "plamn/amr/resources.hpp"
@@ -14,9 +13,11 @@
 
 #include "plamn/input/diagnostics.hpp"
 
+#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
+#include "damn/core/geometry/centering.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/hdf5/vtkhdf.hpp"
 
@@ -24,7 +25,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -101,7 +101,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
     auto constexpr dim                                       = Field::dimension;
     auto const& [field, cells, out, n_components, component] = in;
     auto const resource   = amr::field_resource<gw>(const_cast<Field&>(field));
-    auto const centerings = core::centering<dim>(field);
+    auto const centerings = damn::core::centering<dim>(field);
 
     // the primal nodes of the cells, x fastest
     damn::core::Box<int, dim> nodes = cells;
@@ -117,7 +117,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
 
     std::size_t n_dual = 0;
     for (std::size_t i = 0; i < dim; ++i)
-        n_dual += centerings[i] == core::QtyCentering::dual;
+        n_dual += centerings[i] == core::Centering::dual;
     double const weight = 1. / static_cast<double>(1u << n_dual);
 
     damn::core::for_each_point(nodes, [&](auto const& node) {
@@ -135,7 +135,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
             for (std::size_t i = 0; i < dim; ++i)
             {
                 bool const high = corner >> i & 1u;
-                if (centerings[i] == core::QtyCentering::dual)
+                if (centerings[i] == core::Centering::dual)
                     p[i] -= high ? 0 : 1; // the duals either side: cells node - 1 and node
                 else if (high)
                     used = false; // primal: the node itself, once

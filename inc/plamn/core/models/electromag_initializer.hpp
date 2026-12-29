@@ -5,10 +5,11 @@
 // functions; E is left to the model (Ohm's law)
 
 #include "plamn/core/data/field/initializers/field_user_initializer.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
+
+#include "damn/core/data/grid/component.hpp"
 
 #include <array>
 #include <cstddef>
@@ -27,12 +28,12 @@ struct ElectromagInitializer
     template<typename Electromag, typename Layout>
     void operator()(Electromag& em, Layout const& layout) const
     {
-        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::X), layout,
-                                                 B[0].function);
-        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::Y), layout,
-                                                 B[1].function);
-        FieldUserFunctionInitializer::initialize(em.B.getComponent(Component::Z), layout,
-                                                 B[2].function);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(damn::core::Component::X),
+                                                 layout, B[0].function);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(damn::core::Component::Y),
+                                                 layout, B[1].function);
+        FieldUserFunctionInitializer::initialize(em.B.getComponent(damn::core::Component::Z),
+                                                 layout, B[2].function);
     }
 
     std::array<input::Profile, 3> const& B;

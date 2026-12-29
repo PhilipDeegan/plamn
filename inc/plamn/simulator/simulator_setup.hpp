@@ -5,7 +5,6 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/data/electrons/closures.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "plamn/amr/tagging.hpp"
@@ -36,6 +35,7 @@
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
+#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/thread_pool.hpp"
@@ -381,7 +381,7 @@ void Simulator<opts>::register_resources_()
                            add(f.name, components(f.name));
                        },
                        [&](core::hybrid::TensorFieldDescriptor const& f) {
-                           auto const names = core::detail::tensor_field_names<2>(f.name);
+                           auto const names = damn::core::detail::tensor_field_names<2>(f.name);
                            add(f.name, damn::amr::same_names({names.begin(), names.end()}));
                        }},
                    field);
