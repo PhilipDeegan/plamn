@@ -1,13 +1,13 @@
 #ifndef PLAMN_CORE_DATA_FIELD_FIELD_ALGORITHM_HPP
 #define PLAMN_CORE_DATA_FIELD_FIELD_ALGORITHM_HPP
 
-#include "plamn/core/data/field/field.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/field/recentered_field.hpp"
-#include "plamn/core/data/tensorfield/tensorfield.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/data/grid/field.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
+#include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
@@ -80,10 +80,10 @@ void average(Span const& f1, Span const& f2, Span& avg)
 
 // TODO benchmark several ways of converting to primal
 template<std::size_t dim, typename PQ, typename D, auto am>
-auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
-    Field<dim, PQ, D, am>& dst,       //
-    Field<dim, PQ, D, am> const& src, //
-    auto const& layout                //
+auto& convert_to_fortran_primal(                  // DOES NOT WORK ON GHOST BOX!
+    damn::core::Field<dim, PQ, D, am>& dst,       //
+    damn::core::Field<dim, PQ, D, am> const& src, //
+    auto const& layout                            //
 )
 {
     bool static constexpr c_ordering = false;
@@ -119,8 +119,8 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
         isDual([&]<bool... dual>() {
             constexpr std::array source{(dual ? Centering::dual : Centering::primal)...};
             constexpr auto destination = mkn::kul::ConstArray<Centering, dim>(Centering::primal);
-            CompileTimeRecenteredField<source, destination, Field<dim, PQ, D, am>> const primal_src{
-                src, layout};
+            CompileTimeRecenteredField<source, destination, damn::core::Field<dim, PQ, D, am>> const
+                primal_src{src, layout};
             damn::core::for_each_point_zip(
                 lcl_src_box, lcl_dst_box,
                 [&](auto const& lix, auto const& lix0) { dst_view(lix0) = primal_src(*lix); });
@@ -131,10 +131,10 @@ auto& convert_to_fortran_primal(      // DOES NOT WORK ON GHOST BOX!
 }
 
 template<typename Field_t, typename PQ, std::size_t rank>
-auto& convert_to_fortran_primal(               //
-    TensorField<Field_t, PQ, rank>& dst,       //
-    TensorField<Field_t, PQ, rank> const& src, //
-    auto const& layout                         //
+auto& convert_to_fortran_primal(                           //
+    damn::core::TensorField<Field_t, PQ, rank>& dst,       //
+    damn::core::TensorField<Field_t, PQ, rank> const& src, //
+    auto const& layout                                     //
 )
 {
     for (std::size_t ci = 0; ci < src.size(); ++ci)
@@ -143,7 +143,8 @@ auto& convert_to_fortran_primal(               //
 }
 
 template<typename GL, typename ND, typename PQ>
-void transform(FieldTileSet<GL, ND, PQ> const& in, FieldTileSet<GL, ND, PQ>& out, auto const fn)
+void transform(damn::core::FieldTileSet<GL, ND, PQ> const& in,
+               damn::core::FieldTileSet<GL, ND, PQ>& out, auto const fn)
 {
     std::size_t const size = in().size();
     for (std::size_t i = 0; i < size; ++i)
@@ -152,8 +153,9 @@ void transform(FieldTileSet<GL, ND, PQ> const& in, FieldTileSet<GL, ND, PQ>& out
 
 
 template<typename GL, typename ND, typename PQ>
-void transform(FieldTileSet<GL, ND, PQ> const& in0, FieldTileSet<GL, ND, PQ> const& in1,
-               FieldTileSet<GL, ND, PQ>& out, auto const fn)
+void transform(damn::core::FieldTileSet<GL, ND, PQ> const& in0,
+               damn::core::FieldTileSet<GL, ND, PQ> const& in1,
+               damn::core::FieldTileSet<GL, ND, PQ>& out, auto const fn)
 {
     assert(in0.isUsable());
     assert(in1.isUsable());
@@ -197,15 +199,17 @@ void append_average_jobs(auto const* x0, auto const* x1, auto* avg, std::size_t 
 namespace plamn::core
 {
 template<auto opts>
-void average_jobs(basic::Field<opts> const& f1, basic::Field<opts> const& f2,
-                  basic::Field<opts>& avg, auto& jobs)
+void average_jobs(damn::core::basic::Field<opts> const& f1,
+                  damn::core::basic::Field<opts> const& f2, damn::core::basic::Field<opts>& avg,
+                  auto& jobs)
 {
     detail::append_average_jobs(f1.data(), f2.data(), avg.data(), avg.size(), jobs);
 }
 
 template<typename GL, typename ND, typename PQ>
-void average_jobs(FieldTileSet<GL, ND, PQ> const& f1, FieldTileSet<GL, ND, PQ> const& f2,
-                  FieldTileSet<GL, ND, PQ>& avg, auto& jobs)
+void average_jobs(damn::core::FieldTileSet<GL, ND, PQ> const& f1,
+                  damn::core::FieldTileSet<GL, ND, PQ> const& f2,
+                  damn::core::FieldTileSet<GL, ND, PQ>& avg, auto& jobs)
 {
     for (std::size_t i = 0; i < avg().size(); ++i)
         detail::append_average_jobs(f1[i]().data(), f2[i]().data(), avg[i]().data(),
@@ -213,11 +217,11 @@ void average_jobs(FieldTileSet<GL, ND, PQ> const& f1, FieldTileSet<GL, ND, PQ> c
 }
 
 template<typename Field_t, std::size_t rank>
-void average_jobs(basic::TensorField<Field_t, rank> const& vf1,
-                  basic::TensorField<Field_t, rank> const& vf2,
-                  basic::TensorField<Field_t, rank>& Vavg, auto& jobs)
+void average_jobs(damn::core::basic::TensorField<Field_t, rank> const& vf1,
+                  damn::core::basic::TensorField<Field_t, rank> const& vf2,
+                  damn::core::basic::TensorField<Field_t, rank>& Vavg, auto& jobs)
 {
-    for (std::size_t i = 0; i < detail::tensor_field_dim_from_rank<rank>(); ++i)
+    for (std::size_t i = 0; i < damn::core::detail::tensor_field_dim_from_rank<rank>(); ++i)
         average_jobs(vf1[i], vf2[i], Vavg[i], jobs);
 }
 
@@ -225,7 +229,7 @@ void average_jobs(basic::TensorField<Field_t, rank> const& vf1,
 template<typename F>
 auto constexpr field_scalar_type_()
 {
-    if constexpr (is_field_tile_set_v<F>)
+    if constexpr (damn::core::is_field_tile_set_v<F>)
         return std::type_identity<typename F::value_type::type>{};
     else
         return std::type_identity<typename F::value_type>{};
@@ -283,10 +287,11 @@ void run_average_jobs(auto const& jobs)
 }
 
 template<typename GL, typename ND, typename PQ>
-void average(FieldTileSet<GL, ND, PQ> const& f1, FieldTileSet<GL, ND, PQ> const& f2,
-             FieldTileSet<GL, ND, PQ>& avg)
+void average(damn::core::FieldTileSet<GL, ND, PQ> const& f1,
+             damn::core::FieldTileSet<GL, ND, PQ> const& f2,
+             damn::core::FieldTileSet<GL, ND, PQ>& avg)
 {
-    using Tiles_t = FieldTileSet<GL, ND, PQ>;
+    using Tiles_t = damn::core::FieldTileSet<GL, ND, PQ>;
     if constexpr (Tiles_t::alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
         using T    = std::remove_cvref_t<decltype(*avg[0]().data())>;
@@ -303,21 +308,23 @@ void average(FieldTileSet<GL, ND, PQ> const& f1, FieldTileSet<GL, ND, PQ> const&
 
 
 template<auto opts>
-void transform(basic::Field<opts> const& in, basic::Field<opts>& out, auto const fn)
+void transform(damn::core::basic::Field<opts> const& in, damn::core::basic::Field<opts>& out,
+               auto const fn)
 {
     std::transform(in.begin(), in.end(), out.begin(), fn);
 }
 
 template<auto opts>
-void transform(basic::Field<opts> const& in0, basic::Field<opts> const& in1,
-               basic::Field<opts>& out, auto const fn)
+void transform(damn::core::basic::Field<opts> const& in0, damn::core::basic::Field<opts> const& in1,
+               damn::core::basic::Field<opts>& out, auto const fn)
 {
     std::transform(in0.begin(), in0.end(), in1.begin(), out.begin(), fn);
 }
 
 
 template<auto opts>
-void average(basic::Field<opts> const& f1, basic::Field<opts> const& f2, basic::Field<opts>& avg)
+void average(damn::core::basic::Field<opts> const& f1, damn::core::basic::Field<opts> const& f2,
+             damn::core::basic::Field<opts>& avg)
 {
     if constexpr (opts.alloc_mode == damn::AllocatorMode::GPU_UNIFIED)
     {
@@ -334,10 +341,11 @@ void average(basic::Field<opts> const& f1, basic::Field<opts> const& f2, basic::
 }
 
 template<typename Field_t, std::size_t rank>
-void average(basic::TensorField<Field_t, rank> const& vf1,
-             basic::TensorField<Field_t, rank> const& vf2, basic::TensorField<Field_t, rank>& Vavg)
+void average(damn::core::basic::TensorField<Field_t, rank> const& vf1,
+             damn::core::basic::TensorField<Field_t, rank> const& vf2,
+             damn::core::basic::TensorField<Field_t, rank>& Vavg)
 {
-    auto constexpr static N = detail::tensor_field_dim_from_rank<rank>();
+    auto constexpr static N = damn::core::detail::tensor_field_dim_from_rank<rank>();
 
     for (std::size_t i = 0; i < N; ++i)
         average(vf1[i], vf2[i], Vavg[i]);
@@ -346,7 +354,7 @@ void average(basic::TensorField<Field_t, rank> const& vf1,
 
 template<typename Field_t>
 void accumulate_field(Field_t& dst, Field_t const& src, auto const coef)
-    requires(not is_field_tile_set_v<Field_t>)
+    requires(not damn::core::is_field_tile_set_v<Field_t>)
 {
     if (dst.size() != src.size())
         throw std::runtime_error("Cannot accumulate fields with different sizes");
@@ -358,7 +366,7 @@ void accumulate_field(Field_t& dst, Field_t const& src, auto const coef)
 
 template<typename Field_t>
 void accumulate_field(Field_t& dst, Field_t const& src, auto const coef)
-    requires(is_field_tile_set_v<Field_t>)
+    requires(damn::core::is_field_tile_set_v<Field_t>)
 {
     auto& dst_tiles = dst();
     auto& src_tiles = src();
@@ -373,8 +381,8 @@ void accumulate_field(Field_t& dst, Field_t const& src, auto const coef)
 
 
 template<typename Field_t>
-void accumulate(basic::VecField<Field_t>& dst, basic::VecField<Field_t> const& src,
-                auto const coeff)
+void accumulate(damn::core::basic::VecField<Field_t>& dst,
+                damn::core::basic::VecField<Field_t> const& src, auto const coeff)
 {
     for (std::size_t c = 0; c < dst.size(); ++c)
         accumulate_field(dst[c], src[c], coeff);
@@ -382,7 +390,7 @@ void accumulate(basic::VecField<Field_t>& dst, basic::VecField<Field_t> const& s
 
 template<template<typename> typename Op, typename Field_t>
 void operate_field(Field_t& dst, Field_t const& src, auto&&... args)
-    requires(not is_field_tile_set_v<Field_t>)
+    requires(not damn::core::is_field_tile_set_v<Field_t>)
 {
     using Operator = Op<typename Field_t::type>;
     for (std::size_t i = 0; i < dst.size(); ++i)
@@ -391,7 +399,7 @@ void operate_field(Field_t& dst, Field_t const& src, auto&&... args)
 
 template<template<typename> typename Op, typename Field_t>
 void operate_field(Field_t& dst, Field_t const& src, auto&&... args)
-    requires(is_field_tile_set_v<Field_t>)
+    requires(damn::core::is_field_tile_set_v<Field_t>)
 {
     auto& dst_tiles = dst();
     auto& src_tiles = src();
@@ -403,14 +411,14 @@ void operate_field(Field_t& dst, Field_t const& src, auto&&... args)
 
 template<template<typename> typename Op, typename Field_t>
 void operate(Field_t& dst, Field_t const& src, auto&&... args)
-    requires(is_field_v<Field_t> || is_field_tile_set_v<Field_t>)
+    requires(damn::core::is_field_v<Field_t> || damn::core::is_field_tile_set_v<Field_t>)
 {
     operate_field<Op>(dst, src, args...);
 }
 
 template<template<typename> typename Op, typename Field_t, typename PQ, std::size_t rank>
-void operate(TensorField<Field_t, PQ, rank>& dst, TensorField<Field_t, PQ, rank> const& src,
-             auto&&... args)
+void operate(damn::core::TensorField<Field_t, PQ, rank>& dst,
+             damn::core::TensorField<Field_t, PQ, rank> const& src, auto&&... args)
 {
     for (std::size_t ci = 0; ci < dst.size(); ++ci)
         operate_field<Op>(dst[ci], src[ci], args...);
@@ -421,7 +429,7 @@ void operate(TensorField<Field_t, PQ, rank>& dst, TensorField<Field_t, PQ, rank>
 //  neighbour or projection access; unlike eval_on_box, works for tiled fields
 template<typename Fn, typename Field_t, typename... Fields>
 void operate_on_fields(Fn&& fn, Field_t& dst, Fields&... fields)
-    requires(not is_field_tile_set_v<Field_t>)
+    requires(not damn::core::is_field_tile_set_v<Field_t>)
 {
     for (std::size_t i = 0; i < dst.size(); ++i)
         fn(dst.data()[i], fields.data()[i]...);
@@ -429,7 +437,7 @@ void operate_on_fields(Fn&& fn, Field_t& dst, Fields&... fields)
 
 template<typename Fn, typename Field_t, typename... Fields>
 void operate_on_fields(Fn&& fn, Field_t& dst, Fields&... fields)
-    requires(is_field_tile_set_v<Field_t>)
+    requires(damn::core::is_field_tile_set_v<Field_t>)
 {
     auto& dst_tiles = dst();
     for (std::size_t i = 0; i < dst_tiles.size(); ++i)

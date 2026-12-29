@@ -7,8 +7,7 @@
 //  (t.kernel(run): run(k), k(item, component, point) device copyable); how the regions' items run
 //  (host loops, or one device launch) is decided here only
 
-#include "plamn/core/data/field/field_tiles.hpp"
-
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/exec/fan_out.hpp"
 #include "damn/core/exec/kernels/region_chunks.hpp"
@@ -23,17 +22,18 @@
 #include <utility>
 #include <vector>
 
-namespace plamn::core
+namespace damn::core
 {
 template<typename NdArrayImpl, typename PhysicalQuantity>
 class Grid;
-} // namespace plamn::core
+} // namespace damn::core
 
 
 namespace plamn::core::field_transform
 {
 template<typename F>
-bool constexpr tiled_v = is_field_tile_set_v<std::remove_cvref_t<F>> or has_tiled_field_type_c<F>;
+bool constexpr tiled_v = damn::core::is_field_tile_set_v<std::remove_cvref_t<F>>
+                         or damn::core::has_tiled_field_type_c<F>;
 
 template<typename F>
 auto constexpr alloc_mode_of()
@@ -70,7 +70,7 @@ struct is_grid : std::false_type
 {
 };
 template<typename Array, typename Qty>
-struct is_grid<Grid<Array, Qty>> : std::true_type
+struct is_grid<damn::core::Grid<Array, Qty>> : std::true_type
 {
 };
 template<typename F>

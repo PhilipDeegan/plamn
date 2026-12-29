@@ -6,7 +6,6 @@
 // doc/models/mhd/patch.md
 // not movable: the vector fields are views over members
 
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/models/mhd_state.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
@@ -18,6 +17,7 @@
 #include "plamn/models/patch_storage.hpp"
 #include "plamn/models/set_spec.hpp"
 
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def.hpp"
 
 #include <array>
@@ -363,7 +363,7 @@ template<auto opts>
     requires(opts.hybrid_enabled)
 void keep_E_old(auto&& level)
 {
-    core::level_copy<opts.alloc_mode>(
+    damn::core::level_copy<opts.alloc_mode>(
         level,
         [](auto& patch, auto& f) {
             if (patch.coupling.under)

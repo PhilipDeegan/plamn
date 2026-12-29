@@ -4,7 +4,6 @@
 // ParallelParticlesSynchronisedMover: a level's tiled patches on damn's pools:
 //  doc/core/numerics/particles_synchronised_mover/particles_synchronised_mover.md
 
-#include "plamn/core/data/field/field_tiles.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"

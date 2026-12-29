@@ -6,11 +6,10 @@
 // a lease sets every value of its temporary, nothing carries over from an earlier use (no NaN
 //  into a sum)
 
-#include "plamn/core/data/field/box_copies.hpp"
-#include "plamn/core/data/field/field_tiles.hpp"
-
 #include "plamn/amr/resources.hpp"
 
+#include "damn/core/data/grid/box_copies.hpp"
+#include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -40,7 +39,7 @@ public:
     using pq_type    = Tiled::physical_quantity_type;
 
     // the box copies a level's leases and releases are collected in, run once per level
-    static auto& copies() { return core::box_copies<Tiled::alloc_mode, Tiled::dimension>(); }
+    static auto& copies() { return damn::core::box_copies<Tiled::alloc_mode, Tiled::dimension>(); }
 
     field_type& lease(std::string const& name, Tiled& tiled, auto const& layout, Lease const how)
     {
@@ -64,9 +63,9 @@ public:
         auto& tmp = **pool[used++]; // the grid's view, no reallocation
 
         if (how == Lease::sum or how == Lease::read_summed)
-            core::summed_into(copies, tmp, tiled);
+            damn::core::summed_into(copies, tmp, tiled);
         else
-            core::owned_into(copies, tmp, tiled);
+            damn::core::owned_into(copies, tmp, tiled);
         if (n_active_ == active_.size())
             active_.emplace_back();
         auto& a      = active_[n_active_++];
@@ -98,7 +97,7 @@ public:
     {
         for (std::size_t i = 0; i < n_active_; ++i)
             if (auto const& a = active_[i]; a.write_back)
-                core::into_tile_ghosts(copies, *a.tiled, *a.tmp);
+                damn::core::into_tile_ghosts(copies, *a.tiled, *a.tmp);
         n_active_ = 0;
         for (auto& entry : used_) // the entries kept: leased again every step
             entry.second = 0;
@@ -129,45 +128,45 @@ struct NotTiled
     void release() {}
 };
 template<typename Grid_t>
-using UntiledFor_t
-    = std::conditional_t<core::is_field_tile_set_v<Grid_t>, Untiled<Grid_t>, NotTiled<Grid_t>>;
+using UntiledFor_t = std::conditional_t<damn::core::is_field_tile_set_v<Grid_t>, Untiled<Grid_t>,
+                                        NotTiled<Grid_t>>;
 
 // fn(an untiled field of field's values): the field itself when it is not tiled, else a
 //  temporary of its tiles' values, for an occasional whole patch read (diagnostics)
-template<core::TiledField Field>
+template<damn::core::TiledField Field>
 void with_untiled(Field const& field, auto&& fn)
 {
     using Grid_t      = typename Field::grid_type;
     auto const layout = damn::core::sub_layout(field()[0].layout(), field.box());
     Grid_t tmp{field.name(), layout, field.physicalQuantity()};
     auto& copies = Untiled<Field>::copies();
-    core::owned_into(copies, *tmp, field);
+    damn::core::owned_into(copies, *tmp, field);
     copies.run();
     fn(std::as_const(*tmp));
 }
 void with_untiled(auto const& field, auto&& fn)
-    requires(!core::TiledField<decltype(field)>)
+    requires(!damn::core::TiledField<decltype(field)>)
 {
     fn(field);
 }
 
 // fn(an untiled field of field's values) then those values back into field: a tiled field's
 //  every tile ghost box (outer and inner ghosts), an untiled field is passed itself
-template<core::TiledField Field>
+template<damn::core::TiledField Field>
 void modify_untiled(Field& field, auto&& fn)
 {
     using Grid_t      = typename Field::grid_type;
     auto const layout = damn::core::sub_layout(field()[0].layout(), field.box());
     Grid_t tmp{field.name(), layout, field.physicalQuantity()};
     auto& copies = Untiled<Field>::copies();
-    core::owned_into(copies, *tmp, field);
+    damn::core::owned_into(copies, *tmp, field);
     copies.run();
     fn(*tmp);
-    core::into_tile_ghosts(copies, field, *tmp);
+    damn::core::into_tile_ghosts(copies, field, *tmp);
     copies.run();
 }
 void modify_untiled(auto& field, auto&& fn)
-    requires(!core::TiledField<decltype(field)>)
+    requires(!damn::core::TiledField<decltype(field)>)
 {
     fn(field);
 }
@@ -175,7 +174,7 @@ void modify_untiled(auto& field, auto&& fn)
 // fn(name, the field resource damn sees for a patch's grid): a tiled grid's leased untiled
 //  temporary (none outside a lease), an untiled grid itself
 template<std::uint32_t gw>
-void field_resource_for(auto const& untiled, std::string const& name, core::TiledField auto&,
+void field_resource_for(auto const& untiled, std::string const& name, damn::core::TiledField auto&,
                         auto&& fn)
 {
     using Field_t = typename std::decay_t<decltype(untiled)>::field_type;
@@ -184,7 +183,7 @@ void field_resource_for(auto const& untiled, std::string const& name, core::Tile
 }
 template<std::uint32_t gw>
 void field_resource_for(auto const&, std::string const& name, auto& grid, auto&& fn)
-    requires(!core::TiledField<decltype(grid)>)
+    requires(!damn::core::TiledField<decltype(grid)>)
 {
     auto r = field_resource<gw>(grid);
     fn(name, r);

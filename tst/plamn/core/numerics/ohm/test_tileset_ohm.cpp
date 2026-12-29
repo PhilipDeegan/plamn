@@ -1,7 +1,6 @@
 #include "plamn/core/def.hpp"
 // #define DAMN_UNDEF_ASSERT
 
-#include "plamn/core/data/grid/grid_tiles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
@@ -13,6 +12,7 @@
 #include "tst/plamn/core/data/grid/test_layout_fixtures.hpp"
 #include "tst/plamn/core/data/vecfield/test_vecfield_fixtures.hpp"
 
+#include "damn/core/data/grid/grid_tiles.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/def/phlop.hpp" // scope timing
 #include "damn/core/logger.hpp"    // scope timing

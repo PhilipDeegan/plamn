@@ -2,10 +2,10 @@
 #define PLAMN_CORE_NUMERICS_DIFFERENTIAL_OPERATORS_HPP
 
 #include "plamn/core/data/grid/layout_defs.hpp"
-#include "plamn/core/data/vecfield/vecfield_component.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
+#include "damn/core/data/grid/component.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/data/ndarray/ndarray_view.hpp"
 #include "damn/core/def/constants.hpp"
@@ -28,10 +28,11 @@ double shifted(auto const& array, damn::core::Point<T, dim> const& idx, int cons
         [&](auto... i) { return array((i == d ? idx[i] + shift : idx[i])...); });
 }
 
-template<Component c>
+template<damn::core::Component c>
 constexpr std::size_t vector_component_index()
 {
-    static_assert(c == Component::X or c == Component::Y or c == Component::Z);
+    static_assert(c == damn::core::Component::X or c == damn::core::Component::Y
+                  or c == damn::core::Component::Z);
     return static_cast<std::size_t>(c);
 }
 
@@ -129,7 +130,7 @@ private:
 
 namespace plamn::core::detail
 {
-template<Component c, std::size_t dim>
+template<damn::core::Component c, std::size_t dim>
 class CurlComponent
 {
     static constexpr auto i = vector_component_index<c>();
@@ -186,9 +187,9 @@ namespace plamn::core
 template<std::size_t dim>
 struct Curl
 {
-    detail::CurlComponent<Component::X, dim> x;
-    detail::CurlComponent<Component::Y, dim> y;
-    detail::CurlComponent<Component::Z, dim> z;
+    detail::CurlComponent<damn::core::Component::X, dim> x;
+    detail::CurlComponent<damn::core::Component::Y, dim> y;
+    detail::CurlComponent<damn::core::Component::Z, dim> z;
 
     template<std::size_t c>
     auto const& get() const DAMN_ALL

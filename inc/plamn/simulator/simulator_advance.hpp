@@ -4,7 +4,6 @@
 // plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/core/data/field/level_fields.hpp"
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/numerics/stable_dt/mhd.hpp"
@@ -43,6 +42,7 @@
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/data/clusters.hpp"
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/logger.hpp"
 
@@ -608,7 +608,7 @@ void Simulator<opts>::prepare_step_(int const ln, double const t)
         //  made by a regrid after this is still refluxed at the step's end)
         {
             auto level = mhd_level_(l);
-            core::level_copy<opts.alloc_mode>(
+            damn::core::level_copy<opts.alloc_mode>(
                 level,
                 [](auto& patch, auto& f) {
                     for (auto* g : {&patch.old.rho, &patch.old.Etot})
