@@ -6,7 +6,6 @@
 
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/regrid_auto.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"

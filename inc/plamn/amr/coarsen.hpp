@@ -7,7 +7,6 @@
 
 #include "plamn/amr/resources.hpp"
 
-#include "damn/amr/field_resource.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -21,6 +20,8 @@ namespace damn::amr
 {
 template<typename T, std::size_t dim>
 struct BoxValues;
+template<typename Field, std::uint32_t gw>
+struct FieldResource;
 } // namespace damn::amr
 
 

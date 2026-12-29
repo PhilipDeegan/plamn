@@ -6,8 +6,6 @@
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/resources.hpp"
-
 #include "plamn/diagnostic/quantities.hpp" // IWYU pragma: export
 
 #include "plamn/input/diagnostics.hpp"

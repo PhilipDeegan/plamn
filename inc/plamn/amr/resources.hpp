@@ -14,12 +14,9 @@
 #include "plamn/core/def.hpp"
 
 #include "damn/core/data/clusters.hpp"
-#include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/geometry/box.hpp"
-#include "damn/core/geometry/centered_box.hpp"
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/memory/allocators.hpp"
-#include "damn/core/memory/box_span.hpp"
 #include "damn/core/memory/scratch.hpp"
 
 #include "mkn/kul/for.hpp"
@@ -36,7 +33,6 @@
 #include <map>
 #include <mutex>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>

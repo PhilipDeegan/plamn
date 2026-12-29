@@ -10,8 +10,6 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/resources.hpp"
-
 #include "damn/amr/field_resource.hpp"
 #include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"

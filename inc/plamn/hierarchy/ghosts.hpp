@@ -15,7 +15,6 @@
 // IWYU pragma: no_include "damn/core/data/tiles/tile_padding.hpp"
 
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
