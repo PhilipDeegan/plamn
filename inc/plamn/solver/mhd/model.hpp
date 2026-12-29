@@ -16,8 +16,6 @@
 #include "plamn/core/numerics/reconstructions/weno3.hpp"
 #include "plamn/core/numerics/reconstructions/wenoz.hpp"
 
-#include "plamn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
-
 #include "plamn/models/mhd/patch.hpp"
 #include "plamn/models/mhd/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
@@ -29,6 +27,7 @@
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def.hpp"
@@ -134,7 +133,8 @@ struct MHDModel<opts, true>
     // what moves together between patches, by key (the transfers' hierarchy/transfers.hpp)
     std::map<std::string, std::vector<damn::amr::ResourcePair>> resources{};
     // damn's field copies by accessors, per resource key: resolved once
-    std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
+    std::map<std::string, std::vector<damn::amr::FieldAccess<Patch_t::field_ghost_width>>>
+        field_access{};
     std::map<std::string, diagnostic::Accessor<Patch_t>> quantities{}; // diagnostics' fields
 
     double gamma                        = 5. / 3.;

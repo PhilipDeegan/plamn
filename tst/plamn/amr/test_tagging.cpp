@@ -9,6 +9,7 @@
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -34,7 +35,7 @@ namespace
     using Point2        = damn::core::Point<int, 2>;
     using S             = core::HybridQuantity::Scalar;
     auto constexpr gw   = models::HybridPatch<opts>::field_ghost_width;
-    using Resource      = FieldResource<Grid_t, gw>;
+    using Resource      = damn::amr::FieldResource<Grid_t, gw>;
 
     Box2 const cells{std::array{0, 0}, std::array{19, 19}};
     std::array<double, 2> const dx{.1, .1};
@@ -49,7 +50,7 @@ namespace
         {
             for (auto* g : {&x, &y, &z})
             {
-                auto r               = field_resource<gw>(*g);
+                auto r               = damn::amr::field_resource<gw>(*g);
                 auto const centering = damn::core::centering<2>(*g);
                 damn::core::for_each_point(ghost_box(r, cells), [&](auto const& p) {
                     double const at    = p[0] + (centering[0] == core::Centering::dual ? .5 : 0.);
@@ -62,7 +63,7 @@ namespace
         auto resources()
         {
             return [this](std::string const& name) {
-                return field_resource<gw>(name == "B_x" ? x : name == "B_y" ? y : z);
+                return damn::amr::field_resource<gw>(name == "B_x" ? x : name == "B_y" ? y : z);
             };
         }
     };
@@ -83,8 +84,10 @@ TEST(Tagging, cellCentredAveragesThePrimalDirections)
     B b;
     b.set([](int, double x) { return x; }); // the x position of each point
     // Bx is primal in x: nodes 5 and 6 around cell 5's centre (5.5); By dual in x: 5.5 itself
-    EXPECT_DOUBLE_EQ(cell_centred(field_resource<gw>(b.x), cells, Point2{std::array{5, 3}}), 5.5);
-    EXPECT_DOUBLE_EQ(cell_centred(field_resource<gw>(b.y), cells, Point2{std::array{5, 3}}), 5.5);
+    EXPECT_DOUBLE_EQ(
+        cell_centred(damn::amr::field_resource<gw>(b.x), cells, Point2{std::array{5, 3}}), 5.5);
+    EXPECT_DOUBLE_EQ(
+        cell_centred(damn::amr::field_resource<gw>(b.y), cells, Point2{std::array{5, 3}}), 5.5);
 }
 
 TEST(Tagging, bothCriteriaTagAStepOnly)
@@ -115,7 +118,7 @@ TEST(Tagging, lohnerIsZeroOnARampAndBoundedOnAStep)
     LohnerCriterion const l{.reltol = 0.01, .abstol = 0};
     B b;
     b.set([](int c, double x) { return c == 1 ? 3 + 0.5 * x : 1.; });
-    std::vector<Resource> const by{field_resource<gw>(b.y)};
+    std::vector<Resource> const by{damn::amr::field_resource<gw>(b.y)};
     EXPECT_NEAR(l.indicator(by, cells, Point2{std::array{10, 10}}, dx), 0, 1e-12);
 
     b.set([](int c, double x) { return c == 1 ? (x < 10 ? 0. : 1.) : 1.; });
@@ -131,9 +134,10 @@ TEST(Tagging, lohnerOnBAsAWholeIgnoresASmallComponentOnAStrongField)
     LohnerCriterion const l{.reltol = 0.01, .abstol = 1e-8};
     B b; // Bx = 1, By a small step: |B| hardly changes
     b.set([](int c, double x) { return c == 0 ? 1. : c == 1 ? (x < 10 ? -1e-3 : 1e-3) : 0.; });
-    std::vector<Resource> const all{field_resource<gw>(b.x), field_resource<gw>(b.y),
-                                    field_resource<gw>(b.z)};
-    std::vector<Resource> const by{field_resource<gw>(b.y)};
+    std::vector<Resource> const all{damn::amr::field_resource<gw>(b.x),
+                                    damn::amr::field_resource<gw>(b.y),
+                                    damn::amr::field_resource<gw>(b.z)};
+    std::vector<Resource> const by{damn::amr::field_resource<gw>(b.y)};
     double whole = 0, alone = 0;
     for (int i = 5; i < 15; ++i)
     {

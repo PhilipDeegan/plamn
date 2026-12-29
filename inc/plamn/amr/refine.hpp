@@ -11,6 +11,7 @@
 #include "plamn/amr/resources.hpp"
 #include "plamn/amr/split/splitter.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/inter_level.hpp" // IWYU pragma: keep (GPU builds: DeviceItemBlock)
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
@@ -85,7 +86,7 @@ struct FieldRefiner
     //  The sum in the per point order: the last direction's offsets outermost, then the others
     //  with the first fastest, each coefficient their weights' product in direction order
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw>& dst,
+    void operator()(damn::amr::FieldResource<Field, gw>& dst,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::core::Box<int, Field::dimension> const& box,
                     damn::amr::BoxValues<T const, Field::dimension> const& coarse) const
@@ -165,8 +166,8 @@ struct FieldRefiner
     };
 
     template<typename Field, std::uint32_t gw>
-        requires(Field::is_c_ordered and FieldResource<Field, gw>::on_device)
-    auto device_target(FieldResource<Field, gw>& dst,
+        requires(Field::is_c_ordered and damn::amr::FieldResource<Field, gw>::on_device)
+    auto device_target(damn::amr::FieldResource<Field, gw>& dst,
                        damn::core::Box<int, Field::dimension> const& cells,
                        damn::core::Box<int, Field::dimension> const& /*box*/,
                        damn::amr::BoxValues<double const, Field::dimension> const& coarse) const
@@ -219,7 +220,7 @@ struct CellInjector
     int stencil = 0;
 
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw>& dst,
+    void operator()(damn::amr::FieldResource<Field, gw>& dst,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::core::Box<int, Field::dimension> const& box,
                     damn::amr::BoxValues<T const, Field::dimension> const& coarse) const

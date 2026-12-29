@@ -10,15 +10,14 @@
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/simulator/coupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -68,8 +67,8 @@ template<auto opts>
 double Simulator<opts>::field_total_(auto& ld, std::string const& name, auto const& uncovered,
                                      auto&& of)
 {
-    amr::Leases leases; // tiled fields: read on untiled temporaries
-    leases.add(ld, {name}, amr::Lease::read);
+    damn::amr::Leases leases; // tiled fields: read on untiled temporaries
+    leases.add(ld, {name}, damn::amr::Lease::read);
     double sum = 0;
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
     {
@@ -128,8 +127,8 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
     for (std::size_t c = 0; c < 3; ++c)
     {
         std::string const name = std::string{"EM_B_"} + "xyz"[c];
-        amr::Leases leases; // tiled fields: read on untiled temporaries
-        leases.add(ld, {name}, amr::Lease::read);
+        damn::amr::Leases leases; // tiled fields: read on untiled temporaries
+        leases.add(ld, {name}, damn::amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& cells = ld.patches[i].box;

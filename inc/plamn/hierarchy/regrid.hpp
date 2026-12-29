@@ -6,13 +6,12 @@
 
 // IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
 
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/hierarchy/hierarchy.hpp"
 
 #include "damn/amr/cartesian/links.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/mpi/regrid.hpp"
 
 #include <cstddef>
@@ -80,15 +79,15 @@ auto regrid(Hierarchy<dim> const& h, auto const& map, auto&& ld, auto const& mak
 auto regrid(auto const& map, auto&& ld, auto const& make, bool const mpi)
 {
     for (auto& patch : ld.data)
-        amr::lease_all(*patch, amr::Lease::read);
+        damn::amr::lease_all(*patch, damn::amr::Lease::read);
     auto const made = [&](auto const& p) {
         auto patch = make(p);
-        amr::lease_all(*patch, amr::Lease::fill);
+        damn::amr::lease_all(*patch, damn::amr::Lease::fill);
         return patch;
     };
     auto out = mpi ? damn::mpi::regrid(map, std::move(ld), made)
                    : damn::amr::regrid(map, std::move(ld), made);
-    amr::release(out);
+    damn::amr::release(out);
     detail::settle(out, make);
     return out;
 }

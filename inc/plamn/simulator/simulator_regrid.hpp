@@ -4,12 +4,9 @@
 // plamn::Simulator: tagging, clustering, regrid, load balancing
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/regrid_auto.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 
@@ -35,9 +32,12 @@
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/decompose.hpp"
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/exec/fan_out.hpp"
@@ -74,10 +74,10 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
     auto const dx = damn::amr::mesh_size(hierarchy_.boxes, ln);
     std::vector<damn::core::Point<int, dimension>> tagged;
     models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
-        using Model_t = std::remove_cvref_t<decltype(model)>;
-        using Patch_t = Model_t::Patch_t;
-        using Resource
-            = amr::FieldResource<amr::resource_field_t<Patch_t>, Patch_t::field_ghost_width>;
+        using Model_t   = std::remove_cvref_t<decltype(model)>;
+        using Patch_t   = Model_t::Patch_t;
+        using Resource  = damn::amr::FieldResource<damn::amr::resource_field_t<Patch_t>,
+                                                   Patch_t::field_ghost_width>;
         bool const mhd  = solver::is_mhd_model_v<Model_t>;
         auto const& tag = mhd ? *mhd_tagging_ : *tagging_;
         auto& ld        = model.levels[ln];
@@ -85,8 +85,8 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
         for (auto const& q : tag.quantities)
             for (auto const& component : q.components)
                 tagged_on.push_back(mhd ? component : "EM_" + component);
-        amr::Leases leases;
-        leases.add(ld, tagged_on, amr::Lease::read);
+        damn::amr::Leases leases;
+        leases.add(ld, tagged_on, damn::amr::Lease::read);
         // the patches as tasks, each into its own tags, joined in patch order: the same tags as
         //  one after the other
         std::vector<std::vector<damn::core::Point<int, dimension>>> of_patch(damn::amr::size(ld));

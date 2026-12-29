@@ -20,6 +20,7 @@
 #include "tst/plamn/core/data/ion_population/test_ion_population_fixtures.hpp"
 #include "tst/plamn/core/data/particles/test_particles.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/point.hpp"
@@ -383,10 +384,10 @@ struct LevelRun
                 if constexpr (damn::core::is_field_tile_set_v<std::decay_t<decltype(field)>>)
                 {
                     auto grid = reduce(field);
-                    fn(amr::field_resource<gw>(grid));
+                    fn(damn::amr::field_resource<gw>(grid));
                 }
                 else
-                    fn(amr::field_resource<gw>(field));
+                    fn(damn::amr::field_resource<gw>(field));
             };
             auto const add = [&](auto& field, std::size_t const k) {
                 with_resource(field, [&](auto const& res) {

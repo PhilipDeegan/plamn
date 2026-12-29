@@ -9,7 +9,6 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
-#include "plamn/amr/field_access.hpp"    // IWYU pragma: keep (a member's type)
 #include "plamn/amr/particle_access.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/amr/split/split.hpp"     // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/split/splitter.hpp"
@@ -24,6 +23,7 @@
 #include "plamn/solver/hybrid/level_boxings.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/solver/model_def.hpp"
 
+#include "damn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/core/def/constants.hpp"
@@ -60,7 +60,8 @@ struct HybridModel<opts, true>
     // what moves together between patches, by key (the transfers' hierarchy/transfers.hpp)
     std::map<std::string, std::vector<damn::amr::ResourcePair>> resources{};
     // damn's field copies by accessors, per resource key: resolved once
-    std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
+    std::map<std::string, std::vector<damn::amr::FieldAccess<Patch_t::field_ghost_width>>>
+        field_access{};
     std::optional<core::OhmInfo> ohm; // from the input, at setup
     // the electrons' pressure closure, from the input at setup
     std::optional<core::hybrid::ElectronClosure> electron_closure;
