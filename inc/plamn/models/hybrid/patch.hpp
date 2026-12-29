@@ -49,6 +49,12 @@
 #include <variant>
 #include <vector>
 
+namespace damn::amr
+{
+template<typename Scalar>
+struct SetSpec;
+} // namespace damn::amr
+
 namespace plamn::models
 {
 template<auto opts>
