@@ -11,6 +11,8 @@
 
 #include "plamn/amr/split/splitter.hpp"
 
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/patches.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -206,6 +208,8 @@ auto make_sets(LevelMaker<opts> const& m, auto const& model, int const ln, auto 
     if constexpr (is_mhd_model_v<Model_t>)
         return Patch_t::make_sets(model.n_states(), layouts, under_hybrid(m.models, ln),
                                   {m.external_field, m.external_field_in_time});
+    else if constexpr (is_fk_model_v<Model_t>)
+        return Patch_t::make_sets(m.sim, model.species, layouts);
     else
     {
         auto const over = over_mhd(m.models, ln);
@@ -230,6 +234,17 @@ auto make_patch(LevelMaker<opts> const& m, auto const& model, int const ln,
                 typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
         else
             return std::make_unique<Patch_t>(layout, model.n_states(), under_hybrid(m.models, ln),
+                                             std::forward<decltype(binding)>(binding)...);
+    }
+    else if constexpr (is_fk_model_v<Model_t>)
+    {
+        auto const around = fully_kinetic::surroundings(model, m.hierarchy.boxes, ln, box);
+        if constexpr (sizeof...(binding) == 0)
+            return fully_kinetic::make_patch(
+                model, layout, m.sim, around,
+                typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
+        else
+            return fully_kinetic::make_patch(model, layout, m.sim, around,
                                              std::forward<decltype(binding)>(binding)...);
     }
     else

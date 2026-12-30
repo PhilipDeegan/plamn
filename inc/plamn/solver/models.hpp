@@ -52,6 +52,16 @@ struct Models
     static_assert(hybrid_on or mhd_on or fk_on, "plamn: a simulation needs a model");
     static_assert(!fk_on or !(hybrid_on or mhd_on), "plamn: the fully kinetic model alone");
 
+    // the field ghost width of the build's patches: the hybrid model's if enabled, else its model's
+    static constexpr int field_ghost_width = []() {
+        if constexpr (hybrid_on)
+            return static_cast<int>(HybridModel<opts>::Patch_t::field_ghost_width);
+        else if constexpr (fk_on)
+            return static_cast<int>(FKModel<opts>::Patch_t::field_ghost_width);
+        else
+            return static_cast<int>(MHDModel<opts>::Patch_t::field_ghost_width);
+    }();
+
     HybridModel<opts> hybrid{};
     MHDModel<opts> mhd{};
     FKModel<opts> fk{};

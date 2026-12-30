@@ -452,12 +452,7 @@ auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) ->
         finer.push_back(p.box);
     auto band = coupling_().band; // none: what the model's refines read, its ghost width + 1
     if (band < 0)
-    {
-        if constexpr (Models_t::hybrid_on)
-            band = solver::HybridModel<opts>::Patch_t::field_ghost_width + 1;
-        else
-            band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
-    }
+        band = Models_t::field_ghost_width + 1;
     return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band + margin);
 }
 

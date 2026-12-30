@@ -6,6 +6,7 @@
 //  enable it: doc/solver/fully_kinetic/model.md
 
 #include "plamn/models/fully_kinetic/patch.hpp"
+#include "plamn/models/fully_kinetic/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
 #include "plamn/solver/model_def.hpp"
 

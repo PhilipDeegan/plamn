@@ -367,7 +367,7 @@ FKPatch<opts>::FKPatch(Layout_t const& layout_, input::Simulation const& sim,
 {
     for_each_species([&](auto& s) {
         using Particles_t = std::remove_cvref_t<decltype(s)>::Particles_t;
-        binding_.sets->template particles<std::remove_cvref_t<decltype(s)>::index>().make(
+        binding_.sets->template store<std::remove_cvref_t<decltype(s)>::index>().make(
             binding_.index, [&](auto const array, std::size_t) {
                 return make_particles<Particles_t>(layout, array);
             });

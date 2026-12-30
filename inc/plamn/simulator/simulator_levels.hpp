@@ -135,12 +135,7 @@ void Simulator<opts>::plan_known_(std::optional<std::vector<std::vector<Box_t>>>
 template<auto opts>
 damn::amr::Coupling Simulator<opts>::coupling_() const
 {
-    int reach = 0; // the model's field ghost width
-    if constexpr (Models_t::hybrid_on)
-        reach = solver::HybridModel<opts>::Patch_t::field_ghost_width;
-    else
-        reach = solver::MHDModel<opts>::Patch_t::field_ghost_width;
-    return coupling_of(decoupling_, reach + 1);
+    return coupling_of(decoupling_, Models_t::field_ghost_width + 1);
 }
 
 template<auto opts>

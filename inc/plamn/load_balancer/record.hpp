@@ -245,10 +245,7 @@ namespace plamn::load_balancer::detail
 template<auto opts>
 constexpr int reach()
 {
-    if constexpr (solver::Models<opts>::hybrid_on)
-        return solver::HybridModel<opts>::Patch_t::field_ghost_width;
-    else
-        return solver::MHDModel<opts>::Patch_t::field_ghost_width;
+    return solver::Models<opts>::field_ghost_width;
 }
 
 template<auto opts>

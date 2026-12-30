@@ -98,16 +98,25 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
 }
 
 // hybrid: the ions' particles, B^2 / 2, and (over MHD) the isothermal electrons' Pe / (gamma - 1)
-//  MHD's Etot carries
+//  MHD's Etot carries. Fully kinetic: every species' particles, B^2 / 2 and E^2 / (2 c^2)
 template<auto opts>
 void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double const dV,
                                         std::array<double, 5>& totals)
     requires(requires { ld.data[0]->ions; })
 {
-    double electrons = 0; // n_e: sum of charge weights
+    double electrons           = 0; // n_e: sum of charge weights
+    auto const each_population = [](auto& patch, auto&& fn) {
+        if constexpr (requires { patch.for_each_species(fn); })
+            patch.for_each_species([&](auto& species) {
+                for (auto& pop : species.populations)
+                    fn(pop);
+            });
+        else
+            for (auto& pop : patch.ions)
+                fn(pop);
+    };
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
-        for (auto& pop : ld.data[i]->ions)
-        {
+        each_population(*ld.data[i], [&](auto& pop) {
             double const m = pop.mass(), q = pop.charge();
             core::for_each_particle(pop.domainParticles(), [&](auto const& p) {
                 if (p.weight() == 0 or !uncovered(core::cellAsPoint(p)))
@@ -120,13 +129,20 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
                 totals[4] += w * m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / 2;
                 electrons += w * q;
             });
-        }
+        });
     // B^2 / 2 of the cell centred B, as MHD's Etot and the sync have it (faces meaned): by
-    //  resource, tiled fields' too
+    //  resource, tiled fields' too. Fully kinetic: E^2 / (2 c^2) too, as cell centred
     auto const cell = mkn::kul::ConstArray<core::Centering, dimension>(core::Centering::dual);
-    for (std::size_t c = 0; c < 3; ++c)
+    bool constexpr fully_kinetic   = requires { ld.data[0]->for_each_species([](auto&) {}); };
+    std::size_t constexpr n_fields = fully_kinetic ? 6 : 3;
+    double c2                      = 1;
+    if constexpr (fully_kinetic)
+        c2 = models_.fk.input.c_over_va * models_.fk.input.c_over_va;
+    for (std::size_t f = 0; f < n_fields; ++f)
     {
-        std::string const name = std::string{"EM_B_"} + "xyz"[c];
+        auto const c           = f % 3;
+        double const weight    = f < 3 ? 1. : 1. / c2;
+        std::string const name = std::string{f < 3 ? "EM_B_" : "EM_E_"} + "xyz"[c];
         damn::amr::Leases leases; // tiled fields: read on untiled temporaries
         leases.add(ld, {name}, damn::amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
@@ -141,7 +157,7 @@ void Simulator<opts>::composite_totals_(auto& ld, auto const& uncovered, double 
                             return;
                         double const b = simulator::coupling::stencil_mean(
                             from, cell, p, [&](auto const& q) { return value(r, cells, q); });
-                        totals[4] += dV * b * b / 2;
+                        totals[4] += weight * dV * b * b / 2;
                     });
                 }
             });
