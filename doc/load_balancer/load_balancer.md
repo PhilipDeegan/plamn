@@ -23,7 +23,7 @@ The Simulator holds one and calls the operations beside it:
 |---|---|
 | `weights.hpp` | `box_weights` (before any particle: the particles a box will hold), `particle_weights` (the particles it holds, or will after a split): summed over the ranks |
 | `rebalance.hpp` | `should_rebalance`: due this step (the schedule's `due`, with tagging); `state` (`-DDAMN_SUPER_DEBUG`): what a rebalance keeps (`damn::amr::RebalanceKept`), compared by `damn::amr::check_kept` |
-| `record.hpp` | `record`: a line of the decomposition log (`damn::mpi::record` with each level's weights); its file truncated by `damn::amr::open_log`, last of the setup (a run rejected before keeps the previous log) |
+| `record.hpp` | `record`: a line of the decomposition log (`damn::mpi::record` with each level's weights); its file truncated by `damn::mpi::open_log`, last of the setup (a run rejected before keeps the previous log) |
 
 A rebalance itself (level 0 decomposed again, every level's data moved to its new owners) is the
 Simulator's `rebalance_`: it conducts the hierarchy's regrids.

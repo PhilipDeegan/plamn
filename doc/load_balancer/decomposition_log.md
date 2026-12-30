@@ -6,7 +6,7 @@ decomposition costs, for load balancing work: a line of damn's decomposition log
 
 `Simulation(decomposition=ph.decomposition(path, every=0))` (`plamn/load_balancing.py`, written
 to `simulation/AMR/decomposition/{log,every}`) names a file, truncated at setup
-(`damn::amr::open_log`), to which rank 0 writes one JSON line per event.
+(`damn::mpi::open_log`), to which rank 0 writes one JSON line per event.
 
 Writing a line is collective: the weights are summed over the ranks, so every rank calls it at
 the same points.
