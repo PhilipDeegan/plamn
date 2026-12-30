@@ -135,6 +135,12 @@ bool provides(Model const& model, std::string const& quantity)
     return model.quantities.contains(quantity);
 }
 template<typename Model>
+    requires solver::is_fk_model_v<Model>
+bool provides(Model const& model, std::string const& quantity)
+{
+    return model.quantities.contains(quantity);
+}
+template<typename Model>
     requires solver::is_hybrid_model_v<Model>
 bool provides(Model const& model, std::string const& quantity)
 {
@@ -155,6 +161,13 @@ void quantity_fields(Model const& model, auto& patch, std::string const& quantit
         core::PrimitiveConservativeTransformer{model.gamma}.to_primitive(
             patch.layout, u.rho, u.rhoV, u.B, u.Etot, u.V, u.P);
     }
+    fn(diagnostic::quantity_for(model.quantities, quantity)(patch));
+}
+template<typename Model>
+    requires solver::is_fk_model_v<Model>
+void quantity_fields(Model const& model, auto& patch, std::string const& quantity, auto&&,
+                     auto&& fn)
+{
     fn(diagnostic::quantity_for(model.quantities, quantity)(patch));
 }
 template<typename Model>
@@ -192,6 +205,9 @@ void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
             = diagnostic::mhd_quantities<typename solver::MHDModel<opts>::Patch_t>();
     if constexpr (Models_t::hybrid_on)
         sim.models().hybrid.quantities = solver::hybrid::diagnostic_quantities(sim.models().hybrid);
+    if constexpr (Models_t::fk_on)
+        sim.models().fk.quantities
+            = diagnostic::fk_quantities<typename solver::FKModel<opts>::Patch_t>();
     // unknown quantities: at setup, not at a dump. A field on the levels of any model owning
     //  levels that provides it (none: quantity_for's error), particles on the hybrid levels
     bool constexpr mhd_on = Models_t::mhd_on, hybrid_on = Models_t::hybrid_on;
@@ -199,6 +215,14 @@ void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
     bool const hybrid_levels = hybrid_on and sim.models().mhd_levels < sim.hierarchy().max_levels;
     for (auto const& d : diags.list)
     {
+        if constexpr (Models_t::fk_on)
+        {
+            if (d.type == "particle")
+                throw std::runtime_error("plamn diagnostics: fully kinetic particles to come: "
+                                         + d.quantity);
+            std::ignore = diagnostic::quantity_for(sim.models().fk.quantities, d.quantity);
+            continue;
+        }
         if (d.type == "particle")
         {
             if constexpr (hybrid_on)

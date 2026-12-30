@@ -25,6 +25,10 @@ namespace plamn::models
 template<auto opts>
 void for_each_field_grid(FKPatch<opts>& patch, auto&& fn);
 
+// every grid of a fully kinetic patch is fixed: the same as for_each_field_grid
+template<auto opts>
+void for_each_fixed_field_grid(FKPatch<opts>& patch, auto&& fn);
+
 template<auto opts>
 void for_each_resource(FKPatch<opts>& patch, auto&& fn);
 
@@ -38,6 +42,12 @@ template<auto opts>
 void for_each_field_grid(FKPatch<opts>& patch, auto&& fn)
 {
     patch.for_each_grid([&](auto& grid) { fn(grid.name(), grid); });
+}
+
+template<auto opts>
+void for_each_fixed_field_grid(FKPatch<opts>& patch, auto&& fn)
+{
+    for_each_field_grid(patch, fn);
 }
 
 template<auto opts>

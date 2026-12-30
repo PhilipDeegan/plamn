@@ -304,8 +304,32 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
+    if constexpr (Models_t::fk_on)
+        setup_fk_();
     restarts::setup(restarts_, input_.restarts);
     load_balancer::open_log(lb_.log, hierarchy_.rank);
+}
+
+template<auto opts>
+void Simulator<opts>::setup_fk_()
+{
+    using Keys     = solver::fully_kinetic::Keys;
+    auto& fk       = models_.fk;
+    fk             = solver::FKModel<opts>::from(input_);
+    auto const xyz = [](std::string const& name) {
+        return damn::amr::same_names({name + "_x", name + "_y", name + "_z"});
+    };
+    fk.resources[Keys::E]      = xyz("EM_E");
+    fk.resources[Keys::B]      = xyz("EM_B");
+    fk.resources[Keys::B_half] = xyz("EMHalf_B");
+    fk.resources[Keys::J]      = xyz("J");
+    fk.resources[Keys::rho]    = damn::amr::same_names({"rho"});
+    std::vector<std::string> ions, electrons;
+    for (auto const& pop : fk.species.ions)
+        ions.push_back(pop.name);
+    for (auto const& pop : fk.species.electrons)
+        electrons.push_back(pop.name);
+    fk.particle_routes.emplace(ions, electrons);
 }
 
 template<auto opts>

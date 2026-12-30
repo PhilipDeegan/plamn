@@ -69,6 +69,7 @@ struct FKPatch
     using VecField_t       = Types::VecField_t;
     using SymTensorField_t = Types::SymTensorField_t;
     using Electromag_t     = Types::Electromag_t;
+    using field_type       = std::remove_cvref_t<decltype(std::declval<VecField_t&>()[0])>;
 
     auto static constexpr dimension            = Layout_t::dimension;
     auto static constexpr field_ghost_width    = Layout_t::ghost_width;
@@ -125,6 +126,15 @@ struct FKPatch
     {
         fn(ions);
         fn(electrons);
+    }
+    // species S: the ions (ion_species) or the electrons (electron_species)
+    template<std::size_t S>
+    MKN_KUL_FN_SIG_RET auto& species()
+    {
+        if constexpr (S == ion_species)
+            return ions;
+        else
+            return electrons;
     }
     // fn(grid) for every grid of the patch
     void for_each_grid(auto&& fn);

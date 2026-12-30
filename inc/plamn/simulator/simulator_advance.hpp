@@ -50,6 +50,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -80,10 +82,12 @@ template<auto opts>
 void Simulator<opts>::step_model_(std::size_t const ln, auto&& hybrid, auto&& mhd)
 {
     models_.visit(ln, [&](auto& model) {
-        if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+        using Model_t = std::remove_cvref_t<decltype(model)>;
+        if constexpr (solver::is_hybrid_model_v<Model_t>)
             hybrid(model);
-        else
+        else if constexpr (solver::is_mhd_model_v<Model_t>)
             mhd(model, mhd_level_(ln));
+        // fully kinetic: one level (Models::set_levels), no coarser or finer level to step with
     });
 }
 
@@ -108,6 +112,24 @@ double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::CFL cons
                     = std::min(level, core::mhd_dt(patch->layout, u.rho, u.rhoV, u.B, u.Etot, in));
             }
         }
+        else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+            // light: cfl.wave / (c sqrt(sum 1/dx^2)); the particles as a hybrid level's
+            fk_level_(ln).per_patch([&](auto& patch) {
+                double inv2 = 0;
+                for (auto const dx : patch.layout.dx)
+                    inv2 += 1 / (dx * dx);
+                level = std::min(level, cfl.wave / (model.input.c_over_va * std::sqrt(inv2)));
+                if (cfl.particles > 0)
+                    patch.for_each_species([&](auto& species) {
+                        for (std::size_t pop = 0; pop < species.populations.size(); ++pop)
+                            level = std::min(
+                                level,
+                                core::particles_dt(
+                                    patch.layout.dx,
+                                    species.particles(patch, core::ParticleArray::domain, pop),
+                                    cfl.particles));
+                    });
+            });
         else
             hybrid_level_(ln).per_patch([&](auto& patch) {
                 level = std::min(
@@ -558,6 +580,8 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
             auto level = mhd_level_(ln);
             solver::advance(model, level, t, t + dt);
         }
+        else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+            solver::fully_kinetic::advance(model, fk_level_(ln), t, dt);
         else
         {
             lb_.log.timing = !lb_.log.path.empty();
@@ -594,8 +618,11 @@ void Simulator<opts>::prepare_step_(int const ln, double const t)
     auto const l               = static_cast<std::size_t>(ln);
     hierarchy_.levels[l].old_t = t;
     models_.visit(l, [&](auto& model) {
-        if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+        using Model_t = std::remove_cvref_t<decltype(model)>;
+        if constexpr (solver::is_hybrid_model_v<Model_t>)
             solver::hybrid::prepare_step(model, hybrid_level_(l));
+        else if constexpr (solver::is_fk_model_v<Model_t>)
+            return; // the step keeps no state from its start: one level, nothing refluxed
         else if (ln + 1 < hierarchy_.boxes.max_levels)
         // the state at the step's start, every point: the
         //  reflux redoes the step from it, so only a level that can have a finer one (one

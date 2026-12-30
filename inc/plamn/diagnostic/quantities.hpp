@@ -81,6 +81,26 @@ MKN_KUL_FN_SIG_RET std::map<std::string, Accessor<Patch>> mhd_quantities()
     return q;
 }
 
+// quantity -> its grids on a fully kinetic patch (models::FKPatch): B and E (the moments once
+//  the model deposits them)
+template<typename Patch>
+MKN_KUL_FN_SIG_RET std::map<std::string, Accessor<Patch>> fk_quantities()
+{
+    using Fields   = std::vector<typename Patch::field_type const*>;
+    auto const vec = [](auto const& vf) {
+        return Fields{std::addressof(vf[0]), std::addressof(vf[1]), std::addressof(vf[2])};
+    };
+    std::map<std::string, Accessor<Patch>> q;
+    q["/EM_B"]  = [=](Patch const& p) { return vec(p.em.B); };
+    q["/EM_E"]  = [=](Patch const& p) { return vec(p.em.E); };
+    q["/EM_B0"] = [=](Patch const& p) {
+        if (!p.external_B)
+            throw std::runtime_error("plamn diagnostics: EM_B0 without an external field");
+        return vec(*p.external_B);
+    };
+    return q;
+}
+
 template<typename View>
 MKN_KUL_FN_SIG_RET Accessor<View> const&
 quantity_for(std::map<std::string, Accessor<View>> const& quantities, std::string const& quantity)

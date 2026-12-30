@@ -8,6 +8,9 @@
 #include "plamn/models/fully_kinetic/patch.hpp"
 #include "plamn/models/fully_kinetic/resources.hpp" // IWYU pragma: keep (ADL: for_each_resource)
 
+#include "plamn/diagnostic/quantities.hpp"
+
+#include "plamn/solver/fully_kinetic/particle_routes.hpp"
 #include "plamn/solver/model_def.hpp"
 
 #include "plamn/input/fully_kinetic.hpp"
@@ -20,6 +23,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -47,6 +51,9 @@ struct FKModel<opts, true>
     // the input's populations by species, outliving the patches (their populations' input)
     models::FKSpecies species{};
     std::vector<std::string> population_names{}; // the ions', then the electrons'
+    std::map<std::string, diagnostic::Accessor<Patch_t>> quantities{}; // diagnostics' fields
+    // the leaving particles' copies, per species (at setup)
+    std::optional<fully_kinetic::ParticleRoutes<Patch_t>> particle_routes{};
 
     // the model from the input: its own and its populations
     static FKModel from(input::Simulation const& sim);
