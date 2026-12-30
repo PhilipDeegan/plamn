@@ -9,12 +9,12 @@
 #include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include <array>
@@ -126,7 +126,7 @@ void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
     auto const pgw = Patch::particle_ghost_width;
 
     for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
-        amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
+        damn::amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
     });
 
     using core::ParticleArray;

@@ -10,13 +10,12 @@
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 #include "plamn/plamn_core.hpp"
 
-#include "plamn/amr/untiled.hpp"
-
+#include "plamn/models/external_field_set.hpp"
+#include "plamn/models/level_storage.hpp"
 #include "plamn/models/mhd/coupling_storage.hpp"
 #include "plamn/models/mhd/sets.hpp"
-#include "plamn/models/patch_storage.hpp"
-#include "plamn/models/set_spec.hpp"
 
+#include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/def.hpp"
 
@@ -42,7 +41,7 @@ struct MHDPatch
     using S        = core::MHDQuantity::Scalar;
     using V        = core::MHDQuantity::Vector;
 
-    // its fields over its slices of the level's sets (models/patch_storage.hpp)
+    // its fields over its slices of the level's sets (models/level_storage.hpp)
     using Storage    = PatchStorage<opts, Types, S>;
     using Storage_t  = Storage::Storage_t;
     using Sets_t     = Storage::Sets_t;
@@ -276,7 +275,7 @@ struct MHDPatch
 
     // tiled fields: their untiled temporaries while a whole patch operation (damn's schedules)
     //  works on them
-    using Untiled_t = amr::UntiledFor_t<Grid_t>;
+    using Untiled_t = damn::amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order (see grid_table)
     std::vector<Storage_t*> grid_table_;

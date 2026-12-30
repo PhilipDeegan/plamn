@@ -2,11 +2,11 @@
 #define PLAMN_CORE_NUMERICS_OHM_OHM_TRANSFORMER_HPP
 
 #include "plamn/core/numerics/differential_operators.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)
 
@@ -48,12 +48,12 @@ public:
     void operator()(Layout const& layout, Field const& n, VecField const& Ve, Field const& Pe,
                     VecField const& B, VecField const& J, VecField& Enew) const
     {
-        field_transform::on_patch(*this, layout, n, Ve, Pe, B, J, Enew);
+        damn::core::field_transform::on_patch(*this, layout, n, Ve, Pe, B, J, Enew);
     }
     void on_tile(std::size_t const ti, auto const& n, auto const& Ve, auto const& Pe, auto const& B,
                  auto const& J, auto& Enew) const
     {
-        field_transform::on_tile(*this, ti, n, Ve, Pe, B, J, Enew);
+        damn::core::field_transform::on_tile(*this, ti, n, Ve, Pe, B, J, Enew);
     }
 
     template<typename Layout, typename N_t, typename V_t, typename E_t>

@@ -14,20 +14,20 @@
 // IWYU pragma: no_include "plamn/core/data/particles/particle_translation_tracking.hpp"
 // IWYU pragma: no_include "damn/core/data/tiles/tile_padding.hpp"
 
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "damn/amr/box_data.hpp"
 #include "damn/amr/copy_dao.hpp"
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/physical_boundary.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
@@ -103,15 +103,15 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
     auto& l       = h.levels[ln];
     auto const dx = damn::amr::mesh_size(h.boxes, static_cast<int>(ln));
     models.visit(ln, [&](auto& model) {
-        using Patch_t = std::remove_cvref_t<decltype(model)>::Patch_t;
-        using Resource
-            = amr::FieldResource<amr::resource_field_t<Patch_t>, Patch_t::field_ghost_width>;
-        auto& ld = model.levels[static_cast<int>(ln)];
+        using Patch_t  = std::remove_cvref_t<decltype(model)>::Patch_t;
+        using Resource = damn::amr::FieldResource<damn::amr::resource_field_t<Patch_t>,
+                                                  Patch_t::field_ghost_width>;
+        auto& ld       = model.levels[static_cast<int>(ln)];
         // tiled B: touched up on its untiled temporaries, written back into the tiles
         static thread_local std::vector<std::string> names;
         names.assign({key + "_x", key + "_y", key + "_z"});
-        amr::Leases leases;
-        leases.add(ld, names, amr::Lease::fill);
+        damn::amr::Leases leases;
+        leases.add(ld, names, damn::amr::Lease::fill);
         // a patch's own B over its own level ghost cells
         static thread_local std::vector<amr::TouchUpPatch<Resource, dim>> patches;
         patches.clear();
@@ -141,8 +141,8 @@ void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, std::str
     if constexpr (!DAMN_DEBUG)
         return;
     auto const domain = damn::amr::level_domain(h.boxes, static_cast<int>(ln));
-    amr::Leases leases; // tiled fields: checked on untiled temporaries
-    leases.add(ld, {key + "_x", key + "_y", key + "_z"}, amr::Lease::read);
+    damn::amr::Leases leases; // tiled fields: checked on untiled temporaries
+    leases.add(ld, {key + "_x", key + "_y", key + "_z"}, damn::amr::Lease::read);
     auto const n = only ? only->size() : damn::amr::size(ld);
     for (std::size_t k = 0; k < n; ++k)
         for (auto const i = only ? (*only)[k] : k; auto const* c : {"_x", "_y", "_z"})

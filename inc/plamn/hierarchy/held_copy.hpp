@@ -7,15 +7,15 @@
 
 // IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
 
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/particle_access.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/mpi/copy.hpp"
 #include "damn/mpi/outbox.hpp"
@@ -148,9 +148,9 @@ Held<How, Access, LD>::Held(How const how, damn::amr::Neighbours<LD::dimension>&
     for (auto const& r : pairs)
         dst_.push_back(r.dst), src_.push_back(r.src);
     { // planned on every patch's resources (tiled: temporaries), read only: none written back
-        amr::Leases plan;
-        plan.add(ld, dst_, amr::Lease::read);
-        plan.add(ld, src_, amr::Lease::read);
+        damn::amr::Leases plan;
+        plan.add(ld, dst_, damn::amr::Lease::read);
+        plan.add(ld, src_, damn::amr::Lease::read);
         copy_.emplace(how, n, pairs, ld, access, damn::comm::world(), lane);
     }
     copy_->release_at_done();
@@ -160,10 +160,11 @@ template<typename How, typename Access, typename LD>
 void Held<How, Access, LD>::done(std::span<std::size_t const> const patches)
 {
     // as the copy reads them: sums' tiles summed, nothing written back
-    auto constexpr read
-        = amr::lease_of<How>() == amr::Lease::sum ? amr::Lease::read_summed : amr::Lease::read;
-    amr::lease_patches(ld_, patches, dst_, read);
-    amr::lease_patches(ld_, patches, src_, read);
+    auto constexpr read = damn::amr::lease_of<How>() == damn::amr::Lease::sum
+                              ? damn::amr::Lease::read_summed
+                              : damn::amr::Lease::read;
+    damn::amr::lease_patches(ld_, patches, dst_, read);
+    damn::amr::lease_patches(ld_, patches, src_, read);
     try
     {
         for (auto const i : patches)
@@ -174,10 +175,10 @@ void Held<How, Access, LD>::done(std::span<std::size_t const> const patches)
     }
     catch (...)
     {
-        amr::release_patches(ld_, patches);
+        damn::amr::release_patches(ld_, patches);
         throw;
     }
-    amr::release_patches(ld_, patches);
+    damn::amr::release_patches(ld_, patches);
 }
 
 template<typename How, typename Access, typename LD>
@@ -217,7 +218,7 @@ void Held<How, Access, LD>::finish()
 template<typename How, typename Access, typename LD>
 void Held<How, Access, LD>::write_(std::span<std::size_t const> const patches, bool const finish)
 {
-    amr::lease_patches(ld_, patches, dst_, amr::lease_of<How>());
+    damn::amr::lease_patches(ld_, patches, dst_, damn::amr::lease_of<How>());
     try
     {
         if (finish)
@@ -228,10 +229,10 @@ void Held<How, Access, LD>::write_(std::span<std::size_t const> const patches, b
     }
     catch (...)
     {
-        amr::release_patches(ld_, patches);
+        damn::amr::release_patches(ld_, patches);
         throw;
     }
-    amr::release_patches(ld_, patches);
+    damn::amr::release_patches(ld_, patches);
     for (auto const d : patches)
         written_[d] = 1;
 }

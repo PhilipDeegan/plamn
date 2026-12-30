@@ -33,7 +33,7 @@ VelocityItem(Field_t, VecFieldJ_t, VecField_t, VecField_t, std::array<Box_t, 3>)
 auto make_velocity_item(auto const& box, auto&&... views);
 
 // Ve = (sum_s q_s F_s - J) / Ne, Ne the total ion charge density, on Ne's domain box: a field
-//  transformer (core/numerics/field_transform.hpp; a level's: models/level_transform.hpp). The
+//  transformer (damn/core/exec/field_transform.hpp; a level's: damn/amr/level_transform.hpp). The
 //  ion bulk velocity is mass weighted and cannot be used here (the multi species momentum fix)
 struct ElectronVelocityTransformer
 {
