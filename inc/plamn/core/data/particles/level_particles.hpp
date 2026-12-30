@@ -8,6 +8,7 @@
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -67,15 +68,15 @@ public:
                 arrays[slot * pops_ + p].reset();
     }
 
-    // other's arrays at its slots from moved to slots to here (the same populations)
+    // other's arrays at its slots from moved to slots to here (the same populations, slots there
+    //  are): no throw (damn::amr::SlotStore)
     void take(LevelParticles& other, std::vector<std::size_t> const& from,
               std::vector<std::size_t> const& to)
     {
-        if (other.pops_ != pops_)
-            throw std::runtime_error("LevelParticles::take: other populations");
+        assert(other.pops_ == pops_);
         for (std::size_t i = 0; i < from.size(); ++i)
         {
-            check_(to[i]);
+            assert(to[i] < slots() and from[i] < other.slots());
             for (std::size_t a = 0; a < particle_array_kinds; ++a)
                 for (std::size_t p = 0; p < pops_; ++p)
                     arrays_[a][to[i] * pops_ + p]
