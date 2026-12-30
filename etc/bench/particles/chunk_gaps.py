@@ -2,9 +2,9 @@
 """SoAChunked's gaps (mutators/chunked/soa.hpp) against a sort on every change of cell:
 harris 2D or 3D (the comparison ladder's, etc/compare/phare/cases.py: tagging, 3 levels), no
 diagnostics, one process (one rank, one thread) per run, each over-allocation fraction in turn
-(PLAMN_OVER_ALLOC: the gaps, a fraction of the border cells' particles; 0: no gaps, the post push
-sync and the exchange sort each time), repeated. --vbulk: the protons drift along x (about along
-B: little v x B), every particle's cell changing the same way
+(ph.tuning(over_alloc=): the gaps, a fraction of the border cells' particles; 0: no gaps, the
+post push sync and the exchange sort each time), repeated. --vbulk: the protons drift along x
+(about along B: little v x B), every particle's cell changing the same way
 
   PYTHONPATH=.:<pyphare> python3 etc/bench/particles/chunk_gaps.py \\
       [--case harris_2d|harris_3d] [--vbulk 0] [--steps 20] [--ppc 100] \\
@@ -36,7 +36,7 @@ SCOPES = {
 }
 
 
-def child(case, vbulk, steps, ppc):
+def child(case, vbulk, steps, ppc, slack):
     os.environ["LADDER_PPC"] = str(ppc)
     sys.path.insert(0, str(ROOT / "etc" / "compare" / "phare"))
     import cases
@@ -63,6 +63,7 @@ def child(case, vbulk, steps, ppc):
     cases.CASES[case]["steps"] = steps
     sim = cases.simulation(case, out=os.getcwd())
     sim.model_layout = "SoAChunked"
+    sim.tuning = ph.tuning(over_alloc=slack)
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
     start = time.perf_counter()
     for _ in range(steps):
@@ -97,11 +98,12 @@ def scope_times(path):
 def run(slack, args):
     with tempfile.TemporaryDirectory() as tmp:
         paths = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(":") if p]
-        env = dict(os.environ, PLAMN_OVER_ALLOC=str(slack), PLAMN_SCOPE_TIMING="1",
+        env = dict(os.environ, PLAMN_SCOPE_TIMING="1",
                    PYTHONPATH=":".join([str(ROOT)] + paths))  # run in tmp
         out = subprocess.run(
             [sys.executable, __file__, "--child", "--case", args.case, "--vbulk",
-             str(args.vbulk), "--steps", str(args.steps), "--ppc", str(args.ppc)],
+             str(args.vbulk), "--steps", str(args.steps), "--ppc", str(args.ppc),
+             "--slack", str(slack)],
             cwd=tmp, env=env, capture_output=True, text=True, check=False,
         )
         if out.returncode:
@@ -121,10 +123,11 @@ def main():
     parser.add_argument("--ppc", type=int, default=100)
     parser.add_argument("--slacks", default="0,.05,.1,.2")
     parser.add_argument("--repeat", type=int, default=2)
+    parser.add_argument("--slack", type=float, default=0)  # the child's
     parser.add_argument("--child", action="store_true")
     args = parser.parse_args()
     if args.child:
-        return child(args.case, args.vbulk, args.steps, args.ppc)
+        return child(args.case, args.vbulk, args.steps, args.ppc, args.slack)
 
     print(f"{args.case}, vbulk x {args.vbulk}, {args.ppc} ppc, {args.steps} steps, 1 rank, 1 thread")
     print(f"{'slack':>6} {'steps s':>8} {'levels':>6} {'particles':>10} "

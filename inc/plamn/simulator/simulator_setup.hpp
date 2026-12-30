@@ -137,6 +137,8 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
+    core::tuning() = input_.execution.tuning; // process wide, before any patch
+
     // damn's thread pools (process wide): the input's threading. A pool works a patch, its
     //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
     //  level's patches at once: damn::core::WorkGraph) as many threads in all, the calling thread

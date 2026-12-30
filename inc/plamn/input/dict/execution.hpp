@@ -17,9 +17,9 @@
 #include <string>
 #include <vector>
 
-// how the simulation runs from simulation/{threading, tiling, clusters, work_mode}
+// how the simulation runs from simulation/{threading, tiling, clusters, work_mode, tuning}
 //  (input/dict/reader.hpp); plamn's Python writes them (plamn/tiling.py, clusters.py,
-//  work_mode.py)
+//  work_mode.py, tuning.py)
 namespace plamn::input::dict
 {
 // tiling (mode, then a tree per mode): every mode given read, the mode active; none: damn's
@@ -31,7 +31,8 @@ damn::core::TilingSpec tiling(Reader& r);
 damn::core::ClustersSpec clusters(Reader& r);
 
 // threading/{pools, threads_per_pool}, default 1; work_mode: its mode (none: whole_patch), clusters
-//  (cluster_steps), groups and timeline
+//  (cluster_steps), groups and timeline; tuning/{over_alloc, chunk_border, stream_threads,
+//  gpu_tile_deposit, gpu_warp_cell_min_ppc, settle_threads}, each none: core::Tuning's
 Execution execution(Reader& r);
 
 } // namespace plamn::input::dict
@@ -126,16 +127,26 @@ inline Execution execution(Reader& r)
         e.work_mode.set<distance_first_overlaps>();
         e.work_mode.select(*mode);
     }
-    e.cluster_steps     = r.maybe<int>(w + "clusters").value_or(0) != 0;
-    e.timeline          = r.maybe<std::string>(w + "timeline").value_or("");
-    std::string const g = w + "groups/";
-    e.groups            = {.finer         = detail::count(r, g + "finer"),
-                           .coarse        = detail::count(r, g + "coarse"),
-                           .steal         = r.maybe<int>(g + "steal").value_or(1) != 0,
-                           .quantum       = detail::count(r, g + "quantum"),
-                           .segments      = detail::count(r, g + "segments"),
-                           .finer_chunks  = detail::count(r, g + "chunks/finer"),
-                           .coarse_chunks = detail::count(r, g + "chunks/coarse")};
+    e.cluster_steps      = r.maybe<int>(w + "clusters").value_or(0) != 0;
+    e.timeline           = r.maybe<std::string>(w + "timeline").value_or("");
+    std::string const g  = w + "groups/";
+    std::string const tu = simulation + "tuning/";
+    e.tuning.over_alloc  = r.maybe<double>(tu + "over_alloc");
+    e.tuning.chunk_border
+        = r.maybe<double>(tu + "chunk_border").value_or(core::Tuning{}.chunk_border);
+    e.tuning.stream_threads        = detail::count(r, tu + "stream_threads", 1);
+    e.tuning.gpu_tile_deposit      = r.maybe<std::string>(tu + "gpu_tile_deposit").value_or("");
+    e.tuning.gpu_warp_cell_min_ppc = detail::count(
+        r, tu + "gpu_warp_cell_min_ppc", static_cast<int>(core::Tuning{}.gpu_warp_cell_min_ppc));
+    if (r.maybe<int>(tu + "settle_threads"))
+        e.tuning.settle_threads = detail::count(r, tu + "settle_threads");
+    e.groups = {.finer         = detail::count(r, g + "finer"),
+                .coarse        = detail::count(r, g + "coarse"),
+                .steal         = r.maybe<int>(g + "steal").value_or(1) != 0,
+                .quantum       = detail::count(r, g + "quantum"),
+                .segments      = detail::count(r, g + "segments"),
+                .finer_chunks  = detail::count(r, g + "chunks/finer"),
+                .coarse_chunks = detail::count(r, g + "chunks/coarse")};
     return e;
 }
 

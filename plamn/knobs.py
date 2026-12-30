@@ -22,6 +22,7 @@ KNOBS = {
     "work_mode": ("plamn.work_mode", "work_mode", "WorkMode"),
     "threading": ("plamn.threads", "threading", "Threading"),
     "regridding": ("plamn.regrid", "regridding", "Regrid"),
+    "tuning": ("plamn.tuning", "tuning", "Tuning"),
 }
 
 

@@ -7,6 +7,7 @@
 #include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/moving/detail/def_moving.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "damn/core/exec/kernels.hpp"
 #include "damn/core/exec/thread_pool.hpp"
@@ -14,7 +15,6 @@
 #include "damn/core/memory/allocators.hpp"
 #include "damn/core/memory/span.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/span.hpp" // after damn: device functions (MKN_KUL_FN_SIG_ALL)
 
 #if defined(MKN_WITH_MKN_AVX) // the AoS4SoAChunked staging
@@ -73,11 +73,11 @@ struct MultiBoris : core::MultiBoris<ModelAccessor, Interpolator>
         }
     }
 
-    // host threads for the per patch steps (PLAMN_STREAM_THREADS, default 1): none if synchronous
+    // host threads for the per patch steps (the run's tuning's stream_threads): none if
+    //  synchronous
     static std::size_t stream_threads()
     {
-        static std::size_t const n = mkn::kul::env::get_as<std::size_t>("PLAMN_STREAM_THREADS", 1);
-        return synchronous ? 0 : std::max<std::size_t>(n, 1);
+        return synchronous ? 0 : std::max<std::size_t>(tuning().stream_threads, 1);
     }
     struct NoStreamer
     {
