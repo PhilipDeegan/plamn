@@ -420,9 +420,10 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
     if constexpr (Models_t::hybrid_on)
     {
         // after the level's last substep its new ghosts are its old ones (last_step)
-        double const alpha = hierarchy_.levels[ln].ghosts_swapped
-                                 ? 0.
-                                 : std::clamp(hierarchy::alpha(hierarchy_, ln, t), 0., 1.);
+        double const alpha
+            = hierarchy_.levels[ln].ghosts_swapped
+                  ? 0.
+                  : std::clamp(damn::amr::cartesian::alpha(hierarchy_, ln, t), 0., 1.);
         auto const deposit = [alpha](auto& patch, auto const& grids) {
             auto& tensor = patch.ions.momentumTensor();
             for (std::size_t c = 0; c < grids.size(); ++c)
