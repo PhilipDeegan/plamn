@@ -7,6 +7,7 @@ setup sets them.
 A spec called with a dict populator writes itself: spec(dp), under path (default
 "simulation/tuning"), only what is given."""
 
+import math
 from dataclasses import dataclass
 
 PATH = "simulation/tuning"
@@ -37,9 +38,14 @@ class Tuning:
             value = getattr(self, name)
             if value is None:
                 return
-            if isinstance(value, bool) or not isinstance(value, kind) or value < low:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, kind)
+                or not math.isfinite(value)
+                or value < low
+            ):
                 raise ValueError(
-                    f"tuning {name}: {kind_name}, {low} or above, not {value!r}"
+                    f"tuning {name}: {kind_name}, finite, {low} or above, not {value!r}"
                 )
 
         number("over_alloc", 0, (int, float), "a number")

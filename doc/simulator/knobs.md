@@ -48,10 +48,10 @@ setup sets them before it makes any patch. Each one left out keeps its default:
 
 | Setting | Value | Default |
 |---|---|---|
-| `over_alloc` | a chunked particle array's gaps, a fraction of its border cells' particles, 0 or above ([chunked.md](../core/data/particles/mutators/chunked.md)) | the layout's: 1 chunked, .05 otherwise |
-| `chunk_border` | a chunked domain array's border cells' weight in its gaps, 1 inside; 1 or above | 3 |
+| `over_alloc` | a chunked particle array's gaps, a fraction of its border cells' particles, finite, 0 or above ([chunked.md](../core/data/particles/mutators/chunked.md)) | the layout's: 1 chunked, .05 otherwise |
+| `chunk_border` | a chunked domain array's border cells' weight in its gaps, 1 inside; finite, 1 or above | 3 |
 | `stream_threads` | host threads for the per patch GPU steps (multi Boris), 1 or above | 1 |
-| `gpu_tile_deposit` | a GPU tile deposit's staging forced: `shared_all`, `shared_one` or `global` (throws if it cannot fit: [interpolating.md](../core/numerics/interpolator/interpolating.md)) | the fewest passes that fit |
+| `gpu_tile_deposit` | a GPU tile deposit's staging forced: `shared_all`, `shared_one` or `global` (throws if it cannot fit: [interpolating.md](../core/numerics/interpolator/interpolating.md)) | `shared_all` if it fits, else `shared_one`, else `global` |
 | `gpu_warp_cell_min_ppc` | the particles a shell cell on average from which a GPU deposit uses a warp a cell, 0 or above | 16 |
 | `settle_threads` | threads settling the moved particles beside the solver, 0: on the solver's thread ([tile_halos.md](../core/data/particles/mutators/tile_halos.md)) | every worker but one |
 

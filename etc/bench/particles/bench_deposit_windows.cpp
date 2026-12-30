@@ -687,8 +687,9 @@ struct TileDeposit
 
         auto const ref_ms = time([&] { untiled(); });
         auto const ref    = values();
-        std::printf("%-12s %5s %6s %7zu %8s %9.3f %9.3f %7.2f %10s\n", "untiled", "-", "-",
-                    (n_particles + 255) / 256, "-", ref_ms, ref_ms * 1e6 / n_particles, 1., "-");
+        // a thread a chunk, the block the launcher's guess
+        std::printf("%-12s %5s %6s %7s %8s %9.3f %9.3f %7.2f %10s\n", "untiled", "-", "-", "-", "-",
+                    ref_ms, ref_ms * 1e6 / n_particles, 1., "-");
 
         auto const warp_row = [&]<std::uint32_t W>() {
             if (cells % W)
