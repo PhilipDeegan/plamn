@@ -96,7 +96,7 @@ void fill_ghosts(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::siz
     copy(h, models, ln, damn::amr::fill_ghosts, key);
     if (ln > 0)
         refine(h, models, ln, amr::FieldRefiner{}, damn::amr::LevelRegion::LevelGhosts, pairs_of(),
-               alpha(h, ln, t));
+               damn::amr::cartesian::alpha(h, ln, t));
 }
 
 template<std::size_t dim>

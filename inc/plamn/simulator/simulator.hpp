@@ -304,12 +304,13 @@ public:
     //  a neighbour (or a periodic image) has them
     MKN_KUL_FN_SIG_RET std::string summary();
 
-    // level ln's substeps in its coarser level's step (hierarchy::time_ratio): r^2 where whistlers
+    // level ln's substeps in its coarser level's step (damn::amr::cartesian::time_ratio): r^2 where
+    // whistlers
     //  are (dt ~ dx^2), r between MHD levels without Hall; the input's time_ratio overrides it
     //  for experiments on the fine levels' ghosts' time interpolation
     MKN_KUL_FN_SIG_RET int time_ratio(std::size_t const ln = 1) const
     {
-        return hierarchy::time_ratio(hierarchy_, ln);
+        return damn::amr::cartesian::time_ratio(hierarchy_, ln);
     }
 
 private:

@@ -230,7 +230,10 @@ struct HybridLevel
         return {hierarchy, models, log, ln - 1, work_mode, timeline};
     }
     MKN_KUL_FN_SIG_RET double coarse_dt() const { return hierarchy.levels[ln].coarse_dt; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const
+    {
+        return damn::amr::cartesian::time_ratio(hierarchy, ln);
+    }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
     void refine(auto const& op, damn::amr::LevelRegion region,
@@ -580,14 +583,14 @@ void HybridLevel<opts>::fill_ghosts_(std::string const& key, double const t, aut
         TimelinePhase const refine{timeline, ln, "transfer", "level_ghost_refine"};
         hierarchy::refine(hierarchy, models, ln, amr::FieldRefiner{},
                           damn::amr::LevelRegion::LevelGhosts, pairs_of(),
-                          hierarchy::alpha(hierarchy, ln, t));
+                          damn::amr::cartesian::alpha(hierarchy, ln, t));
     }
 }
 
 template<auto opts>
 double HybridLevel<opts>::alpha(double const t) const
 {
-    return hierarchy::alpha(hierarchy, ln, t);
+    return damn::amr::cartesian::alpha(hierarchy, ln, t);
 }
 
 template<auto opts>

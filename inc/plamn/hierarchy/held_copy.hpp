@@ -18,6 +18,7 @@
 #include "damn/amr/untiled.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/mpi/copy.hpp"
+#include "damn/mpi/level_transfers.hpp"
 #include "damn/mpi/outbox.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -113,12 +114,13 @@ std::unique_ptr<HeldCopy> held_copy(damn::amr::cartesian::Hierarchy<dim>& h, aut
 {
     std::unique_ptr<HeldCopy> held;
     models.visit(ln, [&](auto& model) {
-        auto& ld           = model.levels[static_cast<int>(ln)];
-        auto const& access = detail::copy_access(model, ld, key, how);
+        auto& ld              = model.levels[static_cast<int>(ln)];
+        auto const& resources = model.resources.at(key);
+        auto const& access    = damn::mpi::copy_access(model.field_access, ld, key, resources, how);
         using Held_t = detail::Held<std::decay_t<decltype(how)>, std::decay_t<decltype(access)>,
                                     std::decay_t<decltype(ld)>>;
-        held = std::make_unique<Held_t>(how, h.levels[ln].links.neighbours, model.resources.at(key),
-                                        access, ld, lane);
+        held = std::make_unique<Held_t>(how, h.levels[ln].links.neighbours, resources, access, ld,
+                                        lane);
     });
     return held;
 }

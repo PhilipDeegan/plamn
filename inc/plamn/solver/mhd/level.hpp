@@ -71,7 +71,10 @@ struct MHDLevel
     void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs);
     void copy(auto how, std::string const& key);
     MKN_KUL_FN_SIG_RET double old_time() const { return hierarchy.levels[ln].old_t; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const
+    {
+        return damn::amr::cartesian::time_ratio(hierarchy, ln);
+    }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
 };
@@ -111,7 +114,7 @@ void MHDLevel<opts>::fill_state_ghosts(std::size_t const s, double const t)
         auto const B = Patch_t::state_name("B", s);
         hierarchy::refine(
             hierarchy, models, ln, amr::FieldRefiner{}, damn::amr::LevelRegion::LevelGhosts,
-            amr::kept_vector_pairs("B_old", B, "B"), hierarchy::alpha(hierarchy, ln, t));
+            amr::kept_vector_pairs("B_old", B, "B"), damn::amr::cartesian::alpha(hierarchy, ln, t));
         hierarchy::touch_up_level_ghosts(hierarchy, models, ln, B);
     }
     hierarchy::physical_boundaries(hierarchy, data(), ln, [&](auto& patch, auto regions) {
