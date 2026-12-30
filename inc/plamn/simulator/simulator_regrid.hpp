@@ -376,12 +376,12 @@ void Simulator<opts>::rebalance_(double const t)
     shape_.planned.clear();
     rebuild_moments_(0);
     DAMN_SUPER_DEBUG_DO(
-        load_balancer::check(debug_before,
-                             load_balancer::state(lb_, hierarchy_, models_,
-                                                  [this](auto const& name, auto const ln) {
-                                                      return level_values(name, ln);
-                                                  }),
-                             t);)
+        damn::amr::check_kept(debug_before,
+                              load_balancer::state(lb_, hierarchy_, models_,
+                                                   [this](auto const& name, auto const ln) {
+                                                       return level_values(name, ln);
+                                                   }),
+                              t);)
     record_decomposition_("rebalance", t);
 }
 
