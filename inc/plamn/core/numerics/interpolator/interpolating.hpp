@@ -12,6 +12,7 @@
 #include "plamn/core/data/particles/storage/soa.hpp"
 #include "plamn/core/numerics/interpolator/deposit_dao.hpp"
 #include "plamn/core/numerics/pusher/boris.hpp" // IWYU pragma: keep (GPU builds' push)
+#include "plamn/core/tuning.hpp"
 
 #include "damn/core/data/grid/tensorfield.hpp"
 #include "damn/core/def.hpp"
@@ -26,7 +27,6 @@
 #include "damn/core/suboptimal.hpp" // IWYU pragma: keep (DAMN_SUBOPTIMAL: GPU builds)
 
 #include "mkn/kul/dao/fn.hpp"
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/meta.hpp"
 
@@ -92,23 +92,24 @@ std::size_t constexpr tile_deposit_bytes(TileDeposit const mode, std::size_t con
     return tile_deposit_fields(mode) * n_points * sizeof(double) + extra_bytes;
 }
 
-// the fewest passes that fit in max_bytes of dynamic shared memory. For benchmarking,
-//  PLAMN_GPU_TILE_DEPOSIT=shared_all|shared_one|global forces a mode (throws if it can't fit)
+// the fewest passes that fit in max_bytes of dynamic shared memory; the run's tuning's
+//  gpu_tile_deposit (shared_all, shared_one, global: core::tuning()) forces a mode (throws if it
+//  can't fit)
 inline TileDeposit tile_deposit_mode(std::size_t const n_points, std::size_t const extra_bytes,
                                      std::size_t const max_bytes)
 {
     using enum TileDeposit;
-    static std::optional<TileDeposit> const forced = []() -> std::optional<TileDeposit> {
-        auto const env = mkn::kul::env::get("PLAMN_GPU_TILE_DEPOSIT");
-        if (!env)
+    auto const forced = [&]() -> std::optional<TileDeposit> {
+        auto const& mode = tuning().gpu_tile_deposit;
+        if (mode.empty())
             return std::nullopt;
-        if (*env == "shared_all")
+        if (mode == "shared_all")
             return shared_all;
-        if (*env == "shared_one")
+        if (mode == "shared_one")
             return shared_one;
-        if (*env == "global")
+        if (mode == "global")
             return global;
-        throw std::runtime_error("PLAMN_GPU_TILE_DEPOSIT: unknown mode " + *env);
+        throw std::runtime_error("tuning gpu_tile_deposit: unknown mode " + mode);
     }();
 
     auto const fits = [&](TileDeposit const mode) {
@@ -444,13 +445,8 @@ public:
 #if DAMN_HAVE_MKN_GPU_HW
     // warp_cell_deposit's particles a shell cell, on average: below it (sparse arrays: patch
     //  ghosts, few particles per cell) the warps mostly idle, a thread per particle is faster
-    //  (crossover ~25 a cell, 3D, RTX 5080). PLAMN_GPU_WARP_CELL_MIN_PPC overrides it (tests: 0)
-    static std::size_t warp_cell_min_ppc()
-    {
-        static auto const min
-            = mkn::kul::env::get_as("PLAMN_GPU_WARP_CELL_MIN_PPC", std::size_t{16});
-        return min;
-    }
+    //  (crossover ~25 a cell, 3D, RTX 5080): the run's tuning's gpu_warp_cell_min_ppc (tests: 0)
+    static std::size_t warp_cell_min_ppc() { return tuning().gpu_warp_cell_min_ppc; }
 
     // interp 1: chunk c's particles, which all deposit on cell c's 2^dim nodes, by the 32 lanes
     //  of a warp (every lane: shuffles). Each lane sums its share of them in registers (4 fields

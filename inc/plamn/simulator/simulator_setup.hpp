@@ -6,6 +6,7 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/amr/tagging.hpp"
 
@@ -136,6 +137,8 @@ void Simulator<opts>::setup_()
         damn::mpi::start_scope_timing(timings_prefix);
         timing_ = true;
     }
+
+    core::tuning() = input_.execution.tuning; // process wide, before any patch
 
     // damn's thread pools (process wide): the input's threading. A pool works a patch, its
     //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
