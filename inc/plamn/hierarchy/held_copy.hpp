@@ -5,13 +5,14 @@
 //  resources by key, or a particle route's: doc/simulator/step_hooks.md#exchanges-per-cluster
 
 // IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
+// IWYU pragma: no_forward_declare damn::mpi::Lane
 
 #include "plamn/amr/particle_access.hpp"
 
 #include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/mpi/held_copy.hpp"
 #include "damn/mpi/level_transfers.hpp"
-#include "damn/mpi/outbox.hpp"
+#include "damn/mpi/outbox.hpp" // IWYU pragma: keep (Lane)
 
 #include <cstddef>
 #include <memory>

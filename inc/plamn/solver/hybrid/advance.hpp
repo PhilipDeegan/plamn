@@ -14,8 +14,6 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 
-#include "plamn/hierarchy/held_copy.hpp"
-
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/model.hpp"

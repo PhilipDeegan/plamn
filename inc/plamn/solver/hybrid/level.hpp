@@ -34,7 +34,6 @@
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
-#include "damn/mpi/held_copy.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -66,9 +65,9 @@ struct Neighbours;
 
 namespace damn::mpi
 {
+class HeldCopy;
 enum class Lane : std::uint8_t;
 } // namespace damn::mpi
-
 
 namespace plamn::solver::hybrid
 {
