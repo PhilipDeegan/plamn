@@ -111,7 +111,6 @@ profile:
         tst/plamn/solver/test_work_timeline.cpp
         tst/plamn/models/mhd/test_patch.cpp
         tst/plamn/models/test_level_sets.cpp
-        tst/plamn/models/test_level_tile_set.cpp
         tst/plamn/simulator/test_tiling.cpp
         tst/plamn/simulator/test_clusters.cpp
         tst/plamn/amr/test_refine_coarsen.cpp

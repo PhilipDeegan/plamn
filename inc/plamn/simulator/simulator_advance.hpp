@@ -14,8 +14,6 @@
 
 #include "plamn/models/mhd/patch.hpp"
 
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -35,6 +33,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/neighbours.hpp"
@@ -168,8 +167,8 @@ double Simulator<opts>::advance(auto&& wrap)
     decltype(auto) wrapped = wrap(ops);
     // the substeps' split: SAMRAI's, grow_dt 1e3
     auto const dt = stepper_.advance(hierarchy_.boxes, wrapped,
-                                     {.time_ratio      = time_ratio(),
-                                      .time_ratios     = hierarchy::time_ratios(hierarchy_),
+                                     {.time_ratio  = time_ratio(),
+                                      .time_ratios = damn::amr::cartesian::time_ratios(hierarchy_),
                                       .regrid_interval = regrid_interval_,
                                       .grow_dt         = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)

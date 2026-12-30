@@ -22,8 +22,7 @@
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/models/level_tile_set.hpp"
-
+#include "damn/amr/level_tile_set.hpp"
 #include "damn/core/data/tiles/tile_padding.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -49,10 +48,10 @@
 
 namespace
 {
+using damn::amr::LevelTileSet;
 using damn::core::Centering;
 using damn::core::TilePadding;
 using damn::core::TileShape;
-using plamn::models::LevelTileSet;
 
 std::size_t constexpr dim  = 3;
 std::uint32_t constexpr gw = 2;

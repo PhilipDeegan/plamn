@@ -4,7 +4,7 @@
 // what the hybrid model's solvers use of a level: its data, its patches' work (busy time into the
 //  decomposition log while timed), its transfers and ghost fills over the hierarchy
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::amr::LevelRegion
 // IWYU pragma: no_forward_declare damn::amr::LevelPair
 // IWYU pragma: no_forward_declare plamn::load_balancer::DecompositionLog
@@ -16,7 +16,6 @@
 
 #include "plamn/hierarchy/ghosts.hpp"
 #include "plamn/hierarchy/held_copy.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
@@ -27,9 +26,12 @@
 
 #include "plamn/load_balancer/decomposition_log.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/unset_values.hpp"
+#include "damn/core/def.hpp"
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
@@ -64,9 +66,9 @@ struct Neighbours;
 
 namespace damn::mpi
 {
+class HeldCopy;
 enum class Lane : std::uint8_t;
 } // namespace damn::mpi
-
 
 namespace plamn::solver::hybrid
 {
@@ -147,7 +149,7 @@ struct HybridLevel
 {
     static constexpr std::size_t dimension = opts.dimension;
 
-    hierarchy::Hierarchy<dimension>& hierarchy;
+    damn::amr::cartesian::Hierarchy<dimension>& hierarchy;
     Models<opts>& models;
     load_balancer::DecompositionLog<dimension>& log;
     std::size_t ln;
@@ -213,7 +215,7 @@ struct HybridLevel
     void copy(auto how, amr::ParticleRoute auto const& copies);
     // the copy of a key's resources or of a particle route held over the step's stages
     //  (hierarchy/held_copy.hpp), on lane
-    MKN_KUL_FN_SIG_RET std::unique_ptr<hierarchy::HeldCopy> held_copy(auto how, auto const& what,
+    MKN_KUL_FN_SIG_RET std::unique_ptr<damn::mpi::HeldCopy> held_copy(auto how, auto const& what,
                                                                       damn::mpi::Lane lane);
     // patch ghosts, then level ghosts from the coarser level at t (B divergence free there)
     void fill_magnetic_ghosts(std::string const& key, double t);
@@ -230,7 +232,10 @@ struct HybridLevel
         return {hierarchy, models, log, ln - 1, work_mode, timeline};
     }
     MKN_KUL_FN_SIG_RET double coarse_dt() const { return hierarchy.levels[ln].coarse_dt; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const
+    {
+        return damn::amr::cartesian::time_ratio(hierarchy, ln);
+    }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
     void refine(auto const& op, damn::amr::LevelRegion region,
@@ -541,7 +546,7 @@ void HybridLevel<opts>::copy(auto const how, amr::ParticleRoute auto const& copi
 
 template<auto opts>
 auto HybridLevel<opts>::held_copy(auto const how, auto const& what, damn::mpi::Lane const lane)
-    -> std::unique_ptr<hierarchy::HeldCopy>
+    -> std::unique_ptr<damn::mpi::HeldCopy>
 {
     auto const in = whole_("held_copy");
     return hierarchy::held_copy(hierarchy, models, ln, how, what, lane);
@@ -580,20 +585,22 @@ void HybridLevel<opts>::fill_ghosts_(std::string const& key, double const t, aut
         TimelinePhase const refine{timeline, ln, "transfer", "level_ghost_refine"};
         hierarchy::refine(hierarchy, models, ln, amr::FieldRefiner{},
                           damn::amr::LevelRegion::LevelGhosts, pairs_of(),
-                          hierarchy::alpha(hierarchy, ln, t));
+                          damn::amr::cartesian::alpha(hierarchy, ln, t));
     }
 }
 
 template<auto opts>
 double HybridLevel<opts>::alpha(double const t) const
 {
-    return hierarchy::alpha(hierarchy, ln, t);
+    return damn::amr::cartesian::alpha(hierarchy, ln, t);
 }
 
 template<auto opts>
 void HybridLevel<opts>::check_set(std::string const& key, std::string const& where)
 {
-    hierarchy::check_set(hierarchy, data(), ln, key, where, filled);
+    if constexpr (DAMN_DEBUG)
+        damn::amr::check_set(hierarchy.boxes, data(), ln, {key + "_x", key + "_y", key + "_z"},
+                             where, filled);
 }
 
 template<auto opts>

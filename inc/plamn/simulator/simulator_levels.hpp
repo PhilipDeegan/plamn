@@ -10,17 +10,13 @@
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
 #include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/compute.hpp"
@@ -43,12 +39,16 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -84,7 +84,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                            : load_balancer::box_weights(
                                  hierarchy_, models_, input_, l, patches,
                                  [this](int const l, Box_t const& b) {
-                                     return hierarchy::layout_of<
+                                     return damn::amr::cartesian::layout_of<
                                          typename solver::HybridModel<opts>::Patch_t::Layout_t>(
                                          hierarchy_, shape_, l, b);
                                  });
@@ -265,7 +265,7 @@ void Simulator<opts>::initialize_refined_mhd_(std::size_t const ln, double const
     using Patch_t = solver::MHDModel<opts>::Patch_t;
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
     {
-        amr::with_untiled_resources<Patch_t::field_ghost_width>(
+        damn::amr::with_untiled_resources<Patch_t::field_ghost_width>(
             ld.data[i]->states[0].B.grids, [&](auto const& B) { // tiled: untiled copies
                 amr::divergence_free_touch_up(B, ld.patches[i].box, ld.patches[i].box, dx);
             });
@@ -293,17 +293,18 @@ namespace plamn::detail
 // a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
 //  leased untiled temporary, else its storage
 template<std::uint32_t gw>
-auto coupling_field(amr::TiledFieldsPatch auto& patch, std::string const& name, auto const& cells)
+auto coupling_field(damn::amr::TiledFieldsPatch auto& patch, std::string const& name,
+                    auto const& cells)
 {
     auto* const f = patch.untiled.find(name);
     if (!f)
         throw std::logic_error("plamn coupling: " + name + " not leased");
     using F = std::remove_pointer_t<decltype(f)>;
-    return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<F, gw>{f}, cells};
 }
 template<std::uint32_t gw>
 auto coupling_field(auto& patch, std::string const& name, auto const& cells)
-    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+    requires(!damn::amr::TiledFieldsPatch<decltype(patch)>)
 {
     using S = std::decay_t<decltype(patch)>::Storage_t;
     S* f    = nullptr;
@@ -314,22 +315,22 @@ auto coupling_field(auto& patch, std::string const& name, auto const& cells)
     });
     if (!f)
         throw std::logic_error("plamn coupling: no field " + name);
-    return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<S, gw>{f}, cells};
 }
 // a computed scratch grid (not a named resource): leased here if tiled
 template<std::uint32_t gw>
-auto coupling_scratch(amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
+auto coupling_scratch(damn::amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
                       auto const& cells)
 {
-    auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
+    auto& f = patch.untiled.lease(name, grid, patch.layout, damn::amr::Lease::read);
     using F = std::decay_t<decltype(f)>;
-    return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<F, gw>{std::addressof(f)}, cells};
 }
 template<std::uint32_t gw>
 auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
-    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+    requires(!damn::amr::TiledFieldsPatch<decltype(patch)>)
 {
-    return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
+    return simulator::coupling::At{damn::amr::field_resource<gw>(grid), cells};
 }
 } // namespace plamn::detail
 
@@ -359,9 +360,9 @@ void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
             inputs.push_back(std::string{"EM_B_"} + c);
             inputs.push_back(std::string{"EMAvg_E_"} + c);
         }
-        amr::Leases leases;
-        leases.add(ld, inputs, amr::Lease::read);
-        leases.add(ld, outputs, amr::Lease::fill);
+        damn::amr::Leases leases;
+        leases.add(ld, inputs, damn::amr::Lease::read);
+        leases.add(ld, outputs, damn::amr::Lease::fill);
         auto const& tensor_names = solver::hybrid::computed_of(model, key).grids;
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -419,9 +420,10 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
     if constexpr (Models_t::hybrid_on)
     {
         // after the level's last substep its new ghosts are its old ones (last_step)
-        double const alpha = hierarchy_.levels[ln].ghosts_swapped
-                                 ? 0.
-                                 : std::clamp(hierarchy::alpha(hierarchy_, ln, t), 0., 1.);
+        double const alpha
+            = hierarchy_.levels[ln].ghosts_swapped
+                  ? 0.
+                  : std::clamp(damn::amr::cartesian::alpha(hierarchy_, ln, t), 0., 1.);
         auto const deposit = [alpha](auto& patch, auto const& grids) {
             auto& tensor = patch.ions.momentumTensor();
             for (std::size_t c = 0; c < grids.size(); ++c)

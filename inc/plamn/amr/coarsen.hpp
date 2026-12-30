@@ -20,6 +20,8 @@ namespace damn::amr
 {
 template<typename T, std::size_t dim>
 struct BoxValues;
+template<typename Field, std::uint32_t gw>
+struct FieldResource;
 } // namespace damn::amr
 
 
@@ -39,7 +41,7 @@ struct CoarsenRow
 };
 
 template<bool smooth_primal, typename Field, std::uint32_t gw, typename T>
-void coarsen(FieldResource<Field, gw> const& fine,
+void coarsen(damn::amr::FieldResource<Field, gw> const& fine,
              damn::core::Box<int, Field::dimension> const& cells,
              damn::amr::BoxValues<T, Field::dimension> const& out)
 {
@@ -85,7 +87,7 @@ namespace plamn::amr
 struct DefaultFieldCoarsener
 {
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw> const& fine,
+    void operator()(damn::amr::FieldResource<Field, gw> const& fine,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::amr::BoxValues<T, Field::dimension> const& out) const
     {
@@ -96,7 +98,7 @@ struct DefaultFieldCoarsener
 struct ElectricFieldCoarsener
 {
     template<typename Field, std::uint32_t gw, typename T>
-    void operator()(FieldResource<Field, gw> const& fine,
+    void operator()(damn::amr::FieldResource<Field, gw> const& fine,
                     damn::core::Box<int, Field::dimension> const& cells,
                     damn::amr::BoxValues<T, Field::dimension> const& out) const
     {

@@ -5,13 +5,11 @@
 // collective: the weights are summed over the ranks, so every rank calls it at the same points
 
 // IWYU pragma: no_forward_declare damn::amr::Patch
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 // IWYU pragma: no_include "damn/amr/inter_level.hpp"
 // IWYU pragma: no_include "damn/amr/keep_partition.hpp"
 // IWYU pragma: no_include <format>
-
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -21,6 +19,7 @@
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/load_balancer/weights.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/hierarchy.hpp" // IWYU pragma: keep (Patch: the others forward declare it)
 #include "damn/amr/metrics.hpp"
 #include "damn/amr/regrid.hpp"
@@ -64,7 +63,7 @@ void open_log(DecompositionLog<dim> const& log, int rank);
 // a line if the log is on (and, unless always, the decomposition changed): every level's patches,
 //  weights, metrics, busy time since the last line, the migration from the last line's
 template<auto opts>
-void record(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
+void record(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<opts.dimension>& h,
             solver::Models<opts>& models, Record const& at);
 
 } // namespace plamn::load_balancer
@@ -94,7 +93,7 @@ void open_log(DecompositionLog<dim> const& log, int const rank)
 }
 
 template<auto opts>
-void record(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
+void record(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<opts.dimension>& h,
             solver::Models<opts>& models, Record const& at)
 {
     auto& d = lb.log;

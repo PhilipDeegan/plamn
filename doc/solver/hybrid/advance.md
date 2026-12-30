@@ -69,7 +69,7 @@ moments and closure state again.
 
 ## Host and device
 
-The field operations run over the level's sets (`models/level_transform.hpp`), not over the
+The field operations run over the level's sets (`damn/amr/level_transform.hpp`), not over the
 patches' views, the same code for both memory kinds:
 
 | Operation | How |

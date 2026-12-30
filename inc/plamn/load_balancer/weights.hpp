@@ -4,13 +4,11 @@
 // a hybrid level's boxes' load balancing weights, summed over the ranks (collective)
 
 // IWYU pragma: no_forward_declare damn::amr::Patch
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare plamn::solver::Models
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 // IWYU pragma: no_include "damn/amr/inter_level.hpp"
 // IWYU pragma: no_include "damn/amr/keep_partition.hpp"
-
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
@@ -18,6 +16,7 @@
 
 #include "plamn/load_balancer/load_balancer.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/hierarchy.hpp" // IWYU pragma: keep (Patch: the others forward declare it)
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
@@ -41,7 +40,7 @@ namespace plamn::load_balancer
 //  boxes. sim: the input's simulation; layout_of(ln, box): the hybrid patch layout over a box of
 //  level ln
 template<auto opts>
-std::vector<double> box_weights(hierarchy::Hierarchy<opts.dimension> const& h,
+std::vector<double> box_weights(damn::amr::cartesian::Hierarchy<opts.dimension> const& h,
                                 solver::Models<opts>& models, auto const& sim, int ln,
                                 std::vector<damn::core::Box<int, opts.dimension>> const& boxes,
                                 auto&& layout_of);
@@ -51,14 +50,14 @@ std::vector<double> box_weights(hierarchy::Hierarchy<opts.dimension> const& h,
 //  patches'
 template<auto opts>
 std::vector<double>
-particle_weights(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
-                 solver::Models<opts>& models, int ln,
-                 std::vector<damn::core::Box<int, opts.dimension>> const& boxes);
+particle_weights(LoadBalancer<opts.dimension>& lb,
+                 damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
+                 int ln, std::vector<damn::core::Box<int, opts.dimension>> const& boxes);
 
 
 
 template<auto opts>
-std::vector<double> box_weights(hierarchy::Hierarchy<opts.dimension> const& h,
+std::vector<double> box_weights(damn::amr::cartesian::Hierarchy<opts.dimension> const& h,
                                 solver::Models<opts>& models, auto const& sim, int const ln,
                                 std::vector<damn::core::Box<int, opts.dimension>> const& boxes,
                                 auto&& layout_of)
@@ -86,7 +85,7 @@ std::vector<double> box_weights(hierarchy::Hierarchy<opts.dimension> const& h,
 
 template<auto opts>
 std::vector<double> particle_weights(LoadBalancer<opts.dimension>& lb,
-                                     hierarchy::Hierarchy<opts.dimension>& h,
+                                     damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                                      solver::Models<opts>& models, int const ln,
                                      std::vector<damn::core::Box<int, opts.dimension>> const& boxes)
 {

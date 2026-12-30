@@ -6,7 +6,9 @@
 
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
-#include "plamn/models/set_spec.hpp"
+#include "plamn/models/external_field_set.hpp"
+
+#include "damn/amr/set_spec.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -17,7 +19,7 @@ namespace plamn::models::fully_kinetic
 {
 using Scalar  = core::HybridQuantity::Scalar;
 using HybridQ = core::HybridQuantity;
-using Set     = SetSpec<Scalar>;
+using Set     = damn::amr::SetSpec<Scalar>;
 
 // a species' totals' names: species_charge_density ... (ions, electrons)
 MKN_KUL_FN_SIG_RET inline std::string totals_name(std::string const& species,
@@ -34,18 +36,19 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
     std::vector<Set> out;
 
     // the state a step starts from: B^n, E^{n-1/2}
-    out.push_back(
-        Set{"em", OnRegrid::move}.vector("EM_B", HybridQ::B()).vector("EM_E", HybridQ::E()));
+    out.push_back(Set{"em", damn::amr::OnRegrid::move}
+                      .vector("EM_B", HybridQ::B())
+                      .vector("EM_E", HybridQ::E()));
 
     // a step's own: B^{n+1/2} the push reads, J^n, rho^{n-1/2}
-    out.push_back(Set{"fk_step", OnRegrid::remap}
+    out.push_back(Set{"fk_step", damn::amr::OnRegrid::remap}
                       .vector("EM_B_half", HybridQ::B())
                       .vector("J", HybridQ::J())
                       .scalar("rho", Scalar::rho));
 
     // each species' totals: deposited for the diagnostics
     for (auto const* species : {"ions", "electrons"})
-        out.push_back(Set{std::string{species} + "_moments", OnRegrid::remap}
+        out.push_back(Set{std::string{species} + "_moments", damn::amr::OnRegrid::remap}
                           .scalar(totals_name(species, "charge_density"), Scalar::rho)
                           .scalar(totals_name(species, "mass_density"), Scalar::rho)
                           .vector(totals_name(species, "bulk_velocity"), HybridQ::V())
@@ -53,7 +56,7 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::vector<std::string> const& 
 
     // each population's moments: deposited for the diagnostics
     for (auto const& pop : populations)
-        out.push_back(Set{"pop_" + pop, OnRegrid::remap}
+        out.push_back(Set{"pop_" + pop, damn::amr::OnRegrid::remap}
                           .scalar(pop + "_density", Scalar::rho)
                           .scalar(pop + "_charge_density", Scalar::rho)
                           .vector(pop + "_flux", HybridQ::V()));

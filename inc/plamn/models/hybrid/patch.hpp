@@ -15,15 +15,14 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/plamn_core.hpp"
 
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/hybrid/sets.hpp"
-#include "plamn/models/patch_storage.hpp"
+#include "plamn/models/level_storage.hpp"
 
 #include "plamn/input/external_field.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/field_tiles.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
@@ -50,11 +49,14 @@
 #include <variant>
 #include <vector>
 
-namespace plamn::models
+namespace damn::amr
 {
 template<typename Scalar>
 struct SetSpec;
+} // namespace damn::amr
 
+namespace plamn::models
+{
 template<auto opts>
 struct HybridPatch
 {
@@ -85,7 +87,7 @@ struct HybridPatch
     template<std::size_t N>
     using Grids = std::array<Grid_t, N>;
 
-    // its fields over its slices of the level's sets (models/patch_storage.hpp)
+    // its fields over its slices of the level's sets (models/level_storage.hpp)
     using Qty       = core::HybridQuantity::Scalar;
     using Storage   = PatchStorage<opts, Types, Qty, Particles_t>;
     using Field_t   = Storage::Field_t;
@@ -96,9 +98,10 @@ struct HybridPatch
     using Stores = std::array<Storage_t, N>;
 
     // the sets of this model's patches (models/hybrid/sets.hpp)
-    static std::vector<SetSpec<Qty>> set_specs(input::Simulation const& sim,
-                                               bool const over_mhd = false, bool const sync = false,
-                                               bool const reflux = false)
+    static std::vector<damn::amr::SetSpec<Qty>> set_specs(input::Simulation const& sim,
+                                                          bool const over_mhd = false,
+                                                          bool const sync     = false,
+                                                          bool const reflux   = false)
     {
         std::vector<std::string> populations;
         for (auto const& pop : sim.ions)
@@ -118,7 +121,7 @@ struct HybridPatch
                                              bool const reflux = false)
     {
         return Storage::make_sets(set_specs(sim, over_mhd, sync, reflux), layouts,
-                                  {sim.ions.size()});
+                                  core::LevelParticles<Particles_t>{sim.ions.size()});
     }
 
     // set's field named view_name (a view's own name, as setBuffer checks)
@@ -185,14 +188,14 @@ struct HybridPatch
     using ElectronField    = std::variant<Storage_t, ElectronVector_t, ElectronTensor_t>;
 
     // one population's data: its moments' storage, where its particle arrays are in the
-    //  level's (LevelSets::particles)
+    //  level's (LevelSets::store)
     struct PopulationData
     {
         PopulationData(HybridPatch& patch, auto& pop, std::size_t const index)
             : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
             , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
-            , particles{&patch.binding_.sets->particles(), patch.binding_.index, index}
+            , particles{&patch.binding_.sets->store(), patch.binding_.index, index}
         {
         }
 
@@ -276,7 +279,7 @@ struct HybridPatch
             external_dBdt.emplace("EM_dB0dt", core::HybridQuantity::Vector::B);
         }
 
-        binding_.sets->particles().make(binding_.index, [&](auto const array, std::size_t) {
+        binding_.sets->store().make(binding_.index, [&](auto const array, std::size_t) {
             return make_particles(layout, array);
         });
         for (std::size_t i = 0; auto& pop : ions)
@@ -383,7 +386,7 @@ struct HybridPatch
         for_each_grid(
             [&](Storage_t& g) { Storage::restore(g, binding_, layout, fields_.at(g.name())); });
         for (std::size_t i = 0; auto& pop : populations)
-            pop->particles = {&binding_.sets->particles(), binding_.index, i++};
+            pop->particles = {&binding_.sets->store(), binding_.index, i++};
         bind_views_();
     }
 
@@ -409,7 +412,7 @@ struct HybridPatch
     MKN_KUL_FN_SIG_RET Particles_t& particles(core::ParticleArray const array,
                                               std::size_t const pop)
     {
-        return binding_.sets->particles().at(array, binding_.index, pop);
+        return binding_.sets->store().at(array, binding_.index, pop);
     }
 
     Layout_t layout;
@@ -493,7 +496,7 @@ struct HybridPatch
 
     // tiled fields: their untiled temporaries while a whole patch operation (damn's schedules)
     //  works on them
-    using Untiled_t = amr::UntiledFor_t<Grid_t>;
+    using Untiled_t = damn::amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
     //  their storage (views untiled, tile sets tiled)

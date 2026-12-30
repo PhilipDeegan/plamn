@@ -2,9 +2,9 @@
 #define PLAMN_CORE_NUMERICS_AMPERE_MAXWELL_AMPERE_MAXWELL_HPP
 
 #include "plamn/core/numerics/differential_operators.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)
 
@@ -62,12 +62,12 @@ public:
     void operator()(Layout const& layout, VecField const& B, VecField const& J, VecField& E,
                     double const dt, double const c2) const
     {
-        field_transform::on_patch(AmpereMaxwellTransformer{dt * c2}, layout, B, J, E);
+        damn::core::field_transform::on_patch(AmpereMaxwellTransformer{dt * c2}, layout, B, J, E);
     }
     void on_tile(std::size_t const ti, auto const& B, auto const& J, auto& E, double const dt,
                  double const c2) const
     {
-        field_transform::on_tile(AmpereMaxwellTransformer{dt * c2}, ti, B, J, E);
+        damn::core::field_transform::on_tile(AmpereMaxwellTransformer{dt * c2}, ti, B, J, E);
     }
 
     template<typename Layout, typename B_t, typename J_t, typename E_t>

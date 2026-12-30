@@ -1,22 +1,13 @@
-# plamn data as damn resources
+# plamn particles as damn resources
 
-`inc/plamn/amr/resources.hpp` presents plamn's fields and particle arrays as `damn::amr`
-resources, for damn's schedules (copies, refines, coarsens, regrids, checkpoints). Both are small
-handles over the data, made on the fly in a `for_each_resource`.
+`inc/plamn/amr/resources.hpp` presents plamn's particle arrays as `damn::amr` resources, for
+damn's schedules (copies, refines, coarsens, regrids, checkpoints): small handles over the data,
+made on the fly in a `for_each_resource`. Fields are damn's own (`damn/amr/field_resource.hpp`,
+damn's doc/amr/field_resource.md).
 
 | Handle | damn kind | What |
 |---|---|---|
-| `field_resource<gw>(field)` | `BoxData` | values on the field's nodes (its centering), `gw` ghost nodes each side |
 | `particle_resource<gw>(array)` | `CellItemData` | particles in cells, `gw` ghost cells |
-
-## Fields
-
-- A C ordered field (not tiled) also gives `damn::hdf5`'s checkpoints its buffer (`box_span`):
-  its values over its ghost box, written and read in place.
-- In unified memory, damn's same rank copies run on the device over that `box_span`.
-- Checkpoints hold a field's ghosts too (`checkpoint_box`): a refined level's level ghosts were
-  filled from the coarser level before its synchronization, so they cannot be rebuilt bit for
-  bit on load.
 
 ## Particles
 

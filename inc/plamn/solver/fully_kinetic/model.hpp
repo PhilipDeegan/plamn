@@ -5,8 +5,6 @@
 //  geometry, neighbours and maps between levels are the simulator's). Empty if the build does not
 //  enable it: doc/solver/fully_kinetic/model.md
 
-#include "plamn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
-
 #include "plamn/models/fully_kinetic/patch.hpp"
 
 #include "plamn/solver/model_def.hpp"
@@ -14,6 +12,7 @@
 #include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 
@@ -41,7 +40,8 @@ struct FKModel<opts, true>
     // what moves together between patches, by key (the transfers' hierarchy/transfers.hpp)
     std::map<std::string, std::vector<damn::amr::ResourcePair>> resources{};
     // damn's field copies by accessors, per resource key: resolved once
-    std::map<std::string, std::vector<amr::FieldAccess<Patch_t::field_ghost_width>>> field_access{};
+    std::map<std::string, std::vector<damn::amr::FieldAccess<Patch_t::field_ghost_width>>>
+        field_access{};
     input::FullyKinetic input{}; // from the input, at setup
     // the input's populations by species, outliving the patches (their populations' input)
     models::FKSpecies species{};

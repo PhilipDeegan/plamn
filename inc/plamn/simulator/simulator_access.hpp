@@ -8,16 +8,15 @@
 #include "plamn/core/data/particles/particles_memory.hpp"
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/solver/hybrid/model.hpp"
 
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
 #include "damn/amr/box_data.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_field.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
@@ -83,8 +82,8 @@ auto Simulator<opts>::memory() -> std::vector<MemoryRow>
                                 used += sets->values(field.name, slot) * sizeof(double);
                     allocated += std::as_const(*sets).arena(s).bytes();
                 }
-                sets->for_each_species([&](auto, auto& species) {
-                    species.for_each([&](auto const array, auto const& particles) {
+                sets->for_each_store([&](auto, auto const& store) {
+                    store.for_each([&](auto const array, auto const& particles) {
                         arrays[static_cast<std::size_t>(array)] += core::particle_memory(particles);
                     });
                 });
@@ -118,8 +117,8 @@ std::vector<double> Simulator<opts>::domain_values(std::string const& name, std:
     std::vector<double> values;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        amr::Leases leases; // tiled fields: read on untiled temporaries
-        leases.add(ld, {name}, amr::Lease::read);
+        damn::amr::Leases leases; // tiled fields: read on untiled temporaries
+        leases.add(ld, {name}, damn::amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& cells = ld.patches[i].box;
@@ -148,8 +147,8 @@ std::vector<double> Simulator<opts>::all_domain_values(std::string const& name,
     std::vector<int> sizes; // of my patches, in my level order
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        amr::Leases leases; // tiled fields: read on untiled temporaries
-        leases.add(ld, {name}, amr::Lease::read);
+        damn::amr::Leases leases; // tiled fields: read on untiled temporaries
+        leases.add(ld, {name}, damn::amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
             damn::amr::with_resource(ld.data[i], name, [&](auto& r) {
                 if constexpr (damn::amr::BoxData<std::decay_t<decltype(r)>, dimension>)
@@ -211,8 +210,8 @@ typename Simulator<opts>::LevelField Simulator<opts>::level_field(std::string co
     damn::amr::LevelFieldBuilder<dimension> builder;
     models_.visit(ln, [&](auto& model) {
         auto& ld = model.levels[static_cast<int>(ln)];
-        amr::Leases leases; // tiled fields: read on untiled temporaries
-        leases.add(ld, {name}, amr::Lease::read);
+        damn::amr::Leases leases; // tiled fields: read on untiled temporaries
+        leases.add(ld, {name}, damn::amr::Lease::read);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             auto const& cells = ld.patches[i].box;

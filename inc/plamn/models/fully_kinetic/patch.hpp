@@ -16,15 +16,14 @@
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
 #include "plamn/plamn_core.hpp"
 
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/models/fully_kinetic/sets.hpp"
-#include "plamn/models/patch_storage.hpp"
+#include "plamn/models/level_storage.hpp"
 
 #include "plamn/input/external_field.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp"
 
 #include "mkn/kul/for.hpp"
@@ -41,10 +40,14 @@
 #include <utility>
 #include <vector>
 
-namespace plamn::models
+namespace damn::amr
 {
 template<typename Scalar>
 struct SetSpec;
+} // namespace damn::amr
+
+namespace plamn::models
+{
 
 // the input's populations by species: charge above 0 ions, below electrons, each in the input's
 //  order (the populations of a species are its arrays' in the level's, LevelParticles)
@@ -73,7 +76,7 @@ struct FKPatch
 
     using IonParticles_t      = Types::IonParticles_t;
     using ElectronParticles_t = Types::ElectronParticles_t;
-    // the species' index in the level's particle arrays (LevelSets::particles<S>)
+    // the species' index in the level's particle arrays (LevelSets::store<S>)
     static constexpr std::size_t ion_species = 0, electron_species = 1;
 
     using Box_t = damn::core::Box<int, dimension>;
@@ -94,8 +97,8 @@ struct FKPatch
     using Ions_t      = Species<IonParticles_t, ion_species>;
     using Electrons_t = Species<ElectronParticles_t, electron_species>;
 
-    static std::vector<SetSpec<Qty>> set_specs(input::Simulation const& sim,
-                                               FKSpecies const& species);
+    static std::vector<damn::amr::SetSpec<Qty>> set_specs(input::Simulation const& sim,
+                                                          FKSpecies const& species);
     // sets laid out on these patches' layouts (a level's local patches, in its order)
     static std::shared_ptr<Sets_t> make_sets(input::Simulation const& sim, FKSpecies const& species,
                                              std::vector<Layout_t> const& layouts);
@@ -161,7 +164,7 @@ struct FKPatch
 
     // tiled fields: their untiled temporaries while a whole patch operation (damn's schedules)
     //  works on them
-    using Untiled_t = amr::UntiledFor_t<Grid_t>;
+    using Untiled_t = damn::amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
     // the grids for_each_field_grid moves, in its order (see grid_table): their storage
     std::vector<Storage_t*> grid_table_;
@@ -216,8 +219,7 @@ struct FKPatch<opts>::Species
             : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
             , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
-            , particles{&patch.binding_.sets->template particles<S>(), patch.binding_.index,
-                        pop_index}
+            , particles{&patch.binding_.sets->template store<S>(), patch.binding_.index, pop_index}
         {
         }
         PopulationData(PopulationData const&) = delete;
@@ -254,7 +256,7 @@ struct FKPatch<opts>::Species
     MKN_KUL_FN_SIG_RET Particles& particles(FKPatch& patch, core::ParticleArray const array,
                                             std::size_t const pop)
     {
-        return patch.binding_.sets->template particles<S>().at(array, patch.binding_.index, pop);
+        return patch.binding_.sets->template store<S>().at(array, patch.binding_.index, pop);
     }
 
     void for_each_grid(auto&& fn)
@@ -284,7 +286,7 @@ struct FKPatch<opts>::Species
         for (std::size_t i = 0; auto& pop : populations)
         {
             auto& d     = *data[i];
-            d.particles = {&patch.binding_.sets->template particles<S>(), patch.binding_.index, i};
+            d.particles = {&patch.binding_.sets->template store<S>(), patch.binding_.index, i};
             auto&& [F, PM, pd, pcd, arrays] = pop.getCompileTimeResourcesViewList();
             bind(F, d.flux);
             pd.setBuffer(&d.density);
@@ -328,7 +330,7 @@ inline std::vector<std::string> FKSpecies::names() const
 
 
 template<auto opts>
-std::vector<SetSpec<typename FKPatch<opts>::Qty>>
+std::vector<damn::amr::SetSpec<typename FKPatch<opts>::Qty>>
 FKPatch<opts>::set_specs(input::Simulation const& sim, FKSpecies const& species)
 {
     auto const& ef     = sim.external_field;
@@ -343,7 +345,8 @@ FKPatch<opts>::make_sets(input::Simulation const& sim, FKSpecies const& species,
                          std::vector<Layout_t> const& layouts)
 {
     return Storage::make_sets(set_specs(sim, species), layouts,
-                              {species.ions.size(), species.electrons.size()});
+                              core::LevelParticles<IonParticles_t>{species.ions.size()},
+                              core::LevelParticles<ElectronParticles_t>{species.electrons.size()});
 }
 
 template<auto opts>
