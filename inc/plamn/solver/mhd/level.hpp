@@ -23,6 +23,7 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/physical_boundary.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -117,7 +118,7 @@ void MHDLevel<opts>::fill_state_ghosts(std::size_t const s, double const t)
             amr::kept_vector_pairs("B_old", B, "B"), damn::amr::cartesian::alpha(hierarchy, ln, t));
         hierarchy::touch_up_level_ghosts(hierarchy, models, ln, B);
     }
-    hierarchy::physical_boundaries(hierarchy, data(), ln, [&](auto& patch, auto regions) {
+    damn::amr::physical_boundaries(hierarchy.boxes, data(), ln, [&](auto& patch, auto regions) {
         auto& u = patch.states[s];
         core::fill_physical_boundaries(models.mhd.boundaries, std::move(regions), patch.layout,
                                        u.rho, u.Etot, u.rhoV, u.B);
@@ -128,7 +129,7 @@ template<auto opts>
 void MHDLevel<opts>::fill_electric_ghosts(double)
 {
     hierarchy::copy(hierarchy, models, ln, damn::amr::fill_ghosts, "MHD_E");
-    hierarchy::physical_boundaries(hierarchy, data(), ln, [&](auto& patch, auto regions) {
+    damn::amr::physical_boundaries(hierarchy.boxes, data(), ln, [&](auto& patch, auto regions) {
         core::fill_physical_boundaries(models.mhd.boundaries, std::move(regions), patch.layout,
                                        patch.E);
     });

@@ -12,8 +12,12 @@ functions taking the hierarchy and the models whose data they move:
 
 | Header | Operations |
 |---|---|
-| `hierarchy/transfers.hpp` | `copy` within a level, `refine` / `coarsen` between levels, `alpha` (a level's time between its coarser level's old and new data) |
-| `hierarchy/ghosts.hpp` | `fill_ghosts` (patch borders, then level ghosts), `touch_up_level_ghosts` (B divergence free), `check_set` (debug), `physical_boundaries` |
+| `hierarchy/transfers.hpp` | `copy` within a level, `refine` / `coarsen` between levels, through damn's `damn::mpi` level transfers (`alpha`, a level's time between its coarser level's old and new data: `damn::amr::cartesian::alpha`) |
+| `hierarchy/ghosts.hpp` | `fill_ghosts` (patch borders, then level ghosts), `touch_up_level_ghosts` (B divergence free) |
+| `hierarchy/held_copy.hpp` | `held_copy`: a level's copy held over a step's stages (damn's `damn::mpi::HeldCopy`), a model's resources by key or a particle route's |
+
+The debug check that a level's fields are set is damn's `damn::amr::check_set`
+(damn/amr/unset_values.hpp), a level's physical boundary regions `damn::amr::physical_boundaries`.
 
 They go through damn's MPI schedules when there is more than one rank. Tiled fields go through
 leased untiled temporaries (damn's doc/amr/leases.md). What a model fills on a level, and in which order,
