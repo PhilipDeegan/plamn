@@ -30,7 +30,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
-#include "damn/amr/cartesian/hierarchy.hpp"
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"

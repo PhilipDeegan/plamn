@@ -19,10 +19,10 @@
 #include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/level_regrid.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/core/data/clusters.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box)
-#include "damn/mpi/level_regrid.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -35,6 +35,11 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace damn::amr::cartesian
+{
+struct Reach;
+} // namespace damn::amr::cartesian
 
 namespace plamn::input
 {
