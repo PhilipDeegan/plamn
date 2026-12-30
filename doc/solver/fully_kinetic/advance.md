@@ -17,11 +17,22 @@ v^{n-1/2}:
 4. B^{n+1/2} = B^n - dt/2 curl E^{n+1/2}, into `EM_B_half`.
 5. Each species of each patch is pushed in E^{n+1/2} and B^{n+1/2} (`em_half`), by its own mover
    (`SpeciesAccessor`), giving x^{n+1} and v^{n+1/2}. The particles that left their patch then go
-   to the domain of the patch owning their cell (`ParticleRoutes`, per species).
+   to the domain of the patch owning their cell (`ParticleRoutes`, per species), and the patch
+   ghosts are emptied.
 6. B^{n+1} = B^{n+1/2} - dt/2 curl E^{n+1/2}.
 
 A field's ghosts are filled from the patches owning them after each change (`FK_EM_E`,
-`FK_EM_B_half`, `FK_EM_B`); the setup registers these keys (`Simulator::setup_fk_`).
+`FK_EM_B_half`, `FK_EM_B`); the setup registers these keys (`Simulator::setup_fk_`). The per
+patch work runs on the thread pools (`FKLevel::per_patch_threaded`); the push does so only when
+both species' movers are per patch.
+
+## Initialization
+
+`inc/plamn/solver/fully_kinetic/initialize.hpp`, from `Simulator::initialize_fk_`: level 0 over
+the domain, B from the input's profiles and E^{-1/2} = 0 (`fields_from_functions`), then every
+population's domain particles drawn from its Maxwellian (`load_particles`), the draws taken as
+x^0 and v^{-1/2}. The patches run on the thread pools unless a profile is Python, which holds
+the GIL. A restart loads its levels instead.
 
 On one level only (`Models::set_levels`). So there are no level ghosts, and no step to
 synchronize with or reflux. The step keeps no state from its start (`prepare_step_`).

@@ -40,3 +40,14 @@ mpirun -n 2 bin/exec_harris_2d/exec_harris_2d --steps 10 --levels 2 --pools 2
 `--coarse` needs `--finer`). Counts are whole numbers. Its two
 levels and their particles after 5 steps are the Python input's: 200000 on level 0, 256008 on
 level 1.
+
+`etc/exec/fk_1d.cpp` is a 1D fully kinetic plasma: protons and electrons (mass ratio 25,
+c/V_A 10) in a uniform B along x, the electrons' density rippled by a percent. Built and run:
+
+```sh
+mkn build -p exec_fk_1d -dKOqa "-O3 -march=native" -t 4 -x res/mkn/mpi
+mpirun -n 2 bin/exec_fk_1d/exec_fk_1d --steps 100 --pools 2
+```
+
+`--steps`, `--cells`, `--ppc`, `--pools`, `--threads`. It is periodic, so its particles stay at
+2 x cells x ppc.

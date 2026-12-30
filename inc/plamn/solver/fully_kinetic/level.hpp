@@ -16,6 +16,8 @@
 
 #include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
+#include "damn/core/exec/thread_pool.hpp"
+#include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -43,6 +45,18 @@ struct FKLevel
     {
         for (auto& patch : data().data)
             fn(*patch);
+    }
+    // per_patch on damn's thread pools, a patch a task (one pool, one patch or scope timing: in
+    //  turn on this thread)
+    void per_patch_threaded(auto&& fn)
+    {
+        using Pool   = damn::core::ThreadPool;
+        auto& d      = data().data;
+        auto const n = d.size();
+        if (Pool::n_pools < 2 or n < 2 or damn::mpi::scope_timing_active())
+            return per_patch(fn);
+        Pool::INSTANCE().patch_exec(
+            n, [](std::size_t const i) { return i; }, [&](std::size_t const i) { fn(*d[i]); });
     }
     // the patch ghosts of key's resources from the patches owning them
     void fill_ghosts(std::string const& key)

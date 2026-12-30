@@ -10,8 +10,8 @@ Its fields are slices of the level's sets, as a hybrid patch's
 ## Species
 
 `FKSpecies::of(populations)` splits the input's populations by the sign of their charge: above 0
-the ions, below the electrons, each in the input's order. A charge of 0, a mass not above 0, or no
-electrons is refused. The model keeps the split (`FKModel::species`): a population holds its input
+the ions, below the electrons, each in the input's order. A charge of 0, a mass not above 0, no
+electrons, or a population named `ions` or `electrons` (the species' totals' names) is refused. The model keeps the split (`FKModel::species`): a population holds its input
 entry's address, so it outlives the patches.
 
 Each species is a `FKPatch::Species<Particles, S>`, over its own particle type:

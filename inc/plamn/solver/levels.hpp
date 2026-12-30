@@ -106,6 +106,8 @@ template<auto opts>
 void link_mhd(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 template<auto opts>
 void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 // level ln's links for its model's patches, reach the model's (damn::amr::cartesian::link)
 template<auto opts>
 void link_patches(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln,
@@ -198,6 +200,8 @@ void link(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& mode
             return detail::link_mhd(h, models, ln);
     if constexpr (Models<opts>::hybrid_on)
         detail::link_hybrid(h, models, ln);
+    if constexpr (Models<opts>::fk_on)
+        detail::link_fk(h, models, ln);
 }
 
 template<auto opts>
@@ -369,6 +373,19 @@ void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts
     auto constexpr split = static_cast<std::size_t>(amr::splitBoxGrowth<Splitter_t>());
     auto constexpr reach = std::max(gw + 1, pgw);
     link_patches(h, models, ln, {.same = reach, .coarser = reach + 2 * split + 4, .ghosts = gw});
+}
+
+// the level's neighbours, as far as any resource reaches outside its patch: field ghosts plus
+//  primal nodes, or particle ghosts (one level: no coarser to reach, the hybrid model's reach
+//  kept for when it has one)
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+{
+    using Patch_t        = FKModel<opts>::Patch_t;
+    auto constexpr pgw   = static_cast<std::size_t>(Patch_t::particle_ghost_width);
+    auto constexpr gw    = static_cast<std::size_t>(Patch_t::field_ghost_width);
+    auto constexpr reach = std::max(gw + 1, pgw);
+    link_patches(h, models, ln, {.same = reach, .coarser = reach + 4, .ghosts = gw});
 }
 
 template<auto opts>

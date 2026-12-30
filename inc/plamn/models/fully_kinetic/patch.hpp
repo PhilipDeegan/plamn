@@ -169,6 +169,8 @@ struct FKPatch
 
     // storage
     Stores<3> emE, emB, halfB, Jxyz;
+    // em_half's E: emE's slices again, under em_half's view names (not a resource of its own)
+    Stores<3> halfE;
     Storage_t rho;
     std::optional<Stores<3>> external_Bxyz, external_dBdtxyz;
 
@@ -243,7 +245,7 @@ struct FKPatch<opts>::Species
     // name: the species' (its totals' names, fully_kinetic::totals_name)
     Species(FKPatch& patch, std::string const& name, std::vector<input::Population> const& input,
             Surroundings const& surroundings)
-        : populations{input}
+        : populations{input, name}
         , massDensity{patch.store_(populations.massDensity(),
                                    fully_kinetic::totals_name(name, "mass_density"))}
         , chargeDensity{patch.store_(populations.chargeDensity(),
@@ -322,6 +324,9 @@ inline FKSpecies FKSpecies::of(std::vector<input::Population> const& populations
         if (pop.charge == 0 or !(pop.mass > 0))
             throw std::runtime_error("fully kinetic: population " + pop.name
                                      + " needs a non zero charge and a positive mass");
+        if (pop.name == "ions" or pop.name == "electrons") // the species' totals' names
+            throw std::runtime_error("fully kinetic: a population named " + pop.name
+                                     + ", the species' name");
         (pop.charge > 0 ? species.ions : species.electrons).push_back(pop);
     }
     if (species.electrons.empty())
@@ -370,6 +375,7 @@ FKPatch<opts>::FKPatch(Layout_t const& layout_, input::Simulation const& sim,
     , emE{stores_(em.E, "EM_E")}
     , emB{stores_(em.B, "EM_B")}
     , halfB{stores_(em_half.B, "EM_B_half")}
+    , halfE{stores_(em_half.E, "EM_E")}
     , Jxyz{stores_(J, "J")}
     , rho{store_("rho", "rho", core::HybridQuantity::Scalar::rho)}
     , ions{*this, "ions", species.ions, surroundings}
@@ -416,8 +422,11 @@ void FKPatch<opts>::for_each_grid(auto&& fn)
 template<auto opts>
 void FKPatch<opts>::bind()
 {
-    for_each_grid(
-        [&](Storage_t& g) { Storage::restore(g, binding_, layout, fields_.at(g.name())); });
+    auto const restore
+        = [&](Storage_t& g) { Storage::restore(g, binding_, layout, fields_.at(g.name())); };
+    for_each_grid(restore);
+    for (auto& g : halfE)
+        restore(g);
     bind_views_();
 }
 
@@ -470,7 +479,7 @@ void FKPatch<opts>::bind_views_()
 {
     bind(em.E, emE);
     bind(em.B, emB);
-    bind(em_half.E, emE);
+    bind(em_half.E, halfE);
     bind(em_half.B, halfB);
     bind(J, Jxyz);
     if (external_B)

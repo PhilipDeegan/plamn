@@ -19,6 +19,7 @@
 
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "plamn/solver/fully_kinetic/initialize.hpp"
 #include "plamn/solver/hybrid/compute.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -158,6 +159,8 @@ void Simulator<opts>::initialize()
                 return initialize_mhd_();
         if constexpr (Models_t::hybrid_on)
             initialize_hybrid_();
+        if constexpr (Models_t::fk_on)
+            initialize_fk_();
     };
     init();
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln) // made, or loaded from a restart
@@ -757,6 +760,23 @@ void Simulator<opts>::initialize_hybrid_()
             init_level(static_cast<std::size_t>(ln) + 1, boxes);
         }
     finish_init_(); // initialized once the external field is set (initialize)
+}
+
+// level 0 from the user's functions, or every level from a restart (fully kinetic: one level)
+template<auto opts>
+void Simulator<opts>::initialize_fk_()
+{
+    if (!restarts_.load_path.empty())
+    {
+        load_restart_();
+        start_stepping_();
+        return;
+    }
+    make_level_(0, {hierarchy_.boxes.domain});
+    auto level = fk_level_(0);
+    solver::fully_kinetic::fields_from_functions(models_.fk, level, input_);
+    solver::fully_kinetic::load_particles(models_.fk, level);
+    start_stepping_();
 }
 
 // the hierarchy made: the totals, every level's old fields, the steps from the start and the

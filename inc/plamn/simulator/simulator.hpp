@@ -241,10 +241,18 @@ public:
     MKN_KUL_FN_SIG_RET std::size_t particle_count(std::size_t const ln = 0)
     {
         std::size_t n = 0;
-        hybrid_level_(ln).per_patch([&](auto& patch) {
-            for (auto& pop : patch.ions)
-                n += real_particles_(pop.domainParticles());
-        });
+        if constexpr (Models_t::fk_on)
+            fk_level_(ln).per_patch([&](auto& patch) {
+                patch.for_each_species([&](auto& species) {
+                    for (auto& pop : species.populations)
+                        n += real_particles_(pop.domainParticles());
+                });
+            });
+        else
+            hybrid_level_(ln).per_patch([&](auto& patch) {
+                for (auto& pop : patch.ions)
+                    n += real_particles_(pop.domainParticles());
+            });
         return n;
     }
 
@@ -381,8 +389,9 @@ private:
     };
 
     void setup_();
-    void setup_hybrid_(); // the hybrid model's ohm, populations, resources, computed quantities
-    void setup_fk_();     // the fully kinetic model: its input, species, resources, routes
+    void setup_hybrid_();  // the hybrid model's ohm, populations, resources, computed quantities
+    void setup_fk_();      // the fully kinetic model: its input, species, resources, routes
+    void initialize_fk_(); // its level 0 from the functions (or a restart's levels)
     void initialize_hybrid_(); // every level hybrid
     void initialize_mhd_();    // MHD levels: level 0 from the functions, the finer refined
     // an MHD level from the coarser one: the advanced state refined (B divergence free), its

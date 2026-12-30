@@ -11,7 +11,8 @@
 //   5. every species pushed (Boris) in E^{n+1/2}, B^{n+1/2}: x^{n+1}, v^{n+1/2}; the particles
 //      that left their patch to the patch owning their cell
 //   6. B^{n+1} = B^{n+1/2} - dt/2 curl E^{n+1/2}
-//  each field's ghosts filled from the patches owning them after it changes. One level: no
+//  each field's ghosts filled from the patches owning them after it changes; the per patch work
+//  on damn's thread pools (FKLevel::per_patch_threaded). One level: no
 //  coarser level to take level ghosts from, no finer one to synchronize with
 
 #include "plamn/core/numerics/ampere_maxwell/ampere_maxwell.hpp"
@@ -117,26 +118,26 @@ void advance(FKModel<opts> const& model, FKLevel<opts> level, double const /*t*/
     {
         detail::filter(level, Keys::rho, in.current_filter_passes,
                        [](auto& patch) { return std::tie(patch.rho); });
-        level.per_patch([&](auto& patch) {
+        level.per_patch_threaded([&](auto& patch) {
             auto const d = core::marder_coefficient(lay(patch), in.divergence_cleaning, dt);
             core::Marder{c2, d}(lay(patch), patch.em.E, patch.rho, dt);
         });
         level.fill_ghosts(Keys::E);
     }
 
-    level.per_patch([&](auto& patch) {
+    level.per_patch_threaded([&](auto& patch) {
         core::AmpereMaxwellTransformer{}(lay(patch), patch.em.B, patch.J, patch.em.E, dt, c2);
     });
     level.fill_ghosts(Keys::E);
 
-    level.per_patch([&](auto& patch) {
+    level.per_patch_threaded([&](auto& patch) {
         core::FaradayTransformer{}(lay(patch), patch.em.B, patch.em.E, patch.em_half.B, dt / 2);
     });
     level.fill_ghosts(Keys::B_half);
 
     detail::push(level, dt);
 
-    level.per_patch([&](auto& patch) {
+    level.per_patch_threaded([&](auto& patch) {
         core::FaradayTransformer{}(lay(patch), patch.em_half.B, patch.em.E, patch.em.B, dt / 2);
     });
     level.fill_ghosts(Keys::B);
@@ -153,7 +154,7 @@ void current_and_charge(auto& level, double const dt)
 {
     using Level_t = std::remove_cvref_t<decltype(level)>;
     core::Esirkepov<Level_t::dimension, Level_t::interp_order> const esirkepov;
-    level.per_patch([&](auto& patch) {
+    level.per_patch_threaded([&](auto& patch) {
         for (auto& c : patch.J)
             c.zero();
         patch.rho.zero();
@@ -179,7 +180,7 @@ void filter(auto& level, std::string const& key, int const passes, auto&& fields
     level.fill_ghosts(key);
     for (int p = 0; p < passes; ++p)
     {
-        level.per_patch([&](auto& patch) {
+        level.per_patch_threaded([&](auto& patch) {
             std::apply([&](auto&... f) { (core::BinomialFilter{}(patch.layout, f), ...); },
                        fields_of(patch));
         });
@@ -188,10 +189,18 @@ void filter(auto& level, std::string const& key, int const passes, auto&& fields
 }
 
 // every species of every patch pushed in em_half (E^{n+1/2}, B^{n+1/2}), its patch's boxing;
-//  the particles leaving their patch then copied to the patch owning their cell
+//  the particles leaving their patch (its patch ghosts) then copied to the patch owning their
+//  cell, and dropped
 void push(auto& level, double const dt)
 {
-    level.per_patch([&](auto& patch) {
+    auto const each = [&](auto&& fn) {
+        using Patch_t = std::remove_cvref_t<decltype(*level.data().data[0])>;
+        if constexpr (Patch_t::Ions_t::per_patch_mover and Patch_t::Electrons_t::per_patch_mover)
+            level.per_patch_threaded(fn);
+        else
+            level.per_patch(fn);
+    };
+    each([&](auto& patch) {
         using Patch_t = std::remove_cvref_t<decltype(patch)>;
         patch.for_each_species([&](auto& species) {
             using Species_t  = std::remove_cvref_t<decltype(species)>;
@@ -204,6 +213,12 @@ void push(auto& level, double const dt)
     auto const& routes = *level.model().particle_routes;
     level.copy(damn::amr::gather_leaving, routes.ions_leaving);
     level.copy(damn::amr::gather_leaving, routes.electrons_leaving);
+    level.per_patch_threaded([](auto& patch) {
+        patch.for_each_species([](auto& species) {
+            for (auto& pop : species.populations)
+                pop.patchGhostParticles().clear();
+        });
+    });
 }
 
 } // namespace plamn::solver::fully_kinetic::detail

@@ -189,6 +189,13 @@ profile:
   main: etc/exec/harris_2d.cpp
   out: exec_harris_2d
 
+- name: exec_fk_1d
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/exec/fk_1d.cpp
+  out: exec_fk_1d
+
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn
   dep: damn#${damn.version}&tpp/damn(https://github.com/PhilipDeegan/damn)[damn_core]
