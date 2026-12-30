@@ -4,7 +4,7 @@
 // what the hybrid model's solvers use of a level: its data, its patches' work (busy time into the
 //  decomposition log while timed), its transfers and ghost fills over the hierarchy
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::amr::LevelRegion
 // IWYU pragma: no_forward_declare damn::amr::LevelPair
 // IWYU pragma: no_forward_declare plamn::load_balancer::DecompositionLog
@@ -16,7 +16,6 @@
 
 #include "plamn/hierarchy/ghosts.hpp"
 #include "plamn/hierarchy/held_copy.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
@@ -27,6 +26,7 @@
 
 #include "plamn/load_balancer/decomposition_log.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
@@ -147,7 +147,7 @@ struct HybridLevel
 {
     static constexpr std::size_t dimension = opts.dimension;
 
-    hierarchy::Hierarchy<dimension>& hierarchy;
+    damn::amr::cartesian::Hierarchy<dimension>& hierarchy;
     Models<opts>& models;
     load_balancer::DecompositionLog<dimension>& log;
     std::size_t ln;

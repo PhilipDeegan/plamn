@@ -4,7 +4,7 @@
 // a hierarchy's ghosts: filled (patch borders, level ghosts from the coarser level), B's level
 //  ghosts made divergence free, the debug check that they are set, the physical boundaries
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::core::Point
 // IWYU pragma: no_forward_declare damn::core::Box
 // first_unset's ghost_box / domain_box / value are found by ADL on the resource: none of these
@@ -16,10 +16,10 @@
 
 #include "plamn/amr/refine.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "damn/amr/box_data.hpp"
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
@@ -54,20 +54,23 @@ namespace plamn::hierarchy
 // key's ghosts on level ln: its patches' borders, then (ln > 0) its level ghosts refined from
 //  level ln - 1 at t by pairs_of()'s pairs (built only then)
 template<std::size_t dim>
-void fill_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string const& key, double t,
-                 auto&& pairs_of);
+void fill_ghosts(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln,
+                 std::string const& key, double t, auto&& pairs_of);
 // a vector field's (key_x, _y, _z) level ghost cells made divergence free, after their refine
 template<std::size_t dim>
-void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t ln, std::string const& key);
+void touch_up_level_ghosts(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln,
+                           std::string const& key);
 // DAMN_DEBUG: throws at a point of a vector field's ghost boxes nothing set (NaN) in ld, level
 //  ln's data (where: the caller, for the message); only: those patches (a copy over a subgraph
 //  fills its destinations' only), none: all
 template<std::size_t dim>
-void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t ln, std::string const& key,
-               std::string const& where, std::vector<std::size_t> const* only = nullptr);
+void check_set(damn::amr::cartesian::Hierarchy<dim> const& h, auto& ld, std::size_t ln,
+               std::string const& key, std::string const& where,
+               std::vector<std::size_t> const* only = nullptr);
 // fn(patch, its physical boundary regions) for the patches of ld (level ln) that have any
 template<std::size_t dim>
-void physical_boundaries(Hierarchy<dim> const& h, auto& ld, std::size_t ln, auto&& fn);
+void physical_boundaries(damn::amr::cartesian::Hierarchy<dim> const& h, auto& ld, std::size_t ln,
+                         auto&& fn);
 
 } // namespace plamn::hierarchy
 
@@ -87,8 +90,8 @@ namespace plamn::hierarchy
 
 
 template<std::size_t dim>
-void fill_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln, std::string const& key,
-                 double const t, auto&& pairs_of)
+void fill_ghosts(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+                 std::string const& key, double const t, auto&& pairs_of)
 {
     copy(h, models, ln, damn::amr::fill_ghosts, key);
     if (ln > 0)
@@ -97,8 +100,8 @@ void fill_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln, std::str
 }
 
 template<std::size_t dim>
-void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln,
-                           std::string const& key)
+void touch_up_level_ghosts(damn::amr::cartesian::Hierarchy<dim>& h, auto& models,
+                           std::size_t const ln, std::string const& key)
 {
     auto& l       = h.levels[ln];
     auto const dx = damn::amr::mesh_size(h.boxes, static_cast<int>(ln));
@@ -135,8 +138,9 @@ void touch_up_level_ghosts(Hierarchy<dim>& h, auto& models, std::size_t const ln
 }
 
 template<std::size_t dim>
-void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, std::string const& key,
-               std::string const& where, std::vector<std::size_t> const* const only)
+void check_set(damn::amr::cartesian::Hierarchy<dim> const& h, auto& ld, std::size_t const ln,
+               std::string const& key, std::string const& where,
+               std::vector<std::size_t> const* const only)
 {
     if constexpr (!DAMN_DEBUG)
         return;
@@ -159,7 +163,8 @@ void check_set(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, std::str
 }
 
 template<std::size_t dim>
-void physical_boundaries(Hierarchy<dim> const& h, auto& ld, std::size_t const ln, auto&& fn)
+void physical_boundaries(damn::amr::cartesian::Hierarchy<dim> const& h, auto& ld,
+                         std::size_t const ln, auto&& fn)
 {
     using Patch_t     = detail::patch_of_t<decltype(ld)>;
     auto constexpr gw = Patch_t::field_ghost_width;

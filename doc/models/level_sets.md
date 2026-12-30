@@ -15,7 +15,7 @@ external field's in `inc/plamn/models/external_field_set.hpp`.
 
 On regrid, new patches that do not fit the free space are made in sets of their own
 (`solver::regrid_make`), taken in after the regrid (`PatchStorage::settle`, from
-`hierarchy::regrid`) with their particle arrays. With clusters (all, blocks) a level has sets per
+`damn::mpi::regrid_level`) with their particle arrays. With clusters (all, blocks) a level has sets per
 cluster (`damn::core::storage_key`): a new patch goes into its cluster's sets, a new cluster's
 patches into sets of their own, which it keeps. A patch's `bind()` rebinds its storage and views,
 the electrons' copies of the ions and J views too.

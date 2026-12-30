@@ -17,7 +17,6 @@
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/compute.hpp"
@@ -40,6 +39,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
@@ -84,7 +84,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                            : load_balancer::box_weights(
                                  hierarchy_, models_, input_, l, patches,
                                  [this](int const l, Box_t const& b) {
-                                     return hierarchy::layout_of<
+                                     return damn::amr::cartesian::layout_of<
                                          typename solver::HybridModel<opts>::Patch_t::Layout_t>(
                                          hierarchy_, shape_, l, b);
                                  });

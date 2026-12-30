@@ -10,7 +10,6 @@
 
 #include "plamn/models/hybrid/resources.hpp"
 
-#include "plamn/hierarchy/regrid.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -46,6 +45,7 @@
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/mpi/clustering.hpp"
+#include "damn/mpi/level_regrid.hpp"
 
 #include "phlop/timing/scope.hpp"
 
@@ -341,9 +341,9 @@ void Simulator<opts>::rebalance_(double const t)
             = damn::amr::make_regrid_map(old0, hierarchy_.boxes.levels[0], hierarchy_.rank,
                                          damn::amr::periodic_shifts(hierarchy_.boxes, 0));
         auto& ld = data_(0);
-        ld       = hierarchy::regrid(map, std::move(ld),
-                                     solver::regrid_make(maker_(), models_.hybrid, 0, map),
-                                     /*mpi=*/true);
+        ld       = damn::mpi::regrid_level(map, std::move(ld),
+                                           solver::regrid_make(maker_(), models_.hybrid, 0, map),
+                                           /*mpi=*/true);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             ld.data[i]->rebox(solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, 0,
@@ -558,7 +558,7 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
     auto const fine = static_cast<std::size_t>(ln);
     auto const make = solver::regrid_make(maker_(), models_.hybrid, ln, map);
     auto& ld        = data_(fine);
-    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    ld              = damn::mpi::regrid_level(map, std::move(ld), make, hierarchy_.mpi());
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         ld.data[i]->rebox(
             solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, ln, ld.patches[i].box));
@@ -576,7 +576,7 @@ void Simulator<opts>::regrid_mhd_data_(int const ln, auto const& map,
     auto const fine = static_cast<std::size_t>(ln);
     auto const make = solver::regrid_make(maker_(), models_.mhd, ln, map);
     auto& ld        = models_.mhd.levels[ln];
-    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    ld              = damn::mpi::regrid_level(map, std::move(ld), make, hierarchy_.mpi());
     solver::link(hierarchy_, models_, ln);
     hierarchy_.levels[fine].coarse_t  = t;
     hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t

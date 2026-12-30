@@ -5,14 +5,13 @@
 //  (copy) and between levels (refine, coarsen), MPI when there are ranks. Tiled fields on leased
 //  untiled temporaries (damn/amr/leases.hpp)
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 
 #include "plamn/amr/particle_access.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-
 #include "plamn/solver/coupling_names.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/field_access.hpp"
@@ -42,10 +41,12 @@ namespace plamn::hierarchy
 {
 // level ln's patches' borders, ghosts...: how (damn::amr's copy operations) for key's resources
 template<std::size_t dim>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, std::string const& key);
+void copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln, auto how,
+          std::string const& key);
 // a hybrid model's particle arrays, by the route's pairs (the plan) and accessors
 template<std::size_t dim, amr::ParticleRoute Copies>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how, Copies const& copies);
+void copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln, auto how,
+          Copies const& copies);
 // body(pairs, access, ld) for key's resources (or the route's particle arrays) on level ln, leased
 //  while it runs: a copy made by the caller (copy's, or a damn::mpi::Copy in flight)
 void with_copy(auto& models, std::size_t ln, auto how, std::string const& key, auto&& body);
@@ -53,30 +54,31 @@ template<amr::ParticleRoute Copies>
 void with_copy(auto& models, std::size_t ln, auto how, Copies const& copies, auto&& body);
 // from level ln - 1 into level ln
 template<std::size_t dim>
-void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+void refine(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
             damn::amr::LevelRegion region, std::vector<damn::amr::LevelPair> const& pairs,
             double alpha = 0);
 // from level ln - 1 into level ln: a hybrid model's particle arrays, by the route's accessors
 //  (both levels are hybrid: particles are split from hybrid levels only)
 template<std::size_t dim, amr::ParticleRoute Refines>
-void refine(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+void refine(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
             damn::amr::LevelRegion region, Refines const& refines);
 // from level ln onto level ln - 1
 template<std::size_t dim>
-void coarsen(Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
+void coarsen(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t ln, auto const& op,
              std::vector<damn::amr::LevelPair> const& pairs);
 // level ln's place at t in its coarser level's step (old data: 0, new: 1); 1 when no coarser step
 //  is in progress (initialization, regrid): the coarser level's data now
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET double alpha(Hierarchy<dim> const& h, std::size_t ln, double t);
+MKN_KUL_FN_SIG_RET double alpha(damn::amr::cartesian::Hierarchy<dim> const& h, std::size_t ln,
+                                double t);
 // level ln's substeps in its coarser level's step (ln from 1): the input's time_ratio when given,
 //  else the refinement ratio to the level's power (Hierarchy::time_ratio_powers: 1 between MHD
 //  levels without Hall, 2 where whistlers are, dt ~ dx^2)
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET int time_ratio(Hierarchy<dim> const& h, std::size_t ln);
+MKN_KUL_FN_SIG_RET int time_ratio(damn::amr::cartesian::Hierarchy<dim> const& h, std::size_t ln);
 // every level's (index ln; level 0's 1)
 template<std::size_t dim>
-MKN_KUL_FN_SIG_RET std::vector<int> time_ratios(Hierarchy<dim> const& h);
+MKN_KUL_FN_SIG_RET std::vector<int> time_ratios(damn::amr::cartesian::Hierarchy<dim> const& h);
 } // namespace plamn::hierarchy
 
 
@@ -124,11 +126,11 @@ auto const& particle_access(auto&, auto&, auto const&);
 //  a tiled grid has no point access)
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires any_tiled_v<FineLD, CoarseLD>
-void with_level_access(Hierarchy<dim>&, FineLD&, CoarseLD&,
+void with_level_access(damn::amr::cartesian::Hierarchy<dim>&, FineLD&, CoarseLD&,
                        std::vector<damn::amr::LevelPair> const&, auto&& fn);
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires(!any_tiled_v<FineLD, CoarseLD>)
-void with_level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+void with_level_access(damn::amr::cartesian::Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                        std::vector<damn::amr::LevelPair> const& pairs, auto&& fn);
 
 // tiled fields: the pairs' names leased on both levels (damn's plans read them on both),
@@ -146,7 +148,7 @@ void lease_level_pairs(damn::amr::Leases&, FineLD&, CoarseLD&,
 //  patch of either level here yet)
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires(!any_tiled_v<FineLD, CoarseLD>)
-auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+auto const* level_access(damn::amr::cartesian::Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                          std::vector<damn::amr::LevelPair> const& pairs);
 } // namespace plamn::hierarchy::detail
 
@@ -191,7 +193,7 @@ namespace plamn::hierarchy::detail
 {
 // level ln's copy: damn::mpi's over ranks, damn::amr's on one
 template<std::size_t dim>
-auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
+auto copy_on(damn::amr::cartesian::Hierarchy<dim>& h, std::size_t const ln, auto const how)
 {
     return [&h, ln, how](auto const& pairs, auto const& access, auto& ld) {
         auto& n = h.levels[ln].links.neighbours;
@@ -207,22 +209,22 @@ auto copy_on(Hierarchy<dim>& h, std::size_t const ln, auto const how)
 namespace plamn::hierarchy
 {
 template<std::size_t dim>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          std::string const& key)
+void copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+          auto const how, std::string const& key)
 {
     with_copy(models, ln, how, key, detail::copy_on(h, ln, how));
 }
 
 template<std::size_t dim, amr::ParticleRoute Copies>
-void copy(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const how,
-          Copies const& copies)
+void copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+          auto const how, Copies const& copies)
 {
     with_copy(models, ln, how, copies, detail::copy_on(h, ln, how));
 }
 
 template<std::size_t dim>
-void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
-            damn::amr::LevelRegion const region,
+void refine(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+            auto const& op, damn::amr::LevelRegion const region,
             std::vector<damn::amr::LevelPair> const& level_pairs, double const alpha)
 {
     auto& l = h.levels[ln];
@@ -243,8 +245,8 @@ void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& o
 }
 
 template<std::size_t dim, amr::ParticleRoute Refines>
-void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
-            damn::amr::LevelRegion const region, Refines const& refines)
+void refine(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+            auto const& op, damn::amr::LevelRegion const region, Refines const& refines)
 {
     auto& l = h.levels[ln];
     detail::with_level_pair(models, ln, [&](auto& ld, auto& coarse) {
@@ -259,8 +261,8 @@ void refine(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& o
 }
 
 template<std::size_t dim>
-void coarsen(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& op,
-             std::vector<damn::amr::LevelPair> const& pairs)
+void coarsen(damn::amr::cartesian::Hierarchy<dim>& h, auto& models, std::size_t const ln,
+             auto const& op, std::vector<damn::amr::LevelPair> const& pairs)
 {
     auto& l = h.levels[ln];
     detail::with_level_pair(models, ln, [&](auto& ld, auto& coarse) {
@@ -277,14 +279,14 @@ void coarsen(Hierarchy<dim>& h, auto& models, std::size_t const ln, auto const& 
 }
 
 template<std::size_t dim>
-double alpha(Hierarchy<dim> const& h, std::size_t const ln, double const t)
+double alpha(damn::amr::cartesian::Hierarchy<dim> const& h, std::size_t const ln, double const t)
 {
     auto const& l = h.levels[ln];
     return l.coarse_dt > 0 ? (t - l.coarse_t) / l.coarse_dt : 1;
 }
 
 template<std::size_t dim>
-int time_ratio(Hierarchy<dim> const& h, std::size_t const ln)
+int time_ratio(damn::amr::cartesian::Hierarchy<dim> const& h, std::size_t const ln)
 {
     if (h.time_ratio > 0)
         return h.time_ratio;
@@ -293,7 +295,7 @@ int time_ratio(Hierarchy<dim> const& h, std::size_t const ln)
 }
 
 template<std::size_t dim>
-std::vector<int> time_ratios(Hierarchy<dim> const& h)
+std::vector<int> time_ratios(damn::amr::cartesian::Hierarchy<dim> const& h)
 {
     std::vector<int> ratios{1};
     for (std::size_t ln = 1; ln < static_cast<std::size_t>(h.boxes.max_levels); ++ln)
@@ -372,7 +374,7 @@ auto const& particle_access(auto&, auto&, auto const&)
 
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires any_tiled_v<FineLD, CoarseLD>
-void with_level_access(Hierarchy<dim>&, FineLD&, CoarseLD&,
+void with_level_access(damn::amr::cartesian::Hierarchy<dim>&, FineLD&, CoarseLD&,
                        std::vector<damn::amr::LevelPair> const&, auto&& fn)
 {
     fn(damn::amr::by_name);
@@ -380,7 +382,7 @@ void with_level_access(Hierarchy<dim>&, FineLD&, CoarseLD&,
 
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires(!any_tiled_v<FineLD, CoarseLD>)
-void with_level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+void with_level_access(damn::amr::cartesian::Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                        std::vector<damn::amr::LevelPair> const& pairs, auto&& fn)
 {
     if (auto const* access = level_access(h, fine, coarse, pairs))
@@ -422,14 +424,14 @@ void lease_level_pairs(damn::amr::Leases&, FineLD&, CoarseLD&,
 
 template<std::size_t dim, typename FineLD, typename CoarseLD>
     requires(!any_tiled_v<FineLD, CoarseLD>)
-auto const* level_access(Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
+auto const* level_access(damn::amr::cartesian::Hierarchy<dim>& h, FineLD& fine, CoarseLD& coarse,
                          std::vector<damn::amr::LevelPair> const& pairs)
 {
     using F        = patch_of_t<FineLD>;
     using C        = patch_of_t<CoarseLD>;
     using Access_t = level_access_t<FineLD, CoarseLD>;
     using Cached_t = std::optional<Access_t>;
-    using Key_t    = Hierarchy<dim>::AccessKey;
+    using Key_t    = damn::amr::cartesian::Hierarchy<dim>::AccessKey;
     std::type_index const fine_t{typeid(F)}, coarse_t{typeid(C)};
     // looked up by reference: the pairs copied into a key once, when first resolved
     auto it = h.level_access.find(

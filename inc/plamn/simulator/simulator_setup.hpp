@@ -9,8 +9,6 @@
 
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
-
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -32,6 +30,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
@@ -223,7 +222,7 @@ void Simulator<opts>::setup_()
     }
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
-    shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
+    shape_.patches              = damn::amr::cartesian::patch_shape_from(amr, hierarchy_.boxes);
     coupling_spec_              = simulator::coupling::spec_from(input_.coupling);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)

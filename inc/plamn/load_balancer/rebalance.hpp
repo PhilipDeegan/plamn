@@ -4,19 +4,18 @@
 // when level 0 (and so the finer levels) is rebalanced, and (-DDAMN_SUPER_DEBUG) that a rebalance
 //  changed no value: it only moves data
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 
 #include "plamn/core/data/particles/particle_iteration.hpp"
 #include "plamn/core/data/particles/particles.hpp"
-
-#include "plamn/hierarchy/hierarchy.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
@@ -44,7 +43,7 @@ namespace plamn::load_balancer
 //  gathered when a check is due (collective, every rank agrees when)
 template<auto opts>
 MKN_KUL_FN_SIG_RET bool should_rebalance(LoadBalancer<opts.dimension>& lb,
-                                         hierarchy::Hierarchy<opts.dimension>& h,
+                                         damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                                          solver::Models<opts>& models, int steps, bool tagging);
 
 // what a rebalance must keep: per level, its quantities' domain values and its particle sets'
@@ -57,7 +56,7 @@ struct State
 };
 template<auto opts>
 MKN_KUL_FN_SIG_RET State state(LoadBalancer<opts.dimension>& lb,
-                               hierarchy::Hierarchy<opts.dimension>& h,
+                               damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                                solver::Models<opts>& models, auto&& level_values);
 // throws what changed from before to after
 void check(State const& before, State const& after, double t);
@@ -75,7 +74,8 @@ namespace plamn::load_balancer
 {
 
 template<auto opts>
-bool should_rebalance(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
+bool should_rebalance(LoadBalancer<opts.dimension>& lb,
+                      damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                       solver::Models<opts>& models, int const steps, bool const tagging)
 {
     auto const& spec = lb.spec;
@@ -98,7 +98,7 @@ bool should_rebalance(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opt
 }
 
 template<auto opts>
-State state(LoadBalancer<opts.dimension>& lb, hierarchy::Hierarchy<opts.dimension>& h,
+State state(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<opts.dimension>& h,
             solver::Models<opts>& models, auto&& level_values)
 {
     using Models_t = solver::Models<opts>;
