@@ -9,8 +9,6 @@
 
 #include "plamn/amr/particle_access.hpp"
 
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"

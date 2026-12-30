@@ -23,8 +23,6 @@
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/level.hpp"

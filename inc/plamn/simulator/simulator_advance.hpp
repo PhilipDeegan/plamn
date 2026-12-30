@@ -14,8 +14,6 @@
 
 #include "plamn/models/mhd/patch.hpp"
 
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -35,6 +33,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/neighbours.hpp"
