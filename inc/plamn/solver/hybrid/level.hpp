@@ -30,9 +30,11 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/unset_values.hpp"
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
+#include "damn/mpi/held_copy.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -213,7 +215,7 @@ struct HybridLevel
     void copy(auto how, amr::ParticleRoute auto const& copies);
     // the copy of a key's resources or of a particle route held over the step's stages
     //  (hierarchy/held_copy.hpp), on lane
-    MKN_KUL_FN_SIG_RET std::unique_ptr<hierarchy::HeldCopy> held_copy(auto how, auto const& what,
+    MKN_KUL_FN_SIG_RET std::unique_ptr<damn::mpi::HeldCopy> held_copy(auto how, auto const& what,
                                                                       damn::mpi::Lane lane);
     // patch ghosts, then level ghosts from the coarser level at t (B divergence free there)
     void fill_magnetic_ghosts(std::string const& key, double t);
@@ -544,7 +546,7 @@ void HybridLevel<opts>::copy(auto const how, amr::ParticleRoute auto const& copi
 
 template<auto opts>
 auto HybridLevel<opts>::held_copy(auto const how, auto const& what, damn::mpi::Lane const lane)
-    -> std::unique_ptr<hierarchy::HeldCopy>
+    -> std::unique_ptr<damn::mpi::HeldCopy>
 {
     auto const in = whole_("held_copy");
     return hierarchy::held_copy(hierarchy, models, ln, how, what, lane);
@@ -596,7 +598,8 @@ double HybridLevel<opts>::alpha(double const t) const
 template<auto opts>
 void HybridLevel<opts>::check_set(std::string const& key, std::string const& where)
 {
-    hierarchy::check_set(hierarchy, data(), ln, key, where, filled);
+    damn::amr::check_set(hierarchy.boxes, data(), ln, {key + "_x", key + "_y", key + "_z"}, where,
+                         filled);
 }
 
 template<auto opts>
