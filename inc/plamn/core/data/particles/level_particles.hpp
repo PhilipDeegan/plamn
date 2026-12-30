@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -71,8 +72,9 @@ public:
     // other's arrays at its slots from moved to slots to here (the same populations, slots there
     //  are): no throw (damn::amr::SlotStore)
     void take(LevelParticles& other, std::vector<std::size_t> const& from,
-              std::vector<std::size_t> const& to)
+              std::vector<std::size_t> const& to) noexcept
     {
+        static_assert(std::is_nothrow_move_assignable_v<std::optional<Particles>>);
         assert(other.pops_ == pops_);
         for (std::size_t i = 0; i < from.size(); ++i)
         {
