@@ -167,7 +167,7 @@ public:
     }
 
     // LevelGhost: level ghosts live only in their clamp-owner tile and are deposited before
-    // the tile reduction + border sums (fillFluxBorders/fillDensityBorders), so like domain
+    // the tile reduction + border sums (fill_ion_borders), so like domain
     // particles each tile deposits only its own, the reduction completes the tile seams
     // GPU_UNIFIED falls back to the CPU path until there's an optimized GPU version
     template<auto type = ParticleType::Domain, typename Particles>
@@ -1062,7 +1062,7 @@ public:
     }
 
     // unlike Interpolating::particleToMesh, level ghosts are deposited after the tile reduction
-    // (fillPopMomTensor), so each tile gathers every level ghost its halo reaches
+    // so each tile gathers every level ghost its halo reaches
     template<auto type = ParticleType::Domain, typename Particles_t>
     void particleToMesh(Particles_t& particles, auto& momentumTensor, auto const& /*layout*/,
                         double mass = 1.)

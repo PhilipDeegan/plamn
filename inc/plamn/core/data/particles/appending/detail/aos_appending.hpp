@@ -28,7 +28,7 @@ template<auto type, typename Src, typename Dst>
 void ParticlesAppender<LM::AoSMapped, AM::CPU, LM::AoS, AM::CPU>::operator()( //
     Src const& src, Dst& dst)
 {
-    // reserve_flat's upfront estimate is average-case, not a hard bound - reserving here on
+    // reserve's upfront estimate is average-case, not a hard bound - reserving here on
     // every chunk would force an exact-size reallocation instead of amortized push_back
     // growth for any shortfall.
     std::copy(src.begin(), src.end(), std::back_inserter(dst));

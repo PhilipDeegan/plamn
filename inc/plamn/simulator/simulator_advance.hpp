@@ -1,7 +1,8 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_ADVANCE_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_ADVANCE_HPP
 
-// plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
+// plamn::Simulator: time refined advance, the hybrid solver (solver/hybrid) per level,
+// synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"

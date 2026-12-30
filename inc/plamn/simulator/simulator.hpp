@@ -647,7 +647,8 @@ private:
     damn::amr::ClusteringOptions<dimension> clustering_;
     std::vector<std::vector<Box_t>> clustered_; // per level: the boxes it was clustered to
     int regrid_interval_ = 2;                   // SAMRAI's for ratio 2 with time refinement
-    // normal: plamn's; high, auto: SAMRAI's regrid points, auto PHARE's (etc/compare/phare):
+    // normal: plamn's; high, auto: SAMRAI's regrid points, auto the other code's
+    // (etc/compare/phare):
     //  doc/simulator/simulator.md
     using RegridMode        = input::Regrid::Mode;
     RegridMode regrid_mode_ = RegridMode::normal;

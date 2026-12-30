@@ -339,8 +339,8 @@ struct HybridPatch
 
         bind_views_();
 
-        // debug: every value NaN until set, so a point nothing filled is found (Simulator's
-        //  check_set_) rather than read
+        // debug: every value NaN until set, so a point nothing filled is found (HybridLevel's
+        //  check_set) rather than read
         if constexpr (DAMN_DEBUG)
             for_each_grid([](auto& grid) { grid.fill(std::numeric_limits<double>::quiet_NaN()); });
     }

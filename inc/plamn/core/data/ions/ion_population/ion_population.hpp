@@ -47,8 +47,6 @@ public:
     MKN_KUL_FN_SIG_RET std::string const& name() const { return name_; }
 
 
-
-
     // what it was made from: its particles' initial profiles, seed, draws
     MKN_KUL_FN_SIG_RET input::Population const& input() const { return *input_; }
 
@@ -100,26 +98,11 @@ public:
     MKN_KUL_FN_SIG_RET TensorField& momentumTensor() { return momentumTensor_; }
 
 
-
-
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
-
-
-
     MKN_KUL_FN_SIG_RET auto getCompileTimeResourcesViewList()
     {
         return std::forward_as_tuple(flux_, momentumTensor_, particleDensity_, chargeDensity_,
                                      particles_);
     }
-
-
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
 
 
     MKN_KUL_FN_SIG_RET std::string to_str()
@@ -143,7 +126,6 @@ private:
     input::Population const* input_;
 };
 } // namespace plamn::core
-
 
 
 #endif

@@ -134,7 +134,7 @@ struct Simulation
     // a finer level's steps per coarser step; none: the refinement ratio squared (dt ~ dx^2)
     std::optional<int> time_ratio{};
     // the totals under a finer level the finer one's at initialization; false: each level's own
-    //  deposit until the first synchronization (PHARE's, etc/compare/phare)
+    //  deposit until the first synchronization (the other code's, etc/compare/phare)
     bool init_sync = true;
     Execution execution{}; // how it runs: threads, tiles, clusters, work mode
     Diagnostics diagnostics{};
