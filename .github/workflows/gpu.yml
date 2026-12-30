@@ -48,6 +48,8 @@ jobs:
       VGPU_GPU: nvidia/h100
     steps:
     - uses: actions/checkout@v6
+    - name: Runner
+      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         # clang 22 (apt.llvm.org): clang 21, Ubuntu 26.04's, cannot compile CUDA 13's headers
@@ -81,7 +83,8 @@ jobs:
 
   # test_layouts on a simulated GPU, GPU layouts (GPU_UNIFIED) against AoSMapped CPU, over 4
   #  runners of similar time: 1D and 2D (~3 min of tests); 3D SoAChunked (~22); 3D SoAChunkedWinTS
-  #  advance_L2 (~37), and its other cases (~40, advance_L2_warp_cells ~38 of it). The cases are
+  #  advance_L2 and its other cases (each ~35 to 65, advance_L2_warp_cells most of the latter: the
+  #  runners' CPUs vary, the Runner step prints each's). The cases are
   #  read from test_layouts.py, so a new one runs with "the rest"
   cuda_layouts_matrix:
     if: >-
@@ -129,13 +132,15 @@ jobs:
     name: cuda layouts ${{ matrix.target.name }} (simulated H100)
     runs-on: ubuntu-24.04
     container: ghcr.io/0xz/hpc-containers:cuda
-    timeout-minutes: 120 # the slowest: ~40 to 65 of tests (runners vary), ~10 of builds
+    timeout-minutes: 120 # the slowest: ~35 to 65 of tests (by the runner's CPU: Runner), ~10 of builds
     # sm_90 / H100: as the cuda job above
     env:
       CUDA_ARCH: sm_90
       VGPU_GPU: nvidia/h100
     steps:
     - uses: actions/checkout@v6
+    - name: Runner
+      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         apt-get update && apt-get install -y curl git openssh-client wget gnupg lsb-release \
@@ -222,6 +227,8 @@ jobs:
     timeout-minutes: 120
     steps:
     - uses: actions/checkout@v6
+    - name: Runner
+      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         apt-get update && apt-get install -y curl git openssh-client
