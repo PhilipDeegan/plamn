@@ -24,7 +24,6 @@
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/solver/fully_kinetic/level.hpp"
-#include "plamn/solver/fully_kinetic/level_steps.hpp"
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/level.hpp"

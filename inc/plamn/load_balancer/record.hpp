@@ -9,7 +9,6 @@
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"

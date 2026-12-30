@@ -20,6 +20,9 @@
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/fully_kinetic/initialize.hpp"
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
+#include "plamn/solver/fully_kinetic/setup_checks.hpp"
 #include "plamn/solver/hybrid/compute.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -32,6 +35,7 @@
 #include "plamn/solver/models.hpp"
 
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/weights.hpp"
 #include "plamn/restarts/restarts.hpp"
 
@@ -772,10 +776,15 @@ void Simulator<opts>::initialize_fk_()
         start_stepping_();
         return;
     }
+    auto const dt
+        = input_.time_stepper.steps.template get<input::TimeStepper::Mode::constant>().time_step;
     make_level_(0, {hierarchy_.boxes.domain});
     auto level = fk_level_(0);
+    solver::fully_kinetic::check_setup(level, input_, dt);
     solver::fully_kinetic::fields_from_functions(models_.fk, level, input_);
     solver::fully_kinetic::load_particles(models_.fk, level);
+    solver::fully_kinetic::start_electric(models_.fk, level, dt);
+    solver::fully_kinetic::level_moments(level);
     start_stepping_();
 }
 

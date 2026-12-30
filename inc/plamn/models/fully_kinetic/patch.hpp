@@ -11,6 +11,7 @@
 #include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/models/external_field_def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
@@ -26,10 +27,13 @@
 #include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp"
 
+#include "mkn/kul/dao/one_of.hpp"
 #include "mkn/kul/for.hpp"
 
 #include <array>
 #include <cstddef>
+#include <format>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>

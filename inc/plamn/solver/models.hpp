@@ -125,8 +125,11 @@ struct Models
         auto const has = [&](input::Model const m) {
             return std::ranges::find(sim.models, m) != sim.models.end();
         };
+        // none named: the build's
+        bool const fk_named_wrong
+            = has(input::Model::fully_kinetic) ? !fk_on : fk_on and !sim.models.empty();
         if ((has(input::Model::hybrid) and !hybrid_on) or (has(input::Model::mhd) and !mhd_on)
-            or has(input::Model::fully_kinetic) != fk_on)
+            or fk_named_wrong)
             throw std::runtime_error("plamn: the build does not enable the models of the input");
         if constexpr (fk_on)
         {

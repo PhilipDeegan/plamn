@@ -27,7 +27,10 @@ struct RunTimes
     std::vector<std::size_t> particles{}; // per level
 };
 
-// the simulator of opts made from input, initialized, then advanced until finished
+// the simulator of opts made from input, initialized, then advanced until finished;
+//  after_step(simulator) after each step (collective calls in it: every rank's)
+template<auto opts>
+RunTimes run(input::Simulation input, auto&& after_step);
 template<auto opts>
 RunTimes run(input::Simulation input);
 
@@ -39,6 +42,12 @@ namespace plamn
 
 template<auto opts>
 RunTimes run(input::Simulation input)
+{
+    return run<opts>(std::move(input), [](auto&) {});
+}
+
+template<auto opts>
+RunTimes run(input::Simulation input, auto&& after_step)
 {
     using clock        = std::chrono::steady_clock;
     auto const seconds = [](auto const from, auto const to) {
@@ -54,6 +63,7 @@ RunTimes run(input::Simulation input)
     {
         simulator.advance();
         ++times.n_steps;
+        after_step(simulator);
     }
     times.initialize = seconds(start, initialized);
     times.steps      = seconds(initialized, clock::now());

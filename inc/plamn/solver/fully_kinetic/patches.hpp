@@ -5,14 +5,20 @@
 
 #include "plamn/solver/fully_kinetic/model.hpp"
 
-#include "plamn/input/simulation.hpp"
-
 #include "damn/amr/hierarchy.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
 
+#include "mkn/kul/std/array.hpp"
+
+#include <cstddef>
 #include <memory>
 #include <utility>
+
+namespace plamn::input
+{
+struct Simulation;
+} // namespace plamn::input
 
 namespace plamn::solver::fully_kinetic
 {

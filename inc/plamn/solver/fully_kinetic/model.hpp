@@ -10,10 +10,11 @@
 
 #include "plamn/diagnostic/quantities.hpp"
 
-#include "plamn/solver/fully_kinetic/particle_routes.hpp"
+#include "plamn/solver/fully_kinetic/particle_routes.hpp" // IWYU pragma: keep (a member's type)
 #include "plamn/solver/model_def.hpp"
 
 #include "plamn/input/fully_kinetic.hpp"
+#include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
 #include "damn/amr/field_access.hpp" // IWYU pragma: keep (a member's type)
@@ -21,6 +22,7 @@
 #include "damn/amr/neighbours.hpp" // IWYU pragma: keep (a member's type)
 
 #include <cstddef>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>

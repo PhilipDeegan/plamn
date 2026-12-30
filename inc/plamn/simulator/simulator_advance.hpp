@@ -15,12 +15,12 @@
 #include "plamn/models/mhd/patch.hpp"
 
 #include "plamn/solver/advance.hpp"
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
-#include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
-#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
@@ -50,8 +50,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -113,23 +111,7 @@ double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::CFL cons
             }
         }
         else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
-            // light: cfl.wave / (c sqrt(sum 1/dx^2)); the particles as a hybrid level's
-            fk_level_(ln).per_patch([&](auto& patch) {
-                double inv2 = 0;
-                for (auto const dx : patch.layout.dx)
-                    inv2 += 1 / (dx * dx);
-                level = std::min(level, cfl.wave / (model.input.c_over_va * std::sqrt(inv2)));
-                if (cfl.particles > 0)
-                    patch.for_each_species([&](auto& species) {
-                        for (std::size_t pop = 0; pop < species.populations.size(); ++pop)
-                            level = std::min(
-                                level,
-                                core::particles_dt(
-                                    patch.layout.dx,
-                                    species.particles(patch, core::ParticleArray::domain, pop),
-                                    cfl.particles));
-                    });
-            });
+            return; // a constant time step only (Simulator::setup_fk_): no bound
         else
             hybrid_level_(ln).per_patch([&](auto& patch) {
                 level = std::min(
@@ -581,7 +563,10 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
             solver::advance(model, level, t, t + dt);
         }
         else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+        {
             solver::fully_kinetic::advance(model, fk_level_(ln), t, dt);
+            solver::fully_kinetic::level_moments(fk_level_(ln)); // at t + dt, for the diagnostics
+        }
         else
         {
             lb_.log.timing = !lb_.log.path.empty();

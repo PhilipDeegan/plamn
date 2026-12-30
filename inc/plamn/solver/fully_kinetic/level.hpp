@@ -11,7 +11,6 @@
 
 #include "plamn/hierarchy/transfers.hpp"
 
-#include "plamn/solver/fully_kinetic/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "damn/amr/cartesian/hierarchy.hpp"

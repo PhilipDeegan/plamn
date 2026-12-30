@@ -23,6 +23,7 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
 #include "plamn/input/execution.hpp"
+#include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
@@ -37,11 +38,11 @@
 
 #include "mkn/kul/dao.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 

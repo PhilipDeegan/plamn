@@ -5,7 +5,8 @@
 //  same on every patch of the model: its grids (FKPatch::for_each_grid's order, each by its
 //  view's name), then each species' populations' particle arrays
 
-#include "plamn/core/data/particles/particles_layout.hpp"
+
+#include "plamn/core/data/particles/level_particles.hpp"
 
 #include "plamn/amr/resources.hpp"
 
@@ -15,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>

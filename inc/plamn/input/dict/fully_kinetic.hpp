@@ -10,7 +10,7 @@
 // the fully kinetic model's input from simulation/ (input/dict/reader.hpp)
 namespace plamn::input::dict
 {
-// none without simulation/fully_kinetic, its other keys then unread (refused)
+// none without simulation/fully_kinetic, its other keys then unread (Reader::unread)
 std::optional<FullyKinetic> fully_kinetic(Reader& r);
 
 inline std::optional<FullyKinetic> fully_kinetic(Reader& r)

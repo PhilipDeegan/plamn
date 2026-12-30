@@ -10,6 +10,7 @@
 
 #include "damn/core/def.hpp"
 
+#include <initializer_list>
 #include <string>
 #include <vector>
 

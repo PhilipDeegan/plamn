@@ -1,13 +1,15 @@
 #ifndef PLAMN_SOLVER_FULLY_KINETIC_INITIALIZE_HPP
 #define PLAMN_SOLVER_FULLY_KINETIC_INITIALIZE_HPP
 
-// a fully kinetic level's data at its creation, level 0 from the user's functions: B and E
-//  (E^{-1/2}: 0), every species' particles (x^0, v^{-1/2}: the
-//  Maxwellian's draws, no half step back). The patches on the pools unless a profile is python
+// a fully kinetic level's data at its creation, level 0 from the user's functions: B, every
+//  species' particles (x^0, v^{-1/2}: the Maxwellian's draws); E^{-1/2} then from them
+//  (start_electric). The patches on the pools unless a profile is python
 //  (doc/solver/fully_kinetic/advance.md)
 
 #include "plamn/core/data/ions/particle_initializers/particle_initializer_factory.hpp"
 #include "plamn/core/models/electromag_initializer.hpp"
+
+#include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/fully_kinetic/level.hpp"
 #include "plamn/solver/fully_kinetic/level_steps.hpp"
@@ -18,7 +20,9 @@
 
 #include "damn/amr/copy_dao.hpp"
 
+#include <span>
 #include <stdexcept>
+#include <type_traits>
 
 namespace plamn::solver::fully_kinetic
 {
@@ -38,8 +42,6 @@ void fields_from_functions(FKModel<opts> const&, FKLevel<opts> level, input::Sim
         throw std::runtime_error("plamn fully kinetic: a refined level's fields, not yet");
     auto const fill = [&](auto& patch) {
         core::ElectromagInitializer<opts.dimension>{sim.electromag}(patch.em, patch.layout);
-        for (auto& c : patch.em.E) // E^{-1/2}: 0
-            c.zero();
     };
     if (input::python(sim.electromag.magnetic))
         level.per_patch(fill);
@@ -49,7 +51,6 @@ void fields_from_functions(FKModel<opts> const&, FKLevel<opts> level, input::Sim
     // a node on a periodic boundary is initialized twice: each patch holding it takes the max
     //  of its copies, once, after the ghost fill (as the hybrid model's)
     hierarchy::copy(level.hierarchy, level.models, level.number(), damn::amr::max_borders, Keys::B);
-    level.fill_ghosts(Keys::E);
 }
 
 template<auto opts>

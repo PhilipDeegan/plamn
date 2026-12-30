@@ -37,6 +37,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,11 @@ using namespace plamn::input;
 using plamn::initializer::Dict;
 using Mode  = TimeStepper::Mode;
 using Steps = TimeStepper::Steps;
+
+// what a finite setting refuses
+static constexpr std::array invalid_floats{std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()};
 
 // a function in the dict: its path
 struct Named
@@ -770,13 +776,13 @@ TEST(InputDict, couplingAndDecoupling)
 TEST(InputDict, fullyKinetic)
 {
     std::string const s = "simulation/";
-    auto const of       = [&](double const cleaning) {
+    auto const of       = [&](double const cleaning, bool const mask = false) {
         Dict dict;
         cppdict::add(s + "fully_kinetic", true, dict);
         cppdict::add(s + "c_over_va", 10., dict);
         cppdict::add(s + "current_filter_passes", 2, dict);
         cppdict::add(s + "divergence_cleaning", cleaning, dict);
-        cppdict::add(s + "boundary_cleaning_mask", false, dict);
+        cppdict::add(s + "boundary_cleaning_mask", mask, dict);
         return dict;
     };
 
@@ -790,10 +796,19 @@ TEST(InputDict, fullyKinetic)
     EXPECT_DOUBLE_EQ(fk->divergence_cleaning, .5);
     EXPECT_FALSE(fk->boundary_cleaning_mask);
 
-    for (double const unstable : {1., -.1})
-    {
-        auto const bad = of(unstable);
+    static constexpr std::array outside_marder_limit{1., -.1};
+    auto const refused = [&](double const cleaning) {
+        auto const bad = of(cleaning);
         plamn::input::dict::Reader r{bad};
+        EXPECT_THROW((void)plamn::input::dict::fully_kinetic(r), std::runtime_error) << cleaning;
+    };
+    for (double const cleaning : outside_marder_limit)
+        refused(cleaning);
+    for (double const cleaning : invalid_floats)
+        refused(cleaning);
+    { // refinement only
+        auto const masked = of(.5, true);
+        plamn::input::dict::Reader r{masked};
         EXPECT_THROW((void)plamn::input::dict::fully_kinetic(r), std::runtime_error);
     }
 

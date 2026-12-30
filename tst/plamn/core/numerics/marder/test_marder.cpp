@@ -231,7 +231,9 @@ TYPED_TEST(MarderTest, theCorrectionHasNoCurl)
             auto const domain = centered_box(s->layout, s->E[c]);
             this->each_node(*s, s->E[c], [&](auto const& amr, auto const& local) {
                 if (!damn::core::isIn(amr, domain))
+                {
                     EXPECT_EQ(s->E[c](local), 0.) << "a ghost modified";
+                }
                 max_E = std::max(max_E, std::abs(s->E[c](local)));
             });
         }
@@ -240,10 +242,11 @@ TYPED_TEST(MarderTest, theCorrectionHasNoCurl)
         FaradayTransformer{}(s->layout, s->B, s->E, s->Bnew, 1.); // Bnew = -curl E
         double max_curl = 0.;
         for (std::size_t c = 0; c < 3; ++c)
-            damn::core::for_each_amr_local(
-                s->layout, centered_box(s->layout, s->Bnew[c]), [&](auto const&, auto const& local) {
-                    max_curl = std::max(max_curl, std::abs(s->Bnew[c](local)));
-                });
+            damn::core::for_each_amr_local(s->layout, centered_box(s->layout, s->Bnew[c]),
+                                           [&](auto const&, auto const& local) {
+                                               max_curl = std::max(max_curl,
+                                                                   std::abs(s->Bnew[c](local)));
+                                           });
         if (exact)
             EXPECT_EQ(max_curl, 0.);
         else

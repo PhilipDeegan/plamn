@@ -12,6 +12,7 @@
 #include "plamn/diagnostic/phareh5.hpp"
 #include "plamn/diagnostic/vtkhdf.hpp"
 
+#include "plamn/solver/fully_kinetic/model.hpp"
 #include "plamn/solver/hybrid/diagnostics.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
@@ -195,6 +196,11 @@ void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
     if (diags.list.empty())
         return;
     diags.phareh5 = in.format == input::DiagnosticFormat::phareh5;
+    if constexpr (Models_t::fk_on) // whatever the format: not silently dropped
+        for (auto const& d : diags.list)
+            if (d.type == "particle")
+                throw std::runtime_error("plamn diagnostics: fully kinetic particles to come: "
+                                         + d.quantity);
     if (!diags.phareh5) // pharevtkhdf has no particles
         std::erase_if(diags.list, [](auto const& d) { return d.type == "particle"; });
     diags.dir               = in.dir;
@@ -206,8 +212,18 @@ void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
     if constexpr (Models_t::hybrid_on)
         sim.models().hybrid.quantities = solver::hybrid::diagnostic_quantities(sim.models().hybrid);
     if constexpr (Models_t::fk_on)
+    {
+        auto const names = [](auto const& pops) {
+            std::vector<std::string> out;
+            for (auto const& pop : pops)
+                out.push_back(pop.name);
+            return out;
+        };
+        auto const& species = sim.models().fk.species;
         sim.models().fk.quantities
-            = diagnostic::fk_quantities<typename solver::FKModel<opts>::Patch_t>();
+            = diagnostic::fk_quantities<typename solver::FKModel<opts>::Patch_t>(
+                names(species.ions), names(species.electrons));
+    }
     // unknown quantities: at setup, not at a dump. A field on the levels of any model owning
     //  levels that provides it (none: quantity_for's error), particles on the hybrid levels
     bool constexpr mhd_on = Models_t::mhd_on, hybrid_on = Models_t::hybrid_on;
@@ -217,9 +233,6 @@ void setup_diagnostics(Simulator<opts>& sim, Diagnostics& diags)
     {
         if constexpr (Models_t::fk_on)
         {
-            if (d.type == "particle")
-                throw std::runtime_error("plamn diagnostics: fully kinetic particles to come: "
-                                         + d.quantity);
             std::ignore = diagnostic::quantity_for(sim.models().fk.quantities, d.quantity);
             continue;
         }

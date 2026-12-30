@@ -9,6 +9,9 @@
 
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -21,6 +24,7 @@
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
@@ -313,7 +317,14 @@ void Simulator<opts>::setup_()
 template<auto opts>
 void Simulator<opts>::setup_fk_()
 {
-    using Keys     = solver::fully_kinetic::Keys;
+    using Keys = solver::fully_kinetic::Keys;
+    // E is staggered by dt/2: one dt throughout
+    if (input_.time_stepper.steps.mode != input::TimeStepper::Mode::constant)
+        throw std::runtime_error("plamn fully kinetic: a constant time step only");
+    // no particle boundary conditions yet, and the deposit's segment would cross the boundary
+    for (std::size_t d = 0; d < dimension; ++d)
+        if (!hierarchy_.boxes.periodic[d])
+            throw std::runtime_error("plamn fully kinetic: periodic domains only");
     auto& fk       = models_.fk;
     fk             = solver::FKModel<opts>::from(input_);
     auto const xyz = [](std::string const& name) {
@@ -324,6 +335,14 @@ void Simulator<opts>::setup_fk_()
     fk.resources[Keys::B_half] = xyz("EMHalf_B");
     fk.resources[Keys::J]      = xyz("J");
     fk.resources[Keys::rho]    = damn::amr::same_names({"rho"});
+    for (auto const& name : fk.population_names)
+    {
+        auto& moments = fk.resources[solver::fully_kinetic::moments_key];
+        for (auto const& names :
+             {xyz(name + "_flux"),
+              damn::amr::same_names({name + "_particleDensity", name + "_chargeDensity"})})
+            moments.insert(moments.end(), names.begin(), names.end());
+    }
     std::vector<std::string> ions, electrons;
     for (auto const& pop : fk.species.ions)
         ions.push_back(pop.name);

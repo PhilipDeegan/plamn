@@ -12,6 +12,7 @@
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
+#include <initializer_list>
 #include <string>
 #include <vector>
 

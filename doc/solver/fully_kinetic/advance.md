@@ -26,24 +26,43 @@ A field's ghosts are filled from the patches owning them after each change (`FK_
 patch work runs on the thread pools (`FKLevel::per_patch_threaded`); the push does so only when
 both species' movers are per patch.
 
+After the step every population's moments are deposited from its domain particles, and each
+species' totals computed from them (`fully_kinetic::level_moments`): the diagnostics' only. The
+step deposits its own J and rho.
+
 ## Initialization
 
-`inc/plamn/solver/fully_kinetic/initialize.hpp`, from `Simulator::initialize_fk_`: level 0 over
-the domain, B from the input's profiles and E^{-1/2} = 0 (`fields_from_functions`), then every
-population's domain particles drawn from its Maxwellian (`load_particles`), the draws taken as
-x^0 and v^{-1/2}. The patches run on the thread pools unless a profile is Python, which holds
-the GIL. A restart loads its levels instead.
+`Simulator::initialize_fk_`, level 0 over the domain:
+
+1. The input is checked against the scheme (`fully_kinetic::check_setup`, the profiles at the
+   cell centres). Refused: a charge density at the start above 1e-6 of the largest sum of
+   |q| n (E^0 is 0, so a charge present at the start is a frozen background the fields never
+   see), (w_p dt/2)^2 + c^2 dt^2 sum 1/dx^2 at 1 or more (the leapfrog is unstable), a bulk
+   velocity crossing a cell in a step. Warned of (rank 0): w_p dt above 0.2, a species'
+   cyclotron frequency times dt above 0.3, its thermal tail crossing a cell in a step,
+   (|v_bulk| + 3 v_th) / c above 0.3 (the pusher is not relativistic), dx above 3 Debye lengths
+   of the lightest species.
+2. B from the input's profiles (`fields_from_functions`).
+3. Every population's domain particles from its Maxwellian (`load_particles`), as x^0 and
+   v^{-1/2}.
+4. E^{-1/2} from E^0 = 0: Ampere-Maxwell back by dt/2 with B^0 and the current of the particles'
+   backward half segment, x^0 - v dt/2 to x^0, filtered as the step's
+   (`start_electric`).
+5. The moments, as after a step.
+
+The patches run on the thread pools unless a profile is Python, which holds the GIL. A restart
+loads its levels instead, then fills their fields' ghosts.
+
+The time step is constant (E is staggered by dt/2), and the domain periodic: either otherwise is
+refused at setup.
 
 On one level only (`Models::set_levels`). So there are no level ghosts, and no step to
 synchronize with or reflux. The step keeps no state from its start (`prepare_step_`).
 
 For now:
 
-- the species' moments are not deposited, so the diagnostics offer `EM_B`, `EM_E` and `EM_B0`
-  only, and particle diagnostics are refused at setup;
-- non-periodic boundaries take no physical boundary condition;
+- the diagnostics offer `EM_B`, `EM_E`, `EM_B0`, each species' totals (`/ions/...`,
+  `/electrons/...`) and every population's moments (`/ions/pop/<name>/...`); particle
+  diagnostics are refused at setup;
 - a restart holds B, E and every population's domain particles
   (`fully_kinetic::restart_names`).
-
-The time step bound is the light wave's, cfl.wave / (c sqrt(sum 1/dx^2)), together with the
-particles' bound when one is set.

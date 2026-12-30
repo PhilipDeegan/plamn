@@ -11,7 +11,8 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 

@@ -4,17 +4,20 @@
 // a fully kinetic model's particle schedules, per species: each species its own particle type,
 //  its arrays reached through it (amr/particle_access.hpp's accessors, a species at a time)
 
-#include "plamn/core/data/particles/particles_layout.hpp"
+
+#include "plamn/core/data/particles/level_particles.hpp"
 
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/resources.hpp"
 
-#include "damn/amr/level_data.hpp"
-
 #include <cstddef>
 #include <string>
-#include <utility>
 #include <vector>
+
+namespace damn::amr
+{
+struct ResourcePair;
+} // namespace damn::amr
 
 namespace plamn::solver::fully_kinetic
 {

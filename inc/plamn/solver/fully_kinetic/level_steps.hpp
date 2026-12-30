@@ -27,11 +27,13 @@
 #include "plamn/solver/fully_kinetic/model.hpp"
 
 #include "damn/amr/copy_dao.hpp"
-#include "damn/core/geometry/point.hpp"
+
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <cstddef>
 #include <string>
 #include <tuple>
+#include <type_traits>
 
 namespace plamn::solver::fully_kinetic
 {
@@ -49,9 +51,10 @@ struct Keys
 template<auto opts>
 void advance(FKModel<opts> const& model, FKLevel<opts> level, double t, double dt);
 
-// a species of a patch as the movers take a patch: its populations, pushed in electromag
-template<typename Patch, typename Species>
-struct SpeciesAccessor;
+// E^{-1/2} from E^0 = 0, B^0 and the current of the particles' backward half segment, x^0 -
+//  v dt/2 to x^0, filtered as the step's
+template<auto opts>
+void start_electric(FKModel<opts> const& model, FKLevel<opts> level, double dt);
 
 } // namespace plamn::solver::fully_kinetic
 
@@ -66,7 +69,7 @@ auto to_local(Patch const& patch)
     return [lower = patch.layout.cells.lower, gw](auto const& amr) { return amr - lower + gw; };
 }
 
-void current_and_charge(auto& level, double dt);
+void current_and_charge(auto& level, double dt, double back, double front);
 void filter(auto& level, std::string const& key, int passes, auto&& fields_of);
 void push(auto& level, double dt);
 
@@ -110,7 +113,7 @@ void advance(FKModel<opts> const& model, FKLevel<opts> level, double const /*t*/
     auto const c2   = in.c_over_va * in.c_over_va;
     auto const& lay = [](auto& patch) -> auto const& { return patch.layout; };
 
-    detail::current_and_charge(level, dt);
+    detail::current_and_charge(level, dt, 1., 1.);
     detail::filter(level, Keys::J, in.current_filter_passes,
                    [](auto& patch) { return std::tie(patch.J[0], patch.J[1], patch.J[2]); });
 
@@ -143,14 +146,34 @@ void advance(FKModel<opts> const& model, FKLevel<opts> level, double const /*t*/
     level.fill_ghosts(Keys::B);
 }
 
+template<auto opts>
+void start_electric(FKModel<opts> const& model, FKLevel<opts> level, double const dt)
+{
+    auto const& in = model.input;
+    auto const c2  = in.c_over_va * in.c_over_va;
+    level.per_patch_threaded([](auto& patch) {
+        for (auto& c : patch.em.E)
+            c.zero();
+    });
+    detail::current_and_charge(level, dt, /*back=*/1., /*front=*/0.);
+    detail::filter(level, Keys::J, in.current_filter_passes,
+                   [](auto& patch) { return std::tie(patch.J[0], patch.J[1], patch.J[2]); });
+    level.per_patch_threaded([&](auto& patch) {
+        core::AmpereMaxwellTransformer{}(patch.layout, patch.em.B, patch.J, patch.em.E, -dt / 2,
+                                         c2);
+    });
+    level.fill_ghosts(Keys::E);
+}
+
 } // namespace plamn::solver::fully_kinetic
 
 
 namespace plamn::solver::fully_kinetic::detail
 {
-// J^n from x^n - v dt/2 to x^n + v dt/2, rho^{n-1/2} at x^n - v dt/2, every species' domain
-//  particles; then the patches' ghost nodes' shares added to the patches owning them
-void current_and_charge(auto& level, double const dt)
+// J^n from x^n - back v dt/2 to x^n + front v dt/2, rho^{n-1/2} at x^n - v dt/2, every
+//  species' domain particles; then the patches' ghost nodes' shares added to the patches owning
+//  them
+void current_and_charge(auto& level, double const dt, double const back, double const front)
 {
     using Level_t = std::remove_cvref_t<decltype(level)>;
     core::Esirkepov<Level_t::dimension, Level_t::interp_order> const esirkepov;
@@ -163,7 +186,7 @@ void current_and_charge(auto& level, double const dt)
             for (auto& pop : species.populations)
             {
                 esirkepov.current(pop.domainParticles(), patch.J, local, patch.layout.dx,
-                                  pop.charge(), dt);
+                                  pop.charge(), dt, back, front);
                 esirkepov.charge(pop.domainParticles(), patch.rho, local, patch.layout.dx,
                                  pop.charge(), -dt / 2);
             }

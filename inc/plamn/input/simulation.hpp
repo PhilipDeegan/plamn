@@ -161,6 +161,7 @@ struct Simulation
                           dao::kv{"models", self.models},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"mhd", self.mhd},
+                          dao::kv{"fully_kinetic", self.fully_kinetic},
                           dao::kv{"coupling", self.coupling},
                           dao::kv{"decoupling", self.decoupling},
                           dao::kv{"load_balancing", self.load_balancing},
@@ -218,6 +219,8 @@ inline Simulation resolved(Simulation sim, bool const mhd_alone)
     check(sim.execution);
     check(sim.diagnostics);
     check(sim.restarts);
+    if (sim.fully_kinetic)
+        check(*sim.fully_kinetic);
     if (sim.time_ratio and *sim.time_ratio < 1)
         detail::fail("time_ratio: a finer level's steps a coarser one's, 1 or above");
     if (sim.interp_order < 1 or sim.interp_order > 3)
