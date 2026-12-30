@@ -11,10 +11,9 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,7 +43,7 @@ public:
     }
 
     // the slots there are: the arrays of new ones unmade, of the others kept where they are
-    //  (the vectors' growth moves the arrays, not their particles)
+    //  (each held by pointer: the vectors' growth moves no array)
     void resize(std::size_t const slots)
     {
         for (auto& arrays : arrays_)
@@ -57,7 +56,8 @@ public:
         check_(slot);
         for (std::size_t a = 0; a < particle_array_kinds; ++a)
             for (std::size_t p = 0; p < pops_; ++p)
-                arrays_[a][slot * pops_ + p].emplace(make(static_cast<ParticleArray>(a), p));
+                arrays_[a][slot * pops_ + p]
+                    = std::make_unique<Particles>(make(static_cast<ParticleArray>(a), p));
     }
 
     // the slot's arrays gone (their particles freed)
@@ -74,7 +74,6 @@ public:
     void take(LevelParticles& other, std::vector<std::size_t> const& from,
               std::vector<std::size_t> const& to) noexcept
     {
-        static_assert(std::is_nothrow_move_assignable_v<std::optional<Particles>>);
         assert(other.pops_ == pops_);
         for (std::size_t i = 0; i < from.size(); ++i)
         {
@@ -82,7 +81,7 @@ public:
             for (std::size_t a = 0; a < particle_array_kinds; ++a)
                 for (std::size_t p = 0; p < pops_; ++p)
                     arrays_[a][to[i] * pops_ + p]
-                        = std::exchange(other.arrays_[a][from[i] * pops_ + p], std::nullopt);
+                        = std::move(other.arrays_[a][from[i] * pops_ + p]);
         }
     }
 
@@ -98,7 +97,7 @@ public:
     MKN_KUL_FN_SIG_RET bool made(std::size_t const slot) const
     {
         return pops_ > 0 and slot * pops_ < arrays_[0].size()
-               and arrays_[0][slot * pops_].has_value();
+               and arrays_[0][slot * pops_] != nullptr;
     }
     MKN_KUL_FN_SIG_RET std::size_t pops() const { return pops_; }
 
@@ -120,7 +119,7 @@ private:
     }
 
     std::size_t pops_;
-    std::array<std::vector<std::optional<Particles>>, particle_array_kinds> arrays_;
+    std::array<std::vector<std::unique_ptr<Particles>>, particle_array_kinds> arrays_;
 };
 
 // one population's arrays on one patch, as an ion population sees them: where they are in the
