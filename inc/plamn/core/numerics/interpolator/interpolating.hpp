@@ -122,7 +122,7 @@ inline TileDeposit tile_deposit_mode(std::size_t const n_points, std::size_t con
         {
             // printed too: this runs on stream worker threads, where the exception terminates
             std::string const msg
-                = "PLAMN_GPU_TILE_DEPOSIT: forced mode needs "
+                = "tuning gpu_tile_deposit: the forced mode needs "
                   + std::to_string(tile_deposit_bytes(*forced, n_points, extra_bytes))
                   + " bytes of shared memory, the maximum is " + std::to_string(max_bytes);
             std::cerr << msg << std::endl;

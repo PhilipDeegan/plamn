@@ -12,6 +12,7 @@
 
 #include "mkn/kul/dao.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -101,10 +102,10 @@ inline void check(Execution const& execution)
     execution.clusters(valid);
     execution.work_mode(valid);
     auto const& t = execution.tuning;
-    if (t.over_alloc and !(*t.over_alloc >= 0))
-        detail::fail("execution: tuning over_alloc 0 or above");
-    if (!(t.chunk_border >= 1))
-        detail::fail("execution: tuning chunk_border 1 or above");
+    if (t.over_alloc and !(std::isfinite(*t.over_alloc) and *t.over_alloc >= 0))
+        detail::fail("execution: tuning over_alloc finite, 0 or above");
+    if (!(std::isfinite(t.chunk_border) and t.chunk_border >= 1))
+        detail::fail("execution: tuning chunk_border finite, 1 or above");
     if (t.stream_threads < 1)
         detail::fail("execution: tuning stream_threads 1 or above");
     if (auto const& m = t.gpu_tile_deposit;

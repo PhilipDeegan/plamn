@@ -35,6 +35,20 @@ class InputOptionsTest(unittest.TestCase):
         spec = ph.regridding(mode="auto", pretag=True)
         self.assertEqual((spec.mode, spec.pretag, spec.hybrid_denoise), ("auto", True, None))
 
+    def test_tuning_knob_refusals(self):
+        for bad in (
+            dict(chunk_border=float("inf")),
+            dict(chunk_border=float("nan")),
+            dict(over_alloc=float("nan")),
+            dict(over_alloc=-0.1),
+            dict(stream_threads=0),
+            dict(gpu_tile_deposit="shared"),
+        ):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                ph.tuning(**bad)
+        spec = ph.tuning(over_alloc=0.1, chunk_border=2)
+        self.assertEqual((spec.over_alloc, spec.chunk_border), (0.1, 2))
+
     def test_time_ratio_from_the_input(self):
         ph.startMPI()
         default = simulator()
