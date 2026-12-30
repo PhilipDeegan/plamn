@@ -5,13 +5,13 @@
 //  done (damn::mpi::Copy::release_at_done), each destination completed apart (wait), on a lane of
 //  its own: doc/simulator/step_hooks.md#exchanges-per-cluster. Host resources only
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 
 #include "plamn/amr/particle_access.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/neighbours.hpp"
@@ -55,11 +55,13 @@ public:
 
 // level ln's copy of key's resources, or of a particle route's, held on lane
 template<std::size_t dim>
-std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how,
-                                    std::string const& key, damn::mpi::Lane lane);
+std::unique_ptr<HeldCopy> held_copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models,
+                                    std::size_t ln, auto how, std::string const& key,
+                                    damn::mpi::Lane lane);
 template<std::size_t dim, amr::ParticleRoute Copies>
-std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t ln, auto how,
-                                    Copies const& copies, damn::mpi::Lane lane);
+std::unique_ptr<HeldCopy> held_copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models,
+                                    std::size_t ln, auto how, Copies const& copies,
+                                    damn::mpi::Lane lane);
 
 } // namespace plamn::hierarchy
 
@@ -105,8 +107,8 @@ namespace plamn::hierarchy
 
 
 template<std::size_t dim>
-std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t const ln,
-                                    auto const how, std::string const& key,
+std::unique_ptr<HeldCopy> held_copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models,
+                                    std::size_t const ln, auto const how, std::string const& key,
                                     damn::mpi::Lane const lane)
 {
     std::unique_ptr<HeldCopy> held;
@@ -122,8 +124,8 @@ std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t
 }
 
 template<std::size_t dim, amr::ParticleRoute Copies>
-std::unique_ptr<HeldCopy> held_copy(Hierarchy<dim>& h, auto& models, std::size_t const ln,
-                                    auto const how, Copies const& copies,
+std::unique_ptr<HeldCopy> held_copy(damn::amr::cartesian::Hierarchy<dim>& h, auto& models,
+                                    std::size_t const ln, auto const how, Copies const& copies,
                                     damn::mpi::Lane const lane)
 {
     auto& ld     = models.hybrid.levels[static_cast<int>(ln)];

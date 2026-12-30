@@ -23,8 +23,6 @@
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/level.hpp"
@@ -47,6 +45,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
@@ -641,7 +640,7 @@ private:
     input::Simulation input_; // what the components are built from
     // std::cout as the input's log asks, for the lifetime of the members after it
     damn::CoutRedirect cout_redirect_{rank_log_file(input_.log)};
-    hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, ranks
+    damn::amr::cartesian::Hierarchy<dimension> hierarchy_; // the levels: boxes, links, ranks
     std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
@@ -690,7 +689,7 @@ private:
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};
-    hierarchy::Shape<dimension> shape_;         // how its boxes become patches
+    damn::amr::cartesian::Shape<dimension> shape_; // how its boxes become patches
     load_balancer::LoadBalancer<dimension> lb_; // its input, its checks, its decomposition log
 
 

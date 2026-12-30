@@ -4,7 +4,7 @@
 // what the MHD model's advance uses of a level: its patches, its states' and E's ghost fills
 //  (patch ghosts, level ghosts, physical boundaries), its transfers over the hierarchy
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare plamn::solver::Models
 
 #include "plamn/core/boundary/physical_boundaries.hpp"
@@ -13,13 +13,13 @@
 #include "plamn/amr/refine.hpp"
 
 #include "plamn/hierarchy/ghosts.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
@@ -44,7 +44,7 @@ struct MHDLevel
 {
     static constexpr std::size_t dimension = opts.dimension;
 
-    hierarchy::Hierarchy<dimension>& hierarchy;
+    damn::amr::cartesian::Hierarchy<dimension>& hierarchy;
     Models<opts>& models;
     std::size_t ln;
 
