@@ -16,6 +16,7 @@
 #include "plamn/load_balancer/load_balancer.hpp"
 
 #include "damn/amr/cartesian/hierarchy.hpp"
+#include "damn/amr/rebalance_check.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/gather.hpp"
 #include "damn/comm/reduce.hpp"
@@ -25,13 +26,11 @@
 #include "mkn/kul/range.hpp"
 #include "phlop/timing/scope.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -46,20 +45,13 @@ MKN_KUL_FN_SIG_RET bool should_rebalance(LoadBalancer<opts.dimension>& lb,
                                          damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                                          solver::Models<opts>& models, int steps, bool tagging);
 
-// what a rebalance must keep: per level, its quantities' domain values and its particle sets'
-//  count, sums of w, v, x (collective). level_values(name, ln): every rank's values of level ln,
-//  one per point, the same for any decomposition
-struct State
-{
-    std::vector<std::vector<double>> values;
-    std::vector<double> particles;
-};
+// what a rebalance must keep (damn::amr::check_kept): per level, its quantities' domain values and
+//  its particle sets' count, sums of w, v, x (collective). level_values(name, ln): every rank's
+//  values of level ln, one per point, the same for any decomposition
 template<auto opts>
-MKN_KUL_FN_SIG_RET State state(LoadBalancer<opts.dimension>& lb,
-                               damn::amr::cartesian::Hierarchy<opts.dimension>& h,
-                               solver::Models<opts>& models, auto&& level_values);
-// throws what changed from before to after
-void check(State const& before, State const& after, double t);
+MKN_KUL_FN_SIG_RET damn::amr::RebalanceKept
+state(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<opts.dimension>& h,
+      solver::Models<opts>& models, auto&& level_values);
 
 } // namespace plamn::load_balancer
 
@@ -78,17 +70,13 @@ bool should_rebalance(LoadBalancer<opts.dimension>& lb,
                       damn::amr::cartesian::Hierarchy<opts.dimension>& h,
                       solver::Models<opts>& models, int const steps, bool const tagging)
 {
-    auto const& spec = lb.spec;
-    if (!spec.active or !tagging or h.n_ranks == 1)
+    if (!tagging)
         return false;
-    if (!spec.automatic)
-        return (steps == 0 and spec.on_init)
-               or (spec.every > 0 and steps > 0 and steps % static_cast<int>(spec.every) == 0);
-    return (*lb.check)([&] {
+    return lb.schedule.due(steps, h.n_ranks, [&] {
         DAMN_LOG_SCOPE(1, "load_balancer::should_rebalance::automatic");
         solver::hybrid::HybridLevel<opts> level0{h, models, lb.log, 0};
         double mine = 0;
-        if (spec.mode == "homogeneous")
+        if (lb.spec.mode == "homogeneous")
             for (auto const& p : level0.data().patches)
                 mine += static_cast<double>(p.box.size());
         else
@@ -98,11 +86,12 @@ bool should_rebalance(LoadBalancer<opts.dimension>& lb,
 }
 
 template<auto opts>
-State state(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<opts.dimension>& h,
-            solver::Models<opts>& models, auto&& level_values)
+damn::amr::RebalanceKept state(LoadBalancer<opts.dimension>& lb,
+                               damn::amr::cartesian::Hierarchy<opts.dimension>& h,
+                               solver::Models<opts>& models, auto&& level_values)
 {
     using Models_t = solver::Models<opts>;
-    State out;
+    damn::amr::RebalanceKept out;
     std::vector<std::string> names;
     for (auto const* v : {"EM_B_", "EM_E_"})
         for (auto const* c : {"x", "y", "z"})
@@ -147,36 +136,10 @@ State state(LoadBalancer<opts.dimension>& lb, damn::amr::cartesian::Hierarchy<op
             });
             if (h.n_ranks > 1)
                 damn::comm::all_reduce(std::span{sums}, damn::comm::Op::sum);
-            out.particles.insert(out.particles.end(), sums.begin(), sums.end());
+            out.sums.insert(out.sums.end(), sums.begin(), sums.end());
         }
     }
     return out;
-}
-
-inline void check(State const& before, State const& after, double const t)
-{
-    auto const close = [](double const a, double const b) {
-        return std::abs(a - b) <= 1e-12 * std::max(1., std::abs(a));
-    };
-    std::string changed;
-    if (after.values.size() != before.values.size())
-        changed += " (the levels)";
-    for (auto const k : mkn::kul::range(std::min(after.values.size(), before.values.size())))
-    {
-        auto const& a = before.values[k];
-        auto const& b = after.values[k];
-        bool same     = a.size() == b.size();
-        for (auto const i : mkn::kul::range(same ? a.size() : 0))
-            same = same and close(a[i], b[i]);
-        if (!same)
-            changed += " values#" + std::to_string(k);
-    }
-    for (auto const k : mkn::kul::range(std::min(after.particles.size(), before.particles.size())))
-        if (!close(before.particles[k], after.particles[k]))
-            changed += " particles#" + std::to_string(k);
-    if (!changed.empty())
-        throw std::runtime_error("plamn Simulator: the rebalance at t " + std::to_string(t)
-                                 + " changed" + changed);
 }
 
 } // namespace plamn::load_balancer
