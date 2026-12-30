@@ -7,7 +7,7 @@
 // IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::amr::LevelRegion
 // IWYU pragma: no_forward_declare damn::amr::LevelPair
-// IWYU pragma: no_forward_declare plamn::load_balancer::DecompositionLog
+// IWYU pragma: no_forward_declare damn::amr::DecompositionLog
 // IWYU pragma: no_forward_declare plamn::solver::Models
 
 #include "plamn/amr/level_pairs.hpp"
@@ -24,10 +24,9 @@
 #include "plamn/solver/work_mode.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
-#include "plamn/load_balancer/decomposition_log.hpp"
-
 #include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
+#include "damn/amr/decomposition_log.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/unset_values.hpp"
@@ -151,7 +150,7 @@ struct HybridLevel
 
     damn::amr::cartesian::Hierarchy<dimension>& hierarchy;
     Models<opts>& models;
-    load_balancer::DecompositionLog<dimension>& log;
+    damn::amr::DecompositionLog<dimension>& log;
     std::size_t ln;
     WorkModeSpec const* work_mode = nullptr; // none: whole_patch
     WorkTimeline* timeline        = nullptr; // none, or off: no timeline

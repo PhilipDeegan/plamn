@@ -22,7 +22,6 @@
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
-#include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
@@ -43,6 +42,7 @@
 #include "damn/core/overloads.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
+#include "damn/mpi/decomposition_log.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
@@ -305,7 +305,7 @@ void Simulator<opts>::setup_()
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     restarts::setup(restarts_, input_.restarts);
-    load_balancer::open_log(lb_.log, hierarchy_.rank);
+    damn::mpi::open_log(lb_.log, hierarchy_);
 }
 
 template<auto opts>
