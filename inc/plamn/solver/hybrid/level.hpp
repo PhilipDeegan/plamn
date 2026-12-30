@@ -31,6 +31,7 @@
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/unset_values.hpp"
+#include "damn/core/def.hpp"
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
 #include "damn/mpi/copy.hpp"
@@ -597,8 +598,9 @@ double HybridLevel<opts>::alpha(double const t) const
 template<auto opts>
 void HybridLevel<opts>::check_set(std::string const& key, std::string const& where)
 {
-    damn::amr::check_set(hierarchy.boxes, data(), ln, {key + "_x", key + "_y", key + "_z"}, where,
-                         filled);
+    if constexpr (DAMN_DEBUG)
+        damn::amr::check_set(hierarchy.boxes, data(), ln, {key + "_x", key + "_y", key + "_z"},
+                             where, filled);
 }
 
 template<auto opts>
