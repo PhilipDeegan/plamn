@@ -94,7 +94,20 @@ struct TileDeposit
     using Interpolator_t
         = Interpolator<InterpolatorSpec{.dimension = dim, .interp_order = interp, .atomic = true}>;
     using Box_t  = damn::core::Box<int, dim>;
-    using Span_t = SoAConstSpanParticles<dim, alloc>;
+    using Span_t = SoAChunkedSpan<dim, alloc, /*const*/ 1>;
+
+    // slot i of the chunked particles as a particle, its cell its chunk's
+    static Particle<dim> particle(Span_t const& ps, std::size_t const i, auto const& cell) DAMN_ALL
+    {
+        std::array<int, dim> c{};
+        std::array<double, dim> delta{};
+        for (std::size_t d = 0; d < dim; ++d)
+            c[d] = cell[d], delta[d] = static_cast<double>(ps.delta_[d][i]);
+        std::array<double, 3> v{};
+        for (std::size_t d = 0; d < 3; ++d)
+            v[d] = static_cast<double>(ps.v_[d][i]);
+        return Particle<dim>{ps.weight_[i], c, delta, v};
+    }
 
     // nodes a particle of a window's cells deposits on, beyond its cells: interp on either side,
     //  one more above (primal)
@@ -141,14 +154,22 @@ struct TileDeposit
 
     void untiled()
     {
-        Span_t const ps{pop().domainParticles()};
-        auto rho_v     = untiled_view(pop().particleDensity());
-        auto flux_v    = untiled_view(pop().flux());
-        auto const lay = layout;
-        damn::kernel::launch(ps.size(), [=] DAMN_ALL() {
-            auto rho = rho_v;
-            auto F   = flux_v;
-            Interpolator_t{}.particleToMesh(ps.copy(damn::kernel::idx()), rho, F, lay, 1.);
+        auto& particles = pop().domainParticles();
+        Span_t const ps{particles};
+        auto const* const starts = particles.starts_data();
+        auto const* const sizes  = particles.sizes_data();
+        auto const shell         = particles.shell();
+        auto rho_v               = untiled_view(pop().particleDensity());
+        auto flux_v              = untiled_view(pop().flux());
+        auto const lay           = layout;
+        // a thread per chunk (a cell of the shell), its particles in turn
+        damn::kernel::launch(shell.size(), [=] DAMN_ALL() {
+            auto rho        = rho_v;
+            auto F          = flux_v;
+            auto const c    = damn::kernel::idx();
+            auto const cell = Chunks<dim>::cell(shell, c);
+            for (std::size_t j = 0; j < sizes[c]; ++j)
+                Interpolator_t{}.particleToMesh(particle(ps, starts[c] + j, cell), rho, F, lay, 1.);
         });
         mkn::gpu::sync();
     }
@@ -225,7 +246,7 @@ struct TileDeposit
                     auto const c     = Chunks<dim>::flat(shell, cell);
                     auto const start = starts[c];
                     for (std::uint32_t j = threadIdx.x; j < sizes[c]; j += blockDim.x)
-                        if (auto const p = ps.copy(start + j); p.weight() != 0)
+                        if (auto const p = particle(ps, start + j, cell); p.weight() != 0)
                             dep(p);
                 }
             };
@@ -392,7 +413,7 @@ struct TileDeposit
                     auto const c = Chunks<dim>::flat(shell, cell);
                     for (std::uint32_t j = lane; j < sizes[c]; j += 32)
                     {
-                        auto const p  = ps.copy(starts[c] + j);
+                        auto const p  = particle(ps, starts[c] + j, cell);
                         auto const pw = p.weight();
                         if (pw == 0)
                             continue;
@@ -549,7 +570,7 @@ struct TileDeposit
                 double v[n_values] = {};
                 for (std::uint32_t j = lane; j < sizes[c]; j += 32)
                 {
-                    auto const p = ps.copy(starts[c] + j);
+                    auto const p = particle(ps, starts[c] + j, cell);
                     auto const w = p.weight();
                     if (w == 0)
                         continue;
