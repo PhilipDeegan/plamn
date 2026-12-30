@@ -50,6 +50,8 @@ def child(case, vbulk, steps, ppc, slack):
     import pyphare.pharein as ph
     from pyphare.simulator.simulator import Simulator, startMPI
 
+    from plamn.tuning import tuning
+
     if vbulk:
         model = ph.MaxwellianFluidModel
 
@@ -63,7 +65,7 @@ def child(case, vbulk, steps, ppc, slack):
     cases.CASES[case]["steps"] = steps
     sim = cases.simulation(case, out=os.getcwd())
     sim.model_layout = "SoAChunked"
-    sim.tuning = ph.tuning(over_alloc=slack)
+    sim.tuning = tuning(over_alloc=slack)
     simulator = Simulator(sim, log_to_file=False).setup().initialize()
     start = time.perf_counter()
     for _ in range(steps):
