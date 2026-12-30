@@ -1,6 +1,8 @@
 #ifndef PLAMN_INPUT_DICT_EXECUTION_HPP
 #define PLAMN_INPUT_DICT_EXECUTION_HPP
 
+#include "plamn/core/tuning.hpp"
+
 #include "plamn/solver/work_mode.hpp"
 
 #include "plamn/input/def.hpp"

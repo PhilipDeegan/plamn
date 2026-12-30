@@ -13,6 +13,7 @@
 #include "mkn/kul/dao.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <tuple>
 

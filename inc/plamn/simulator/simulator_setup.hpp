@@ -5,6 +5,7 @@
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/tuning.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
 
 #include "plamn/amr/tagging.hpp"
