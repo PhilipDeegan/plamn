@@ -69,7 +69,7 @@ namespace plamn::core
 template<typename Src, typename Dst>
 void append_soa_chunked(Src const& src, Dst& dst, std::size_t const start, std::size_t const end)
 {
-    // refine streams in small chunks on top of reserve_flat's average case estimate: an exact
+    // refine streams in small chunks on top of reserve's average case estimate: an exact
     //  reserve per chunk reallocates and copies every column each time (quadratic, and on
     //  GPU_UNIFIED the memory pool grew to >24GB), so only grow when short, with headroom (the
     //  stream's, not the arrival room: particles_def.hpp's over_alloc)

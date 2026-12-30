@@ -564,7 +564,8 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
         if (!models_.is_mhd(ln - 1))
             return solver::hybrid::refine_fields(models_.hybrid, level, t);
         if constexpr (Models_t::mhd_on)
-        { // B from MHD's (coarse_pairs_), E from Ohm's law over the moments (init_moments_)
+        { // B from MHD's (hierarchy's coarse_pairs), E from Ohm's law over the moments
+          // (init_moments_)
             // the ions' internal energy is (3/2) Pi: MHD's (gamma - 1)^-1 P agrees with it at 5/3
             if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
                 throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");

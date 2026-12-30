@@ -21,7 +21,6 @@ namespace plamn::core
 using enum LayoutMode;
 using enum damn::AllocatorMode;
 
-// AoS
 template<>
 template<typename Src>
 void ParticlesSerializer<AoS, CPU>::operator()(std::string const& file_name, Src const& src)
@@ -71,7 +70,6 @@ void ParticlesDeserializer<AoS, CPU>::readN(std::string const& file_name, Fn fn)
 }
 
 
-// AoSMapped
 template<>
 template<typename Src>
 void ParticlesSerializer<AoSMapped, CPU>::operator()(std::string const& file_name, Src const& src)

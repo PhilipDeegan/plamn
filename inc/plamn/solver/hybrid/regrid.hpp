@@ -1,7 +1,7 @@
 #ifndef PLAMN_SOLVER_HYBRID_REGRID_HPP
 #define PLAMN_SOLVER_HYBRID_REGRID_HPP
 
-// a hybrid level's data after its patches moved to their new boxes (hierarchy/regrid.hpp) and
+// a hybrid level's data after its patches moved to their new boxes (damn::mpi::regrid_level) and
 //  the level was relinked: what the new cells take from the coarser level, its ghosts, moments and
 //  closure state again
 

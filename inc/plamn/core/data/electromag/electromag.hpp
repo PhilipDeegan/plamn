@@ -79,10 +79,6 @@ public:
     // initialization from the input: core/models/electromag_initializer.hpp
 
 
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
     MKN_KUL_FN_SIG_RET bool isUsable() const { return E.isUsable() && B.isUsable(); }
 
     MKN_KUL_FN_SIG_RET bool isSettable() const { return E.isSettable() && B.isSettable(); }
@@ -98,10 +94,6 @@ public:
     }
 
 
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
     void copyData(Electromag const& source)
     {
         E.copyData(source.E);
@@ -111,8 +103,6 @@ public:
 
     auto operator()() { return std::forward_as_tuple(E, B); }
     auto operator()() const { return std::forward_as_tuple(E, B); }
-
-
 
 
     Super& super() { return *this; }
