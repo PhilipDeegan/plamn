@@ -22,7 +22,6 @@
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
-#include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
@@ -31,6 +30,7 @@
 #include "plamn/simulator/work_mode.hpp"
 
 #include "damn/amr/cartesian/patch_shape.hpp"
+#include "damn/amr/decomposition_log.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"

@@ -26,13 +26,11 @@
 #include "mkn/kul/range.hpp"
 #include "phlop/timing/scope.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
