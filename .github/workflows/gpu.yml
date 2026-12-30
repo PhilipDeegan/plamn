@@ -49,7 +49,8 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - name: Runner
-      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
+      run: |
+        echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         # clang 22 (apt.llvm.org): clang 21, Ubuntu 26.04's, cannot compile CUDA 13's headers
@@ -140,7 +141,8 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - name: Runner
-      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
+      run: |
+        echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         apt-get update && apt-get install -y curl git openssh-client wget gnupg lsb-release \
@@ -228,7 +230,8 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - name: Runner
-      run: echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
+      run: |
+        echo "$(nproc) cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)"
     - name: Install
       run: |
         apt-get update && apt-get install -y curl git openssh-client
