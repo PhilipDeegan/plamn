@@ -9,8 +9,9 @@ solver's time loop, its outputs, the pusher). Per layout code only traverses par
 ## Stencil
 
 `mesh::Stencil<dim, order>`: per centering (primal, dual) the start index and the `order + 1`
-weights per direction; `mesh::set<spec.centerings()>(stencil, to_local, particle)` sets only the
-centerings the spec uses. The position comes from
+weights per direction, and the primal weights averaged to the dual nodes (`order + 2` from the
+primal start - 1, `mesh::Weighing::averaged`); `mesh::set<spec.centerings()>(stencil, to_local,
+particle)` sets only the centerings the spec uses. The position comes from
 `delta` alone (`delta + (shift - offset)`, `shift - offset` exact), so a particle's weights do not
 depend on where its patch or tile starts. The origin is a parameter: a layout (`to_local`), a box
 (a tile's ghost box), or a cell's nodes (a warp's or AVX lanes' per cell sums).
@@ -21,7 +22,7 @@ A deposit spec is a list of entries, one per field:
 
 | member      | what                                                      |
 |-------------|-----------------------------------------------------------|
-| centering   | per direction primal or dual                              |
+| centering   | per direction primal or dual (a read: or averaged)        |
 | scale(p, c) | the value multiplied by the stencil weights               |
 | factor(p)   | optional, multiplied after the weights                    |
 
@@ -32,9 +33,10 @@ the fields go to `mesh::gather` in the spec's order (to `mesh::scatter` too), ea
 `sum_x(sum_y(sum_z f Wz) Wy) Wx`. Gather and scatter of one centering walk the same stencil: they
 are transposes of each other by construction.
 
-The time loop's deposit (density and the flux on E's nodes), the outputs' (density and flux on
-the moment nodes) and the momentum tensor (`scale = (vi vj w) mass`, six entries) are specs; the
-gather of E and B at the particle is one too.
+The time loop's deposit (density and flux on the moment nodes) and the momentum tensor
+(`scale = (vi vj w) mass`, six entries) are specs; the gather of E and B at the particle is one
+too, E's dual directions averaged (the transpose of averaging the flux to E's nodes:
+[ohm_energy.md](ohm_energy.md)).
 
 ## Sinks
 

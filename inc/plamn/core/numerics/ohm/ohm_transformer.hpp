@@ -27,13 +27,14 @@ struct OhmTile
     Ohm_t ohm; // holds the region's layout
     Grad_t gradPe;
     Field_t n;
-    VecField_t Ve, B, J, E;
+    VecField_t F, B, J, E; // F: the ion charge flux
     std::array<Box_t, 3> boxes;
 };
 
 
-// E from Ohm's law, Ohm per point on the domain box of each E component; where and how it runs:
-//  field_transform.hpp. E ghosts between tiles are not synced (sync_inner_ghosts)
+// E from Ohm's law, Ohm per point on the domain box of each E component; n the ion charge
+//  density, F the total ion charge flux (Ohm forms the electron flux F - J itself); where and how
+//  it runs: field_transform.hpp. E ghosts between tiles are not synced (sync_inner_ghosts)
 class OhmTransformer
 {
 public:
@@ -45,19 +46,19 @@ public:
     static auto box_for(auto const& layout, auto const& Ec) { return domain_box(layout, Ec); }
 
     template<typename Layout, typename VecField, typename Field>
-    void operator()(Layout const& layout, Field const& n, VecField const& Ve, Field const& Pe,
+    void operator()(Layout const& layout, Field const& n, VecField const& F, Field const& Pe,
                     VecField const& B, VecField const& J, VecField& Enew) const
     {
-        damn::core::field_transform::on_patch(*this, layout, n, Ve, Pe, B, J, Enew);
+        damn::core::field_transform::on_patch(*this, layout, n, F, Pe, B, J, Enew);
     }
-    void on_tile(std::size_t const ti, auto const& n, auto const& Ve, auto const& Pe, auto const& B,
+    void on_tile(std::size_t const ti, auto const& n, auto const& F, auto const& Pe, auto const& B,
                  auto const& J, auto& Enew) const
     {
-        damn::core::field_transform::on_tile(*this, ti, n, Ve, Pe, B, J, Enew);
+        damn::core::field_transform::on_tile(*this, ti, n, F, Pe, B, J, Enew);
     }
 
     template<typename Layout, typename N_t, typename V_t, typename E_t>
-    auto item(Layout const& layout, N_t const& n, V_t const& Ve, N_t const& Pe, V_t const& B,
+    auto item(Layout const& layout, N_t const& n, V_t const& F, N_t const& Pe, V_t const& B,
               V_t const& J, E_t const& E) const
     {
         auto const boxes
@@ -65,7 +66,7 @@ public:
         auto const gradPe = grad(layout, Pe);
         using Box_t       = std::decay_t<decltype(boxes)>::value_type;
         using Item_t      = OhmTile<Ohm<Layout>, std::decay_t<decltype(gradPe)>, N_t, E_t, Box_t>;
-        return Item_t{Ohm<Layout>{info_, layout}, gradPe, n, Ve, B, J, E, boxes};
+        return Item_t{Ohm<Layout>{info_, layout}, gradPe, n, F, B, J, E, boxes};
     }
 
     // the runtime flags as compile time tags around the point operation
@@ -76,7 +77,7 @@ public:
                 run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
                     auto const apply = [&]<auto comp>(auto const& gradPe_c) {
                         it.ohm.template operator()<comp, isResistive, isHyperResistive, hyper>(
-                            ijk, it.n, it.Ve, gradPe_c, it.B, it.J, it.E);
+                            ijk, it.n, it.F, gradPe_c, it.B, it.J, it.E);
                     };
                     if (c == 0)
                         apply.template operator()<damn::core::Component::X>(it.gradPe.x);

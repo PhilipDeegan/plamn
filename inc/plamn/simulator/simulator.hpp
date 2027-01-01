@@ -502,8 +502,10 @@ private:
     void plan_known_(std::optional<std::vector<std::vector<Box_t>>> const& tagged);
     void make_level_(int ln, std::vector<Box_t> const& boxes);
     // after a regrid / rebalance, finest down to lowest: from their populations, coarsened from
-    //  the finer level
-    void rebuild_moments_(int lowest, int highest = std::numeric_limits<int>::max());
+    //  the finer level; t: the regrid's, for a level inside its coarser level's step (its level
+    //  ghosts' moments interpolated in time), none: every level at the same time
+    void rebuild_moments_(int lowest, int highest = std::numeric_limits<int>::max(),
+                          std::optional<double> t = std::nullopt);
     // what making a level's patches reads (solver/levels.hpp)
     MKN_KUL_FN_SIG_RET solver::LevelMaker<opts> maker_()
     {

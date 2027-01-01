@@ -219,6 +219,12 @@ struct HybridLevel
     // patch ghosts, then level ghosts from the coarser level at t (B divergence free there)
     void fill_magnetic_ghosts(std::string const& key, double t);
     void fill_electric_ghosts(std::string const& key, double t);
+    // a refined level's ion charge density and flux on its level ghosts (Ohm reads them one node
+    //  beyond the level: its level ghost particles' deposits do not complete that node), from the
+    //  coarser level at t, or (no t) from the coarser level's current ones; over an MHD level
+    //  its own
+    void fill_moment_level_ghosts(double t);
+    void fill_moment_level_ghosts();
     MKN_KUL_FN_SIG_RET double alpha(double t) const;
     void check_set(std::string const& key, std::string const& where);
     // the patches the copies fill (a subgraph's destinations: clusters coupling lag), none: all
@@ -251,6 +257,7 @@ private:
     MKN_KUL_FN_SIG_RET TimelinePhase whole_(char const* what) const;
     // hierarchy::fill_ghosts, its copy and level ghosts' refine timeline phases each
     void fill_ghosts_(std::string const& key, double t, auto&& pairs_of);
+    void fill_moment_level_ghosts_(std::vector<damn::amr::LevelPair> const& pairs, double alpha);
 
     // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
     //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
@@ -570,6 +577,42 @@ void HybridLevel<opts>::fill_electric_ghosts(std::string const& key, double cons
     auto const in = whole_("fill_electric_ghosts");
     fill_ghosts_(key, t, [&] { return amr::kept_vector_pairs("EM_E_old", key, "EM_E"); });
     check_set(key, "electric ghosts");
+}
+
+template<auto opts>
+void HybridLevel<opts>::fill_moment_level_ghosts(double const t)
+{
+    static auto const pairs = [] { // the same every step: built once (read only after)
+        auto out
+            = amr::vector_pairs("ions_charge_flux_old", "ions_charge_flux", "ions_charge_flux");
+        out.push_back({"ions_charge_density_old", "ions_charge_density", "ions_charge_density"});
+        return out;
+    }();
+    if (ln > 0)
+        fill_moment_level_ghosts_(pairs, damn::amr::cartesian::alpha(hierarchy, ln, t));
+}
+
+template<auto opts>
+void HybridLevel<opts>::fill_moment_level_ghosts()
+{
+    static auto const pairs = [] {
+        auto out = amr::vector_pairs("ions_charge_flux", "ions_charge_flux");
+        out.push_back({"ions_charge_density", "ions_charge_density", ""});
+        return out;
+    }();
+    fill_moment_level_ghosts_(pairs, 0);
+}
+
+template<auto opts>
+void HybridLevel<opts>::fill_moment_level_ghosts_(std::vector<damn::amr::LevelPair> const& pairs,
+                                                  double const alpha)
+{
+    if (ln == 0 or models.is_mhd(ln - 1))
+        return;
+    auto const in = whole_("fill_moment_level_ghosts");
+    TimelinePhase const refine{timeline, ln, "transfer", "level_ghost_refine"};
+    hierarchy::refine(hierarchy, models, ln, amr::FieldRefiner{},
+                      damn::amr::LevelRegion::LevelGhosts, pairs, alpha);
 }
 
 template<auto opts>

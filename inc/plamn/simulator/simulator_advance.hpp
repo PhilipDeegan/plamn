@@ -529,7 +529,7 @@ void Simulator<opts>::regrid_after_step_(int const ln, double const t)
         if (auto const root = auto_root_(ln))
         {
             regrid_(t, *root, /*always=*/true); // the root's moments and finer rebuilt
-            rebuild_moments_(ln, *root - 1);    // the coarser ones' down to ln: ln's totals
+            rebuild_moments_(ln, *root - 1, t); // the coarser ones' down to ln: ln's totals
         }
     }
     else if (tagging_)

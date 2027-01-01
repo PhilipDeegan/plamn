@@ -8,7 +8,7 @@ the hierarchy stepper's ops ([timestepper.md](../../timestepper/timestepper.md))
 
 | Hook | When | What |
 |---|---|---|
-| `prepare_step` | a step's start | old E and B = the current ones (the finer level's time interpolation, reflux), in one level copy |
+| `prepare_step` | a step's start | old E, B, ion charge density and flux = the current ones (the finer level's time interpolation, reflux), in one level copy |
 | `first_step` | the coarser level is at the end of its step | the finer level's new level ghost particles, split from the coarser level's domain particles; the reflux sums zeroed |
 | `last_step` | the finer level reached the coarser one | the new level ghost particles become the old ones |
 | `synchronize` | both levels at t | the finer level onto the coarser one (below) |

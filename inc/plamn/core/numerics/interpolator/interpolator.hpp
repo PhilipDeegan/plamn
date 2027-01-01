@@ -149,12 +149,17 @@ struct VV
 template<std::size_t dim>
 auto constexpr primal = centering<dim>(HybridQuantity::Scalar::rho);
 
+// E with the primal weights averaged along its dual directions (mesh::Weighing::averaged): its
+//  work on the particles is then that of Ohm's ion current, the moments' flux averaged to E's
+//  nodes (doc/core/numerics/ohm_energy.md). B with its own centering's weights
 template<std::size_t dim>
 auto constexpr em = [] {
     using S = HybridQuantity::Scalar;
-    return mesh::spec(mesh::read<centering<dim>(S::Ex)>(), mesh::read<centering<dim>(S::Ey)>(),
-                      mesh::read<centering<dim>(S::Ez)>(), mesh::read<centering<dim>(S::Bx)>(),
-                      mesh::read<centering<dim>(S::By)>(), mesh::read<centering<dim>(S::Bz)>());
+    return mesh::spec(mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ex))>(),
+                      mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ey))>(),
+                      mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ez))>(),
+                      mesh::read<centering<dim>(S::Bx)>(), mesh::read<centering<dim>(S::By)>(),
+                      mesh::read<centering<dim>(S::Bz)>());
 }();
 
 // density and flux on the moment nodes, one walk

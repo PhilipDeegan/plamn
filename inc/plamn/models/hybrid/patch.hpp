@@ -269,6 +269,9 @@ struct HybridPatch
         , oldE{like_("EM_E_old", core::HybridQuantity::E())}
         , oldB{like_("EM_B_old", core::HybridQuantity::B())}
         , fluxSumE{like_("EM_fluxSum_E", core::HybridQuantity::E())}
+        , oldChargeDensity{store_("ions_charge_density_old", "ions_charge_density_old",
+                                  core::HybridQuantity::Scalar::rho)}
+        , oldChargeFlux{like_("ions_charge_flux_old", core::HybridQuantity::V())}
     {
         if (binding_.sets->has("EM_B0_x"))
         {
@@ -350,8 +353,9 @@ struct HybridPatch
     // fn(grid) for every grid of the patch
     void for_each_grid(auto&& fn)
     {
-        for (auto* grids : {&emE, &emB, &predE, &predB, &avgE, &avgB, &Jxyz, &bulkVelocity,
-                            &chargeFlux, &oldE, &oldB, &fluxSumE, &*electronVelocity})
+        for (auto* grids :
+             {&emE, &emB, &predE, &predB, &avgE, &avgB, &Jxyz, &bulkVelocity, &chargeFlux, &oldE,
+              &oldB, &fluxSumE, &oldChargeFlux, &*electronVelocity})
             for (auto& g : *grids)
                 fn(g);
         for (auto* grids : {&external_Bxyz, &external_dBdtxyz})
@@ -360,6 +364,7 @@ struct HybridPatch
                     fn(g);
         fn(massDensity);
         fn(chargeDensity);
+        fn(oldChargeDensity);
         fn(*electronPressure);
         for_each_electron_grid([&](std::string const&, auto& g) { fn(g); });
         for (auto& pop : populations)
@@ -458,6 +463,10 @@ struct HybridPatch
     // AMR: E and B at the start of the level's step (prepare_step), for the finer level's time
     // interpolation and the reflux; the time average of E over a coarser step (reflux)
     Stores<3> oldE, oldB, fluxSumE;
+    // the ion charge density and flux at the start of the level's step (prepare_step), for the
+    //  finer level's level ghosts' time interpolation
+    Storage_t oldChargeDensity;
+    Stores<3> oldChargeFlux;
     // the external field's (external_field set), when the input has one
     std::optional<Stores<3>> external_Bxyz, external_dBdtxyz;
     std::vector<std::unique_ptr<PopulationData>> populations;

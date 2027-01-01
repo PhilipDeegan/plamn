@@ -22,6 +22,10 @@ written as dense rows over the union. A dual direction's unused node gets weight
 last in its sum, so the sums are `Interpolator::m2p`'s. They are summed as
 `MeshToParticle<dim>::op` does: x outer, the last direction inner.
 
+E's dual directions are weighed as `Interpolator::m2p` weighs them, the primal weights averaged
+to the dual nodes (`(1 - d) / 2`, `1 / 2`, `d / 2` on the same 3 nodes: no select,
+[ohm_energy.md](../ohm_energy.md)); B's with the dual weights.
+
 A lane's particle must be in the cell: its delta in `[0, 1)` of it.
 
 ### Branch free dual weights

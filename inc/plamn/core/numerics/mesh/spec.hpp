@@ -37,7 +37,8 @@ struct Deposit
     Factor factor{};
 };
 
-// a gathered field: its value at the particle
+// a gathered field: its value at the particle; centering_: per direction a Centering, or a
+//  Weighing (averaged_on_dual)
 template<auto centering_>
 struct Read
 {
@@ -90,9 +91,17 @@ template<typename... Entries>
 constexpr Centerings Spec<Entries...>::centerings()
 {
     Centerings out;
+    auto const add_one = [&]<typename C>(C const cd) {
+        if constexpr (std::is_same_v<C, Weighing>)
+            (cd == Weighing::primal ? out.primal
+             : cd == Weighing::dual ? out.dual
+                                    : out.averaged) = true;
+        else
+            (cd == Centering::primal ? out.primal : out.dual) = true;
+    };
     auto const add = [&](auto const& c) {
         for (auto const cd : c)
-            (cd == Centering::primal ? out.primal : out.dual) = true;
+            add_one(cd);
     };
     (add(Entries::centering), ...);
     return out;

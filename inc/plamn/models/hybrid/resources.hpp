@@ -110,6 +110,8 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
 
     fn(std::string_view{"ions_charge_density"}, patch.chargeDensity);
     detail::vector_grids(detail::vector_names("ions_charge_flux"), patch.chargeFlux, fn);
+    fn(std::string_view{"ions_charge_density_old"}, patch.oldChargeDensity);
+    detail::vector_grids(detail::vector_names("ions_charge_flux_old"), patch.oldChargeFlux, fn);
 
     fn(std::string_view{"Pe"}, *patch.electronPressure);
     patch.for_each_electron_grid(fn);

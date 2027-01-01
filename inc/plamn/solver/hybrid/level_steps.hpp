@@ -35,8 +35,8 @@
 
 namespace plamn::solver::hybrid
 {
-// the step's start: old E and B = the current ones, one level copy (unified memory: a launch
-//  per 128 buffers)
+// the step's start: old E, B, ion charge density and flux = the current ones, one level copy
+//  (unified memory: a launch per 128 buffers)
 template<auto opts>
 void prepare_step(HybridModel<opts> const&, auto&& level)
 {
@@ -44,11 +44,13 @@ void prepare_step(HybridModel<opts> const&, auto&& level)
         level,
         [](auto& patch, auto& f) {
             for (std::size_t i = 0; i < 3; ++i)
-                f.add(patch.oldB[i]), f.add(patch.oldE[i]);
+                f.add(patch.oldB[i]), f.add(patch.oldE[i]), f.add(patch.oldChargeFlux[i]);
+            f.add(patch.oldChargeDensity);
         },
         [](auto& patch, auto& f) {
             for (std::size_t i = 0; i < 3; ++i)
-                f.add(patch.emB[i]), f.add(patch.emE[i]);
+                f.add(patch.emB[i]), f.add(patch.emE[i]), f.add(patch.chargeFlux[i]);
+            f.add(patch.chargeDensity);
         });
 }
 
