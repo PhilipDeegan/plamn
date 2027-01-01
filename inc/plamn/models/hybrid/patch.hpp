@@ -192,8 +192,9 @@ struct HybridPatch
     struct PopulationData
     {
         PopulationData(HybridPatch& patch, auto& pop, std::size_t const index)
-            : density{patch.store_(pop.particleDensity(), pop.name() + "_density")}
-            , charge_density{patch.store_(pop.chargeDensity(), pop.name() + "_charge_density")}
+            : names{pop.name()}
+            , density{patch.store_(pop.particleDensity(), names.density)}
+            , charge_density{patch.store_(pop.chargeDensity(), names.charge_density)}
             , flux{patch.stores_(pop.flux(), pop.name() + "_flux")}
             , particles{&patch.binding_.sets->store(), patch.binding_.index, index}
         {
@@ -202,6 +203,7 @@ struct HybridPatch
         PopulationData(PopulationData const&) = delete;
         PopulationData(PopulationData&&)      = delete;
 
+        hybrid::PopulationNames names;
         Storage_t density, charge_density;
         Stores<3> flux;
         core::PopulationParticles<Particles_t> particles;

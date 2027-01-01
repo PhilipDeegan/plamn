@@ -355,17 +355,16 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
         detail::for_each_selected(*src.particles, box, shift, copy);
 }
 
-// what pack_items wrote, as particles (refine's coarse particles, split into new ones)
+// what pack_items wrote, into out as particles (refine's coarse particles, split into new ones)
 template<typename Particles, std::uint32_t gw>
     requires ParticleColumns<Particles>
-std::vector<typename Particles::value_type> read_items(ParticleResource<Particles, gw> const&,
-                                                       std::byte const*& at)
+void read_items(ParticleResource<Particles, gw> const&, std::byte const*& at, auto& out)
 {
     auto constexpr dim = Particles::dimension;
     std::uint64_t n;
     std::memcpy(&n, at, sizeof(n));
     at += sizeof(n);
-    std::vector<typename Particles::value_type> out(n);
+    out.resize(n);
     auto const read = [&](auto& to) {
         std::memcpy(&to, at, sizeof(to));
         at += sizeof(to);
@@ -381,7 +380,6 @@ std::vector<typename Particles::value_type> read_items(ParticleResource<Particle
     for (std::size_t d = 0; d < 3; ++d)
         for (auto& p : out)
             read(p.v()[d]);
-    return out;
 }
 
 // AoSMapped, AoS4SoAChunked (host memory): moved as whole structures, the bytes:
@@ -572,21 +570,19 @@ void append_items_from(ParticleResource<Particles, gw>& dst, ParticleResource<Sr
         detail::arrive(*dst.particles, p, shift, gaps);
 }
 
-// what pack_items wrote, as particles (refine's coarse particles, split into new ones)
+// what pack_items wrote, into out as particles (refine's coarse particles, split into new ones)
 template<typename Particles, std::uint32_t gw>
     requires ParticleStructs<Particles>
-std::vector<typename Particles::value_type> read_items(ParticleResource<Particles, gw> const&,
-                                                       std::byte const*& at)
+void read_items(ParticleResource<Particles, gw> const&, std::byte const*& at, auto& out)
 {
     using P = typename Particles::value_type;
     std::uint64_t n;
     std::memcpy(&n, at, sizeof(n));
     at += sizeof(n);
-    std::vector<P> out(n);
+    out.resize(n);
     if (n)
         std::memcpy(out.data(), at, n * sizeof(P));
     at += n * sizeof(P);
-    return out;
 }
 
 // a regrid's last transfer from src (damn's cell_items::adopt_from, unshifted): tiles of chunked

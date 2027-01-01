@@ -70,6 +70,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -310,7 +311,7 @@ auto coupling_field(auto& patch, std::string const& name, auto const& cells)
 {
     using S = std::decay_t<decltype(patch)>::Storage_t;
     S* f    = nullptr;
-    models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
+    models::for_each_field_grid(patch, [&](std::string_view const n, auto& grid) {
         if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
             if (n == name)
                 f = std::addressof(grid);

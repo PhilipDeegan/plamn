@@ -58,6 +58,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -542,8 +543,9 @@ damn::amr::RegridGhosts Simulator<opts>::moved_ghosts_(int const ln)
                                  static_cast<int>(Patch_t::particle_ghost_width));
         auto& ld      = data_(static_cast<std::size_t>(ln));
         if (damn::amr::size(ld) > 0)
-            models::for_each_field_grid(
-                *ld.data[0], [&](std::string const& name, auto&) { out.fields.push_back(name); });
+            models::for_each_field_grid(*ld.data[0], [&](std::string_view const name, auto&) {
+                out.fields.emplace_back(name);
+            });
         for (auto const& name : models_.hybrid.population_names)
             out.items.push_back(name + "_level_ghost_old");
     }
