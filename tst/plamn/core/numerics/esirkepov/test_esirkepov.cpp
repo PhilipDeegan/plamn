@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -153,7 +154,9 @@ protected:
                     --left[d];
                     div += (J[d](node) - J[d](left)) / dx[d];
                 }
-                residual = std::max(residual, std::abs((rho1(node) - rho0(node)) / duration + div));
+                auto const term = std::abs((rho1(node) - rho0(node)) / duration + div);
+                residual        = std::isfinite(term) ? std::max(residual, term)
+                                                      : std::numeric_limits<double>::infinity();
             });
         return residual;
     }

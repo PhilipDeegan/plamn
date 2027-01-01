@@ -156,6 +156,8 @@ struct Mode
     // from the larger part's zero crossings (linear between steps), the first to the last
     double omega() const
     {
+        if (sin_part.empty())
+            throw std::runtime_error("no step taken: run longer");
         auto const peak = [](auto const& v) {
             return std::abs(std::ranges::max(v, {}, [](double x) { return std::abs(x); }));
         };
