@@ -40,8 +40,8 @@ namespace plamn::restarts
 MKN_KUL_FN_SIG_RET auto names(auto const& model);
 
 #if DAMN_HAS_HIGHFIVE
-// every level by its model, around the writing (hybrid: restart_writing on hybrid_level(ln)),
-//  then the clustered boxes
+// every level by its model, around the writing (the particle models' restart_writing: hybrid's on
+//  hybrid_level(ln)), then the clustered boxes
 template<auto opts>
 void write_levels(damn::hdf5::h5::HighFiveFile& file,
                   damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
@@ -76,14 +76,18 @@ void write_levels(damn::hdf5::h5::HighFiveFile& file,
                   std::vector<std::vector<damn::core::Box<int, opts.dimension>>> const& clustered)
 {
     using namespace damn::hdf5;
-    auto const hybrid_writing = [&](std::size_t const ln, bool const writing) {
+    auto const particles_writing = [&](std::size_t const ln, bool const writing) {
         models.visit(ln, [&](auto& model) {
-            if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+            using Model_t = std::remove_cvref_t<decltype(model)>;
+            if constexpr (solver::is_hybrid_model_v<Model_t>)
                 solver::hybrid::restart_writing(model, hybrid_level(ln), writing);
+            else if constexpr (solver::is_fk_model_v<Model_t>)
+                solver::fully_kinetic::restart_writing(model, model.levels[static_cast<int>(ln)],
+                                                       writing);
         });
     };
     for (std::size_t ln = 0; ln < h.levels.size(); ++ln)
-        hybrid_writing(ln, /*writing=*/true);
+        particles_writing(ln, /*writing=*/true);
     for (std::size_t ln = 0; ln < h.levels.size(); ++ln)
         models.visit(ln, [&](auto& model) {
             auto& ld           = model.levels[static_cast<int>(ln)];
@@ -98,7 +102,7 @@ void write_levels(damn::hdf5::h5::HighFiveFile& file,
     for (std::size_t ln = 0; ln < clustered.size(); ++ln)
         write_boxes(file, "/clustered" + std::to_string(ln), clustered[ln]);
     for (std::size_t ln = 0; ln < h.levels.size(); ++ln)
-        hybrid_writing(ln, /*writing=*/false);
+        particles_writing(ln, /*writing=*/false);
 }
 
 template<auto opts>

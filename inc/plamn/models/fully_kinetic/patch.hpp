@@ -15,6 +15,7 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+#include "plamn/core/tuning.hpp"
 #include "plamn/plamn_core.hpp"
 
 #include "plamn/models/fully_kinetic/sets.hpp"
@@ -203,6 +204,8 @@ struct FKPatch
             tf[i].setBuffer(&stores[i]); // Grid overloads operator&: its view
     }
 
+    // a new array of the patch's: chunked, the domain's chunks with gaps between them, as a
+    //  hybrid patch's (HybridPatch::make_particles)
     template<typename Particles>
     static Particles make_particles(Layout_t const& layout, core::ParticleArray array);
 
@@ -381,8 +384,8 @@ FKPatch<opts>::FKPatch(Layout_t const& layout_, input::Simulation const& sim,
     , emE{stores_(em.E, "EM_E")}
     , emB{stores_(em.B, "EM_B")}
     , halfB{stores_(em_half.B, "EM_B_half")}
-    , halfE{stores_(em_half.E, "EM_E")}
     , Jxyz{stores_(J, "J")}
+    , halfE{stores_(em_half.E, "EM_E")}
     , rho{store_("rho", "rho", core::HybridQuantity::Scalar::rho)}
     , ions{*this, "ions", species.ions, surroundings}
     , electrons{*this, "electrons", species.electrons, surroundings}
@@ -473,11 +476,16 @@ FKPatch<opts>::template Stores<3> FKPatch<opts>::like_(std::string const& name,
 
 template<auto opts>
 template<typename Particles>
-Particles FKPatch<opts>::make_particles(Layout_t const& layout, core::ParticleArray const)
+Particles FKPatch<opts>::make_particles(Layout_t const& layout, core::ParticleArray const array)
 {
-    static_assert(!core::is_chunked(Particles::layout_mode),
-                  "fully kinetic: chunked particle layouts to come");
-    return core::make_particles<Particles>(layout);
+    static_assert(!core::is_tiled(Particles::layout_mode),
+                  "fully kinetic: tiled particle layouts to come");
+    auto particles = core::make_particles<Particles>(layout);
+    if constexpr (core::is_chunked(Particles::layout_mode))
+        if (array == core::ParticleArray::domain)
+            particles.set_slack(core::over_alloc_fraction<Particles::layout_mode>(), layout.cells,
+                                core::tuning().chunk_border);
+    return particles;
 }
 
 template<auto opts>
