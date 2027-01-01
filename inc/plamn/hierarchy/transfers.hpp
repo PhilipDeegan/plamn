@@ -100,7 +100,12 @@ template<amr::ParticleRoute Copies>
 void with_copy(auto& models, std::size_t const ln, auto const how, Copies const& copies,
                auto&& body)
 {
-    auto& ld = models.hybrid.levels[static_cast<int>(ln)];
+    auto& ld = [&]() -> auto& {
+        if constexpr (std::remove_cvref_t<decltype(models)>::fk_on)
+            return models.fk.levels[static_cast<int>(ln)];
+        else
+            return models.hybrid.levels[static_cast<int>(ln)];
+    }();
     damn::mpi::with_copy_leases(ld, how, copies.pairs,
                                 [&] { body(copies.pairs, copies.access, ld); });
 }

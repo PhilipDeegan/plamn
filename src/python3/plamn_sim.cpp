@@ -34,6 +34,7 @@ namespace
 auto constexpr opts = plamn::python3::sim_opts;
 static_assert(opts.mhd_axes_consistent(),
               "plamn: MHD reconstruction, limiter, riemann: all or none");
+static_assert(opts.fk_consistent(), "plamn: the fully kinetic model alone, with an interp_order");
 // pyphare's simulator: the diagnostics with it (pyphare dumps through it). A template on the
 //  build's options: nanobind tells bound types apart by their C++ name across modules, a plain
 //  struct here is named alike in every plamn_cpp_<id>, and a process loading two (1D, then 2D)

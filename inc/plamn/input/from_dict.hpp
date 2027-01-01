@@ -13,6 +13,7 @@
 #include "plamn/input/dict/electrons.hpp"
 #include "plamn/input/dict/execution.hpp"
 #include "plamn/input/dict/external_field.hpp"
+#include "plamn/input/dict/fully_kinetic.hpp"
 #include "plamn/input/dict/grid.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
@@ -22,6 +23,7 @@
 #include "plamn/input/dict/reader.hpp"
 #include "plamn/input/dict/time_stepper.hpp"
 #include "plamn/input/execution.hpp"
+#include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
 #include "plamn/input/ohm.hpp"
@@ -40,6 +42,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -86,6 +89,10 @@ inline Simulation from_dict(dict::Reader& r, std::optional<std::size_t> const di
     sim.amr                  = dict::amr(r, dim);
     sim.models               = dict::models(r);
     sim.max_mhd_level        = r.maybe<int>(s + "AMR/max_mhd_level");
+    sim.fully_kinetic        = dict::fully_kinetic(r);
+    if (sim.fully_kinetic.has_value()
+        != (std::ranges::find(sim.models, Model::fully_kinetic) != sim.models.end()))
+        detail::fail("simulation/fully_kinetic: with the FullyKineticModel alone");
     if (mhd_possible(sim.models, sim.max_mhd_level, mhd_alone))
     {
         sim.mhd       = dict::mhd(r);

@@ -86,6 +86,10 @@ profile:
         tst/plamn/core/numerics/particles_depositor/test_particles_depositor.cpp
         tst/plamn/core/numerics/faraday/test_tileset_faraday.cpp
         tst/plamn/core/numerics/ampere/test_tileset_ampere.cpp
+        tst/plamn/core/numerics/ampere_maxwell/test_ampere_maxwell.cpp
+        tst/plamn/core/numerics/binomial_filter/test_binomial_filter.cpp
+        tst/plamn/core/numerics/marder/test_marder.cpp
+        tst/plamn/core/numerics/esirkepov/test_esirkepov.cpp
         tst/plamn/core/numerics/primitive_conservative/test_primitive_conservative.cpp
         tst/plamn/core/numerics/godunov/test_godunov.cpp
         tst/plamn/core/numerics/stable_dt/test_wave_speeds.cpp
@@ -184,6 +188,13 @@ profile:
   mode: none
   main: etc/exec/harris_2d.cpp
   out: exec_harris_2d
+
+- name: exec_fk_1d
+  inc: . tpp/damn
+  self: base
+  mode: none
+  main: etc/exec/fk_1d.cpp
+  out: exec_fk_1d
 
 # tpp/damn may be a symlink to a local damn checkout, otherwise it is cloned
 - name: damn

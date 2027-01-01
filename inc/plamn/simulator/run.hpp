@@ -27,7 +27,10 @@ struct RunTimes
     std::vector<std::size_t> particles{}; // per level
 };
 
-// the simulator of opts made from input, initialized, then advanced until finished
+// the simulator of opts made from input, initialized, then advanced until finished;
+//  after_step(simulator) after each step (collective calls in it: every rank's)
+template<auto opts>
+RunTimes run(input::Simulation input, auto&& after_step);
 template<auto opts>
 RunTimes run(input::Simulation input);
 
@@ -39,6 +42,12 @@ namespace plamn
 
 template<auto opts>
 RunTimes run(input::Simulation input)
+{
+    return run<opts>(std::move(input), [](auto&) {});
+}
+
+template<auto opts>
+RunTimes run(input::Simulation input, auto&& after_step)
 {
     using clock        = std::chrono::steady_clock;
     auto const seconds = [](auto const from, auto const to) {
@@ -54,11 +63,14 @@ RunTimes run(input::Simulation input)
     {
         simulator.advance();
         ++times.n_steps;
+        after_step(simulator);
     }
     times.initialize = seconds(start, initialized);
     times.steps      = seconds(initialized, clock::now());
     for (std::size_t ln = 0; ln < simulator.n_levels(); ++ln) // collective
-        if constexpr (Simulator<opts>::Models_t::hybrid_on)   // an MHD level's: none
+        if constexpr (Simulator<opts>::Models_t::fk_on)
+            times.particles.push_back(simulator.total_particle_count(ln));
+        else if constexpr (Simulator<opts>::Models_t::hybrid_on) // an MHD level's: none
             times.particles.push_back(
                 simulator.models().is_mhd(ln) ? 0 : simulator.total_particle_count(ln));
         else

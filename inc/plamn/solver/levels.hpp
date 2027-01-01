@@ -11,6 +11,8 @@
 
 #include "plamn/amr/split/splitter.hpp"
 
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/patches.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -104,6 +106,8 @@ template<auto opts>
 void link_mhd(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 template<auto opts>
 void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 // level ln's links for its model's patches, reach the model's (damn::amr::cartesian::link)
 template<auto opts>
 void link_patches(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln,
@@ -196,6 +200,8 @@ void link(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& mode
             return detail::link_mhd(h, models, ln);
     if constexpr (Models<opts>::hybrid_on)
         detail::link_hybrid(h, models, ln);
+    if constexpr (Models<opts>::fk_on)
+        detail::link_fk(h, models, ln);
 }
 
 template<auto opts>
@@ -206,6 +212,8 @@ auto make_sets(LevelMaker<opts> const& m, auto const& model, int const ln, auto 
     if constexpr (is_mhd_model_v<Model_t>)
         return Patch_t::make_sets(model.n_states(), layouts, under_hybrid(m.models, ln),
                                   {m.external_field, m.external_field_in_time});
+    else if constexpr (is_fk_model_v<Model_t>)
+        return Patch_t::make_sets(m.sim, model.species, layouts);
     else
     {
         auto const over = over_mhd(m.models, ln);
@@ -230,6 +238,17 @@ auto make_patch(LevelMaker<opts> const& m, auto const& model, int const ln,
                 typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
         else
             return std::make_unique<Patch_t>(layout, model.n_states(), under_hybrid(m.models, ln),
+                                             std::forward<decltype(binding)>(binding)...);
+    }
+    else if constexpr (is_fk_model_v<Model_t>)
+    {
+        auto const around = fully_kinetic::surroundings(model, m.hierarchy.boxes, ln, box);
+        if constexpr (sizeof...(binding) == 0)
+            return fully_kinetic::make_patch(
+                model, layout, m.sim, around,
+                typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
+        else
+            return fully_kinetic::make_patch(model, layout, m.sim, around,
                                              std::forward<decltype(binding)>(binding)...);
     }
     else
@@ -354,6 +373,19 @@ void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts
     auto constexpr split = static_cast<std::size_t>(amr::splitBoxGrowth<Splitter_t>());
     auto constexpr reach = std::max(gw + 1, pgw);
     link_patches(h, models, ln, {.same = reach, .coarser = reach + 2 * split + 4, .ghosts = gw});
+}
+
+// the level's neighbours, as far as any resource reaches outside its patch: field ghosts plus
+//  primal nodes, or particle ghosts (one level: no coarser to reach, the hybrid model's reach
+//  kept for when it has one)
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+{
+    using Patch_t        = FKModel<opts>::Patch_t;
+    auto constexpr pgw   = static_cast<std::size_t>(Patch_t::particle_ghost_width);
+    auto constexpr gw    = static_cast<std::size_t>(Patch_t::field_ghost_width);
+    auto constexpr reach = std::max(gw + 1, pgw);
+    link_patches(h, models, ln, {.same = reach, .coarser = reach + 4, .ghosts = gw});
 }
 
 template<auto opts>

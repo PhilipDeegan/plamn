@@ -17,11 +17,11 @@ struct names;
 } // namespace mkn::kul::dao
 
 // the models of a simulation and the levels each owns (doc/input.md): levels [0, max_mhd_level)
-//  MHD, the rest hybrid
+//  MHD, the rest hybrid; the fully kinetic model alone, every level its
 namespace plamn::input
 {
 
-enum class Model : std::uint8_t { hybrid, mhd, count };
+enum class Model : std::uint8_t { hybrid, mhd, fully_kinetic, count };
 
 } // namespace plamn::input
 
@@ -29,7 +29,7 @@ enum class Model : std::uint8_t { hybrid, mhd, count };
 template<>
 struct mkn::kul::dao::names<plamn::input::Model>
 {
-    static constexpr std::string_view of[] = {"hybrid", "mhd"};
+    static constexpr std::string_view of[] = {"hybrid", "mhd", "fully_kinetic"};
 };
 
 
@@ -53,14 +53,16 @@ inline int mhd_levels(std::vector<Model> const& models, std::optional<int> const
     auto const has = [&](Model const m) { return std::ranges::find(models, m) != models.end(); };
     for (auto const m : models)
         if (m >= Model::count)
-            detail::fail("models: hybrid or mhd");
-    bool const alone = models.empty() ? mhd_alone : !has(Model::hybrid);
-    int const levels = max_mhd_level.value_or(alone ? max_levels : 0);
+            detail::fail("models: hybrid, mhd or fully_kinetic");
+    if (has(Model::fully_kinetic) and models.size() != 1)
+        detail::fail("models: the fully kinetic model with another");
+    bool const particles = has(Model::hybrid) or has(Model::fully_kinetic);
+    bool const alone     = models.empty() ? mhd_alone : !particles;
+    int const levels     = max_mhd_level.value_or(alone ? max_levels : 0);
     if (levels < 0 or levels > max_levels)
         detail::fail("max_mhd_level " + std::to_string(levels) + " outside [0, max_nbr_levels "
                      + std::to_string(max_levels) + "]");
-    if (!models.empty()
-        and ((levels > 0) != has(Model::mhd) or (levels < max_levels) != has(Model::hybrid)))
+    if (!models.empty() and ((levels > 0) != has(Model::mhd) or (levels < max_levels) != particles))
         detail::fail("models and max_mhd_level disagree");
     return levels;
 }

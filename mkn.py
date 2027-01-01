@@ -82,6 +82,12 @@ def module_name(dim, interp, refined, layout, allocator, precision=None):
     return f"plamn_cpp_{dim}_{interp}_{refined}_{layout}_{allocator}{suffix}"
 
 
+def fk_module_name(dim, interp, layout, allocator, precision=None):
+    """a fully kinetic simulation's: every species particles, electrons included"""
+    suffix = precision.suffix() if precision is not None else ""
+    return f"plamn_cpp_fk_{dim}_{interp}_{layout}_{allocator}{suffix}"
+
+
 def mhd_module_name(dim, layout, allocator, reconstruction, limiter, riemann):
     """pyphare's simulator id of an MHD only simulation (pyphare/cpp/__init__.py)"""
     return f"plamn_cpp_{dim}_{layout}_{allocator}_{reconstruction}_{limiter}_{riemann}"
@@ -137,7 +143,8 @@ auto constexpr sim_opts
                      .alloc_mode          = damn::AllocatorMode::{allocator},
                      .reconstruction_type = plamn::MHDOpts::ReconstructionType::{reconstruction},
                      .slope_limiter_type  = plamn::MHDOpts::SlopeLimiterType::{limiter},
-                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann}{species}}};
+                     .riemann_solver_type = plamn::MHDOpts::RiemannSolverType::{riemann},
+                     .fully_kinetic       = {fully_kinetic}{species}}};
 }} // namespace plamn::python3
 
 #endif // PLAMN_SIM_OPTS_HPP
@@ -145,7 +152,7 @@ auto constexpr sim_opts
 
 
 def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDOff",
-             limiter="MHDOff", riemann="MHDOff", precision=None):
+             limiter="MHDOff", riemann="MHDOff", precision=None, fully_kinetic=False):
     gen = os.path.join("bin", "gen", name)
     os.makedirs(gen, exist_ok=True)
     species = precision.species() if precision is not None else ""
@@ -153,7 +160,8 @@ def sim_opts(name, dim, interp, refined, layout, allocator, reconstruction="MHDO
         species = f",\n                     .species             = {species}"
     text = SIM_OPTS.format(name=name, dim=dim, interp=interp, refined=refined, layout=layout,
                            allocator=allocator, reconstruction=reconstruction, limiter=limiter,
-                           riemann=riemann, species=species)
+                           riemann=riemann, species=species,
+                           fully_kinetic="true" if fully_kinetic else "false")
     path = os.path.join(gen, "plamn_sim_opts.hpp")
     # rewritten only when it changes: its time stamp is what mkn rebuilds by
     was = None
@@ -225,6 +233,8 @@ def main(argv):
     )
     parser.add_argument("--allocator", nargs="+", default=["CPU"], choices=ALLOCATORS)
     parser.add_argument("--mhd", action="store_true", help="MHD only modules (no hybrid)")
+    parser.add_argument("--fully-kinetic", action="store_true",
+                        help="fully kinetic modules (every species particles, no hybrid)")
     parser.add_argument("--coupled", action="store_true",
                         help="MHD and hybrid modules: MHD levels under hybrid ones")
     parser.add_argument("--reconstruction", nargs="+", default=["Linear"], choices=RECONSTRUCTIONS)
@@ -280,6 +290,8 @@ def main(argv):
         extra += ["-x", "res/mkn/mpi"]
     try:  # checked before anything builds
         precision = particle_precision.particle_precision(args.delta, args.v, args.compute)
+        if args.fully_kinetic and (args.mhd or args.coupled):
+            raise ValueError("--fully-kinetic: the fully kinetic model alone")
         if args.mhd and not precision.is_default():
             raise ValueError("particle_precision: MHD only modules have no particles")
         for layout in args.layout:
@@ -328,6 +340,13 @@ def main(argv):
         if refined not in valid:
             print(f"refined {refined} is not valid for {dim}D interp {interp}: {valid}")
             return 1
+        if args.fully_kinetic:
+            name = fk_module_name(dim, interp, layout, allocator, precision)
+            defines = [sim_opts(name, dim, interp, refined, layout, allocator,
+                                precision=precision, fully_kinetic=True)] + scoping
+            if mkn("py_sim", extra, args.jobs, defines, out=name, own_dir=True):
+                return 1
+            continue
         if not args.coupled:
             name = module_name(dim, interp, refined, layout, allocator, precision)
             defines = [sim_opts(name, dim, interp, refined, layout, allocator,
