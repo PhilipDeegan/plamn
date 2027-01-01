@@ -5,6 +5,7 @@
 //  doc/models/level_sets.md
 
 #include "plamn/core/data/electrons/closures.hpp"
+#include "plamn/core/data/particles/level_particles.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 
 #include "plamn/models/external_field_set.hpp"
@@ -40,16 +41,40 @@ inline constexpr std::array<char const*, 5> mhd_sync_names{"sync_rho", "sync_rho
 // the hybrid level's flux sums over a coarser step along direction d, on d's faces (B_d's
 //  centring, MHD's fluxes'): rho, rho V x y z, Etot (the coupling's reflux, only if its spec has
 //  one)
-MKN_KUL_FN_SIG_RET inline std::array<std::string, 5> mhd_reflux_names(std::size_t const d)
+inline constexpr std::array<std::array<char const*, 5>, 3> mhd_reflux_names_by_direction{{
+    {"reflux_F_rho_x", "reflux_F_rhoV_x_x", "reflux_F_rhoV_x_y", "reflux_F_rhoV_x_z",
+     "reflux_F_Etot_x"},
+    {"reflux_F_rho_y", "reflux_F_rhoV_y_x", "reflux_F_rhoV_y_y", "reflux_F_rhoV_y_z",
+     "reflux_F_Etot_y"},
+    {"reflux_F_rho_z", "reflux_F_rhoV_z_x", "reflux_F_rhoV_z_y", "reflux_F_rhoV_z_z",
+     "reflux_F_Etot_z"},
+}};
+MKN_KUL_FN_SIG_RET inline auto const& mhd_reflux_names(std::size_t const d)
 {
-    std::string const x{"xyz"[d]};
-    return {"reflux_F_rho_" + x, "reflux_F_rhoV_" + x + "_x", "reflux_F_rhoV_" + x + "_y",
-            "reflux_F_rhoV_" + x + "_z", "reflux_F_Etot_" + x};
+    return mhd_reflux_names_by_direction[d];
 }
 MKN_KUL_FN_SIG_RET inline Scalar mhd_reflux_qty(std::size_t const d)
 {
     return std::array{Scalar::Bx, Scalar::By, Scalar::Bz}[d];
 }
+
+// a population's resource names, its moments' (sets') and its particle arrays', made once per
+//  patch: a walk of the patch's resources gives them without building any
+struct PopulationNames
+{
+    explicit PopulationNames(std::string const& pop)
+        : density{pop + "_density"}
+        , charge_density{pop + "_charge_density"}
+        , flux{pop + "_flux_x", pop + "_flux_y", pop + "_flux_z"}
+    {
+        for (std::size_t i = 0; i < core::particle_array_kinds; ++i)
+            particles[i] = pop + "_" + core::particle_array_names[i];
+    }
+
+    std::string density, charge_density;
+    std::array<std::string, 3> flux;
+    std::array<std::string, core::particle_array_kinds> particles; // by core::ParticleArray
+};
 
 // the sets of a hybrid model's patches: the populations' names, the electrons' closure, the
 //  input's external field; over_mhd: the level over an MHD level, sync: and its feedback syncs,
