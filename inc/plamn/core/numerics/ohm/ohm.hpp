@@ -49,24 +49,31 @@ class Ohm : public OhmInfo
     using Scalar                    = std::decay_t<decltype(Layout::options)>::FieldOptions::Scalar;
 
 public:
-    explicit Ohm(OhmInfo const& info, Layout const& layout)
+    // Te: the isothermal closure's electron temperature, read when isothermal (below)
+    explicit Ohm(OhmInfo const& info, Layout const& layout, double const Te = 0)
         : Super{info}
         , layout_{layout}
+        , Te_{Te}
     {
     }
 
     // E component c at one point: gradPe_c is that component of grad(layout, Pe), layout the
-    //  one of the fields at ijk (patch or tile). The resistive / hyper-resistive runtime flags
-    //  and the hyper mode come in as compile-time tags: no branch on them per point (the loops
-    //  vectorise), the projection / laplacian are skipped when eta or nu is zero
+    //  one of the fields at ijk (patch or tile). The resistive / hyper-resistive runtime flags,
+    //  the hyper mode and the pressure term's form come in as compile-time tags: no branch on
+    //  them per point (the loops vectorise), the projection / laplacian are skipped when eta or
+    //  nu is zero. isothermal: the pressure term -Te grad(ln n), Pe unread
     //  n: the ion charge density, F: the total ion charge flux sum_s q_s F_s (moment nodes)
-    template<auto c, bool isResistive, bool isHyperResistive, HyperMode hyper>
+    template<auto c, bool isResistive, bool isHyperResistive, HyperMode hyper, bool isothermal>
     void operator()(auto const& ijk, auto const& n, auto const& F, auto const& gradPe_c,
                     auto const& B, auto const& J, auto& E) const DAMN_ALL
     {
         static_assert(damn::core::Components::check<c>());
 
-        auto E_ = ideal_<c>(n, F, B, J, ijk) + pressure_<c>(n, gradPe_c, ijk);
+        auto E_ = ideal_<c>(n, F, B, J, ijk);
+        if constexpr (isothermal)
+            E_ += isothermal_pressure_<c>(n, ijk);
+        else
+            E_ += pressure_<c>(n, gradPe_c, ijk);
 
         if constexpr (isResistive)
             E_ += resistive_<c>(J, ijk);
@@ -78,6 +85,7 @@ public:
 
 private:
     Layout layout_; // GPU copy needs object not pointer!
+    double Te_;
 
     // The ideal term -Ve x B = -G x B / n, G = F - J the electron flux on the E nodes, w = B / n
     //  on the B nodes, each product averaged to the B node and back:
@@ -172,6 +180,23 @@ private:
     }
 
 
+
+
+    // Pe = Te n, Te uniform: -grad(Pe) / n = -Te grad(ln n), the difference of ln n between the
+    //  edge's two nodes. A gradient of a node value: its discrete curl vanishes, so density noise
+    //  makes no magnetic field, which -grad(Pe) / (n on the edge) does. n > 0 on the nodes read
+    template<auto component, typename Field>
+    auto isothermal_pressure_(Field const& n,
+                              damn::core::Point<std::size_t, Field::dimension> index) const DAMN_ALL
+    {
+        constexpr auto d = detail::vector_component_index<component>();
+        if constexpr (d < dimension)
+            return -Te_ / layout_.dx[d]
+                   * (std::log(detail::shifted<d>(n, index, 1))
+                      - std::log(detail::shifted<d>(n, index, 0)));
+        else
+            return 0.;
+    }
 
 
     template<auto component>

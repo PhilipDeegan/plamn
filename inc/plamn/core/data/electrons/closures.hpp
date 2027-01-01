@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -91,6 +92,20 @@ inline std::vector<std::string> electron_restart_names(PolytropicClosure const&)
 inline std::vector<std::string> electron_restart_names(ElectronClosure const& closure)
 {
     return std::visit([](auto const& c) { return electron_restart_names(c); }, closure);
+}
+
+// Ohm's pressure term's form: the isothermal closure's Te, or none (-grad(Pe) / n)
+inline std::optional<double> isothermal_Te(IsothermalClosure const& closure)
+{
+    return closure.Te;
+}
+inline std::optional<double> isothermal_Te(PolytropicClosure const&)
+{
+    return std::nullopt;
+}
+inline std::optional<double> isothermal_Te(ElectronClosure const& closure)
+{
+    return std::visit([](auto const& c) { return isothermal_Te(c); }, closure);
 }
 
 // the electron temperature splitting an MHD pressure into Pi + Pe at the model boundary

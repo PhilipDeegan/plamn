@@ -8,7 +8,7 @@ through plamn); --input's YAML overrides its attributes. It runs to its final ti
 level 0 steps (--watch, 0: never; the initial state too) each quantity is drawn, a subplot per
 quantity, on the finest level's mesh (--interp nearest, the default, or linear): each level's
 points where no finer level has any, interpolated onto the finest cell centres over the whole
-domain (as pyphare's merged fields: flat_finest_field, then make_interpolator). --interp none:
+domain (plamn/finest_mesh.py). --interp none:
 each level as it is: 1D, a line per level (finer levels marked); 2D, an image per level, finer
 levels over coarser ones. 2D colour map: --cmap (Spectral_r, as pyphare's hierarchy plots).
 --save DIR: a PNG per drawing (DIR/<step>.png), no window. Quantities are resource
@@ -34,6 +34,8 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+
+from .finest_mesh import finest, flat_finest, level_fields
 
 HYBRID_QUANTITIES = ["EM_B_x", "EM_B_y", "EM_B_z", "EM_E_x", "EM_E_y", "EM_E_z"]
 MHD_QUANTITIES = ["rho", "P", "rhoV_x", "B_y", "B_z"]
@@ -120,7 +122,7 @@ class Plotter:
                 self.colorbars.pop(ax).remove()
             ax.clear()
             if self.interp != "none":
-                x, v = finest(levels, self.dx, self.cpp.domain_box(), self.interp)
+                x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), self.interp)
                 mappable = self.draw_finest(ax, x, v, len(levels), self.cmap)
                 if mappable is not None:
                     self.colorbars[ax] = ax.figure.colorbar(mappable, ax=ax)
@@ -193,74 +195,12 @@ class Plotter:
         return mappable
 
 
-def level_fields(cpp, name):
-    """per level: (coordinates (n, ndim), values), every rank (collective)"""
+def domain_cells(domain_box, dim):
+    """level 0's cells per direction, from the simulator's domain box (its upper cells, the last
+    dim values: a box's lower and upper corners also do) + 1"""
     import numpy as np
 
-    from .amr import level_points
-
-    dx0 = np.asarray(cpp.cell_width(), dtype=float)
-    out = []
-    for ln in range(cpp.n_levels()):
-        boxes, values, dual = cpp.level_field(name, ln)
-        points = level_points(boxes).astype(float).reshape(-1, len(dx0))
-        dx = dx0 / 2**ln  # refinement ratio 2
-        out.append(((points + 0.5 * np.asarray(dual)) * dx, np.asarray(values)))
-    return out
-
-
-def flat_finest(levels, dx, with_level=False):
-    """(points (n, ndim), values[, each point's level]): each level's points where the next
-    finer level has none within half its cell (in every direction), the finest level's all
-    (pyphare's flat_finest_field, from the points: no boxes needed)"""
-    import numpy as np
-    from scipy.spatial import cKDTree
-
-    points, values = [levels[-1][0]], [levels[-1][1]]
-    which = [np.full(len(levels[-1][1]), len(levels) - 1)]
-    for ln in range(len(levels) - 2, -1, -1):
-        x, v = levels[ln]
-        finer = levels[ln + 1][0]
-        if len(x) and len(finer):
-            half = 0.5 * np.asarray(dx, dtype=float) / 2**ln
-            # in units of half a cell: covered when within it in every direction
-            d, _ = cKDTree(finer / half).query(x / half, p=np.inf, distance_upper_bound=1.0)
-            keep = ~np.isfinite(d) | (d >= 1.0 - 1e-9)
-            x, v = x[keep], v[keep]
-        points.append(x)
-        values.append(v)
-        which.append(np.full(len(v), ln))
-    if with_level:
-        return np.concatenate(points), np.concatenate(values), np.concatenate(which)
-    return np.concatenate(points), np.concatenate(values)
-
-
-def finest(levels, dx, domain_box, interp="nearest"):
-    """(the finest mesh's cell centres per direction, values on them (shape: their lengths)):
-    the flat finest points interpolated there (nearest, or linear: nearest outside their hull)"""
-    import numpy as np
-
-    points, values = flat_finest(levels, dx)
-    ratio = 2 ** (len(levels) - 1)  # refinement ratio 2
-    cells = np.ravel(np.asarray(domain_box))[-len(dx):] + 1  # the domain's upper cell + 1
-    fdx = np.asarray(dx, dtype=float) / ratio
-    x = [(np.arange(n * ratio) + 0.5) * h for n, h in zip(cells, fdx)]
-    if len(dx) == 1:
-        order = np.argsort(points[:, 0])
-        px, pv = points[order, 0], values[order]
-        if interp == "linear":
-            return x, np.interp(x[0], px, pv)
-        idx = np.clip(np.searchsorted(px, x[0]), 1, len(px) - 1)
-        idx -= (x[0] - px[idx - 1]) < (px[idx] - x[0])
-        return x, pv[idx]
-    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
-
-    grid = np.stack(np.meshgrid(*x, indexing="ij"), axis=-1)
-    nearest = NearestNDInterpolator(points, values)(grid)
-    if interp == "nearest":
-        return x, nearest
-    linear = LinearNDInterpolator(points, values)(grid)
-    return x, np.where(np.isfinite(linear), linear, nearest)
+    return np.ravel(np.asarray(domain_box))[-dim:] + 1
 
 
 VIEW3D_BUILD = Path(__file__).resolve().parent.parent / "etc/view3d/bin/view3d/plamn.view3d"
@@ -307,7 +247,7 @@ class View3D:
             pts, vals, lv = flat_finest(levels, self.dx, with_level=True)
             radius = 0.5 * self.dx.min() / 2.0**lv
         else:
-            x, v = finest(levels, self.dx, self.cpp.domain_box(), self.interp)
+            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), self.interp)
             pts = np.stack(np.meshgrid(*x, indexing="ij"), -1).reshape(-1, len(x))
             vals = np.asarray(v).reshape(-1)
             radius = np.full(len(vals), 0.5 * self.dx.min() / 2 ** (len(levels) - 1))
@@ -328,7 +268,7 @@ class View3D:
         w = self.arrows
         means, centres = [], None
         for levels in components:
-            x, v = finest(levels, self.dx, self.cpp.domain_box(), "nearest")
+            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), "nearest")
             v = np.asarray(v)
             nb = [max(1, len(xd) // w) for xd in x]  # whole blocks per direction
             ww = [len(xd) // n for xd, n in zip(x, nb)]

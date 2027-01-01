@@ -29,10 +29,23 @@ On unified memory with untiled fields, each operation is one launch for the leve
 region chunks, the item list kept). Otherwise it runs per patch on the pool, and tiled fields are
 worked on through untiled copies, written back after.
 
+## Input
+
+`ElectronModel(closure=..., **options)` takes each closure's own options only
+(`ELECTRON_CLOSURE_OPTIONS`, `plamn/__init__.py`): isothermal `Te` (default 0.1), polytropic `Pe`
+(required). Any other option, e.g. a misspelled `te=0.5`, raises `ValueError` naming it rather
+than running with the default. The polytropic index is the Simulation's `gamma`, not an option.
+
 ## Isothermal
 
 `Pe = Ne Te`. The closure has no state: seeding, refining, restarts and synchronizations do
 nothing (Pe comes from the level's own Ne at the next Ohm).
+
+Ohm's pressure term is then `-Te grad(ln Ne)`: on each E edge, `-Te (ln Ne+ - ln Ne-) / dx`
+between the edge's two nodes (`Ohm::isothermal_pressure_`, `core::hybrid::isothermal_Te`). A
+difference of one node value around every cell sums to zero, so the term has no discrete curl
+and density noise makes no magnetic field; `-grad(Pe) / (Ne on the edge)`, which the polytropic
+closure's Pe still takes, does. Ne must be positive on the nodes Ohm reads, as Ve already needs.
 
 ## Polytropic
 

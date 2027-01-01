@@ -6,10 +6,13 @@
 //    mpirun -n 2 bin/exec_harris_2d/exec_harris_2d [--steps N] [--levels L] [--cells X Y]
 //                                                    [--pools P] [--threads T]
 //                                                    [--finer F] [--coarse C]
+//                                                    [--dump DIR] [--dump-every N]
 //
 //  --levels 1: level 0 only, else tagging on B up to L levels. --pools, --threads: each rank's
 //  thread pools and a pool's threads (input::Execution's threading). --finer, --coarse: the work
-//  groups' threads (input::Execution's groups, none by default; --coarse needs --finer)
+//  groups' threads (input::Execution's groups, none by default; --coarse needs --finer).
+//  --dump: B and the protons' density over every level every --dump-every steps (10), a JSON
+//  file a dump, DIR/<step>.json (level_fields_json.hpp)
 
 #include "plamn/input/profiles.hpp"
 #include "plamn/input/simulation.hpp"
@@ -17,16 +20,22 @@
 #include "plamn/simulator/run.hpp"
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "etc/exec/level_fields_json.hpp"
+
+#include "damn/comm/broadcast.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/session.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace
@@ -39,8 +48,11 @@ auto constexpr opts = plamn::SimOpts{.dimension = 2, .interp_order = 1};
 struct Args
 {
     int steps = 10, levels = 2, cells_x = 100, cells_y = 100;
-    std::size_t pools = 1, threads = 1, finer = 0, coarse = 0;
+    std::size_t pools = 1, threads = 1, finer = 0, coarse = 0, dump_every = 10;
+    std::string dump{};
 };
+
+std::array<std::string, 4> const dumped = {"EM_B_x", "EM_B_y", "EM_B_z", "protons_density"};
 
 Args args_of(int const argc, char** const argv)
 {
@@ -77,12 +89,18 @@ Args args_of(int const argc, char** const argv)
             a.finer = count(i);
         else if (arg == "--coarse")
             a.coarse = count(i);
+        else if (arg == "--dump")
+            a.dump = value(i);
+        else if (arg == "--dump-every")
+            a.dump_every = count(i);
         else
             throw std::runtime_error("unknown argument " + std::string{arg});
     }
     // level 0's group is beside the finer levels' (execution.groups): none without them
     if (a.coarse > 0 and a.finer == 0)
         throw std::runtime_error("--coarse needs --finer");
+    if (a.dump_every == 0)
+        throw std::runtime_error("--dump-every: 1 or more");
     return a;
 }
 
@@ -153,8 +171,23 @@ int main(int argc, char** argv)
     int status = EXIT_SUCCESS;
     try
     {
-        auto const a     = args_of(argc, argv);
-        auto const times = plamn::run<opts>(harris(a));
+        auto const a = args_of(argc, argv);
+        if (!a.dump.empty()) // rank 0 makes it, every rank learns whether it could
+        {
+            std::error_code error;
+            if (damn::comm::rank() == 0)
+                std::filesystem::create_directories(a.dump, error);
+            int made = !error;
+            damn::comm::broadcast(made);
+            if (!made)
+                throw std::runtime_error("--dump: cannot make " + a.dump);
+        }
+        std::size_t step = 0;
+        auto const times = plamn::run<opts>(harris(a), [&](auto& simulator) {
+            if (!a.dump.empty() and ++step % a.dump_every == 0)
+                plamn::exec::write_level_fields(simulator, dumped,
+                                                a.dump + "/" + std::to_string(step) + ".json");
+        });
         if (damn::comm::rank() == 0)
             std::cout << "harris_2d: " << a.cells_x << "x" << a.cells_y << ", " << times.n_steps
                       << " steps, up to " << a.levels << " levels, " << damn::comm::size()
