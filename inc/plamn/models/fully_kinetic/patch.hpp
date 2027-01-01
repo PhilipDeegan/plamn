@@ -382,8 +382,8 @@ FKPatch<opts>::FKPatch(Layout_t const& layout_, input::Simulation const& sim,
     , emE{stores_(em.E, "EM_E")}
     , emB{stores_(em.B, "EM_B")}
     , halfB{stores_(em_half.B, "EM_B_half")}
-    , halfE{stores_(em_half.E, "EM_E")}
     , Jxyz{stores_(J, "J")}
+    , halfE{stores_(em_half.E, "EM_E")}
     , rho{store_("rho", "rho", core::HybridQuantity::Scalar::rho)}
     , ions{*this, "ions", species.ions, surroundings}
     , electrons{*this, "electrons", species.electrons, surroundings}
