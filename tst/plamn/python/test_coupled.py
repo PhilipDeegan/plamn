@@ -179,18 +179,19 @@ class CoupledUniformTest(unittest.TestCase):
             seen |= got
         self.assertEqual(seen, {"coupled", "edge", "decoupled"})
 
-    def test_hybrid_over_mhd_needs_order_1(self):
-        """a hybrid level over an MHD level is refused at interpolation orders 2 and 3: Ohm reads
-        the ion moments on the node beyond the level, which its level ghost particles only partly
-        deposit there (#378); needs the coupled module at order 2 (./mkn.py --coupled --dim 1
-        --interp 2), skipped without it"""
+    def test_hybrid_over_mhd_refused_at_order_2(self):
+        """a hybrid level over an MHD level is refused where its level ghost particles do not
+        complete the ion moments on the node beyond the level, which Ohm reads (#378): orders 2
+        and 3, and order 1 with a cell jump of 1 (ghost_width_calculator.hpp's static_assert);
+        needs the coupled module at order 2 (./mkn.py --coupled --dim 1 --interp 2), skipped
+        without it"""
         if importlib.util.find_spec(ORDER_2_MODULE) is None:
             self.skipTest(f"no {ORDER_2_MODULE}")
         simulation(True, SEEDS[0], interp_order=2)
         with self.assertRaises(ValueError) as refused:  # the setup's error: the C++ one its cause
             ph.Simulator(ph.global_vars.sim, log_to_file=False).setup()
         self.assertIsInstance(refused.exception.__cause__, RuntimeError)
-        self.assertIn("needs interpolation order 1", str(refused.exception.__cause__))
+        self.assertIn("needs level ghost particles over 3 cells", str(refused.exception.__cause__))
 
     def tearDown(self):
         ph.clearDict()
