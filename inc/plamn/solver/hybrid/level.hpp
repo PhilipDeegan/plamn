@@ -19,6 +19,7 @@
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "plamn/solver/hybrid/mhd_moment_ghosts.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_mode.hpp"
@@ -222,7 +223,7 @@ struct HybridLevel
     // a refined level's ion charge density and flux on its level ghosts (Ohm reads them one node
     //  beyond the level: its level ghost particles' deposits do not complete that node), from the
     //  coarser level at t, or (no t) from the coarser level's current ones; over an MHD level
-    //  its own
+    //  from its primitives (mhd_moment_ghosts.hpp) the same way
     void fill_moment_level_ghosts(double t);
     void fill_moment_level_ghosts();
     MKN_KUL_FN_SIG_RET double alpha(double t) const;
@@ -258,6 +259,7 @@ private:
     // hierarchy::fill_ghosts, its copy and level ghosts' refine timeline phases each
     void fill_ghosts_(std::string const& key, double t, auto&& pairs_of);
     void fill_moment_level_ghosts_(std::vector<damn::amr::LevelPair> const& pairs, double alpha);
+    void fill_moment_level_ghosts_over_mhd_(double alpha);
 
     // run(task) on the pools, task(i) timed while timing (into the busy time) or a timeline is
     //  on: task(i) runs fn on patch i. Its spans kept in spans_() until the next call
@@ -588,6 +590,8 @@ void HybridLevel<opts>::fill_moment_level_ghosts(double const t)
         out.push_back({"ions_charge_density_old", "ions_charge_density", "ions_charge_density"});
         return out;
     }();
+    if (ln > 0 and models.is_mhd(ln - 1))
+        return fill_moment_level_ghosts_over_mhd_(alpha(t));
     if (ln > 0)
         fill_moment_level_ghosts_(pairs, damn::amr::cartesian::alpha(hierarchy, ln, t));
 }
@@ -600,6 +604,8 @@ void HybridLevel<opts>::fill_moment_level_ghosts()
         out.push_back({"ions_charge_density", "ions_charge_density", ""});
         return out;
     }();
+    if (ln > 0 and models.is_mhd(ln - 1))
+        return fill_moment_level_ghosts_over_mhd_(1); // its primitives' latest
     fill_moment_level_ghosts_(pairs, 0);
 }
 
@@ -613,6 +619,27 @@ void HybridLevel<opts>::fill_moment_level_ghosts_(std::vector<damn::amr::LevelPa
     TimelinePhase const refine{timeline, ln, "transfer", "level_ghost_refine"};
     hierarchy::refine(hierarchy, models, ln, amr::FieldRefiner{},
                       damn::amr::LevelRegion::LevelGhosts, pairs, alpha);
+}
+
+template<auto opts>
+void HybridLevel<opts>::fill_moment_level_ghosts_over_mhd_(double const alpha)
+{
+    using Patch_t     = HybridModel<opts>::Patch_t;
+    auto constexpr gw = static_cast<int>(Patch_t::field_ghost_width);
+    auto const in     = whole_("fill_moment_level_ghosts");
+    TimelinePhase const fill{timeline, ln, "transfer", "level_ghost_refine"};
+    auto const lni    = static_cast<int>(ln);
+    auto const& boxes = hierarchy.boxes;
+    auto const domain = damn::amr::level_domain(boxes, lni);
+    per_patch([&](auto& patch) {
+        if (!patch.over_mhd_old)
+            return;
+        auto ghosts = patch.layout.cells;
+        for (std::size_t d = 0; d < dimension; ++d)
+            ghosts.lower[d] -= gw, ghosts.upper[d] += gw;
+        moments_from_mhd(patch, damn::amr::covered_by_level(boxes, lni, ghosts), domain,
+                         boxes.periodic, alpha);
+    });
 }
 
 template<auto opts>

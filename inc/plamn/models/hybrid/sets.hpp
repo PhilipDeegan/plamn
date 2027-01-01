@@ -32,6 +32,10 @@ using Set     = damn::amr::SetSpec<Scalar>;
 // a coarser MHD level's primitives refined over the hybrid level above it, cell centred (coupling)
 inline constexpr std::array<char const*, 5> mhd_prim_names{"mhd_rho", "mhd_V_x", "mhd_V_y",
                                                            "mhd_V_z", "mhd_P"};
+// and the density and velocity at the coarser step's start, for the level ghost moments between
+//  its start and end (solver/hybrid/mhd_moment_ghosts.hpp)
+inline constexpr std::array<char const*, 4> mhd_prim_old_names{"mhd_rho_old", "mhd_V_x_old",
+                                                               "mhd_V_y_old", "mhd_V_z_old"};
 
 // the hybrid level's conserved state for the MHD level under it, cell centred (the coupling's
 //  sync, only if its spec has one): filled and coarsened at the coarser step's end
@@ -159,6 +163,8 @@ sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure 
     {
         Set set{"hybrid_coupling", damn::amr::OnRegrid::remap};
         for (auto const* name : mhd_prim_names)
+            set.scalar(name, Scalar::AllDual);
+        for (auto const* name : mhd_prim_old_names)
             set.scalar(name, Scalar::AllDual);
         out.push_back(set);
     }
