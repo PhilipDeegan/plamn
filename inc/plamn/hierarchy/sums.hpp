@@ -22,6 +22,7 @@
 #include <numeric>
 #include <set>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -69,7 +70,7 @@ void sums(damn::amr::cartesian::Hierarchy<dim> const& h, auto& models, std::size
             }
         std::vector<std::string> names; // the model's resources, as its patches list them
         for_each_resource(*ld.data[order[0]],
-                          [&](std::string const& name, auto&&) { names.push_back(name); });
+                          [&](std::string_view const name, auto&&) { names.emplace_back(name); });
         std::string const where
             = h.n_ranks > 1 ? "R" + std::to_string(h.rank) + " " : std::string{};
 

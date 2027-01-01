@@ -14,6 +14,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -51,7 +52,8 @@ namespace
     std::vector<std::string> resource_names(auto& patch)
     {
         std::vector<std::string> names;
-        for_each_resource(patch, [&](std::string const& name, auto&) { names.push_back(name); });
+        for_each_resource(patch,
+                          [&](std::string_view const name, auto&) { names.emplace_back(name); });
         return names;
     }
 } // namespace
