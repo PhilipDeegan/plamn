@@ -6,6 +6,9 @@
 //  cyclotron frequency |q| B / m, its Debye length v_th / omega_p). Errors: no solution for E,
 //  or unstable; warnings (rank 0, stderr): inaccurate (doc/solver/fully_kinetic/advance.md)
 
+#include "plamn/core/data/ions/particle_initializers/maxwellian_def.hpp"
+#include "plamn/core/data/ions/particle_initializers/maxwellian_spec.hpp"
+
 #include "plamn/solver/fully_kinetic/level.hpp"
 
 #include "plamn/input/fully_kinetic.hpp"
@@ -146,9 +149,33 @@ void check_setup(FKLevel<opts> level, input::Simulation const& sim, double const
                                           at(pop.bulk_velocity[2])};
             auto const therm = std::array{at(pop.thermal_velocity[0]), at(pop.thermal_velocity[1]),
                                           at(pop.thermal_velocity[2])};
+            bool const magnetic = pop.basis == core::Basis::Magnetic;
+            std::array<std::optional<decltype(at(pop.magnetic[0]))>, 3> along;
+            if (magnetic)
+                for (std::size_t k = 0; k < 3; ++k)
+                    along[k].emplace(at(pop.magnetic[k]));
             for (std::size_t i = 0; i < n; ++i)
             {
-                auto const nd = (*dens)[i] + pop.density_background;
+                // the loader's: no particle where the density is under the cutoff
+                auto const drawn = (*dens)[i] + pop.density_background;
+                auto const nd    = drawn >= pop.density_cut_off ? drawn : 0.;
+                // the velocities as drawn: in the magnetic basis, rotated to the axes (the
+                //  thermal spread per axis: independent normals along the basis' vectors)
+                std::array<double, 3> bulk_v{(*bulk[0])[i], (*bulk[1])[i], (*bulk[2])[i]};
+                std::array<double, 3> therm_v{(*therm[0])[i], (*therm[1])[i], (*therm[2])[i]};
+                if (magnetic)
+                {
+                    std::array<std::array<double, 3>, 3> basis;
+                    core::localMagneticBasis({(**along[0])[i], (**along[1])[i], (**along[2])[i]},
+                                             basis);
+                    bulk_v = core::basisTransform(basis, bulk_v);
+                    std::array<double, 3> spread{};
+                    for (std::size_t j = 0; j < 3; ++j)
+                        for (std::size_t k = 0; k < 3; ++k)
+                            spread[j] += basis[k][j] * basis[k][j] * therm_v[k] * therm_v[k];
+                    for (std::size_t j = 0; j < 3; ++j)
+                        therm_v[j] = std::sqrt(spread[j]);
+                }
                 totals[0][i] += pop.charge * nd;
                 totals[1][i] += std::abs(pop.charge) * nd;
                 auto const wp2 = pop.charge * pop.charge * nd / pop.mass;
@@ -157,19 +184,19 @@ void check_setup(FKLevel<opts> level, input::Simulation const& sim, double const
                 double v = 0, vth = 0;
                 for (std::size_t k = 0; k < 3; ++k)
                 {
-                    v   = std::max(v, std::abs((*bulk[k])[i]));
-                    vth = std::max(vth, (*therm[k])[i]);
+                    v   = std::max(v, std::abs(bulk_v[k]));
+                    vth = std::max(vth, therm_v[k]);
                 }
                 maxima.pop(p, 2 * dim)     = std::max(maxima.pop(p, 2 * dim), v);
                 maxima.pop(p, 2 * dim + 1) = std::max(maxima.pop(p, 2 * dim + 1), vth);
                 for (std::size_t d = 0; d < dim; ++d)
                 {
-                    auto const vb    = std::abs((*bulk[d])[i]);
+                    auto const vb    = std::abs(bulk_v[d]);
                     maxima.pop(p, d) = std::max(maxima.pop(p, d), vb);
                     maxima.pop(p, dim + d)
-                        = std::max(maxima.pop(p, dim + d), vb + tail * (*therm[d])[i]);
+                        = std::max(maxima.pop(p, dim + d), vb + tail * therm_v[d]);
                     if (pop.mass == lightest)
-                        inverse_debye2[d][i] += wp2 / ((*therm[d])[i] * (*therm[d])[i]);
+                        inverse_debye2[d][i] += wp2 / (therm_v[d] * therm_v[d]);
                 }
             }
         }

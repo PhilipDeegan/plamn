@@ -7,6 +7,7 @@
 #include "plamn/solver/fully_kinetic/level.hpp"
 #include "plamn/solver/fully_kinetic/level_steps.hpp"
 #include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 
 #include "damn/core/def.hpp"
 
@@ -18,7 +19,7 @@ namespace plamn::solver::fully_kinetic
 {
 template<auto opts>
 MKN_KUL_FN_SIG_RET std::vector<std::string> restart_names(FKModel<opts> const& model);
-// a loaded level's field ghosts, from the patches owning them
+// a loaded level's field ghosts, from the patches owning them, and its moments (not stored)
 template<auto opts>
 void restart_loaded(FKModel<opts> const& model, FKLevel<opts> level);
 
@@ -41,6 +42,7 @@ void restart_loaded(FKModel<opts> const&, FKLevel<opts> level)
 {
     level.fill_ghosts(Keys::B);
     level.fill_ghosts(Keys::E);
+    level_moments(level);
 }
 
 } // namespace plamn::solver::fully_kinetic

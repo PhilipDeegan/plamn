@@ -72,6 +72,7 @@ FKModel<opts, true> FKModel<opts, true>::from(input::Simulation const& sim)
 {
     if (!sim.fully_kinetic)
         throw std::runtime_error("plamn: the fully kinetic model without its input");
+    input::check(*sim.fully_kinetic);
     FKModel model;
     model.input            = *sim.fully_kinetic;
     model.species          = models::FKSpecies::of(sim.ions);
