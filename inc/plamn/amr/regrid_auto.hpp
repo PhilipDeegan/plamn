@@ -2,7 +2,8 @@
 #define PLAMN_AMR_REGRID_AUTO_HPP
 
 // regrid mode auto (doc/simulator/simulator.md): at a regrid offer, a regrid only where the tags
-//  ask for another hierarchy, PHARE's rules 1 to 4 (its regrid="auto", without the cost rule)
+//  ask for another hierarchy, the rules 1 to 4 of etc/compare/phare's
+//  regrid="auto" (without the cost rule)
 
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/geometry/box_spans.hpp"

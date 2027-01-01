@@ -17,7 +17,6 @@
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/compute.hpp"
@@ -40,6 +39,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
@@ -84,7 +84,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                            : load_balancer::box_weights(
                                  hierarchy_, models_, input_, l, patches,
                                  [this](int const l, Box_t const& b) {
-                                     return hierarchy::layout_of<
+                                     return damn::amr::cartesian::layout_of<
                                          typename solver::HybridModel<opts>::Patch_t::Layout_t>(
                                          hierarchy_, shape_, l, b);
                                  });
@@ -420,9 +420,10 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
     if constexpr (Models_t::hybrid_on)
     {
         // after the level's last substep its new ghosts are its old ones (last_step)
-        double const alpha = hierarchy_.levels[ln].ghosts_swapped
-                                 ? 0.
-                                 : std::clamp(hierarchy::alpha(hierarchy_, ln, t), 0., 1.);
+        double const alpha
+            = hierarchy_.levels[ln].ghosts_swapped
+                  ? 0.
+                  : std::clamp(damn::amr::cartesian::alpha(hierarchy_, ln, t), 0., 1.);
         auto const deposit = [alpha](auto& patch, auto const& grids) {
             auto& tensor = patch.ions.momentumTensor();
             for (std::size_t c = 0; c < grids.size(); ++c)
@@ -563,7 +564,8 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
         if (!models_.is_mhd(ln - 1))
             return solver::hybrid::refine_fields(models_.hybrid, level, t);
         if constexpr (Models_t::mhd_on)
-        { // B from MHD's (coarse_pairs_), E from Ohm's law over the moments (init_moments_)
+        { // B from MHD's (hierarchy's coarse_pairs), E from Ohm's law over the moments
+          // (init_moments_)
             // the ions' internal energy is (3/2) Pi: MHD's (gamma - 1)^-1 P agrees with it at 5/3
             if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
                 throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");

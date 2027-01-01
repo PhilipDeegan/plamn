@@ -23,10 +23,6 @@
 #include "plamn/amr/split/split.hpp" // IWYU pragma: keep (the Splitter specializations)
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/shape.hpp"
-#include "plamn/hierarchy/transfers.hpp"
-
 #include "plamn/solver/hybrid/level.hpp"
 #include "plamn/solver/levels.hpp"
 #include "plamn/solver/mhd/level.hpp"
@@ -47,6 +43,7 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/decompose.hpp"
 #include "damn/amr/hierarchy.hpp"
@@ -305,12 +302,13 @@ public:
     //  a neighbour (or a periodic image) has them
     MKN_KUL_FN_SIG_RET std::string summary();
 
-    // level ln's substeps in its coarser level's step (hierarchy::time_ratio): r^2 where whistlers
+    // level ln's substeps in its coarser level's step (damn::amr::cartesian::time_ratio): r^2 where
+    // whistlers
     //  are (dt ~ dx^2), r between MHD levels without Hall; the input's time_ratio overrides it
     //  for experiments on the fine levels' ghosts' time interpolation
     MKN_KUL_FN_SIG_RET int time_ratio(std::size_t const ln = 1) const
     {
-        return hierarchy::time_ratio(hierarchy_, ln);
+        return damn::amr::cartesian::time_ratio(hierarchy_, ln);
     }
 
 private:
@@ -641,15 +639,16 @@ private:
     input::Simulation input_; // what the components are built from
     // std::cout as the input's log asks, for the lifetime of the members after it
     damn::CoutRedirect cout_redirect_{rank_log_file(input_.log)};
-    hierarchy::Hierarchy<dimension> hierarchy_;        // the levels: boxes, links, ranks
-    std::vector<std::vector<Box_t>> refinement_boxes_; // per level, in that level's cells
+    damn::amr::cartesian::Hierarchy<dimension> hierarchy_; // the levels: boxes, links, ranks
+    std::vector<std::vector<Box_t>> refinement_boxes_;     // per level, in that level's cells
     // refinement="tagging": what to tag on, how to cluster, every how many level 0 steps
     std::optional<amr::Tagging> tagging_;     // hybrid levels' (hybrid_method); set: tagging on
     std::optional<amr::Tagging> mhd_tagging_; // MHD levels' (mhd_method)
     damn::amr::ClusteringOptions<dimension> clustering_;
     std::vector<std::vector<Box_t>> clustered_; // per level: the boxes it was clustered to
     int regrid_interval_ = 2;                   // SAMRAI's for ratio 2 with time refinement
-    // normal: plamn's; high, auto: SAMRAI's regrid points, auto PHARE's (etc/compare/phare):
+    // normal: plamn's; high, auto: SAMRAI's regrid points, auto the other code's
+    // (etc/compare/phare):
     //  doc/simulator/simulator.md
     using RegridMode        = input::Regrid::Mode;
     RegridMode regrid_mode_ = RegridMode::normal;
@@ -690,8 +689,8 @@ private:
     bool pretag_enabled_ = false;
     // simulation/AMR/refinement/tagging/tag_boxes: levels 1... made from these at initialization
     std::vector<std::vector<Box_t>> supplied_tag_boxes_{};
-    hierarchy::Shape<dimension> shape_;         // how its boxes become patches
-    load_balancer::LoadBalancer<dimension> lb_; // its input, its checks, its decomposition log
+    damn::amr::cartesian::Shape<dimension> shape_; // how its boxes become patches
+    load_balancer::LoadBalancer<dimension> lb_;    // its input, its checks, its decomposition log
 
 
     std::vector<int> domainBox_;

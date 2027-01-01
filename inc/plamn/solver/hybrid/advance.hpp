@@ -13,8 +13,7 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-
-#include "plamn/hierarchy/held_copy.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level.hpp"
@@ -37,9 +36,9 @@
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/mpi/held_copy.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
@@ -330,10 +329,10 @@ std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& r
     else
     {
         Accessor_t accessor{level.data(), level.only};
-        auto run                        = Mover_t{accessor}.settler(); // its graph: this thread's
-        std::size_t const T             = damn::core::GraphWorkers::INSTANCE().all();
-        static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
-            "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
+        auto run            = Mover_t{accessor}.settler(); // its graph: this thread's
+        std::size_t const T = damn::core::GraphWorkers::INSTANCE().all();
+        std::size_t const wanted
+            = core::tuning().settle_threads.value_or(std::numeric_limits<std::size_t>::max());
         if (T == 1 or wanted == 0)
         {
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
@@ -621,7 +620,7 @@ void level_stage(HybridModel<opts>& model, auto& level, StepStage const k, doubl
 
 // stage k's copy held over the step's stages (hierarchy/held_copy.hpp), on a lane of its own
 template<auto opts>
-std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+std::unique_ptr<damn::mpi::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
                                                      StepStage k);
 
 // stage k's copy: held by a level step's stages, a cluster at a time. The level's coarsest (no
@@ -698,7 +697,7 @@ private:
     void finish_(std::size_t k);
 
     bool held_ = false;
-    std::array<std::unique_ptr<hierarchy::HeldCopy>, n_step_stages> copies_{};
+    std::array<std::unique_ptr<damn::mpi::HeldCopy>, n_step_stages> copies_{};
     std::array<std::size_t, n_step_stages> waited{}; // clusters written by stage k's copy
 };
 
@@ -1267,7 +1266,7 @@ bool holds_stage_copies(auto const& level)
 }
 
 template<auto opts>
-std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+std::unique_ptr<damn::mpi::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
                                                      StepStage const k)
 {
     // lane 0 is the level's other copies'

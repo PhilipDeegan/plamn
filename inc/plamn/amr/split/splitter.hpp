@@ -123,7 +123,7 @@ private:
             }
         };
 
-        // particles: AoS, begin() + i a particle (e.g. split_buffer's)
+        // particles: AoS, begin() + i a particle
         auto const each = [&](auto const& pattern) {
             for (std::size_t rpIndex = 0; rpIndex < pattern.deltas_.size(); rpIndex++)
             {

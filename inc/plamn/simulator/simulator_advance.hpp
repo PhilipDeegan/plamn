@@ -1,7 +1,8 @@
 #ifndef PLAMN_SIMULATOR_SIMULATOR_ADVANCE_HPP
 #define PLAMN_SIMULATOR_SIMULATOR_ADVANCE_HPP
 
-// plamn::Simulator: time refined advance, SolverPPC per level, synchronization and reflux
+// plamn::Simulator: time refined advance, the hybrid solver (solver/hybrid) per level,
+// synchronization and reflux
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
 #include "plamn/core/data/grid/ghost_width_calculator.hpp"
@@ -13,8 +14,6 @@
 #include "plamn/amr/tagging.hpp"
 
 #include "plamn/models/mhd/patch.hpp"
-
-#include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/advance.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
@@ -35,6 +34,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/neighbours.hpp"
@@ -168,8 +168,8 @@ double Simulator<opts>::advance(auto&& wrap)
     decltype(auto) wrapped = wrap(ops);
     // the substeps' split: SAMRAI's, grow_dt 1e3
     auto const dt = stepper_.advance(hierarchy_.boxes, wrapped,
-                                     {.time_ratio      = time_ratio(),
-                                      .time_ratios     = hierarchy::time_ratios(hierarchy_),
+                                     {.time_ratio  = time_ratio(),
+                                      .time_ratios = damn::amr::cartesian::time_ratios(hierarchy_),
                                       .regrid_interval = regrid_interval_,
                                       .grow_dt         = 1e3});
     if (regrid_mode_ == RegridMode::normal and tagging_ and now.steps % regrid_interval_ == 0)

@@ -122,7 +122,6 @@ public:
     }
 
 
-
     MKN_KUL_FN_SIG_RET bool isSettable() const
     {
         auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
@@ -131,13 +130,6 @@ public:
             settable = settable and pop.isSettable();
         return settable;
     }
-
-
-
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
 
 
     MKN_KUL_FN_SIG_RET std::vector<IonPopulation>& getRunTimeResourcesViewList()
@@ -150,12 +142,6 @@ public:
         return std::forward_as_tuple(bulkVelocity_, momentumTensor_, chargeDensity_, massDensity_,
                                      chargeFlux_);
     }
-
-
-
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
 
 
     MKN_KUL_FN_SIG_RET std::string to_str()
@@ -182,7 +168,6 @@ private:
     vecfield_type chargeFlux_;
 };
 } // namespace plamn::core
-
 
 
 #endif

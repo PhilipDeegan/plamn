@@ -26,7 +26,6 @@ public:
     template<typename ParticleIterator>
     ParticleIterator applyOutgoingParticleBC(ParticleIterator begin, ParticleIterator /*end*/)
     {
-        // TODO
         return ParticleIterator{begin}; // place holder
     }
 

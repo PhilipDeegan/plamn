@@ -50,7 +50,7 @@
 #include <variant>
 #include <vector>
 
-#ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision (PHARE_DIAG_DOUBLES)
+#ifndef PLAMN_DIAG_DOUBLES // diagnostics in double precision
 #define PLAMN_DIAG_DOUBLES 0
 #endif
 

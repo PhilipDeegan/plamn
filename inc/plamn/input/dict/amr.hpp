@@ -75,7 +75,7 @@ inline damn::input::Amr amr(Reader& r, std::size_t const dim)
             input::detail::fail("AMR: one tagging method for every model, not " + *hybrid + " and "
                                 + *mhd);
         tagging.method = hybrid ? *hybrid : mhd.value_or(tagging.method);
-        if (r.find(t + "params")) // the old tolerances: pyphare refuses them too, now
+        if (r.find(t + "params")) // tolerances under params: pyphare refuses them too
             input::detail::fail("AMR/refinement/tagging/params: a quantity's own reltol and "
                                 "ref_magnitude (Q<i>/reltol, Q<i>/ref_magnitude)");
         for (int i = 0, n = r.maybe<int>(t + "nbr_quantities").value_or(0); i < n; ++i)

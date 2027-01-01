@@ -13,6 +13,7 @@
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
+#include "plamn/core/tuning.hpp"
 #include "plamn/plamn_core.hpp"
 
 #include "plamn/models/hybrid/sets.hpp"
@@ -29,7 +30,6 @@
 #include "damn/core/overloads.hpp"
 
 #include "mkn/kul/dao/one_of.hpp"
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/for.hpp"
 
 #include <algorithm>
@@ -209,16 +209,16 @@ struct HybridPatch
 
     // a new array of the patch's: the domain's chunks with gaps between them (chunked layouts,
     //  mutators/chunked.hpp): changes of cell without a sort (on the device: the push's ChunkMove
-    //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction,
-    //  PLAMN_OVER_ALLOC; PLAMN_CHUNK_BORDER: the border cells' weight to 1 inside). The level
+    //  codes, the device resettle), the gaps the arrival room (core::over_alloc_fraction; the
+    //  run's tuning's chunk_border: the border cells' weight to 1 inside). The level
     //  ghosts' gaps in the ghost layer: some cross cells there
     static Particles_t make_particles(Layout_t const& layout, core::ParticleArray const array)
     {
         auto particles = core::make_particles<Particles_t>(layout);
         if constexpr (core::is_chunked(Particles_t::layout_mode))
         {
-            static double const border = mkn::kul::env::get_as("PLAMN_CHUNK_BORDER", 3.);
-            auto const fraction        = core::over_alloc_fraction<Particles_t::layout_mode>();
+            auto const border   = core::tuning().chunk_border;
+            auto const fraction = core::over_alloc_fraction<Particles_t::layout_mode>();
             if (array == core::ParticleArray::domain)
                 particles.set_slack(fraction, layout.cells, border);
             else if constexpr (core::is_tiled(Particles_t::layout_mode))
@@ -339,8 +339,8 @@ struct HybridPatch
 
         bind_views_();
 
-        // debug: every value NaN until set, so a point nothing filled is found (Simulator's
-        //  check_set_) rather than read
+        // debug: every value NaN until set, so a point nothing filled is found (HybridLevel's
+        //  check_set) rather than read
         if constexpr (DAMN_DEBUG)
             for_each_grid([](auto& grid) { grid.fill(std::numeric_limits<double>::quiet_NaN()); });
     }

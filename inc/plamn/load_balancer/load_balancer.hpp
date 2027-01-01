@@ -5,8 +5,8 @@
 //  log. Its operations are free functions beside it: doc/load_balancer/load_balancer.md
 
 #include "plamn/input/simulation.hpp"
-#include "plamn/load_balancer/decomposition_log.hpp"
 
+#include "damn/amr/decomposition_log.hpp"
 #include "damn/amr/rebalance_check.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -46,9 +46,8 @@ struct LoadBalancer
     static constexpr int block = 8;
 
     Spec spec{};
-    std::optional<damn::amr::CoarsestRebalanceCheck>
-        check{}; // automatic: when to gather the workloads
-    DecompositionLog<dim> log{};
+    damn::amr::RebalanceSchedule schedule{}; // when level 0 is rebalanced
+    damn::amr::DecompositionLog<dim> log{};
 
     // the simulation's load balancing and decomposition log; the log's file untouched (open_log)
     MKN_KUL_FN_SIG_RET static LoadBalancer from(input::Simulation const& sim, bool level0_hybrid);
@@ -86,16 +85,14 @@ inline Spec Spec::from(std::optional<input::LoadBalancing> const& input,
 template<std::size_t dim>
 LoadBalancer<dim> LoadBalancer<dim>::from(input::Simulation const& sim, bool const level0_hybrid)
 {
-    LoadBalancer lb{.spec = Spec::from(sim.load_balancing, sim.decomposition, level0_hybrid),
-                    .log  = DecompositionLog<dim>::from(sim.decomposition)};
-    if (auto const& spec = lb.spec; spec.active)
-    {
-        damn::amr::CoarsestRebalanceCheck check{spec.next_rebalance, spec.backoff,
-                                                spec.max_next_rebalance, spec.tolerance};
-        check.steps_to_next_check = spec.on_init ? 0 : check.interval;
-        lb.check.emplace(check);
-    }
-    return lb;
+    auto const spec = Spec::from(sim.load_balancing, sim.decomposition, level0_hybrid);
+    return LoadBalancer{
+        .spec     = spec,
+        .schedule = damn::amr::RebalanceSchedule::from(
+            spec.active, spec.automatic, spec.on_init, spec.every,
+            {spec.next_rebalance, spec.backoff, spec.max_next_rebalance, spec.tolerance}),
+        .log
+        = damn::amr::DecompositionLog<dim>::from(sim.decomposition.log, sim.decomposition.every)};
 }
 
 } // namespace plamn::load_balancer

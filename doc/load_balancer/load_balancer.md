@@ -1,10 +1,11 @@
 # Load balancer
 
 `load_balancer::LoadBalancer` (`inc/plamn/load_balancer/load_balancer.hpp`) is data: its input
-(`Spec`: `simulation/AMR/loadbalancing`), the automatic mode's check (when it gathers the
-workloads next) and the decomposition log ([decomposition_log.md](decomposition_log.md)).
+(`Spec`: `simulation/AMR/loadbalancing`), when level 0 is rebalanced (damn's
+`damn::amr::RebalanceSchedule`: by hand, or its automatic check gathering the workloads) and the
+decomposition log (damn's `damn::amr::DecompositionLog`, [decomposition_log.md](decomposition_log.md)).
 `LoadBalancer::from(sim, level0_hybrid)` reads them from the input's `simulation` (`Spec::from`,
-`DecompositionLog::from`): pyphare's `LoadBalancer` writes the rebalances, plamn's
+`DecompositionLog::from(log, every)`): pyphare's `LoadBalancer` writes the rebalances, plamn's
 `ph.partition(...)` the partition (`plamn/load_balancing.py`, into the input's `Decomposition`).
 Rebalancing is an opt-out:
 
@@ -21,8 +22,8 @@ The Simulator holds one and calls the operations beside it:
 | Header | |
 |---|---|
 | `weights.hpp` | `box_weights` (before any particle: the particles a box will hold), `particle_weights` (the particles it holds, or will after a split): summed over the ranks |
-| `rebalance.hpp` | `should_rebalance`: due this step (`every`, `on_init`, or automatic: imbalanced beyond `tolerance`); `state`, `check` (`-DDAMN_SUPER_DEBUG`): a rebalance changes no value |
-| `record.hpp` | `open_log`: the decomposition log's file truncated, last of the setup (a run rejected before keeps the previous log); `record`: a line of it |
+| `rebalance.hpp` | `should_rebalance`: due this step (the schedule's `due`, with tagging); `state` (`-DDAMN_SUPER_DEBUG`): what a rebalance keeps (`damn::amr::RebalanceKept`), compared by `damn::amr::check_kept` |
+| `record.hpp` | `record`: a line of the decomposition log (`damn::mpi::record` with each level's weights); its file truncated by `damn::mpi::open_log`, last of the setup (a run rejected before keeps the previous log) |
 
 A rebalance itself (level 0 decomposed again, every level's data moved to its new owners) is the
 Simulator's `rebalance_`: it conducts the hierarchy's regrids.

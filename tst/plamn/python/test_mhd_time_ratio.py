@@ -1,6 +1,6 @@
-"""a finer level's substeps per coarser step by its model (hierarchy::time_ratio): r between
-MHD levels without Hall (dt ~ dx), r^2 with Hall (whistlers), as PHARE's getMaxFinerLevelDt
-(PHARE #1658); the input's time_ratio over both (test_input_options)
+"""a finer level's substeps per coarser step by its model (damn::amr::cartesian::time_ratio): r
+between MHD levels without Hall (dt ~ dx), r^2 with Hall (whistlers); the input's time_ratio over
+both (test_input_options)
 
     python3 -m tst.plamn.python.test_mhd_time_ratio
 """
@@ -15,7 +15,7 @@ import plamn.backend.phare as ph
 class MHDTimeRatioTest(unittest.TestCase):
     def test_time_ratio_per_level(self):
         """level 1's steps in level 0's: r between MHD levels without Hall (dt ~ dx), r^2 with
-        Hall (whistlers), as PHARE's getMaxFinerLevelDt (PHARE #1658); hybrid levels r^2 above"""
+        Hall (whistlers); hybrid levels r^2 above"""
         ph.startMPI()
         for hall, expect in ((False, 2), (True, 4)):
             ph.global_vars.sim = None

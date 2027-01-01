@@ -24,7 +24,6 @@ npz; a layout whose module is not built is skipped.
 
 import importlib.util
 import itertools
-import os
 import shutil
 import subprocess
 import sys
@@ -82,7 +81,7 @@ CASES = {
     "advance_L2_warp_cells": dict(
         steps=4,
         boxes=[L0_BOX, L1_BOX],
-        env=dict(PLAMN_GPU_WARP_CELL_MIN_PPC="0"),
+        tuning=dict(gpu_warp_cell_min_ppc=0),  # ph.tuning's
         atol=dict(b=5e-15, e=1e-13, moments=1e-14, particles=1e-15),
     ),
     "advance_L1_tiles": dict(
@@ -248,7 +247,7 @@ def run(case, ndim, layout, allocator, out, precision=""):
     c = CASES[case]
     ph.global_vars.sim = None
     ph.clearDict()
-    extra = {"tiling": ph.tiling(**c["tiling"])} if "tiling" in c else {}
+    extra = {knob: getattr(ph, knob)(**c[knob]) for knob in ("tiling", "tuning") if knob in c}
     if precision:
         delta, v = precision.split(",")
         extra["particle_precision"] = ph.particle_precision(delta=delta, v=v)
@@ -303,7 +302,6 @@ class Layouts:
                 capture_output=True,
                 text=True,
                 check=False,
-                env={**os.environ, **CASES[case].get("env", {})},
             )
             self.assertEqual(done.returncode, 0, f"{key}\n{done.stdout}\n{done.stderr}")
             import numpy as np

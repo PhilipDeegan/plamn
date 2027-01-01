@@ -11,8 +11,7 @@
 //  (bit equal comparisons: etc/compare/phare; the non ideal E, Hall's too, is added by the caller).
 //  One E component at one edge. Along an invariant direction (2D: E_x, E_y; 1D: E_y, E_z) the edge
 //  is a face: each side takes its own normal velocity, reconstructed from the cell centred V as in
-//  the Godunov flux, so with Rusanov and HLL E is the Riemann flux of the transverse B (PHARE
-//  #1660)
+//  the Godunov flux, so with Rusanov and HLL E is the Riemann flux of the transverse B
 namespace plamn::core
 {
 

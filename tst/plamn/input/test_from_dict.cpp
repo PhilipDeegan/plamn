@@ -36,6 +36,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -55,6 +56,11 @@ using namespace plamn::input;
 using plamn::initializer::Dict;
 using Mode  = TimeStepper::Mode;
 using Steps = TimeStepper::Steps;
+
+// what a finite setting refuses
+static constexpr std::array invalid_floats{std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()};
 
 // a function in the dict: its path
 struct Named
@@ -590,6 +596,15 @@ TEST(InputDict, execution)
     auto threadless            = e;
     threadless.threading.pools = 0;
     EXPECT_THROW(check(threadless), std::runtime_error);
+    for (double const v : invalid_floats)
+    {
+        auto bordered                = e;
+        bordered.tuning.chunk_border = v;
+        EXPECT_THROW(check(bordered), std::runtime_error) << v;
+        auto slack              = e;
+        slack.tuning.over_alloc = v;
+        EXPECT_THROW(check(slack), std::runtime_error) << v;
+    }
 
     Dict negative;
     cppdict::add(s + "work_mode/groups/finer", -1, negative);
@@ -823,13 +838,11 @@ TEST(InputDict, mhd)
 // not finite, or an fv_method choice without a name: refused
 TEST(InputMhd, refused)
 {
-    using Scheme     = plamn::MHDOpts::TimeIntegratorType;
-    using R          = plamn::MHDOpts::ReconstructionType;
-    double const nan = std::numeric_limits<double>::quiet_NaN();
-    double const inf = std::numeric_limits<double>::infinity();
+    using Scheme = plamn::MHDOpts::TimeIntegratorType;
+    using R      = plamn::MHDOpts::ReconstructionType;
     Mhd const ok{.time_integrator = Scheme::TVDRK2};
     EXPECT_NO_THROW(check(ok));
-    for (auto const bad : {nan, inf})
+    for (auto const bad : invalid_floats)
     {
         auto gamma  = ok;
         gamma.gamma = bad;

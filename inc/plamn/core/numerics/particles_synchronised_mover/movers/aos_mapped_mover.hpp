@@ -77,7 +77,7 @@ public:
 
 private:
     // copies pushed in batches and deposited where they land: no copy of the arrays, the cell
-    //  maps untouched (as PHARE's IonUpdater)
+    //  maps untouched
     static constexpr std::size_t copy_batch = 1024;
     void move_copy_(auto& view, PatchBoxings auto const& boxings, double dt);
     // in place

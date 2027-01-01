@@ -6,10 +6,9 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/amr/tagging.hpp"
-
-#include "plamn/hierarchy/shape.hpp"
 
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
@@ -24,7 +23,6 @@
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
-#include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
@@ -32,6 +30,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
@@ -44,6 +43,7 @@
 #include "damn/core/overloads.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
+#include "damn/mpi/decomposition_log.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
@@ -138,6 +138,8 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
+    core::tuning() = input_.execution.tuning; // process wide, before any patch
+
     // damn's thread pools (process wide): the input's threading. A pool works a patch, its
     //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
     //  level's patches at once: damn::core::WorkGraph) as many threads in all, the calling thread
@@ -223,7 +225,7 @@ void Simulator<opts>::setup_()
     }
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
-    shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
+    shape_.patches              = damn::amr::cartesian::patch_shape_from(amr, hierarchy_.boxes);
     coupling_spec_              = simulator::coupling::spec_from(input_.coupling);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
@@ -306,7 +308,7 @@ void Simulator<opts>::setup_()
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
     restarts::setup(restarts_, input_.restarts);
-    load_balancer::open_log(lb_.log, hierarchy_.rank);
+    damn::mpi::open_log(lb_.log, hierarchy_);
 }
 
 template<auto opts>

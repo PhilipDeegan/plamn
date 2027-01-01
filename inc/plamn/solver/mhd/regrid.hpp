@@ -1,7 +1,7 @@
 #ifndef PLAMN_SOLVER_MHD_REGRID_HPP
 #define PLAMN_SOLVER_MHD_REGRID_HPP
 
-// an MHD level's data after its patches moved to their new boxes (hierarchy/regrid.hpp) and the
+// an MHD level's data after its patches moved to their new boxes (damn::mpi::regrid_level) and the
 //  level was relinked: the advanced state kept where the old level was, refined from the coarser
 //  level elsewhere (B divergence free there), then its ghosts
 

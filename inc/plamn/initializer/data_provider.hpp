@@ -56,7 +56,7 @@ using SpaceTimeFunction = std::function<FunctionResult(Coordinates, double)>;
 //  SpaceTimeFunction
 namespace plamn::initializer::detail
 {
-// a function of dim coordinates called with another count: no type carries it any more
+// a function of dim coordinates called with another count: its type does not carry dim
 inline void check_dimension(Coordinates const xyz, std::size_t const dim)
 {
     if (xyz.size() != dim)

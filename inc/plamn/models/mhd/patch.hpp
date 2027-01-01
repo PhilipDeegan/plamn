@@ -312,7 +312,7 @@ private:
                     store_("ct_aR_" + d, sf), store_("ct_dL_" + d, sf), store_("ct_dR_" + d, sf)};
     }
 
-    // fn(grid) for every grid but the states' and old's: what used to start at 0
+    // fn(grid) for every grid but the states' and old's: those that start at 0
     void for_each_step_grid_(auto&& fn)
     {
         auto const vector = [&](VecField& v) {
