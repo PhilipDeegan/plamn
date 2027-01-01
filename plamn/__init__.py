@@ -134,11 +134,34 @@ def _patch_population_options():
     hybrid._populate_populations = populate_with_options
 
 
+# each closure's options: any other one is refused, not left to its default
+ELECTRON_CLOSURE_OPTIONS = {"isothermal": ("Te",), "polytropic": ("Pe",)}
+
+
+def _electron_options(closure, options):
+    """options, if each is one of closure's (ELECTRON_CLOSURE_OPTIONS): a misspelled one, e.g.
+    te=0.5, would otherwise run with the default Te"""
+    if closure not in ELECTRON_CLOSURE_OPTIONS:
+        raise ValueError(
+            f"ElectronModel: unknown closure {closure!r},"
+            f" expected one of {tuple(ELECTRON_CLOSURE_OPTIONS)}"
+        )
+    allowed = ELECTRON_CLOSURE_OPTIONS[closure]
+    unknown = sorted(set(options) - set(allowed))
+    if unknown:
+        raise ValueError(
+            f"ElectronModel: {', '.join(map(repr, unknown))} not options of the {closure}"
+            f" closure, which takes {', '.join(map(repr, allowed))}"
+        )
+    return options
+
+
 def _patch_electron_closures():
     """ElectronModel(closure="polytropic", Pe=f): Pe = s n^gamma, the entropy s carried by the
     electron flow (#91); gamma is the Simulation's (also the MHD adiabatic index), not an option
     of the closure. The dictionary takes the initial entropy s = Pe / n^gamma of the analytic ion
-    charge density (sum of the populations' charge * density), free of the deposit's noise"""
+    charge density (sum of the populations' charge * density), free of the deposit's noise.
+    Either closure takes only its own options (ELECTRON_CLOSURE_OPTIONS)"""
     import numpy as np
     from pyphare.pharein import electron_model, global_vars
     from pyphare.pharein.initialize import hybrid
@@ -169,17 +192,13 @@ def _patch_electron_closures():
     electron_model.PolytropicClosure = PolytropicClosure
     init = electron_model.ElectronModel.__init__
 
-    def init_with_closures(self, **kwargs):
-        if kwargs.get("closure") == "polytropic":
-            self.closure = PolytropicClosure(**kwargs)
+    def init_with_closures(self, closure=None, **options):
+        if closure == "polytropic":
+            self.closure = PolytropicClosure(**options)  # its gamma message first
+            _electron_options(closure, options)
             global_vars.sim.set_electrons(self)
-        elif kwargs.get("closure") == "isothermal":
-            init(self, **kwargs)
         else:
-            raise ValueError(
-                f"ElectronModel: unknown closure {kwargs.get('closure')!r},"
-                " expected 'isothermal' or 'polytropic'"
-            )
+            init(self, closure=closure, **_electron_options(closure, options))
 
     electron_model.ElectronModel.__init__ = init_with_closures
 

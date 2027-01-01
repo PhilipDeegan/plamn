@@ -29,6 +29,13 @@ On unified memory with untiled fields, each operation is one launch for the leve
 region chunks, the item list kept). Otherwise it runs per patch on the pool, and tiled fields are
 worked on through untiled copies, written back after.
 
+## Input
+
+`ElectronModel(closure=..., **options)` takes each closure's own options only
+(`ELECTRON_CLOSURE_OPTIONS`, `plamn/__init__.py`): isothermal `Te` (default 0.1), polytropic `Pe`
+(required). Any other option, e.g. a misspelled `te=0.5`, raises `ValueError` naming it rather
+than running with the default. The polytropic index is the Simulation's `gamma`, not an option.
+
 ## Isothermal
 
 `Pe = Ne Te`. The closure has no state: seeding, refining, restarts and synchronizations do
