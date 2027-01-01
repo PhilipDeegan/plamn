@@ -4,13 +4,12 @@
 // heavy debugging, -DDAMN_SUPER_DEBUG only: a level's per resource sums at a stage of the step,
 //  printed to diff against the other code's in etc/compare/phare: doc/simulator/simulator_sums.md
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-
 #include "damn/amr/box_data.hpp"
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 #include "damn/core/geometry/centering.hpp"
@@ -23,6 +22,7 @@
 #include <numeric>
 #include <set>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -31,7 +31,8 @@ namespace plamn::hierarchy
 {
 // models' level ln: each resource's domain and ghost sums (fields), its count (particles)
 template<std::size_t dim>
-void sums(Hierarchy<dim> const& h, auto& models, std::size_t ln, char const* stage, double t);
+void sums(damn::amr::cartesian::Hierarchy<dim> const& h, auto& models, std::size_t ln,
+          char const* stage, double t);
 } // namespace plamn::hierarchy
 
 namespace plamn::hierarchy::detail
@@ -44,8 +45,8 @@ namespace plamn::hierarchy
 {
 
 template<std::size_t dim>
-void sums(Hierarchy<dim> const& h, auto& models, std::size_t const ln, char const* const stage,
-          double const t)
+void sums(damn::amr::cartesian::Hierarchy<dim> const& h, auto& models, std::size_t const ln,
+          char const* const stage, double const t)
 {
     using Pt = std::array<int, dim>;
     models.visit(ln, [&](auto& model) {
@@ -69,7 +70,7 @@ void sums(Hierarchy<dim> const& h, auto& models, std::size_t const ln, char cons
             }
         std::vector<std::string> names; // the model's resources, as its patches list them
         for_each_resource(*ld.data[order[0]],
-                          [&](std::string const& name, auto&&) { names.push_back(name); });
+                          [&](std::string_view const name, auto&&) { names.emplace_back(name); });
         std::string const where
             = h.n_ranks > 1 ? "R" + std::to_string(h.rank) + " " : std::string{};
 

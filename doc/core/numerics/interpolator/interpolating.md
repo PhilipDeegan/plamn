@@ -14,9 +14,10 @@ one of three modes:
 | `shared_one` | one field at a time | four (a pushing kernel pushes again per pass) |
 | `global` | none: straight into the tile's fields in global memory | one |
 
-`tile_deposit_mode` picks the fewest passes that fit in the dynamic shared memory available. For
-benchmarking, `PLAMN_GPU_TILE_DEPOSIT=shared_all|shared_one|global` forces a mode; it throws if
-the forced mode does not fit.
+`tile_deposit_mode` picks the fewest passes that fit in the dynamic shared memory available. The
+run's tuning's `gpu_tile_deposit` (`shared_all`, `shared_one` or `global`:
+[knobs.md](../../../simulator/knobs.md#tuning)) forces a mode; it throws if the forced mode does
+not fit. `bench_mover` sets it from `PLAMN_GPU_TILE_DEPOSIT`.
 
 With several blocks per tile (`gridDim.y > 1`), the staged sums are added to the tile's fields
 atomically.
@@ -83,7 +84,7 @@ deposited on its own, as the thread per particle kernel does.
 
 The warps of empty cells still launch, so sparse arrays (patch ghosts, a few particles per cell)
 keep the thread per particle kernel. `warp_cell_min_ppc`, 16 particles per shell cell on
-average (`PLAMN_GPU_WARP_CELL_MIN_PPC` overrides it; test_layouts forces 0), is set from the
+average (the run's tuning's `gpu_warp_cell_min_ppc`; test_layouts sets 0), is set from the
 crossover (~25 per cell, 3D, RTX 5080):
 
 | particles a cell (20^3) | 4 | 10 | 25 | 50 | 100 |

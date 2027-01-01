@@ -4,7 +4,7 @@
 // what the MHD model's advance uses of a level: its patches, its states' and E's ghost fills
 //  (patch ghosts, level ghosts, physical boundaries), its transfers over the hierarchy
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare plamn::solver::Models
 
 #include "plamn/core/boundary/physical_boundaries.hpp"
@@ -13,16 +13,17 @@
 #include "plamn/amr/refine.hpp"
 
 #include "plamn/hierarchy/ghosts.hpp"
-#include "plamn/hierarchy/hierarchy.hpp"
 #include "plamn/hierarchy/sums.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/physical_boundary.hpp"
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -44,7 +45,7 @@ struct MHDLevel
 {
     static constexpr std::size_t dimension = opts.dimension;
 
-    hierarchy::Hierarchy<dimension>& hierarchy;
+    damn::amr::cartesian::Hierarchy<dimension>& hierarchy;
     Models<opts>& models;
     std::size_t ln;
 
@@ -71,7 +72,10 @@ struct MHDLevel
     void coarsen(auto const& op, std::vector<damn::amr::LevelPair> const& pairs);
     void copy(auto how, std::string const& key);
     MKN_KUL_FN_SIG_RET double old_time() const { return hierarchy.levels[ln].old_t; }
-    MKN_KUL_FN_SIG_RET int time_ratio() const { return hierarchy::time_ratio(hierarchy, ln); }
+    MKN_KUL_FN_SIG_RET int time_ratio() const
+    {
+        return damn::amr::cartesian::time_ratio(hierarchy, ln);
+    }
     // its last step's share of its coarser level's step (flux sums' weight)
     MKN_KUL_FN_SIG_RET double substep_weight() const { return hierarchy.levels[ln].substep_weight; }
 };
@@ -111,10 +115,10 @@ void MHDLevel<opts>::fill_state_ghosts(std::size_t const s, double const t)
         auto const B = Patch_t::state_name("B", s);
         hierarchy::refine(
             hierarchy, models, ln, amr::FieldRefiner{}, damn::amr::LevelRegion::LevelGhosts,
-            amr::kept_vector_pairs("B_old", B, "B"), hierarchy::alpha(hierarchy, ln, t));
+            amr::kept_vector_pairs("B_old", B, "B"), damn::amr::cartesian::alpha(hierarchy, ln, t));
         hierarchy::touch_up_level_ghosts(hierarchy, models, ln, B);
     }
-    hierarchy::physical_boundaries(hierarchy, data(), ln, [&](auto& patch, auto regions) {
+    damn::amr::physical_boundaries(hierarchy.boxes, data(), ln, [&](auto& patch, auto regions) {
         auto& u = patch.states[s];
         core::fill_physical_boundaries(models.mhd.boundaries, std::move(regions), patch.layout,
                                        u.rho, u.Etot, u.rhoV, u.B);
@@ -125,7 +129,7 @@ template<auto opts>
 void MHDLevel<opts>::fill_electric_ghosts(double)
 {
     hierarchy::copy(hierarchy, models, ln, damn::amr::fill_ghosts, "MHD_E");
-    hierarchy::physical_boundaries(hierarchy, data(), ln, [&](auto& patch, auto regions) {
+    damn::amr::physical_boundaries(hierarchy.boxes, data(), ln, [&](auto& patch, auto regions) {
         core::fill_physical_boundaries(models.mhd.boundaries, std::move(regions), patch.layout,
                                        patch.E);
     });

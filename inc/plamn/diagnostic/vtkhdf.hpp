@@ -6,13 +6,12 @@
 
 #include "plamn/core/models/quantities/quantity.hpp"
 
-#include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
-
 #include "plamn/diagnostic/quantities.hpp" // IWYU pragma: export
 
 #include "plamn/input/diagnostics.hpp"
 
+#include "damn/amr/field_resource.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/geometry/box.hpp"
@@ -100,7 +99,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
 {
     auto constexpr dim                                       = Field::dimension;
     auto const& [field, cells, out, n_components, component] = in;
-    auto const resource   = amr::field_resource<gw>(const_cast<Field&>(field));
+    auto const resource   = damn::amr::field_resource<gw>(const_cast<Field&>(field));
     auto const centerings = damn::core::centering<dim>(field);
 
     // the primal nodes of the cells, x fastest
@@ -153,7 +152,7 @@ void primal_into_untiled_(PrimalInto<Field, Float> const& in)
 template<std::uint32_t gw, typename Field, typename Float>
 void primal_into(PrimalInto<Field, Float> const& in)
 {
-    amr::with_untiled(in.field, [&](auto const& f) {
+    damn::amr::with_untiled(in.field, [&](auto const& f) {
         primal_into_untiled_<gw>(PrimalInto<std::decay_t<decltype(f)>, Float>{
             f, in.cells, in.out, in.n_components, in.component});
     });

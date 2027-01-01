@@ -33,7 +33,7 @@ VelocityItem(Field_t, VecFieldJ_t, VecField_t, VecField_t, std::array<Box_t, 3>)
 auto make_velocity_item(auto const& box, auto&&... views);
 
 // Ve = (sum_s q_s F_s - J) / Ne, Ne the total ion charge density, on Ne's domain box: a field
-//  transformer (core/numerics/field_transform.hpp; a level's: models/level_transform.hpp). The
+//  transformer (damn/core/exec/field_transform.hpp; a level's: damn/amr/level_transform.hpp). The
 //  ion bulk velocity is mass weighted and cannot be used here (the multi species momentum fix)
 struct ElectronVelocityTransformer
 {
@@ -87,10 +87,6 @@ public:
     {
     }
 
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
 
     MKN_KUL_FN_SIG_RET bool isUsable() const
     {
@@ -112,12 +108,6 @@ public:
         return std::forward_as_tuple(Ve_, ions_, J_);
     }
 
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
-
-
 
     MKN_KUL_FN_SIG_RET Field const& density() const { return ions_.chargeDensity(); }
 
@@ -136,7 +126,6 @@ private:
 };
 
 
-
 template<typename Ions>
 class ElectronMomentModel
 {
@@ -152,9 +141,6 @@ public:
     {
     }
 
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
 
     MKN_KUL_FN_SIG_RET bool isUsable() const { return fluxComput_.isUsable() and Pe_.isUsable(); }
 
@@ -169,10 +155,6 @@ public:
     {
         return std::forward_as_tuple(fluxComput_, Pe_);
     }
-
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
 
 
     MKN_KUL_FN_SIG_RET Field const& density() const { return fluxComput_.density(); }
@@ -190,12 +172,10 @@ public:
     MKN_KUL_FN_SIG_RET Field& pressure() { return Pe_; }
 
 
-
 private:
     FluxComputer fluxComput_;
     Field Pe_;
 };
-
 
 
 template<typename Ions>
@@ -215,9 +195,6 @@ public:
     // Ve: ElectronVelocityTransformer, Pe: the model's closure, for a whole level
     //  (solver/hybrid/advance.hpp, solver/hybrid/electron/closures.hpp)
 
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
 
     MKN_KUL_FN_SIG_RET bool isUsable() const { return momentModel_.isUsable(); }
 
@@ -232,14 +209,6 @@ public:
     {
         return std::forward_as_tuple(momentModel_);
     }
-
-
-
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
-
 
 
     MKN_KUL_FN_SIG_RET Field const& density() const { return momentModel_.density(); }

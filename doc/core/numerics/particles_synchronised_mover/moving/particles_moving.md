@@ -16,7 +16,7 @@ per particle `advance` / `accelerate`, or a layout's push (`boris::block::Push`)
 | Type | Dispatch |
 |---|---|
 | `core::MultiBoris` | damn's thread pools. With `-DDAMN_THREAD_POOL_SYNC=1` they are synchronous, on the calling thread |
-| `core::mkn_xyz::MultiBoris` | mkn.gpu's `ThreadedStreamLauncher`: a host thread and a stream per patch, with the same per patch steps and functors, plus the GPU kernel paths. `PLAMN_STREAM_THREADS` sets the host threads (default 1; none when the pools are synchronous) |
+| `core::mkn_xyz::MultiBoris` | mkn.gpu's `ThreadedStreamLauncher`: a host thread and a stream per patch, with the same per patch steps and functors, plus the GPU kernel paths. The run's tuning's `stream_threads` sets the host threads (default 1; none when the pools are synchronous) |
 
 The per patch steps take `in`, either MultiBoris; the GPU paths need `mkn_xyz::MultiBoris`
 (`in.streamer`).

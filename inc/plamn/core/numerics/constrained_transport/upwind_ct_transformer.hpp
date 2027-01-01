@@ -2,9 +2,9 @@
 #define PLAMN_CORE_NUMERICS_CONSTRAINED_TRANSPORT_UPWIND_CT_TRANSFORMER_HPP
 
 #include "plamn/core/numerics/constrained_transport/upwind_ct.hpp"
-#include "plamn/core/numerics/field_transform.hpp"
 
 #include "damn/core/def/damn_config.hpp"
+#include "damn/core/exec/field_transform.hpp"
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 
 #include "mkn/kul/for.hpp"
@@ -50,15 +50,15 @@ public:
                     Field const& dRy, VecField const& vtz, Field const& aLz, Field const& aRz,
                     Field const& dLz, Field const& dRz, VecField& E) const
     {
-        field_transform::on_patch(Ideal{}, layout, B, V, vtx, aLx, aRx, dLx, dRx, vty, aLy, aRy,
-                                  dLy, dRy, vtz, aLz, aRz, dLz, dRz, E);
+        damn::core::field_transform::on_patch(Ideal{}, layout, B, V, vtx, aLx, aRx, dLx, dRx, vty,
+                                              aLy, aRy, dLy, dRy, vtz, aLz, aRz, dLz, dRz, E);
     }
 
     // operator()'s arguments without the layout: B, V, x's, y's, z's CT fields, E
     template<typename... Args>
     void on_tile(std::size_t const ti, Args&&... args_then_E) const
     {
-        field_transform::on_tile(Ideal{}, ti, args_then_E...);
+        damn::core::field_transform::on_tile(Ideal{}, ti, args_then_E...);
     }
 
 private:

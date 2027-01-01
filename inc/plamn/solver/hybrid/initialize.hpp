@@ -12,7 +12,6 @@
 
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/solver/hybrid/advance.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
@@ -25,6 +24,7 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/logger.hpp"
 
 #include "phlop/timing/scope.hpp"
@@ -166,10 +166,11 @@ void refine_magnetic(HybridModel<opts> const&, auto&& level)
     {
         auto& patch       = *ld.data[i];
         auto constexpr gw = Patch_t::field_ghost_width;
-        amr::with_untiled_resources<gw>(patch.emB, [&](auto const& B) { // tiled: untiled copies
-            amr::divergence_free_touch_up(B, ld.patches[i].box, ld.patches[i].box,
-                                          level.mesh_size());
-        });
+        damn::amr::with_untiled_resources<gw>(
+            patch.emB, [&](auto const& B) { // tiled: untiled copies
+                amr::divergence_free_touch_up(B, ld.patches[i].box, ld.patches[i].box,
+                                              level.mesh_size());
+            });
     }
 }
 

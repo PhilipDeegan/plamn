@@ -5,13 +5,13 @@
 #include "plamn/core/data/particles/particle_spec.hpp"    // IWYU pragma: export
 #include "plamn/core/data/particles/particles_layout.hpp" // IWYU pragma: export
 #include "plamn/core/def.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "damn/core/data/tiles/tiling_options.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/memory/allocators.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "mkn/kul/std/array.hpp"
 
 #include <algorithm>
@@ -39,13 +39,11 @@ namespace plamn::core
 template<LayoutMode layout>
 double constexpr default_over_alloc = is_chunked(layout) ? 1. : .05;
 
-// the run's: PLAMN_OVER_ALLOC (every layout's), else the layout's default (read once)
+// the run's: its tuning's over_alloc (every layout's, core::tuning()), else the layout's default
 template<LayoutMode layout>
 double over_alloc_fraction()
 {
-    static double const fraction
-        = mkn::kul::env::get_as("PLAMN_OVER_ALLOC", default_over_alloc<layout>);
-    return fraction;
+    return tuning().over_alloc.value_or(default_over_alloc<layout>);
 }
 
 

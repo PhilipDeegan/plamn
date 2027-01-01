@@ -40,9 +40,9 @@ launch over the level's tiles, and no halo is used
 The settle is a step of its own, so it runs alongside the moments' border sums, which do not
 touch particles (`detail::settle` in `solver/hybrid/advance.hpp`), and the solver waits for it
 before computing the moments. With more than one thread a rank it runs on a thread of its own over
-`PLAMN_SETTLE_THREADS` of the rank's threads (default all but one): that thread and the graph
-threads after it (`damn::core::WorkersScope`), the solver keeping the rest. `PLAMN_SETTLE_THREADS=0`,
-or one thread a rank, settles in place. The settle's graph is the push's, bound to it
+the run's tuning's `settle_threads` of the rank's threads (default all but one): that thread and
+the graph threads after it (`damn::core::WorkersScope`), the solver keeping the rest.
+`settle_threads=0`, or one thread a rank, settles in place. The settle's graph is the push's, bound to it
 (`ParticlesSynchronisedMover::settler()`).
 
 ## Where the room is

@@ -4,21 +4,20 @@
 // a restart file's levels: each level's patches and what its model stores of them (/level<n>),
 //  the boxes each level was clustered to (/clustered<n>): doc/restarts/restarts.md
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::core::Box
-
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-
+#include "plamn/solver/fully_kinetic/restarts.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box: the others forward declare it)
 #include "damn/hdf5/damn_hdf5.hpp"
 
@@ -44,14 +43,15 @@ MKN_KUL_FN_SIG_RET auto names(auto const& model);
 // every level by its model, around the writing (hybrid: restart_writing on hybrid_level(ln)),
 //  then the clustered boxes
 template<auto opts>
-void write_levels(damn::hdf5::h5::HighFiveFile& file, hierarchy::Hierarchy<opts.dimension>& h,
-                  solver::Models<opts>& models, auto&& hybrid_level,
+void write_levels(damn::hdf5::h5::HighFiveFile& file,
+                  damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
+                  auto&& hybrid_level,
                   std::vector<std::vector<damn::core::Box<int, opts.dimension>>> const& clustered);
 // levels [0, n_levels) into the hierarchy: each set, allocate(ln) (its patch data, linked),
 //  then read; then the clustered boxes (n_clustered levels)
 template<auto opts>
 void read_levels(damn::hdf5::h5::HighFiveFile& file, int n_levels,
-                 hierarchy::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
+                 damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
                  auto&& allocate, int n_clustered,
                  std::vector<std::vector<damn::core::Box<int, opts.dimension>>>& clustered);
 #endif
@@ -62,14 +62,17 @@ auto names(auto const& model)
 {
     if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
         return solver::mhd::restart_names(model);
+    else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+        return solver::fully_kinetic::restart_names(model);
     else
         return solver::hybrid::restart_names(model);
 }
 
 #if DAMN_HAS_HIGHFIVE
 template<auto opts>
-void write_levels(damn::hdf5::h5::HighFiveFile& file, hierarchy::Hierarchy<opts.dimension>& h,
-                  solver::Models<opts>& models, auto&& hybrid_level,
+void write_levels(damn::hdf5::h5::HighFiveFile& file,
+                  damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
+                  auto&& hybrid_level,
                   std::vector<std::vector<damn::core::Box<int, opts.dimension>>> const& clustered)
 {
     using namespace damn::hdf5;
@@ -85,8 +88,8 @@ void write_levels(damn::hdf5::h5::HighFiveFile& file, hierarchy::Hierarchy<opts.
         models.visit(ln, [&](auto& model) {
             auto& ld           = model.levels[static_cast<int>(ln)];
             auto const& stored = names(model);
-            amr::Leases leases;                       // tiled fields:
-            leases.add(ld, stored, amr::Lease::read); //  untiled to write
+            damn::amr::Leases leases;                       // tiled fields:
+            leases.add(ld, stored, damn::amr::Lease::read); //  untiled to write
             models::with_restart_data(ld, models::RestartIO::write, [&](auto& data) {
                 write_checkpoint(file, "/level" + std::to_string(ln), h.boxes.levels[ln], data,
                                  stored);
@@ -100,7 +103,7 @@ void write_levels(damn::hdf5::h5::HighFiveFile& file, hierarchy::Hierarchy<opts.
 
 template<auto opts>
 void read_levels(damn::hdf5::h5::HighFiveFile& file, int const n_levels,
-                 hierarchy::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
+                 damn::amr::cartesian::Hierarchy<opts.dimension>& h, solver::Models<opts>& models,
                  auto&& allocate, int const n_clustered,
                  std::vector<std::vector<damn::core::Box<int, opts.dimension>>>& clustered)
 {
@@ -113,8 +116,8 @@ void read_levels(damn::hdf5::h5::HighFiveFile& file, int const n_levels,
         models.visit(static_cast<std::size_t>(ln), [&](auto& model) {
             auto& ld           = model.levels[ln];
             auto const& stored = names(model);
-            amr::Leases leases;                       // tiled fields: read
-            leases.add(ld, stored, amr::Lease::fill); //  untiled, written back
+            damn::amr::Leases leases;                       // tiled fields: read
+            leases.add(ld, stored, damn::amr::Lease::fill); //  untiled, written back
             models::with_restart_data(ld, models::RestartIO::read, [&](auto& data) {
                 read_checkpoint(file, group, h.boxes.levels[ln], data, stored);
             });

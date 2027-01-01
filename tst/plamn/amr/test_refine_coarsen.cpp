@@ -12,6 +12,7 @@
 
 #include "plamn/simulator/simulator_def.hpp"
 
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/inter_level.hpp"
 #include "damn/amr/level_data.hpp"
@@ -73,7 +74,7 @@ namespace
     {
         for (std::size_t i = 0; i < qties.size(); ++i)
         {
-            auto r = field_resource<gw>(data.grids[i]);
+            auto r = damn::amr::field_resource<gw>(data.grids[i]);
             fn(qties[i].first, r);
         }
         auto d = particle_resource<pgw>(data.domain);
@@ -135,7 +136,7 @@ namespace
         for (std::size_t i = 0; i < ld.data.size(); ++i)
             for (auto& g : ld.data[i].grids)
             {
-                auto r = field_resource<gw>(g);
+                auto r = damn::amr::field_resource<gw>(g);
                 fn(r, g, ld.patches[i].box);
             }
     }
@@ -191,14 +192,15 @@ TEST(FieldRefiner, divergenceFreeTouchUpKeepsDivBZero)
     auto& c          = l.coarse.data[0];
     auto const cells = l.coarse.patches[0].box;
     {
-        auto bx = field_resource<gw>(c.grids[0]), by = field_resource<gw>(c.grids[1]);
+        auto bx = damn::amr::field_resource<gw>(c.grids[0]),
+             by = damn::amr::field_resource<gw>(c.grids[1]);
         damn::core::for_each_point(ghost_box(bx, cells), [&](auto const& p) {
             value(bx, cells, p) = (Az(p + Point2{std::array{0, 1}}) - Az(p)) / dx;
         });
         damn::core::for_each_point(ghost_box(by, cells), [&](auto const& p) {
             value(by, cells, p) = -(Az(p + Point2{std::array{1, 0}}) - Az(p)) / dx;
         });
-        auto bz = field_resource<gw>(c.grids[2]);
+        auto bz = damn::amr::field_resource<gw>(c.grids[2]);
         damn::core::for_each_point(ghost_box(bz, cells),
                                    [&](auto const& p) { value(bz, cells, p) = 0; });
     }
@@ -206,9 +208,9 @@ TEST(FieldRefiner, divergenceFreeTouchUpKeepsDivBZero)
                       damn::amr::same_level_names({"Bx", "By", "Bz"}), l.coarse, l.fine);
 
     auto& f            = l.fine.data[0];
-    auto fbx           = field_resource<gw>(f.grids[0]);
-    auto fby           = field_resource<gw>(f.grids[1]);
-    auto fbz           = field_resource<gw>(f.grids[2]);
+    auto fbx           = damn::amr::field_resource<gw>(f.grids[0]);
+    auto fby           = damn::amr::field_resource<gw>(f.grids[1]);
+    auto fbz           = damn::amr::field_resource<gw>(f.grids[2]);
     auto const max_div = [&] {
         double m = 0;
         damn::core::for_each_point(fine_cells, [&](auto const& p) {

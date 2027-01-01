@@ -4,16 +4,12 @@
 // plamn::Simulator: tagging, clustering, regrid, load balancing
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/refine.hpp"
 #include "plamn/amr/regrid_auto.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 
-#include "plamn/hierarchy/regrid.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
@@ -35,9 +31,12 @@
 #include "damn/amr/clustering.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/decompose.hpp"
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/regrid.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/exec/fan_out.hpp"
@@ -46,6 +45,7 @@
 #include "damn/core/geometry/point.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/mpi/clustering.hpp"
+#include "damn/mpi/level_regrid.hpp"
 
 #include "phlop/timing/scope.hpp"
 
@@ -58,6 +58,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -74,10 +75,10 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
     auto const dx = damn::amr::mesh_size(hierarchy_.boxes, ln);
     std::vector<damn::core::Point<int, dimension>> tagged;
     models_.visit(static_cast<std::size_t>(ln), [&](auto& model) {
-        using Model_t = std::remove_cvref_t<decltype(model)>;
-        using Patch_t = Model_t::Patch_t;
-        using Resource
-            = amr::FieldResource<amr::resource_field_t<Patch_t>, Patch_t::field_ghost_width>;
+        using Model_t   = std::remove_cvref_t<decltype(model)>;
+        using Patch_t   = Model_t::Patch_t;
+        using Resource  = damn::amr::FieldResource<damn::amr::resource_field_t<Patch_t>,
+                                                   Patch_t::field_ghost_width>;
         bool const mhd  = solver::is_mhd_model_v<Model_t>;
         auto const& tag = mhd ? *mhd_tagging_ : *tagging_;
         auto& ld        = model.levels[ln];
@@ -85,8 +86,8 @@ std::vector<damn::core::Point<int, Simulator<opts>::dimension>> Simulator<opts>:
         for (auto const& q : tag.quantities)
             for (auto const& component : q.components)
                 tagged_on.push_back(mhd ? component : "EM_" + component);
-        amr::Leases leases;
-        leases.add(ld, tagged_on, amr::Lease::read);
+        damn::amr::Leases leases;
+        leases.add(ld, tagged_on, damn::amr::Lease::read);
         // the patches as tasks, each into its own tags, joined in patch order: the same tags as
         //  one after the other
         std::vector<std::vector<damn::core::Point<int, dimension>>> of_patch(damn::amr::size(ld));
@@ -347,9 +348,9 @@ void Simulator<opts>::rebalance_(double const t)
             = damn::amr::make_regrid_map(old0, hierarchy_.boxes.levels[0], hierarchy_.rank,
                                          damn::amr::periodic_shifts(hierarchy_.boxes, 0));
         auto& ld = data_(0);
-        ld       = hierarchy::regrid(map, std::move(ld),
-                                     solver::regrid_make(maker_(), models_.hybrid, 0, map),
-                                     /*mpi=*/true);
+        ld       = damn::mpi::regrid_level(map, std::move(ld),
+                                           solver::regrid_make(maker_(), models_.hybrid, 0, map),
+                                           /*mpi=*/true);
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
             ld.data[i]->rebox(solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, 0,
@@ -382,12 +383,12 @@ void Simulator<opts>::rebalance_(double const t)
     shape_.planned.clear();
     rebuild_moments_(0);
     DAMN_SUPER_DEBUG_DO(
-        load_balancer::check(debug_before,
-                             load_balancer::state(lb_, hierarchy_, models_,
-                                                  [this](auto const& name, auto const ln) {
-                                                      return level_values(name, ln);
-                                                  }),
-                             t);)
+        damn::amr::check_kept(debug_before,
+                              load_balancer::state(lb_, hierarchy_, models_,
+                                                   [this](auto const& name, auto const ln) {
+                                                       return level_values(name, ln);
+                                                   }),
+                              t);)
     record_decomposition_("rebalance", t);
 }
 
@@ -548,8 +549,9 @@ damn::amr::RegridGhosts Simulator<opts>::moved_ghosts_(int const ln)
                                  static_cast<int>(Patch_t::particle_ghost_width));
         auto& ld      = data_(static_cast<std::size_t>(ln));
         if (damn::amr::size(ld) > 0)
-            models::for_each_field_grid(
-                *ld.data[0], [&](std::string const& name, auto&) { out.fields.push_back(name); });
+            models::for_each_field_grid(*ld.data[0], [&](std::string_view const name, auto&) {
+                out.fields.emplace_back(name);
+            });
         for (auto const& name : models_.hybrid.population_names)
             out.items.push_back(name + "_level_ghost_old");
     }
@@ -564,7 +566,7 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
     auto const fine = static_cast<std::size_t>(ln);
     auto const make = solver::regrid_make(maker_(), models_.hybrid, ln, map);
     auto& ld        = data_(fine);
-    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    ld              = damn::mpi::regrid_level(map, std::move(ld), make, hierarchy_.mpi());
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         ld.data[i]->rebox(
             solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, ln, ld.patches[i].box));
@@ -582,7 +584,7 @@ void Simulator<opts>::regrid_mhd_data_(int const ln, auto const& map,
     auto const fine = static_cast<std::size_t>(ln);
     auto const make = solver::regrid_make(maker_(), models_.mhd, ln, map);
     auto& ld        = models_.mhd.levels[ln];
-    ld              = hierarchy::regrid(hierarchy_, map, std::move(ld), make);
+    ld              = damn::mpi::regrid_level(map, std::move(ld), make, hierarchy_.mpi());
     solver::link(hierarchy_, models_, ln);
     hierarchy_.levels[fine].coarse_t  = t;
     hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t

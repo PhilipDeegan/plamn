@@ -43,14 +43,16 @@ public:
     Ions(Ions&&)      = default;
 
 
-    // populations: the input's, outliving the ions (the simulation's input)
-    explicit Ions(std::vector<input::Population> const& populations)
-        : massDensity_{massDensityName(), HybridQuantity::Scalar::rho}
-        , chargeDensity_{chargeDensityName(), HybridQuantity::Scalar::rho}
-        , bulkVelocity_{"bulkVel", HybridQuantity::Vector::V}
+    // populations: the input's, outliving the ions (the simulation's input). prefix: before
+    //  the totals' view names, prefix_<name> (several Ions on one patch: a fully kinetic patch's
+    //  species); none: the names alone
+    explicit Ions(std::vector<input::Population> const& populations, std::string const& prefix = "")
+        : massDensity_{named(prefix, massDensityName()), HybridQuantity::Scalar::rho}
+        , chargeDensity_{named(prefix, chargeDensityName()), HybridQuantity::Scalar::rho}
+        , bulkVelocity_{named(prefix, "bulkVel"), HybridQuantity::Vector::V}
         , populations_{populations.begin(), populations.end()}
-        , momentumTensor_{"momentumTensor", HybridQuantity::Tensor::M}
-        , chargeFlux_{"chargeFlux", HybridQuantity::Vector::V}
+        , momentumTensor_{named(prefix, "momentumTensor"), HybridQuantity::Tensor::M}
+        , chargeFlux_{named(prefix, "chargeFlux"), HybridQuantity::Vector::V}
     {
     }
 
@@ -72,6 +74,10 @@ public:
 
     MKN_KUL_FN_SIG_RET std::string static chargeDensityName() { return "chargeDensity"; }
     MKN_KUL_FN_SIG_RET std::string static massDensityName() { return "massDensity"; }
+    MKN_KUL_FN_SIG_RET std::string static named(std::string const& prefix, std::string const& name)
+    {
+        return prefix.empty() ? name : prefix + "_" + name;
+    }
 
     tensorfield_type const& momentumTensor() const { return momentumTensor_; }
     tensorfield_type& momentumTensor() { return momentumTensor_; }
@@ -122,7 +128,6 @@ public:
     }
 
 
-
     MKN_KUL_FN_SIG_RET bool isSettable() const
     {
         auto settable = damn::core::isSettable(chargeDensity_, bulkVelocity_, momentumTensor_,
@@ -131,13 +136,6 @@ public:
             settable = settable and pop.isSettable();
         return settable;
     }
-
-
-
-    //-------------------------------------------------------------------------
-    //                  start the ResourcesUser interface
-    //-------------------------------------------------------------------------
-
 
 
     MKN_KUL_FN_SIG_RET std::vector<IonPopulation>& getRunTimeResourcesViewList()
@@ -150,12 +148,6 @@ public:
         return std::forward_as_tuple(bulkVelocity_, momentumTensor_, chargeDensity_, massDensity_,
                                      chargeFlux_);
     }
-
-
-
-    //-------------------------------------------------------------------------
-    //                  ends the ResourcesUser interface
-    //-------------------------------------------------------------------------
 
 
     MKN_KUL_FN_SIG_RET std::string to_str()
@@ -182,7 +174,6 @@ private:
     vecfield_type chargeFlux_;
 };
 } // namespace plamn::core
-
 
 
 #endif

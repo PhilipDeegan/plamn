@@ -1,12 +1,14 @@
 #ifndef PLAMN_MODELS_MHD_SETS_HPP
 #define PLAMN_MODELS_MHD_SETS_HPP
 
-// the sets of an MHD model's patches (models/level_sets.hpp): doc/models/level_sets.md
+// the sets of an MHD model's patches (models/level_storage.hpp): doc/models/level_sets.md
 
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/mhd_quantities.hpp"
 
-#include "plamn/models/set_spec.hpp"
+#include "plamn/models/external_field_set.hpp"
+
+#include "damn/amr/set_spec.hpp"
 
 #include <array>
 #include <cstddef>
@@ -17,7 +19,7 @@ namespace plamn::models::mhd
 {
 using Scalar = core::MHDQuantity::Scalar;
 using Vector = core::MHDQuantity::Vector;
-using Set    = SetSpec<Scalar>;
+using Set    = damn::amr::SetSpec<Scalar>;
 
 // a state's names: pyphare's for the advanced one, _s<s> after the others'
 MKN_KUL_FN_SIG_RET inline std::string state_name(std::string const& name, std::size_t const s)
@@ -81,32 +83,32 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states,
 
     for (std::size_t s = 0; s < n_states; ++s)
     {
-        Set set{"mhd_state_" + std::to_string(s), OnRegrid::move};
+        Set set{"mhd_state_" + std::to_string(s), damn::amr::OnRegrid::move};
         out.push_back(detail::state(set, [&](auto const& n) { return state_name(n, s); }));
     }
     {
-        Set set{"mhd_old", OnRegrid::move};
+        Set set{"mhd_old", damn::amr::OnRegrid::move};
         out.push_back(detail::state(set, [](auto const& n) { return std::string{n} + "_old"; }));
     }
-    out.push_back(Set{"mhd_E", OnRegrid::move}
+    out.push_back(Set{"mhd_E", damn::amr::OnRegrid::move}
                       .vector("E", qtys(Vector::E))
                       .vector("butcherE", qtys(Vector::E)));
 
     {
-        Set set{"mhd_butcher", OnRegrid::move};
+        Set set{"mhd_butcher", damn::amr::OnRegrid::move};
         out.push_back(detail::fluxes(set, "butcher_"));
     }
     {
-        Set set{"mhd_flux_sum", OnRegrid::move};
+        Set set{"mhd_flux_sum", damn::amr::OnRegrid::move};
         out.push_back(detail::fluxes(set, "sum_").vector("E_sum", qtys(Vector::E)));
     }
 
     {
-        Set set{"mhd_fluxes", OnRegrid::remap};
+        Set set{"mhd_fluxes", damn::amr::OnRegrid::remap};
         out.push_back(detail::fluxes(set, ""));
     }
     {
-        Set set{"mhd_ct", OnRegrid::remap};
+        Set set{"mhd_ct", damn::amr::OnRegrid::remap};
         for (std::size_t d = 0; d < 3; ++d)
         {
             std::string const axis = detail::axes[d];
@@ -119,13 +121,14 @@ MKN_KUL_FN_SIG_RET inline std::vector<Set> sets(std::size_t const n_states,
         }
         out.push_back(set);
     }
-    out.push_back(Set{"mhd_non_ideal", OnRegrid::remap}
+    out.push_back(Set{"mhd_non_ideal", damn::amr::OnRegrid::remap}
                       .vector("J", qtys(Vector::J))
                       .vector("E_nonideal", qtys(Vector::E)));
     add_external_field(out, external, qtys(Vector::B));
     // the coupling's E at the step's start: moved, as the patch's resources do
     if (under_hybrid)
-        out.push_back(Set{"mhd_coupling", OnRegrid::move}.vector("E_old", qtys(Vector::E)));
+        out.push_back(
+            Set{"mhd_coupling", damn::amr::OnRegrid::move}.vector("E_old", qtys(Vector::E)));
     return out;
 }
 } // namespace plamn::models::mhd

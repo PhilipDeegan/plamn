@@ -9,33 +9,58 @@
 #include "plamn/core/data/particles/particles_layout.hpp"
 
 #include "plamn/amr/resources.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box_spans.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace plamn::models::detail
 {
-std::array<char const*, 3> constexpr inline xyz{"_x", "_y", "_z"};
+// key_x, key_y, key_z: a vector's component names, made at compile time. N: key's size with its
+//  terminator
+template<std::size_t N>
+struct VectorNames
+{
+    std::array<std::array<char, N + 2>, 3> chars{}; // key, '_', the component, '\0'
 
-void vector_grids(std::string const& name, auto& grids, auto&& fn)
+    constexpr std::string_view operator[](std::size_t const i) const
+    {
+        return {chars[i].data(), N + 1};
+    }
+};
+
+template<std::size_t N>
+consteval auto vector_names(char const (&key)[N])
+{
+    VectorNames<N> names;
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        for (std::size_t c = 0; c + 1 < N; ++c)
+            names.chars[i][c] = key[c];
+        names.chars[i][N - 1] = '_';
+        names.chars[i][N]     = "xyz"[i];
+    }
+    return names;
+}
+
+void vector_grids(auto const& names, auto& grids, auto&& fn)
 {
     for (std::size_t i = 0; i < 3; ++i)
-        fn(name + xyz[i], grids[i]);
+        fn(std::string_view{names[i]}, grids[i]);
 }
 
 // a resource over flat of resource's ghost width
@@ -69,46 +94,44 @@ namespace plamn::models
 template<auto opts>
 void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
 {
-    detail::vector_grids("EM_B", patch.emB, fn);
-    detail::vector_grids("EM_E", patch.emE, fn);
-    detail::vector_grids("EMPred_B", patch.predB, fn);
-    detail::vector_grids("EMPred_E", patch.predE, fn);
-    detail::vector_grids("EMAvg_B", patch.avgB, fn);
-    detail::vector_grids("EMAvg_E", patch.avgE, fn);
-    detail::vector_grids("EM_E_old", patch.oldE, fn);
-    detail::vector_grids("EM_B_old", patch.oldB, fn);
-    detail::vector_grids("EM_fluxSum_E", patch.fluxSumE, fn);
+    detail::vector_grids(detail::vector_names("EM_B"), patch.emB, fn);
+    detail::vector_grids(detail::vector_names("EM_E"), patch.emE, fn);
+    detail::vector_grids(detail::vector_names("EMPred_B"), patch.predB, fn);
+    detail::vector_grids(detail::vector_names("EMPred_E"), patch.predE, fn);
+    detail::vector_grids(detail::vector_names("EMAvg_B"), patch.avgB, fn);
+    detail::vector_grids(detail::vector_names("EMAvg_E"), patch.avgE, fn);
+    detail::vector_grids(detail::vector_names("EM_E_old"), patch.oldE, fn);
+    detail::vector_grids(detail::vector_names("EM_B_old"), patch.oldB, fn);
+    detail::vector_grids(detail::vector_names("EM_fluxSum_E"), patch.fluxSumE, fn);
     if (patch.external_Bxyz) // every patch of the model or none: the input's
-        detail::vector_grids("EM_B0", *patch.external_Bxyz, fn);
+        detail::vector_grids(detail::vector_names("EM_B0"), *patch.external_Bxyz, fn);
     if (patch.external_dBdtxyz)
-        detail::vector_grids("EM_dB0dt", *patch.external_dBdtxyz, fn);
+        detail::vector_grids(detail::vector_names("EM_dB0dt"), *patch.external_dBdtxyz, fn);
 
-    fn("ions_charge_density", patch.chargeDensity);
-    detail::vector_grids("ions_charge_flux", patch.chargeFlux, fn);
-    fn("ions_charge_density_old", patch.oldChargeDensity);
-    detail::vector_grids("ions_charge_flux_old", patch.oldChargeFlux, fn);
+    fn(std::string_view{"ions_charge_density"}, patch.chargeDensity);
+    detail::vector_grids(detail::vector_names("ions_charge_flux"), patch.chargeFlux, fn);
+    fn(std::string_view{"ions_charge_density_old"}, patch.oldChargeDensity);
+    detail::vector_grids(detail::vector_names("ions_charge_flux_old"), patch.oldChargeFlux, fn);
 
-    fn("Pe", *patch.electronPressure);
+    fn(std::string_view{"Pe"}, *patch.electronPressure);
     patch.for_each_electron_grid(fn);
 
-    for (std::size_t i = 0; auto& ion_pop : patch.ions)
+    for (auto& pop : patch.populations)
     {
-        auto const& name = ion_pop.name();
-        auto& pop        = patch.populations[i++];
-        fn(name + "_density", pop->density);
-        fn(name + "_charge_density", pop->charge_density);
-        detail::vector_grids(name + "_flux", pop->flux, fn);
+        fn(std::string_view{pop->names.density}, pop->density);
+        fn(std::string_view{pop->names.charge_density}, pop->charge_density);
+        detail::vector_grids(pop->names.flux, pop->flux, fn);
     }
     if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
         for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)
-            fn(hybrid::mhd_prim_names[i], (*patch.over_mhd)[i]);
+            fn(std::string_view{hybrid::mhd_prim_names[i]}, (*patch.over_mhd)[i]);
     if (patch.to_mhd)
         for (std::size_t i = 0; i < patch.to_mhd->size(); ++i)
-            fn(hybrid::mhd_sync_names[i], (*patch.to_mhd)[i]);
+            fn(std::string_view{hybrid::mhd_sync_names[i]}, (*patch.to_mhd)[i]);
     if (patch.reflux_sums)
         for (std::size_t d = 0; d < patch.reflux_sums->size(); ++d)
-            for (std::size_t i = 0; auto const& name : hybrid::mhd_reflux_names(d))
-                fn(name, (*patch.reflux_sums)[d][i++]);
+            for (std::size_t i = 0; auto const* name : hybrid::mhd_reflux_names(d))
+                fn(std::string_view{name}, (*patch.reflux_sums)[d][i++]);
 }
 
 // fn(name, grid) for each field grid damn's schedules may move, by the name they know it as
@@ -127,27 +150,17 @@ void for_each_resource(HybridPatch<opts>& patch, auto&& fn)
     auto const gw  = Patch::field_ghost_width;
     auto const pgw = Patch::particle_ghost_width;
 
-    for_each_field_grid(patch, [&](std::string const& name, auto& grid) {
-        amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
+    for_each_field_grid(patch, [&](std::string_view const name, auto& grid) {
+        damn::amr::field_resource_for<gw>(patch.untiled, name, grid, fn);
     });
 
-    using core::ParticleArray;
-    std::array<std::pair<ParticleArray, char const*>, core::particle_array_kinds> constexpr arrays{{
-        {ParticleArray::domain, "_domain"},
-        {ParticleArray::patch_ghost, "_patch_ghost"},
-        {ParticleArray::level_ghost, "_level_ghost"},
-        {ParticleArray::level_ghost_old, "_level_ghost_old"},
-        {ParticleArray::level_ghost_new, "_level_ghost_new"},
-    }};
-    for (std::size_t i = 0; auto& pop : patch.ions)
-    {
-        for (auto const& [array, suffix] : arrays)
+    for (std::size_t i = 0; i < patch.populations.size(); ++i)
+        for (std::size_t a = 0; a < core::particle_array_kinds; ++a)
         {
-            auto resource = amr::particle_resource<pgw>(patch.particles(array, i));
-            fn(pop.name() + suffix, resource);
+            auto resource = amr::particle_resource<pgw>(
+                patch.particles(static_cast<core::ParticleArray>(a), i));
+            fn(std::string_view{patch.populations[i]->names.particles[a]}, resource);
         }
-        ++i;
-    }
 }
 
 // LevelData holds patches by unique_ptr
@@ -209,7 +222,7 @@ void for_each_resource(FlatParticlesPatch<Patch>& r, auto&& fn)
                     auto flat = detail::flat_resource(resource, r.domains[i]);
                     amr::ChunkCountsResource<Flat_t> counts{&r.domains[i]};
                     fn(name, flat);
-                    fn(name + "_counts", counts);
+                    fn(std::string{name} + "_counts", counts);
                     return;
                 }
         if constexpr (!requires { resource.particles; }) // the other arrays not stored

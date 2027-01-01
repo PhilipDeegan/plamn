@@ -117,12 +117,12 @@ TEST(Components, loadBalancerFromItsInput)
 
     Simulation sim{.decomposition = {.log = "d.log", .every = 3}};
     auto const balancer = LoadBalancer<2>::from(sim, true);
-    EXPECT_TRUE(balancer.check.has_value());
+    EXPECT_TRUE(balancer.schedule.check.has_value());
     EXPECT_EQ(balancer.log.path, "d.log");
     EXPECT_EQ(balancer.log.every, 3);
-    EXPECT_FALSE(LoadBalancer<2>::from(sim, false).check.has_value());
+    EXPECT_FALSE(LoadBalancer<2>::from(sim, false).schedule.check.has_value());
     sim.load_balancing = LoadBalancing{.next_rebalance = 0};
-    EXPECT_FALSE(LoadBalancer<2>::from(sim, true).check.has_value());
+    EXPECT_FALSE(LoadBalancer<2>::from(sim, true).schedule.check.has_value());
     sim.decomposition.every = -1;
     EXPECT_THROW(std::ignore = LoadBalancer<2>::from(sim, true), std::runtime_error);
 }

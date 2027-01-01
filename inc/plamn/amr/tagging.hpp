@@ -26,6 +26,12 @@
 #include <variant>
 #include <vector>
 
+namespace damn::amr
+{
+template<typename Field, std::uint32_t gw>
+struct FieldResource;
+} // namespace damn::amr
+
 namespace damn::core
 {
 template<typename Type, std::size_t dim>
@@ -37,7 +43,7 @@ namespace plamn::amr
 // a field resource's value at the centre of cell c: the mean over the cell's nodes in its
 // primal directions
 template<typename Field, std::uint32_t gw>
-MKN_KUL_FN_SIG_RET double cell_centred(FieldResource<Field, gw> const& r,
+MKN_KUL_FN_SIG_RET double cell_centred(damn::amr::FieldResource<Field, gw> const& r,
                                        damn::core::Box<int, Field::dimension> const& cells,
                                        damn::core::Point<int, Field::dimension> const& c)
 {

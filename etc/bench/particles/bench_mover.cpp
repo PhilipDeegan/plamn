@@ -11,11 +11,13 @@
 //  threads), PLAMN_REPEATS (3: the fastest and the median printed), PLAMN_SEED, PLAMN_TIMESTEP,
 //  PLAMN_WARM (1: each step once untimed first, on the same patches: without the first touches),
 //  PLAMN_ONLY (the layouts whose name has it, e.g. GPU);
-//  the device deposit PLAMN_GPU_TILE_DEPOSIT; tiles: damn's default tiling
+//  the device deposit PLAMN_GPU_TILE_DEPOSIT (shared_all, shared_one, global: core::tuning()'s
+//  gpu_tile_deposit); tiles: damn's default tiling
 
 #include "plamn/core/data/particles/appending/particles_appending.hpp"
 #include "plamn/core/data/particles/particles.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp" // IWYU pragma: keep
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/simulator/simulator_def.hpp"
 
@@ -63,6 +65,8 @@ bool static const premain = []() {
         // per-thread device stack (default ~1KB) overflows in the MultiBoris push kernel
         mkn::gpu::setLimitStackSize(std::size_t{16384});
     })
+    plamn::core::tuning().gpu_tile_deposit
+        = mkn::kul::env::get("PLAMN_GPU_TILE_DEPOSIT").value_or("");
     damn::core::ThreadPool::n_pools          = n_pools;
     damn::core::ThreadPool::threads_per_pool = n_threads;
     damn::core::init_graph(n_pools * n_threads - 1); // SoAChunkedWinTS: the level's tiles

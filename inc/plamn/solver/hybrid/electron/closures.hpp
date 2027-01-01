@@ -10,12 +10,11 @@
 #include "plamn/amr/coarsen.hpp"
 #include "plamn/amr/refine.hpp"
 
-#include "plamn/models/level_transform.hpp"
-
 #include "plamn/solver/hybrid/model.hpp"
 
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/level_transform.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/data/grid/component.hpp"
 #include "damn/core/data/grid/patch_layout.hpp"
@@ -57,7 +56,7 @@ struct ClosureStage
 template<auto opts>
 void pressure(core::hybrid::IsothermalClosure const& closure, auto& level, ClosureStage const&)
 {
-    models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
         level,
         [](auto& patch) {
             auto& electrons = patch.electrons();
@@ -93,7 +92,7 @@ Item(F, F, F, F, F, std::array<F, 3>, std::array<double, dim>, std::array<Box, 1
 // an Item of fields (Ne, Pe, s_old, s, tmp) and Ve's components over box
 auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fields);
 
-// kernel(item, point) as a field transformer (models/level_transform.hpp): over a tile's
+// kernel(item, point) as a field transformer (damn/amr/level_transform.hpp): over a tile's
 //  domain, or (ghosts) all its nodes
 template<typename Kernel>
 struct Transformer
@@ -129,9 +128,9 @@ auto make_item(auto const& Ve, auto const& inv_dx, auto const& box, auto&&... fi
 template<auto opts>
 void run(auto& level, bool const ghosts, auto const kernel)
 {
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         Transformer<decltype(kernel)>{ghosts, kernel}, level, [](auto& patch) {
-            using models::level_transform::Scalar;
+            using damn::amr::level_transform::Scalar;
             auto& electrons = patch.electrons();
             return std::tuple_cat(std::tie(electrons.density(), electrons.pressure()),
                                   std::make_tuple(Scalar{C::names[C::step]},

@@ -5,6 +5,7 @@
 // doc/restarts/restarts.md. Loading needs the ranks that wrote it
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/solver/fully_kinetic/restarts.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/levels.hpp"
@@ -67,8 +68,9 @@ void Simulator<opts>::write_restart_(std::string const& dir)
                             .clustered   = static_cast<int>(clustered_.size()),
                             .serialized  = restarts_.serialized,
                             .timestepper = stepper_.clock_state()};
-    if (lb_.check)
-        header.rebalance.emplace(lb_.check->interval, lb_.check->steps_to_next_check);
+    if (lb_.schedule.check)
+        header.rebalance.emplace(lb_.schedule.check->interval,
+                                 lb_.schedule.check->steps_to_next_check);
     header.split = stepper_.split_state();
     restarts::write(file, header);
     restarts::write_levels(
@@ -96,10 +98,10 @@ void Simulator<opts>::load_restart_()
                       .steps = header.step,
                       .clock = header.timestepper,
                       .split = header.split});
-    if (lb_.check and header.rebalance)
+    if (lb_.schedule.check and header.rebalance)
     {
-        lb_.check->interval            = header.rebalance->first;
-        lb_.check->steps_to_next_check = header.rebalance->second;
+        lb_.schedule.check->interval            = header.rebalance->first;
+        lb_.schedule.check->steps_to_next_check = header.rebalance->second;
     }
     restarts::read_levels(
         file, header.levels, hierarchy_, models_,
@@ -123,6 +125,8 @@ void Simulator<opts>::rebuild_after_load_()
                 auto level = mhd_level_(ln);
                 solver::mhd::restart_loaded(model, level, stepper_.time().t);
             }
+            else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+                solver::fully_kinetic::restart_loaded(model, fk_level_(ln));
             else
                 solver::hybrid::restart_loaded(model, hybrid_level_(ln));
         });

@@ -13,13 +13,7 @@
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover.hpp"
 #include "plamn/core/numerics/particles_synchronised_mover/particles_synchronised_mover_def.hpp"
-
-#include "plamn/amr/leases.hpp"
-#include "plamn/amr/untiled.hpp"
-
-#include "plamn/models/level_transform.hpp"
-
-#include "plamn/hierarchy/held_copy.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level.hpp"
@@ -31,6 +25,9 @@
 #include "plamn/simulator/level_accessor.hpp"
 
 #include "damn/amr/copy_dao.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/level_transform.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/comm/def.hpp"
 #include "damn/comm/reduce.hpp"
 #include "damn/core/def.hpp"
@@ -39,9 +36,9 @@
 #include "damn/core/exec/work_graph.hpp"
 #include "damn/core/logger.hpp"
 #include "damn/core/memory/allocators.hpp"
+#include "damn/mpi/held_copy.hpp"
 #include "damn/mpi/scope_timing.hpp"
 
-#include "mkn/kul/env.hpp"
 #include "phlop/timing/scope.hpp"
 
 #include <algorithm>
@@ -97,12 +94,12 @@ void fill_ion_borders(auto&& level)
 
 namespace plamn::solver::hybrid::detail
 {
-// J = curl B on every tile of the level, from its sets' layouts (models::level_transform:
+// J = curl B on every tile of the level, from its sets' layouts (damn::amr::level_transform:
 //  one launch on the device)
 template<auto electromag, auto opts>
 void ampere_level(auto& level)
 {
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         core::HybridAmpereTransformer{}, level,
         [](auto& patch) { return std::tie((patch.*electromag).B, patch.J); });
 }
@@ -111,7 +108,7 @@ void ampere_level(auto& level)
 template<auto opts>
 void electrons_level(auto& level)
 {
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         core::ElectronVelocityTransformer{}, level, [](auto& patch) {
             auto& electrons = patch.electrons();
             return std::tie(electrons.density(), patch.J, patch.ions.chargeFlux(),
@@ -123,7 +120,7 @@ void electrons_level(auto& level)
 template<auto B_to, auto opts>
 void faraday_level(auto& level, auto const& E_of, double const dt)
 {
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         core::FaradayTransformer{dt}, level,
         [&](auto& patch) { return std::tie(patch.em.B, E_of(patch), (patch.*B_to).B); });
 }
@@ -132,7 +129,7 @@ void faraday_level(auto& level, auto const& E_of, double const dt)
 template<auto electromag, auto opts>
 void ohm_level(HybridModel<opts> const& model, auto& level)
 {
-    models::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
+    damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
         core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
             auto& em = patch.*electromag;
             return std::tie(patch.electrons().density(), patch.ions.chargeFlux(),
@@ -244,7 +241,7 @@ template<auto opts>
 void average_electromag(auto& level)
 {
     auto const average = [&](auto const get) {
-        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+        damn::amr::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
             level,
             [&](auto& patch) {
                 return std::tie(get(patch.emAvg), get(patch.em), get(patch.emPred));
@@ -332,10 +329,10 @@ std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& r
     else
     {
         Accessor_t accessor{level.data(), level.only};
-        auto run                        = Mover_t{accessor}.settler(); // its graph: this thread's
-        std::size_t const T             = damn::core::GraphWorkers::INSTANCE().all();
-        static std::size_t const wanted = mkn::kul::env::get_as<std::size_t>(
-            "PLAMN_SETTLE_THREADS", std::numeric_limits<std::size_t>::max());
+        auto run            = Mover_t{accessor}.settler(); // its graph: this thread's
+        std::size_t const T = damn::core::GraphWorkers::INSTANCE().all();
+        std::size_t const wanted
+            = core::tuning().settle_threads.value_or(std::numeric_limits<std::size_t>::max());
         if (T == 1 or wanted == 0)
         {
             DAMN_LOG_SCOPE(2, "Simulator::move_ions::settle");
@@ -629,7 +626,7 @@ void level_stage(HybridModel<opts>& model, auto& level, StepStage const k, doubl
 
 // stage k's copy held over the step's stages (hierarchy/held_copy.hpp), on a lane of its own
 template<auto opts>
-std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+std::unique_ptr<damn::mpi::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
                                                      StepStage k);
 
 // stage k's copy: held by a level step's stages, a cluster at a time. The level's coarsest (no
@@ -706,7 +703,7 @@ private:
     void finish_(std::size_t k);
 
     bool held_ = false;
-    std::array<std::unique_ptr<hierarchy::HeldCopy>, n_step_stages> copies_{};
+    std::array<std::unique_ptr<damn::mpi::HeldCopy>, n_step_stages> copies_{};
     std::array<std::size_t, n_step_stages> waited{}; // clusters written by stage k's copy
 };
 
@@ -812,7 +809,7 @@ template<auto opts>
 void seed_lagged(auto& level)
 {
     auto const copy = [&](auto const out, auto const get) {
-        models::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
+        damn::amr::level_transform::on_regions<typename HybridModel<opts>::Patch_t>(
             level, [&](auto& patch) { return std::tie(get(out(patch)), get(patch.em)); },
             [] DAMN_ALL(double& o, double const in) { o = in; });
     };
@@ -884,17 +881,17 @@ void sum_over(HybridModel<opts>& model, auto& level, std::size_t const graph, St
     for (auto const& r : model.resources.at("IonPopBorderSum"))
         names.push_back(r.dst);
     auto& ld = level.data();
-    amr::lease_patches(ld, summed, names, amr::Lease::fill);
+    damn::amr::lease_patches(ld, summed, names, damn::amr::Lease::fill);
     try
     {
         over_graph(level, graph, [&] { exchange_stage<opts>(model, level, stage, 0., 0.); });
     }
     catch (...)
     {
-        amr::release_patches(ld, summed);
+        damn::amr::release_patches(ld, summed);
         throw;
     }
-    amr::release_patches(ld, summed); // released with the copy's, unless it never leased
+    damn::amr::release_patches(ld, summed); // released with the copy's, unless it never leased
 }
 
 void over_graph(auto& level, std::size_t const graph, auto&& fn)
@@ -1275,7 +1272,7 @@ bool holds_stage_copies(auto const& level)
 }
 
 template<auto opts>
-std::unique_ptr<hierarchy::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
+std::unique_ptr<damn::mpi::HeldCopy> held_stage_copy(HybridModel<opts>& model, auto& level,
                                                      StepStage const k)
 {
     // lane 0 is the level's other copies'

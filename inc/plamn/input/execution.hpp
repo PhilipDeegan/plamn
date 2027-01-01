@@ -1,6 +1,8 @@
 #ifndef PLAMN_INPUT_EXECUTION_HPP
 #define PLAMN_INPUT_EXECUTION_HPP
 
+#include "plamn/core/tuning.hpp"
+
 #include "plamn/solver/work_mode.hpp"
 
 #include "plamn/input/def.hpp"
@@ -10,7 +12,9 @@
 
 #include "mkn/kul/dao.hpp"
 
+#include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -72,17 +76,16 @@ struct Execution
     bool cluster_steps             = false;
     WorkGroups groups{};
     std::string timeline{};
+    core::Tuning tuning{}; // the run's performance settings (process wide: core::tuning())
 
     static auto fields(auto& self)
     {
         namespace dao = mkn::kul::dao;
-        return std::tuple{dao::kv{"threading", self.threading},
-                          dao::kv{"tiling", self.tiling},
-                          dao::kv{"clusters", self.clusters},
-                          dao::kv{"work_mode", self.work_mode},
-                          dao::kv{"cluster_steps", self.cluster_steps},
-                          dao::kv{"groups", self.groups},
-                          dao::kv{"timeline", self.timeline}};
+        return std::tuple{
+            dao::kv{"threading", self.threading},         dao::kv{"tiling", self.tiling},
+            dao::kv{"clusters", self.clusters},           dao::kv{"work_mode", self.work_mode},
+            dao::kv{"cluster_steps", self.cluster_steps}, dao::kv{"groups", self.groups},
+            dao::kv{"timeline", self.timeline},           dao::kv{"tuning", self.tuning}};
     }
 };
 
@@ -98,6 +101,17 @@ inline void check(Execution const& execution)
     execution.tiling(valid);
     execution.clusters(valid);
     execution.work_mode(valid);
+    auto const& t = execution.tuning;
+    if (t.over_alloc and !(std::isfinite(*t.over_alloc) and *t.over_alloc >= 0))
+        detail::fail("execution: tuning over_alloc finite, 0 or above");
+    if (!(std::isfinite(t.chunk_border) and t.chunk_border >= 1))
+        detail::fail("execution: tuning chunk_border finite, 1 or above");
+    if (t.stream_threads < 1)
+        detail::fail("execution: tuning stream_threads 1 or above");
+    if (auto const& m = t.gpu_tile_deposit;
+        !m.empty() and m != "shared_all" and m != "shared_one" and m != "global")
+        detail::fail("execution: tuning gpu_tile_deposit shared_all, shared_one or global, not "
+                     + m);
 }
 
 } // namespace plamn::input

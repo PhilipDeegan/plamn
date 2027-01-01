@@ -32,7 +32,7 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
     std::size_t constexpr t1 = dir == 2 ? 1 : 2;
     auto const sgn           = [](double const x) { return (x > 0.0) - (x < 0.0); };
 
-    // the speeds (hlld_speeds_)
+    // the speeds
     auto const BdotBL         = uL.B[0] * uL.B[0] + uL.B[1] * uL.B[1] + uL.B[2] * uL.B[2];
     auto const BdotBR         = uR.B[0] * uR.B[0] + uR.B[1] * uR.B[1] + uR.B[2] * uR.B[2];
     auto const VnL            = uL.V[dir];
@@ -54,7 +54,7 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
 
     GodunovFaceResult r{};
 
-    // the constrained transport inputs, from these speeds (uct_coefs_): the speeds clipped at 0
+    // the constrained transport inputs, from these speeds (r.uct_coefs): the speeds clipped at 0
     //  (as HLL); HLL's where the rotational waves meet the outer ones, else the HLLD ones
     auto const fallback = (SL_s - SL) < 1.0e-4 * (SM - SL) or (SR_s - SR) > -1.0e-4 * (SR - SM);
     {
@@ -83,7 +83,7 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
             r.vt[c] = (sr * uL.V[c] - sl * uR.V[c]) * inv;
     }
 
-    // the intermediate states (hlld_intermediate_states_)
+    // the intermediate states
     auto const& [vxL, vyL, vzL] = uL.V;
     auto const& [bxL, byL, bzL] = uL.B;
     auto const& [vxR, vyR, vzR] = uR.V;
@@ -181,7 +181,7 @@ MKN_KUL_FN_SIG_RET GodunovFaceResult hlld(double const gamma, MHDPrimitive const
     auto const cL    = to_conservative(gamma, uL);
     auto const cR    = to_conservative(gamma, uR);
 
-    // the flux of the face's region (hlld_), with the fallback's SL* = SR* = SM
+    // the flux of the face's region, with the fallback's SL* = SR* = SM
     auto const flux
         = [&](double const ul, double const ul_s, double const ul_ss, double const ur_ss,
               double const ur_s, double const ur, double const fl, double const fr) {

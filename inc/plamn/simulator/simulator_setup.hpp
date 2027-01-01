@@ -6,11 +6,13 @@
 
 #include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/numerics/ohm/ohm.hpp"
+#include "plamn/core/tuning.hpp"
 
 #include "plamn/amr/tagging.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
-
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -23,8 +25,8 @@
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
-#include "plamn/load_balancer/record.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
 
@@ -32,6 +34,7 @@
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 #include "plamn/simulator/work_mode.hpp"
 
+#include "damn/amr/cartesian/patch_shape.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/amr/topology.hpp"
 #include "damn/comm/comm.hpp"
@@ -44,6 +47,7 @@
 #include "damn/core/overloads.hpp"
 #include "damn/input/amr.hpp"
 #include "damn/input/grid.hpp"
+#include "damn/mpi/decomposition_log.hpp"
 #include "damn/mpi/scope_timing.hpp"
 #include "damn/mpi/topology.hpp"
 
@@ -138,6 +142,8 @@ void Simulator<opts>::setup_()
         timing_ = true;
     }
 
+    core::tuning() = input_.execution.tuning; // process wide, before any patch
+
     // damn's thread pools (process wide): the input's threading. A pool works a patch, its
     //  threads the patch's tiles; reconfigured only when it differs. The work graphs' workers (a
     //  level's patches at once: damn::core::WorkGraph) as many threads in all, the calling thread
@@ -223,7 +229,7 @@ void Simulator<opts>::setup_()
     }
     // finer levels: the user's refinement boxes (cells of the coarser level), refined
     hierarchy_.boxes.max_levels = amr.max_nbr_levels;
-    shape_.patches              = hierarchy::patch_shape_from(amr, hierarchy_.boxes);
+    shape_.patches              = damn::amr::cartesian::patch_shape_from(amr, hierarchy_.boxes);
     coupling_spec_              = simulator::coupling::spec_from(input_.coupling);
     // a feedback's boundary meets no physical one for now: periodic domains only
     if (coupling_spec_.feedback != simulator::coupling::Feedback::none)
@@ -305,8 +311,47 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
+    if constexpr (Models_t::fk_on)
+        setup_fk_();
     restarts::setup(restarts_, input_.restarts);
-    load_balancer::open_log(lb_.log, hierarchy_.rank);
+    damn::mpi::open_log(lb_.log, hierarchy_);
+}
+
+template<auto opts>
+void Simulator<opts>::setup_fk_()
+{
+    using Keys = solver::fully_kinetic::Keys;
+    // E is staggered by dt/2: one dt throughout
+    if (input_.time_stepper.steps.mode != input::TimeStepper::Mode::constant)
+        throw std::runtime_error("plamn fully kinetic: a constant time step only");
+    // no particle boundary conditions yet, and the deposit's segment would cross the boundary
+    for (std::size_t d = 0; d < dimension; ++d)
+        if (!hierarchy_.boxes.periodic[d])
+            throw std::runtime_error("plamn fully kinetic: periodic domains only");
+    auto& fk       = models_.fk;
+    fk             = solver::FKModel<opts>::from(input_);
+    auto const xyz = [](std::string const& name) {
+        return damn::amr::same_names({name + "_x", name + "_y", name + "_z"});
+    };
+    fk.resources[Keys::E]      = xyz("EM_E");
+    fk.resources[Keys::B]      = xyz("EM_B");
+    fk.resources[Keys::B_half] = xyz("EMHalf_B");
+    fk.resources[Keys::J]      = xyz("J");
+    fk.resources[Keys::rho]    = damn::amr::same_names({"rho"});
+    for (auto const& name : fk.population_names)
+    {
+        auto& moments = fk.resources[solver::fully_kinetic::moments_key];
+        for (auto const& names :
+             {xyz(name + "_flux"),
+              damn::amr::same_names({name + "_particleDensity", name + "_chargeDensity"})})
+            moments.insert(moments.end(), names.begin(), names.end());
+    }
+    std::vector<std::string> ions, electrons;
+    for (auto const& pop : fk.species.ions)
+        ions.push_back(pop.name);
+    for (auto const& pop : fk.species.electrons)
+        electrons.push_back(pop.name);
+    fk.particle_routes.emplace(ions, electrons);
 }
 
 template<auto opts>

@@ -14,8 +14,8 @@ A population has five arrays on a patch (`ParticleArray`):
 
 `LevelParticles<Particles>` holds one vector per array kind. A slot's populations are one after
 another in each: slot `s`, population `p` at `s * pops + p`. Slots are the level's sets' slots
-(`doc/models/level_sets.md`): `LevelSets<alloc_mode, Scalar, Particles>` holds the level's
-particles beside its arenas and keeps them slot for slot:
+(`doc/models/level_sets.md`): `LevelSets<opts, Scalar, Particles...>` holds a `LevelParticles`
+per particle type, a per patch store of damn's level sets, kept slot for slot:
 
 - `layout` / `place`: the vectors grown to the slots there are, the new slots' arrays unmade
 - the patch made at a slot makes its arrays there (`HybridPatch::make_particles_`: the layout's

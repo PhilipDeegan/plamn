@@ -10,19 +10,19 @@
 #include "plamn/core/numerics/primitive_conservative/primitive_conservative_transformer.hpp"
 
 #include "plamn/amr/coarsen.hpp"
-#include "plamn/amr/leases.hpp"
 #include "plamn/amr/level_pairs.hpp"
 #include "plamn/amr/refine.hpp"
-#include "plamn/amr/resources.hpp"
 #include "plamn/amr/tagging.hpp"
-#include "plamn/amr/untiled.hpp"
 
 #include "plamn/models/hybrid/resources.hpp"
 #include "plamn/models/hybrid/sets.hpp"
 
-#include "plamn/hierarchy/shape.hpp"
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "plamn/solver/fully_kinetic/initialize.hpp"
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
+#include "plamn/solver/fully_kinetic/setup_checks.hpp"
 #include "plamn/solver/hybrid/compute.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -35,6 +35,7 @@
 #include "plamn/solver/models.hpp"
 
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/weights.hpp"
 #include "plamn/restarts/restarts.hpp"
 
@@ -43,12 +44,16 @@
 #include "plamn/simulator/decoupling.hpp"
 #include "plamn/simulator/simulator.hpp" // IWYU pragma: keep (the class)
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/coupling.hpp"
 #include "damn/amr/decompose.hpp"
+#include "damn/amr/field_resource.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -65,6 +70,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -84,7 +90,7 @@ Simulator<opts>::decompose_in_(std::string const& partition)
                            : load_balancer::box_weights(
                                  hierarchy_, models_, input_, l, patches,
                                  [this](int const l, Box_t const& b) {
-                                     return hierarchy::layout_of<
+                                     return damn::amr::cartesian::layout_of<
                                          typename solver::HybridModel<opts>::Patch_t::Layout_t>(
                                          hierarchy_, shape_, l, b);
                                  });
@@ -135,12 +141,7 @@ void Simulator<opts>::plan_known_(std::optional<std::vector<std::vector<Box_t>>>
 template<auto opts>
 damn::amr::Coupling Simulator<opts>::coupling_() const
 {
-    int reach = 0; // the model's field ghost width
-    if constexpr (Models_t::hybrid_on)
-        reach = solver::HybridModel<opts>::Patch_t::field_ghost_width;
-    else
-        reach = solver::MHDModel<opts>::Patch_t::field_ghost_width;
-    return coupling_of(decoupling_, reach + 1);
+    return coupling_of(decoupling_, Models_t::field_ghost_width + 1);
 }
 
 template<auto opts>
@@ -163,6 +164,8 @@ void Simulator<opts>::initialize()
                 return initialize_mhd_();
         if constexpr (Models_t::hybrid_on)
             initialize_hybrid_();
+        if constexpr (Models_t::fk_on)
+            initialize_fk_();
     };
     init();
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln) // made, or loaded from a restart
@@ -265,7 +268,7 @@ void Simulator<opts>::initialize_refined_mhd_(std::size_t const ln, double const
     using Patch_t = solver::MHDModel<opts>::Patch_t;
     for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
     {
-        amr::with_untiled_resources<Patch_t::field_ghost_width>(
+        damn::amr::with_untiled_resources<Patch_t::field_ghost_width>(
             ld.data[i]->states[0].B.grids, [&](auto const& B) { // tiled: untiled copies
                 amr::divergence_free_touch_up(B, ld.patches[i].box, ld.patches[i].box, dx);
             });
@@ -293,43 +296,44 @@ namespace plamn::detail
 // a coupling input or output of a hybrid patch by AMR index over cells: a tiled patch's
 //  leased untiled temporary, else its storage
 template<std::uint32_t gw>
-auto coupling_field(amr::TiledFieldsPatch auto& patch, std::string const& name, auto const& cells)
+auto coupling_field(damn::amr::TiledFieldsPatch auto& patch, std::string const& name,
+                    auto const& cells)
 {
     auto* const f = patch.untiled.find(name);
     if (!f)
         throw std::logic_error("plamn coupling: " + name + " not leased");
     using F = std::remove_pointer_t<decltype(f)>;
-    return simulator::coupling::At{amr::FieldResource<F, gw>{f}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<F, gw>{f}, cells};
 }
 template<std::uint32_t gw>
 auto coupling_field(auto& patch, std::string const& name, auto const& cells)
-    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+    requires(!damn::amr::TiledFieldsPatch<decltype(patch)>)
 {
     using S = std::decay_t<decltype(patch)>::Storage_t;
     S* f    = nullptr;
-    models::for_each_field_grid(patch, [&](std::string const& n, auto& grid) {
+    models::for_each_field_grid(patch, [&](std::string_view const n, auto& grid) {
         if constexpr (std::is_same_v<std::decay_t<decltype(grid)>, S>)
             if (n == name)
                 f = std::addressof(grid);
     });
     if (!f)
         throw std::logic_error("plamn coupling: no field " + name);
-    return simulator::coupling::At{amr::FieldResource<S, gw>{f}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<S, gw>{f}, cells};
 }
 // a computed scratch grid (not a named resource): leased here if tiled
 template<std::uint32_t gw>
-auto coupling_scratch(amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
+auto coupling_scratch(damn::amr::TiledFieldsPatch auto& patch, std::string const& name, auto& grid,
                       auto const& cells)
 {
-    auto& f = patch.untiled.lease(name, grid, patch.layout, amr::Lease::read);
+    auto& f = patch.untiled.lease(name, grid, patch.layout, damn::amr::Lease::read);
     using F = std::decay_t<decltype(f)>;
-    return simulator::coupling::At{amr::FieldResource<F, gw>{std::addressof(f)}, cells};
+    return simulator::coupling::At{damn::amr::FieldResource<F, gw>{std::addressof(f)}, cells};
 }
 template<std::uint32_t gw>
 auto coupling_scratch(auto& patch, std::string const&, auto& grid, auto const& cells)
-    requires(!amr::TiledFieldsPatch<decltype(patch)>)
+    requires(!damn::amr::TiledFieldsPatch<decltype(patch)>)
 {
-    return simulator::coupling::At{amr::field_resource<gw>(grid), cells};
+    return simulator::coupling::At{damn::amr::field_resource<gw>(grid), cells};
 }
 } // namespace plamn::detail
 
@@ -359,9 +363,9 @@ void Simulator<opts>::with_hybrid_fields_(std::size_t const ln,
             inputs.push_back(std::string{"EM_B_"} + c);
             inputs.push_back(std::string{"EMAvg_E_"} + c);
         }
-        amr::Leases leases;
-        leases.add(ld, inputs, amr::Lease::read);
-        leases.add(ld, outputs, amr::Lease::fill);
+        damn::amr::Leases leases;
+        leases.add(ld, inputs, damn::amr::Lease::read);
+        leases.add(ld, outputs, damn::amr::Lease::fill);
         auto const& tensor_names = solver::hybrid::computed_of(model, key).grids;
         for (std::size_t i = 0; i < damn::amr::size(ld); ++i)
         {
@@ -419,9 +423,10 @@ void Simulator<opts>::coupling_tensor_(std::size_t const ln, double const t)
     if constexpr (Models_t::hybrid_on)
     {
         // after the level's last substep its new ghosts are its old ones (last_step)
-        double const alpha = hierarchy_.levels[ln].ghosts_swapped
-                                 ? 0.
-                                 : std::clamp(hierarchy::alpha(hierarchy_, ln, t), 0., 1.);
+        double const alpha
+            = hierarchy_.levels[ln].ghosts_swapped
+                  ? 0.
+                  : std::clamp(damn::amr::cartesian::alpha(hierarchy_, ln, t), 0., 1.);
         auto const deposit = [alpha](auto& patch, auto const& grids) {
             auto& tensor = patch.ions.momentumTensor();
             for (std::size_t c = 0; c < grids.size(); ++c)
@@ -562,7 +567,8 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
         if (!models_.is_mhd(ln - 1))
             return solver::hybrid::refine_fields(models_.hybrid, level, t);
         if constexpr (Models_t::mhd_on)
-        { // B from MHD's (coarse_pairs_), E from Ohm's law over the moments (init_moments_)
+        { // B from MHD's (hierarchy's coarse_pairs), E from Ohm's law over the moments
+          // (init_moments_)
             // the ions' internal energy is (3/2) Pi: MHD's (gamma - 1)^-1 P agrees with it at 5/3
             if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
                 throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");
@@ -760,6 +766,28 @@ void Simulator<opts>::initialize_hybrid_()
             init_level(static_cast<std::size_t>(ln) + 1, boxes);
         }
     finish_init_(); // initialized once the external field is set (initialize)
+}
+
+// level 0 from the user's functions, or every level from a restart (fully kinetic: one level)
+template<auto opts>
+void Simulator<opts>::initialize_fk_()
+{
+    if (!restarts_.load_path.empty())
+    {
+        load_restart_();
+        start_stepping_();
+        return;
+    }
+    auto const dt
+        = input_.time_stepper.steps.template get<input::TimeStepper::Mode::constant>().time_step;
+    make_level_(0, {hierarchy_.boxes.domain});
+    auto level = fk_level_(0);
+    solver::fully_kinetic::check_setup(level, input_, dt);
+    solver::fully_kinetic::fields_from_functions(models_.fk, level, input_);
+    solver::fully_kinetic::load_particles(models_.fk, level);
+    solver::fully_kinetic::start_electric(models_.fk, level, dt);
+    solver::fully_kinetic::level_moments(level);
+    start_stepping_();
 }
 
 // the hierarchy made: the totals, every level's old fields, the steps from the start and the

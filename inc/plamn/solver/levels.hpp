@@ -5,23 +5,23 @@
 //  local patches, each patch bound by its place, the level linked to its neighbours and its
 //  coarser level as far as the model's resources reach: doc/solver/levels.md
 
-// IWYU pragma: no_forward_declare plamn::hierarchy::Hierarchy
+// IWYU pragma: no_forward_declare damn::amr::cartesian::Hierarchy
 // IWYU pragma: no_forward_declare damn::core::Box
 // IWYU pragma: no_include "plamn/core/numerics/boundary_condition/field_boundary_condition.hpp"
 
 #include "plamn/amr/split/splitter.hpp"
 
-#include "plamn/hierarchy/hierarchy.hpp"
-#include "plamn/hierarchy/regrid.hpp"
-#include "plamn/hierarchy/shape.hpp"
-
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/patches.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/hybrid/patches.hpp"
 #include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
+#include "damn/amr/cartesian/hierarchy.hpp"
 #include "damn/amr/hierarchy.hpp"
 #include "damn/amr/level_data.hpp"
+#include "damn/amr/level_regrid.hpp"
 #include "damn/amr/neighbours.hpp"
 #include "damn/core/data/clusters.hpp"
 #include "damn/core/geometry/box.hpp" // IWYU pragma: keep (Box)
@@ -38,6 +38,11 @@
 #include <utility>
 #include <vector>
 
+namespace damn::amr::cartesian
+{
+struct Reach;
+} // namespace damn::amr::cartesian
+
 namespace plamn::input
 {
 struct Simulation;
@@ -51,8 +56,8 @@ namespace plamn::solver
 template<auto opts>
 struct LevelMaker
 {
-    hierarchy::Hierarchy<opts.dimension>& hierarchy;
-    hierarchy::Shape<opts.dimension> const& shape;
+    damn::amr::cartesian::Hierarchy<opts.dimension>& hierarchy;
+    damn::amr::cartesian::Shape<opts.dimension> const& shape;
     Models<opts>& models;
     input::Simulation const& sim;
     bool syncs    = false; // a hybrid level over an MHD level: the coupling's sync, reflux sets
@@ -68,13 +73,14 @@ template<auto opts>
 MKN_KUL_FN_SIG_RET bool under_hybrid(Models<opts> const& models, int ln);
 // the levels from n on gone, with their data; the levels to n made (no data yet)
 template<auto opts>
-void resize_levels(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, std::size_t n);
+void resize_levels(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models,
+                   std::size_t n);
 // level ln's patch data on hierarchy.boxes's level ln (set), linked
 template<auto opts>
 void allocate(LevelMaker<opts> const& m, int ln);
 // level ln's links: neighbours, the map to the coarser level, its level ghost cells
 template<auto opts>
-void link(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+void link(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 // the model's sets laid out on level ln's layouts
 template<auto opts>
 MKN_KUL_FN_SIG_RET auto make_sets(LevelMaker<opts> const& m, auto const& model, int ln,
@@ -85,7 +91,8 @@ template<auto opts>
 MKN_KUL_FN_SIG_RET auto make_patch(LevelMaker<opts> const& m, auto const& model, int ln,
                                    damn::core::Box<int, opts.dimension> const& box,
                                    auto&&... binding);
-// a regrid's patches (hierarchy::regrid): the new ones in their cluster's sets' free space, else in
+// a regrid's patches (damn::mpi::regrid_level): the new ones in their cluster's sets' free space,
+// else in
 //  sets of their own
 template<auto opts>
 MKN_KUL_FN_SIG_RET auto regrid_make(LevelMaker<opts> const& m, auto const& model, int ln,
@@ -96,9 +103,15 @@ MKN_KUL_FN_SIG_RET auto regrid_make(LevelMaker<opts> const& m, auto const& model
 namespace plamn::solver::detail
 {
 template<auto opts>
-void link_mhd(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+void link_mhd(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
 template<auto opts>
-void link_hybrid(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln);
+// level ln's links for its model's patches, reach the model's (damn::amr::cartesian::link)
+template<auto opts>
+void link_patches(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int ln,
+                  damn::amr::cartesian::Reach const& reach);
 } // namespace plamn::solver::detail
 
 namespace plamn::solver
@@ -125,7 +138,7 @@ bool under_hybrid(Models<opts> const& models, int const ln)
 }
 
 template<auto opts>
-void resize_levels(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models,
+void resize_levels(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models,
                    std::size_t const n)
 {
     h.levels.resize(n);
@@ -160,7 +173,7 @@ void allocate(LevelMaker<opts> const& m, int const ln)
             }
             auto const g = static_cast<std::size_t>(it - keys.begin());
             place.emplace_back(g, layouts[g].size());
-            layouts[g].push_back(hierarchy::layout_of<Layout_t>(h, m.shape, ln, p.box));
+            layouts[g].push_back(damn::amr::cartesian::layout_of<Layout_t>(h, m.shape, ln, p.box));
         }
         std::vector<std::shared_ptr<typename Patch_t::Sets_t>> sets;
         for (auto const& group : layouts)
@@ -180,13 +193,15 @@ void allocate(LevelMaker<opts> const& m, int const ln)
 }
 
 template<auto opts>
-void link(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+void link(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
 {
     if constexpr (Models<opts>::mhd_on)
         if (models.is_mhd(static_cast<std::size_t>(ln)))
             return detail::link_mhd(h, models, ln);
     if constexpr (Models<opts>::hybrid_on)
         detail::link_hybrid(h, models, ln);
+    if constexpr (Models<opts>::fk_on)
+        detail::link_fk(h, models, ln);
 }
 
 template<auto opts>
@@ -197,6 +212,8 @@ auto make_sets(LevelMaker<opts> const& m, auto const& model, int const ln, auto 
     if constexpr (is_mhd_model_v<Model_t>)
         return Patch_t::make_sets(model.n_states(), layouts, under_hybrid(m.models, ln),
                                   {m.external_field, m.external_field_in_time});
+    else if constexpr (is_fk_model_v<Model_t>)
+        return Patch_t::make_sets(m.sim, model.species, layouts);
     else
     {
         auto const over = over_mhd(m.models, ln);
@@ -211,7 +228,7 @@ auto make_patch(LevelMaker<opts> const& m, auto const& model, int const ln,
     using Model_t     = std::remove_cvref_t<decltype(model)>;
     using Patch_t     = Model_t::Patch_t;
     using Layout_t    = Patch_t::Layout_t;
-    auto const layout = hierarchy::layout_of<Layout_t>(m.hierarchy, m.shape, ln, box);
+    auto const layout = damn::amr::cartesian::layout_of<Layout_t>(m.hierarchy, m.shape, ln, box);
     if constexpr (is_mhd_model_v<Model_t>)
     {
         // without a binding: sets of its own, the external field's too
@@ -221,6 +238,17 @@ auto make_patch(LevelMaker<opts> const& m, auto const& model, int const ln,
                 typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
         else
             return std::make_unique<Patch_t>(layout, model.n_states(), under_hybrid(m.models, ln),
+                                             std::forward<decltype(binding)>(binding)...);
+    }
+    else if constexpr (is_fk_model_v<Model_t>)
+    {
+        auto const around = fully_kinetic::surroundings(model, m.hierarchy.boxes, ln, box);
+        if constexpr (sizeof...(binding) == 0)
+            return fully_kinetic::make_patch(
+                model, layout, m.sim, around,
+                typename Patch_t::Binding{make_sets(m, model, ln, std::vector{layout}), 0});
+        else
+            return fully_kinetic::make_patch(model, layout, m.sim, around,
                                              std::forward<decltype(binding)>(binding)...);
     }
     else
@@ -244,8 +272,8 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
         if (map.kept[d] == none)
         {
             place[d] = layouts.size();
-            layouts.push_back(
-                hierarchy::layout_of<Layout>(m.hierarchy, m.shape, ln, map.new_local[d].box));
+            layouts.push_back(damn::amr::cartesian::layout_of<Layout>(m.hierarchy, m.shape, ln,
+                                                                      map.new_local[d].box));
         }
 
     // per storage key (damn::core::storage_key: a cluster's): the new patches in its sets' free
@@ -254,7 +282,7 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
     //  their own, taken in by the settle when the cluster had sets
     using Key      = damn::core::ClusterKey<opts.dimension>;
     auto const& sc = m.shape.clusters;
-    using Settle   = hierarchy::RegridSettle<Sets_t>;
+    using Settle   = damn::amr::RegridSettle<Sets_t>;
     std::vector<Key> keys;
     std::vector<Settle> settles; // per key
     if (auto const it = model.levels.find(ln); it != model.levels.end())
@@ -304,7 +332,7 @@ auto regrid_make(LevelMaker<opts> const& m, auto const& model, int const ln, aut
         }
     }
     std::erase_if(settles, [](auto const& s) { return !s.sets; }); // a new cluster's: kept apart
-    return hierarchy::RegridMake{[m, &model, ln, &map, place = std::move(place),
+    return damn::amr::RegridMake{[m, &model, ln, &map, place = std::move(place),
                                   into = std::move(into), slots = std::move(slots)](auto const& p) {
                                      for (std::size_t d = 0; d < map.new_local.size(); ++d)
                                          if (place[d] != none and map.new_local[d].box == p.box)
@@ -324,17 +352,19 @@ namespace plamn::solver::detail
 // the level's neighbours, as far as its fields reach outside a patch: ghosts plus primal nodes;
 //  to the coarser level, as far as a refined ghost's stencil reaches
 template<auto opts>
-void link_mhd(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+void link_mhd(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models,
+              int const ln)
 {
     auto constexpr gw = static_cast<std::size_t>(MHDModel<opts>::Patch_t::field_ghost_width);
-    hierarchy::link(h, models, ln, {.same = gw + 1, .coarser = gw + 1 + 4, .ghosts = gw});
+    link_patches(h, models, ln, {.same = gw + 1, .coarser = gw + 1 + 4, .ghosts = gw});
 }
 
 // the level's neighbours, as far as any resource reaches outside its patch: field ghosts plus
 //  primal nodes, or particle ghosts; to the coarser level: as far as a refined field ghost's
 //  stencil, or a split particle's parent, reaches
 template<auto opts>
-void link_hybrid(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+void link_hybrid(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models,
+                 int const ln)
 {
     using Patch_t        = HybridModel<opts>::Patch_t;
     using Splitter_t     = HybridModel<opts>::Splitter_t;
@@ -342,7 +372,29 @@ void link_hybrid(hierarchy::Hierarchy<opts.dimension>& h, Models<opts>& models, 
     auto constexpr gw    = static_cast<std::size_t>(Patch_t::field_ghost_width);
     auto constexpr split = static_cast<std::size_t>(amr::splitBoxGrowth<Splitter_t>());
     auto constexpr reach = std::max(gw + 1, pgw);
-    hierarchy::link(h, models, ln, {.same = reach, .coarser = reach + 2 * split + 4, .ghosts = gw});
+    link_patches(h, models, ln, {.same = reach, .coarser = reach + 2 * split + 4, .ghosts = gw});
+}
+
+// the level's neighbours, as far as any resource reaches outside its patch: field ghosts plus
+//  primal nodes, or particle ghosts (one level: no coarser to reach, the hybrid model's reach
+//  kept for when it has one)
+template<auto opts>
+void link_fk(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models, int const ln)
+{
+    using Patch_t        = FKModel<opts>::Patch_t;
+    auto constexpr pgw   = static_cast<std::size_t>(Patch_t::particle_ghost_width);
+    auto constexpr gw    = static_cast<std::size_t>(Patch_t::field_ghost_width);
+    auto constexpr reach = std::max(gw + 1, pgw);
+    link_patches(h, models, ln, {.same = reach, .coarser = reach + 4, .ghosts = gw});
+}
+
+template<auto opts>
+void link_patches(damn::amr::cartesian::Hierarchy<opts.dimension>& h, Models<opts>& models,
+                  int const ln, damn::amr::cartesian::Reach const& reach)
+{
+    auto const l = static_cast<std::size_t>(ln);
+    models.visit(
+        l, [&](auto& model) { damn::amr::cartesian::link(h, l, model.levels[ln].patches, reach); });
 }
 
 } // namespace plamn::solver::detail
