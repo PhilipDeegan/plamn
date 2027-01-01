@@ -9,7 +9,6 @@
 #include "damn/core/data/grid/component.hpp"
 #include "damn/core/def/damn_config.hpp"
 #include "damn/core/geometry/point.hpp"
-#include "damn/core/math/fixed_fma.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -63,13 +62,14 @@ public:
     //  the hyper mode and the pressure term's form come in as compile-time tags: no branch on
     //  them per point (the loops vectorise), the projection / laplacian are skipped when eta or
     //  nu is zero. isothermal: the pressure term -Te grad(ln n), Pe unread
+    //  n: the ion charge density, F: the total ion charge flux sum_s q_s F_s (moment nodes)
     template<auto c, bool isResistive, bool isHyperResistive, HyperMode hyper, bool isothermal>
-    void operator()(auto const& ijk, auto const& n, auto const& Ve, auto const& gradPe_c,
+    void operator()(auto const& ijk, auto const& n, auto const& F, auto const& gradPe_c,
                     auto const& B, auto const& J, auto& E) const DAMN_ALL
     {
         static_assert(damn::core::Components::check<c>());
 
-        auto E_ = ideal_<c>(Ve, B, ijk);
+        auto E_ = ideal_<c>(n, F, B, J, ijk);
         if constexpr (isothermal)
             E_ += isothermal_pressure_<c>(n, ijk);
         else
@@ -87,55 +87,55 @@ private:
     Layout layout_; // GPU copy needs object not pointer!
     double Te_;
 
+    // The ideal term -Ve x B = -G x B / n, G = F - J the electron flux on the E nodes, w = B / n
+    //  on the B nodes, each product averaged to the B node and back:
+    //   E_x = -P_{Bz->Ex}(wz P_{Ey->Bz} Gy) + P_{By->Ex}(wy P_{Ez->By} Gz), cyclic
+    //  so that it does no work on the electrons (doc/core/numerics/ohm_energy.md). Reads n and F
+    //  one node beyond the box E is computed on, J one edge beyond.
     template<auto component, typename VecField>
-    auto ideal_(VecField const& Ve, VecField const& B,
-                damn::core::Point<std::size_t, dimension> index) const DAMN_ALL
+    auto ideal_(auto const& n, VecField const& F, VecField const& B, VecField const& J,
+                damn::core::Point<std::size_t, dimension> const index) const DAMN_ALL
     {
+        using Point_t = damn::core::Point<std::size_t, dimension>;
+
+        // G component c on its E node
+        auto const G = [&]<auto c, auto Fq, auto Eq>() {
+            return [&](Point_t const& ijk) { return project<Fq, Eq>(F(c), ijk) - J(c)(ijk); };
+        };
+        auto const Gx = G.template operator()<damn::core::Component::X, Scalar::Vx, Scalar::Ex>();
+        auto const Gy = G.template operator()<damn::core::Component::Y, Scalar::Vy, Scalar::Ey>();
+        auto const Gz = G.template operator()<damn::core::Component::Z, Scalar::Vz, Scalar::Ez>();
+
+        // B_c / n on the B_c node times the G component Gq (on Eq nodes) averaged to it
+        auto const wG = [&]<auto c, auto Bq, auto Eq>(auto const& Gq) {
+            return [&, Gq](Point_t const& ijk) {
+                return B(c)(ijk) / project<Scalar::rho, Bq>(n, ijk) * project<Eq, Bq>(Gq, ijk);
+            };
+        };
+
         if constexpr (component == damn::core::Component::X)
-        {
-            auto const& Vy = Ve(damn::core::Component::Y);
-            auto const& Vz = Ve(damn::core::Component::Z);
-
-            auto const& By = B(damn::core::Component::Y);
-            auto const& Bz = B(damn::core::Component::Z);
-
-            auto const vyOnEx = project<Scalar::Vy, Scalar::Ex>(Vy, index);
-            auto const vzOnEx = project<Scalar::Vz, Scalar::Ex>(Vz, index);
-            auto const byOnEx = project<Scalar::By, Scalar::Ex>(By, index);
-            auto const bzOnEx = project<Scalar::Bz, Scalar::Ex>(Bz, index);
-
-            return damn::core::sum_of_products(-vyOnEx, bzOnEx, vzOnEx, byOnEx);
-        }
+            return -project<Scalar::Bz, Scalar::Ex>(
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ey>(Gy),
+                       index)
+                   + project<Scalar::By, Scalar::Ex>(
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ez>(Gz),
+                       index);
 
         if constexpr (component == damn::core::Component::Y)
-        {
-            auto const& Vx = Ve(damn::core::Component::X);
-            auto const& Vz = Ve(damn::core::Component::Z);
-            auto const& Bx = B(damn::core::Component::X);
-            auto const& Bz = B(damn::core::Component::Z);
-
-            auto const vxOnEy = project<Scalar::Vx, Scalar::Ey>(Vx, index);
-            auto const vzOnEy = project<Scalar::Vz, Scalar::Ey>(Vz, index);
-            auto const bxOnEy = project<Scalar::Bx, Scalar::Ey>(Bx, index);
-            auto const bzOnEy = project<Scalar::Bz, Scalar::Ey>(Bz, index);
-
-            return damn::core::sum_of_products(-vzOnEy, bxOnEy, vxOnEy, bzOnEy);
-        }
+            return project<Scalar::Bz, Scalar::Ey>(
+                       wG.template operator()<damn::core::Component::Z, Scalar::Bz, Scalar::Ex>(Gx),
+                       index)
+                   - project<Scalar::Bx, Scalar::Ey>(
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ez>(Gz),
+                       index);
 
         if constexpr (component == damn::core::Component::Z)
-        {
-            auto const& Vx = Ve(damn::core::Component::X);
-            auto const& Vy = Ve(damn::core::Component::Y);
-            auto const& Bx = B(damn::core::Component::X);
-            auto const& By = B(damn::core::Component::Y);
-
-            auto const vxOnEz = project<Scalar::Vx, Scalar::Ez>(Vx, index);
-            auto const vyOnEz = project<Scalar::Vy, Scalar::Ez>(Vy, index);
-            auto const bxOnEz = project<Scalar::Bx, Scalar::Ez>(Bx, index);
-            auto const byOnEz = project<Scalar::By, Scalar::Ez>(By, index);
-
-            return damn::core::sum_of_products(-vxOnEz, byOnEz, vyOnEz, bxOnEz);
-        }
+            return -project<Scalar::By, Scalar::Ez>(
+                       wG.template operator()<damn::core::Component::Y, Scalar::By, Scalar::Ex>(Gx),
+                       index)
+                   + project<Scalar::Bx, Scalar::Ez>(
+                       wG.template operator()<damn::core::Component::X, Scalar::Bx, Scalar::Ey>(Gy),
+                       index);
     }
 
 

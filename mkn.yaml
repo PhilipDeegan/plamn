@@ -101,6 +101,7 @@ profile:
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
         tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
         tst/plamn/core/numerics/ohm/test_ohm_pressure.cpp
+        tst/plamn/core/numerics/ohm/test_ohm_work.cpp
 
 - name: test_plamn
   inc: . tpp/damn

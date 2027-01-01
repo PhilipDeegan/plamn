@@ -23,7 +23,8 @@
 #endif
 
 // m2p at interpolation order 1 for the particles of one cell, on lanes, the sums
-//  Interpolator::m2p's: doc/core/numerics/interpolator/cell_gather.md
+//  Interpolator::m2p's (E's dual directions with the primal weights averaged, mesh::Weighing):
+//  doc/core/numerics/interpolator/cell_gather.md
 // a lane's particle must be in the cell (its delta in [0, 1) of it)
 namespace plamn::core
 {
@@ -59,8 +60,9 @@ struct CellGather1
     // E, B of the lanes, from their deltas in the cell (all lanes: fixed trip counts)
     void gather(double const (&d)[dim][lanes], double (&E)[3][lanes], double (&B)[3][lanes]) const
     {
-        // per direction: primal weights (nodes 0, 1 of the union from the cell), dual (0, 1, 2)
-        double P[dim][2][lanes], D[dim][3][lanes];
+        // per direction: primal weights (nodes 0, 1 of the union from the cell), dual (0, 1, 2),
+        //  the primal ones averaged to the dual nodes (0, 1, 2)
+        double P[dim][2][lanes], D[dim][3][lanes], A[dim][3][lanes];
         for (std::size_t k = 0; k < dim; ++k)
         {
             for (std::size_t l = 0; l < lanes; ++l)
@@ -77,11 +79,15 @@ struct CellGather1
                 D[k][0][l]      = sf * d0;
                 D[k][1][l]      = sf * d1 + (1. - sf) * d0;
                 D[k][2][l]      = (1. - sf) * d1;
+
+                A[k][0][l] = .5 * P[k][0][l]; // as Stencil::set_averaged
+                A[k][1][l] = .5 * (P[k][0][l] + P[k][1][l]);
+                A[k][2][l] = .5 * P[k][1][l];
             }
         }
-        value_<0>(P, D, E[0]);
-        value_<1>(P, D, E[1]);
-        value_<2>(P, D, E[2]);
+        value_<0>(P, A, E[0]);
+        value_<1>(P, A, E[1]);
+        value_<2>(P, A, E[2]);
         value_<3>(P, D, B[0]);
         value_<4>(P, D, B[1]);
         value_<5>(P, D, B[2]);
@@ -124,7 +130,8 @@ private:
         }(std::make_index_sequence<n>{});
     }
 
-    // component q at the lanes: the direction's primal or dual weights over the union. The lane
+    // component q at the lanes: the direction's primal weights, or its dual ones D (E's: the
+    //  averaged ones) over the union. The lane
     //  loop outermost, the nodes' unrolled in it (compile time trip counts): it vectorises over
     //  the lanes (an inner lane loop left gcc vectorising the 2 or 3 nodes, 2 wide). Each lane
     //  sums in MeshToParticle's order: x outer, the last direction inner
@@ -179,7 +186,7 @@ struct CellGatherV : public CellGather1<dim, Lanes::L>
 
     void gather(V const (&d)[dim], V (&E)[3], V (&B)[3]) const
     {
-        V P[dim][2], D[dim][3];
+        V P[dim][2], D[dim][3], A[dim][3];
         V const one = bc(1.), half = bc(.5), zero = bc(0.);
         for (std::size_t k = 0; k < dim; ++k)
         {
@@ -192,10 +199,14 @@ struct CellGatherV : public CellGather1<dim, Lanes::L>
             D[k][0]      = Lanes::select(s, d0, zero);
             D[k][1]      = Lanes::select(s, d1, d0);
             D[k][2]      = Lanes::select(s, zero, d1);
+
+            A[k][0] = half * P[k][0];
+            A[k][1] = half * (P[k][0] + P[k][1]);
+            A[k][2] = half * P[k][1];
         }
-        E[0] = value_<0>(P, D);
-        E[1] = value_<1>(P, D);
-        E[2] = value_<2>(P, D);
+        E[0] = value_<0>(P, A);
+        E[1] = value_<1>(P, A);
+        E[2] = value_<2>(P, A);
         B[0] = value_<3>(P, D);
         B[1] = value_<4>(P, D);
         B[2] = value_<5>(P, D);
