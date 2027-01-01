@@ -12,6 +12,7 @@
 
 #include "plamn/models/hybrid/patch.hpp"
 #include "plamn/models/hybrid/sets.hpp"
+#include "plamn/models/restart_patch.hpp"
 
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/untiled.hpp"
@@ -168,15 +169,6 @@ void for_each_resource(std::unique_ptr<HybridPatch<opts>>& patch, auto&& fn)
     for_each_resource(*patch, fn);
 }
 
-// a patch as a restart reads and writes it: its resources, and the domain arrays' particles per
-//  cell where their slots hold no cell. Not among the patch's own resources: regrid would move
-//  them as box data
-template<typename Patch>
-struct RestartPatch
-{
-    Patch* patch;
-};
-
 template<auto opts>
 void for_each_resource(RestartPatch<HybridPatch<opts>>& r, auto&& fn)
 {
@@ -251,11 +243,9 @@ concept ChunkedTilesData
     = requires { typename detail::patch_of_t<PatchData>::Particles_t; }
       and core::is_tiled(detail::patch_of_t<PatchData>::Particles_t::layout_mode)
       and core::is_chunked(detail::patch_of_t<PatchData>::Particles_t::layout_mode);
-// one array each whose slots hold no cell
+// one array each whose slots hold no cell (one species' at least)
 template<typename PatchData>
-concept SlotCelledData = requires {
-    typename detail::patch_of_t<PatchData>::Particles_t;
-} and core::SlotCelledParticles_c<typename detail::patch_of_t<PatchData>::Particles_t>;
+concept SlotCelledData = SlotCelledPatch<detail::patch_of_t<PatchData>>;
 
 // fn(level data) for a restart, chunked tiles: a view of FlatParticlesPatches, the domains'
 //  chunks taken from the tiles before writing (io write), back to the tiles after reading
