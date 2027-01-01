@@ -4,6 +4,7 @@
 // a hybrid level's step, and the steps that initialize and regrid a level
 //  reuses: doc/solver/hybrid/advance.md
 
+#include "plamn/core/data/electrons/closures.hpp"
 #include "plamn/core/data/electrons/electrons.hpp"
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
@@ -130,7 +131,8 @@ template<auto electromag, auto opts>
 void ohm_level(HybridModel<opts> const& model, auto& level)
 {
     damn::amr::level_transform::on_level<typename HybridModel<opts>::Patch_t>(
-        core::OhmTransformer{*model.ohm}, level, [](auto& patch) {
+        core::OhmTransformer{*model.ohm, core::hybrid::isothermal_Te(*model.electron_closure)},
+        level, [](auto& patch) {
             auto& em = patch.*electromag;
             return std::tie(patch.electrons().density(), patch.electrons().velocity(),
                             patch.electrons().pressure(), em.B, patch.J, em.E);

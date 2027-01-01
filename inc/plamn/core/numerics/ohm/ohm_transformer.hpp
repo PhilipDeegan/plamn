@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <type_traits>
 
 namespace plamn::core
@@ -37,8 +38,11 @@ struct OhmTile
 class OhmTransformer
 {
 public:
-    explicit OhmTransformer(OhmInfo const& info)
+    // isothermal_Te: the isothermal closure's Te, its pressure term (Ohm::operator()); none:
+    //  -grad(Pe) / n
+    explicit OhmTransformer(OhmInfo const& info, std::optional<double> const isothermal_Te = {})
         : info_{info}
+        , isothermal_Te_{isothermal_Te}
     {
     }
 
@@ -65,17 +69,21 @@ public:
         auto const gradPe = grad(layout, Pe);
         using Box_t       = std::decay_t<decltype(boxes)>::value_type;
         using Item_t      = OhmTile<Ohm<Layout>, std::decay_t<decltype(gradPe)>, N_t, E_t, Box_t>;
-        return Item_t{Ohm<Layout>{info_, layout}, gradPe, n, Ve, B, J, E, boxes};
+        return Item_t{
+            Ohm<Layout>{info_, layout, isothermal_Te_.value_or(0)}, gradPe, n, Ve, B, J, E, boxes};
     }
 
     // the runtime flags as compile time tags around the point operation
     void kernel(auto&& run) const
     {
-        mkn::kul::Constexprifier{info_.isResistive(), info_.isHyperResistive(), info_.hyper_mode}(
-            [&]<bool isResistive, bool isHyperResistive, OhmInfo::HyperMode hyper>() {
+        mkn::kul::Constexprifier{info_.isResistive(), info_.isHyperResistive(), info_.hyper_mode,
+                                 isothermal_Te_.has_value()}(
+            [&]<bool isResistive, bool isHyperResistive, OhmInfo::HyperMode hyper,
+                bool isothermal>() {
                 run([] DAMN_ALL(auto& it, auto const c, auto const& ijk) {
                     auto const apply = [&]<auto comp>(auto const& gradPe_c) {
-                        it.ohm.template operator()<comp, isResistive, isHyperResistive, hyper>(
+                        it.ohm.template
+                        operator()<comp, isResistive, isHyperResistive, hyper, isothermal>(
                             ijk, it.n, it.Ve, gradPe_c, it.B, it.J, it.E);
                     };
                     if (c == 0)
@@ -90,6 +98,7 @@ public:
 
 private:
     OhmInfo info_;
+    std::optional<double> isothermal_Te_;
 };
 
 } // namespace plamn::core
