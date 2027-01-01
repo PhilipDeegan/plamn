@@ -10,6 +10,7 @@ needs py_etc, the 1D hybrid module and the coupled one built
     PYTHONPATH=.:$PHARE/pyphare:tst/plamn/python python3 -m phlop.run.test_cases -i tst
 """
 
+import importlib.util
 import json
 import unittest
 from pathlib import Path
@@ -30,6 +31,9 @@ SAMPLES = (100, 200, 300)  # the steps level 1 is sampled at (etc/bench/coupling
 FINE_CELLS = 40  # level 1 over level 0's cells 20 to 39
 # high ppc samples of both setups (etc/bench/coupling/uniform.py)
 REF = Path(__file__).resolve().parents[3] / "etc" / "bench" / "coupling" / "ref" / "uniform.json"
+
+
+ORDER_2_MODULE = "plamn.plamn_cpp_1_2_2_AoSMapped_CPU_Linear_VanLeer_Rusanov"
 
 
 def const(v):
@@ -174,6 +178,19 @@ class CoupledUniformTest(unittest.TestCase):
             self.assertEqual(len(got), 1, (lo, up, got))
             seen |= got
         self.assertEqual(seen, {"coupled", "edge", "decoupled"})
+
+    def test_hybrid_over_mhd_needs_order_1(self):
+        """a hybrid level over an MHD level is refused at interpolation orders 2 and 3: Ohm reads
+        the ion moments on the node beyond the level, which its level ghost particles only partly
+        deposit there (#378); needs the coupled module at order 2 (./mkn.py --coupled --dim 1
+        --interp 2), skipped without it"""
+        if importlib.util.find_spec(ORDER_2_MODULE) is None:
+            self.skipTest(f"no {ORDER_2_MODULE}")
+        simulation(True, SEEDS[0], interp_order=2)
+        with self.assertRaises(ValueError) as refused:  # the setup's error: the C++ one its cause
+            ph.Simulator(ph.global_vars.sim, log_to_file=False).setup()
+        self.assertIsInstance(refused.exception.__cause__, RuntimeError)
+        self.assertIn("needs interpolation order 1", str(refused.exception.__cause__))
 
     def tearDown(self):
         ph.clearDict()

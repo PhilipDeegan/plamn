@@ -124,7 +124,8 @@ void load_particles(HybridModel<opts> const&, auto&& level)
 }
 
 // a level's moments from its particles: the domain's, a refined level's level ghosts too (each
-//  held by one patch, at the coarser step's start), completed across patch borders
+//  held by one patch, at the coarser step's start), completed across patch borders; a refined
+//  level's totals on its level ghosts the coarser level's
 template<auto opts>
 void level_moments(auto&& level)
 {
@@ -133,6 +134,7 @@ void level_moments(auto&& level)
         detail::deposit_level<opts, core::ParticleType::LevelGhost>(level, 0.);
     fill_ion_borders(level);
     compute_moments<opts>(level);
+    level.fill_moment_level_ghosts();
 }
 
 // J from B, the electrons, E from Ohm's law over the moments, its ghosts (level 0: its own

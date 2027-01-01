@@ -54,6 +54,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -270,7 +271,8 @@ bool Simulator<opts>::finer_still_covers_(
 //  the totals are the finer level's. The populations' moments are deposits of the particles, moved
 //  or split (regrid_hybrid_data_)
 template<auto opts>
-void Simulator<opts>::rebuild_moments_(int const lowest, int const highest)
+void Simulator<opts>::rebuild_moments_(int const lowest, int const highest,
+                                       std::optional<double> const t)
 {
     if constexpr (Models_t::hybrid_on)
         for (auto ln = std::min(static_cast<int>(hierarchy_.levels.size()) - 1, highest);
@@ -287,6 +289,22 @@ void Simulator<opts>::rebuild_moments_(int const lowest, int const highest)
                 solver::hybrid::synchronize_level(models_.hybrid, finer);
             }
             hierarchy::copy(hierarchy_, models_, ln, damn::amr::fill_ghosts, "IonMoments");
+        }
+    // then the refined levels' level ghosts from their coarser levels' totals, coarsest first: at
+    //  t if the coarser level is ahead (a level regridded after one of its substeps), else its
+    //  current ones
+    if constexpr (Models_t::hybrid_on)
+        for (auto ln = std::max(lowest, 1);
+             ln <= std::min(static_cast<int>(hierarchy_.levels.size()) - 1, highest); ++ln)
+        {
+            auto const l = static_cast<std::size_t>(ln);
+            if (models_.is_mhd(l))
+                continue;
+            auto level = hybrid_level_(l);
+            if (t and level.alpha(*t) < 1)
+                level.fill_moment_level_ghosts(*t);
+            else
+                level.fill_moment_level_ghosts();
         }
 }
 
@@ -480,7 +498,7 @@ void Simulator<opts>::regrid_(double const t, int const from, bool const always)
     }
     {
         solver::TimelinePhase const in{&timeline_, 0, "op", "regrid_moments"};
-        rebuild_moments_(from);
+        rebuild_moments_(from, std::numeric_limits<int>::max(), t);
     }
     record_decomposition_("regrid", t);
 }

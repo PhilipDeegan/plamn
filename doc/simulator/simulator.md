@@ -51,8 +51,11 @@ Level ghosts are the fine ghosts no fine patch covers.
 
 - E and B are refined from the coarser level, linear in time between its start of step
   (`EM_*_old`) and its end (`EM_*`). B is then made divergence free.
-- The moments come from the deposit of level ghost particles, split from the coarser level at
-  both ends of its step, weighted linearly in time.
+- The populations' moments come from the deposit of level ghost particles, split from the
+  coarser level at both ends of its step, weighted linearly in time; those complete the level's
+  own nodes. The ion charge density and flux on the level ghost nodes are then refined from the
+  coarser level, linear in time (`ions_charge_*_old` to `ions_charge_*`): Ohm reads the node one
+  beyond the level, which the level ghost particles' deposits do not complete.
 - A level ghost particle lives in one patch, the owner of its cell: the other patches' copies of a
   split are dropped.
 

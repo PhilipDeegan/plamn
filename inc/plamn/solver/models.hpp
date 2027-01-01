@@ -153,6 +153,14 @@ struct Models
                                      + std::to_string(mhd_levels) + " < max_nbr_levels "
                                      + std::to_string(max_levels)
                                      + ") in a build without the hybrid model");
+        if constexpr (hybrid_on and mhd_on)
+            if (opts.interp_order > 1 and mhd_levels > 0 and mhd_levels < max_levels)
+                throw std::runtime_error(
+                    "plamn coupling: a hybrid level over an MHD level needs interpolation order 1 "
+                    "(order "
+                    + std::to_string(opts.interp_order)
+                    + "): its level ghost particles do not complete the ion moments on the node "
+                      "beyond the level, which Ohm reads (plamn#378)");
     }
 };
 

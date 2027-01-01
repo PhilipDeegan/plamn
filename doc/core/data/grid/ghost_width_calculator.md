@@ -22,14 +22,16 @@ equals the jump by default; a jump of 1 keeps the limit at 2.
 
 | Width | Interp 1 | Interp 2 | Interp 3 | From |
 |---|---|---|---|---|
-| `stencilReach` | 1 | 1 | 2 | the interpolation stencil outside a particle's cell, the worst of primal and dual, either side |
+| `stencilReach` | 1 | 2 | 2 | the interpolation stencil outside a particle's cell, the worst of primal, dual and E's averaged weights (one dual node left of the primal ones), either side |
 | `levelGhostParticleWidth` | 1 | 2 | 2 | level ghost particles' deposits reach every domain node of the level |
 | `particleGhostWidth` | | | | `max(jump, levelGhostParticleWidth)`: level ghost particles, and domain particles that moved out by up to the jump |
 | `nbrGhostsFromInterpOrder`, jump 1 | 2 | 4 | 4 | the phareh5 files' widths |
 | `nbrGhostsFromInterpOrder`, jump 2 | 4 | 4 | 4 | the default |
 
 A particle in cell `c` touches nodes `c - shift ... c - shift + order`, with `shift` from
-`Interpolator::computeStartLeftShift`; hence the stencil reach.
+`mesh::start_left_shift`; E's gather along its dual directions (the primal weights averaged to the
+dual nodes, `mesh::Weighing::averaged`) touches the dual nodes `c - shift - 1 ... c - shift + order`
+of the primal shift; hence the stencil reach.
 
 The field ghost width is `particleGhostWidth + stencilReach`: particles in the particle ghost box
 interpolate the mesh. It is rounded up to even, see [Even widths](#even-widths).
