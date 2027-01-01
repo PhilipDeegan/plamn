@@ -22,6 +22,7 @@
 
 #include "etc/exec/level_fields_json.hpp"
 
+#include "damn/comm/broadcast.hpp"
 #include "damn/comm/comm.hpp"
 #include "damn/session.hpp"
 
@@ -34,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace
@@ -170,8 +172,16 @@ int main(int argc, char** argv)
     try
     {
         auto const a = args_of(argc, argv);
-        if (!a.dump.empty() and damn::comm::rank() == 0)
-            std::filesystem::create_directories(a.dump);
+        if (!a.dump.empty()) // rank 0 makes it, every rank learns whether it could
+        {
+            std::error_code error;
+            if (damn::comm::rank() == 0)
+                std::filesystem::create_directories(a.dump, error);
+            int made = !error;
+            damn::comm::broadcast(made);
+            if (!made)
+                throw std::runtime_error("--dump: cannot make " + a.dump);
+        }
         std::size_t step = 0;
         auto const times = plamn::run<opts>(harris(a), [&](auto& simulator) {
             if (!a.dump.empty() and ++step % a.dump_every == 0)

@@ -7,8 +7,10 @@ name: Showcase
 #  deploy (the github-pages environment deploys from latest only). On demand: as a push to latest
 # damn: its latest branch (the branch plamn's latest is tested against)
 
+# one deploy at a time; a release's run in a group of its own: a group keeps one pending run, a
+#  later push's would replace a release's waiting behind a deploy (its asset never made)
 concurrency:
-  group: showcase # one deploy at a time, a release's never cancelled by a push's
+  group: ${{ github.event_name == 'release' && format('showcase-release-{0}', github.ref) || 'showcase' }}
   cancel-in-progress: false
 
 on:
