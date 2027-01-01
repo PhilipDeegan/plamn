@@ -2,8 +2,11 @@
 #define PLAMN_ETC_EXEC_LEVEL_FIELDS_JSON_HPP
 
 // a running simulator's level fields (Simulator::level_field) written to a JSON file, for plots
-//  (etc/showcase): the time, level 0's cell width, then per quantity and level its disjoint
-//  boxes (lower, upper), dual directions and values (each box's in C order, box after box).
+//  (etc/showcase): the time, level 0's cell width, per level its patches' cells (lower, upper:
+//  every rank's), then per quantity and level its disjoint boxes (lower, upper), dual
+//  directions and values (each box's in C order, box after box). The disjoint boxes are the
+//  points, each once, not the patches: a patch sharing nodes with its neighbours is left in
+//  pieces
 //  Collective: every rank gathers, rank 0 writes. Read by plamn/finest_mesh.py's
 //  levels_from_json
 
@@ -84,7 +87,23 @@ bool write_level_fields(auto& simulator, std::span<std::string const> const name
     out.precision(std::numeric_limits<double>::max_digits10);
     out << "{\"time\":" << simulator.currentTime() << ",\"cell_width\":";
     write_array(out, simulator.cellWidth());
-    out << ",\"fields\":{";
+    out << ",\"patches\":[";
+    auto const& levels = simulator.hierarchy().levels;
+    for (std::size_t ln = 0; ln < simulator.n_levels(); ++ln)
+    {
+        out << (ln ? "," : "") << '[';
+        auto const& patches = levels[ln].patches;
+        for (std::size_t p = 0; p < patches.size(); ++p)
+        {
+            out << (p ? "," : "") << '[';
+            write_array(out, patches[p].box.lower);
+            out << ',';
+            write_array(out, patches[p].box.upper);
+            out << ']';
+        }
+        out << ']';
+    }
+    out << "],\"fields\":{";
     for (std::size_t q = 0; q < names.size(); ++q)
     {
         out << (q ? "," : "") << '"' << names[q] << "\":[";

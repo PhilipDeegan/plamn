@@ -44,7 +44,9 @@ def run(out, bin_dir):
         (x, y), maps[name] = fm.finest(levels, dx, cells)
     h = x[1] - x[0]
     jz = np.gradient(maps["EM_B_y"], h, axis=0) - np.gradient(maps["EM_B_x"], h, axis=1)
-    fine_boxes = json.loads(last.read_text())["fields"]["EM_B_y"][1:]
+    dump = json.loads(last.read_text())
+    fine_patches = dump["patches"][1:]
+    fine_boxes = dump["fields"]["EM_B_y"][1:]
     extent = (0, x[-1] + h / 2, 0, y[-1] + h / 2)
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), constrained_layout=True)
@@ -58,8 +60,8 @@ def run(out, bin_dir):
         ax.grid(False)
         ax.set(xlabel="x (d_i)", ylabel="y (d_i)", title=f"{label}, t = {t:g}")
         fig.colorbar(im, ax=ax, shrink=0.8)
-    for ln, level in enumerate(fine_boxes, start=1):
-        for lower, upper in level["boxes"]:
+    for ln, patches in enumerate(fine_patches, start=1):
+        for lower, upper in patches:
             lo, hi = np.asarray(lower) * dx / 2**ln, (np.asarray(upper) + 1) * dx / 2**ln
             axes[0].add_patch(plt.Rectangle(lo, *(hi - lo), fill=False, linewidth=0.3,
                                             edgecolor="#191919"))
