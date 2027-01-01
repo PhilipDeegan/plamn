@@ -60,6 +60,8 @@ nodes is always the average Ohm forms on each level, so it is the node flux's av
 The level ghosts are needed because Ohm reads the node one beyond the level, which the level ghost
 particles' deposits do not complete.
 
-A hybrid level over an MHD level gets no such fill: its level ghost particles (spawned over 2
-cells) complete the node at order 1 only, so it is refused at orders 2 and 3 (`Models`; #378: the
-node's moments from MHD's primitives to come).
+A hybrid level over an MHD level gets no such fill: its level ghost particles, spawned over the
+particle ghost width (the larger of the cell jump and the level ghost width), must complete the
+node themselves. That needs 2 cells at order 1 and 3 at orders 2 and 3
+(`ohmLevelGhostParticleWidth`), so only order 1 with a cell jump of 2 (the default) runs; the rest
+is refused (`Models`; #378: the node's moments from MHD's primitives to come).

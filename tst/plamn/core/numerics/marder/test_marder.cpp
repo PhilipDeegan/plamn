@@ -234,6 +234,7 @@ TYPED_TEST(MarderTest, theCorrectionHasNoCurl)
                 {
                     EXPECT_EQ(s->E[c](local), 0.) << "a ghost modified";
                 }
+                EXPECT_TRUE(std::isfinite(s->E[c](local))) << "a correction not finite";
                 max_E = std::max(max_E, std::abs(s->E[c](local)));
             });
         }
@@ -242,11 +243,12 @@ TYPED_TEST(MarderTest, theCorrectionHasNoCurl)
         FaradayTransformer{}(s->layout, s->B, s->E, s->Bnew, 1.); // Bnew = -curl E
         double max_curl = 0.;
         for (std::size_t c = 0; c < 3; ++c)
-            damn::core::for_each_amr_local(s->layout, centered_box(s->layout, s->Bnew[c]),
-                                           [&](auto const&, auto const& local) {
-                                               max_curl = std::max(max_curl,
-                                                                   std::abs(s->Bnew[c](local)));
-                                           });
+            damn::core::for_each_amr_local(
+                s->layout, centered_box(s->layout, s->Bnew[c]),
+                [&](auto const&, auto const& local) {
+                    EXPECT_TRUE(std::isfinite(s->Bnew[c](local))) << "a curl not finite";
+                    max_curl = std::max(max_curl, std::abs(s->Bnew[c](local)));
+                });
         if (exact)
             EXPECT_EQ(max_curl, 0.);
         else

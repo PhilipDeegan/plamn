@@ -100,10 +100,15 @@ class FinestTest(unittest.TestCase):
         np.testing.assert_allclose(half, 5)
         self.assertEqual(sorted(set(xyz[:, 0])), [5.0, 15.0])
 
+    def test_domain_cells(self):
+        """the simulator's domain_box: its upper cells (a box's corners also do), per direction"""
+        for dim, box, cells in ((1, [9], [10]), (2, [7, 5], [8, 6]), (3, [[0, 0, 0], [4, 3, 2]], [5, 4, 3])):
+            np.testing.assert_array_equal(watch.domain_cells(box, dim), cells)
+
     def test_1d(self):
         levels = two_levels(lambda x: x[:, 0], [10], [(3, 5)])
         for interp in ("nearest", "linear"):
-            (x,), v = watch.finest(levels, [1.0], [9], interp)
+            (x,), v = watch.finest(levels, [1.0], [10], interp)
             self.assertEqual(len(x), 20)
             inside = (x > 3) & (x < 6)
             np.testing.assert_allclose(v[inside], x[inside] + 1)
@@ -114,7 +119,7 @@ class FinestTest(unittest.TestCase):
     def test_2d(self):
         levels = two_levels(lambda x: x[:, 0] + 2 * x[:, 1], [8, 6], [(2, 4), (1, 3)])
         for interp in ("nearest", "linear"):
-            (x, y), v = watch.finest(levels, [1.0, 1.0], [[0, 0], [7, 5]], interp)
+            (x, y), v = watch.finest(levels, [1.0, 1.0], [8, 6], interp)
             self.assertEqual(v.shape, (16, 12))
             X, Y = np.meshgrid(x, y, indexing="ij")
             inside = (X > 2) & (X < 5) & (Y > 1) & (Y < 4)

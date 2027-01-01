@@ -7,6 +7,7 @@
 
 
 #include "plamn/core/data/particles/level_particles.hpp"
+#include "plamn/core/data/particles/particle_iteration.hpp"
 
 #include "plamn/amr/resources.hpp"
 
@@ -19,10 +20,14 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace plamn::models
 {
+template<typename Patch>
+struct RestartPatch;
+
 // fn(name, grid) for each field grid damn's schedules may move, by the name they know it as
 template<auto opts>
 void for_each_field_grid(FKPatch<opts>& patch, auto&& fn);
@@ -37,6 +42,11 @@ void for_each_resource(FKPatch<opts>& patch, auto&& fn);
 // LevelData holds patches by unique_ptr
 template<auto opts>
 void for_each_resource(std::unique_ptr<FKPatch<opts>>& patch, auto&& fn);
+
+// a restart's: the patch's, then each domain array's particles per cell where its slots hold
+//  no cell
+template<auto opts>
+void for_each_resource(RestartPatch<FKPatch<opts>>& r, auto&& fn);
 
 
 
@@ -88,6 +98,22 @@ template<auto opts>
 void for_each_resource(std::unique_ptr<FKPatch<opts>>& patch, auto&& fn)
 {
     for_each_resource(*patch, fn);
+}
+
+template<auto opts>
+void for_each_resource(RestartPatch<FKPatch<opts>>& r, auto&& fn)
+{
+    for_each_resource(*r.patch, fn);
+    r.patch->for_each_species([&](auto& species) {
+        using Particles_t = std::remove_cvref_t<decltype(species)>::Particles_t;
+        if constexpr (core::SlotCelledParticles_c<Particles_t>)
+            for (std::size_t i = 0; auto& pop : species.populations)
+            {
+                amr::ChunkCountsResource<Particles_t> counts{
+                    std::addressof(species.particles(*r.patch, core::ParticleArray::domain, i++))};
+                fn(pop.name() + "_domain_counts", counts);
+            }
+    });
 }
 
 } // namespace plamn::models

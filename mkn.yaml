@@ -100,6 +100,7 @@ profile:
         tst/plamn/core/numerics/time_integrator/test_mhd_time_integrator.cpp
         tst/plamn/core/numerics/reconstructions/test_reconstructions.cpp
         tst/plamn/core/numerics/ohm/test_tileset_ohm.cpp
+        tst/plamn/core/numerics/ohm/test_ohm_pressure.cpp
         tst/plamn/core/numerics/ohm/test_ohm_work.cpp
 
 - name: test_plamn
@@ -141,6 +142,7 @@ profile:
         tst/plamn/simulator/test_diagnostics_2d.cpp
         tst/plamn/simulator/test_diagnostics_3d.cpp
         tst/plamn/simulator/test_simulator_models.cpp
+        tst/plamn/simulator/test_simulator_fk.cpp
         tst/plamn/simulator/test_fan_out_routes.cpp
 
 - name: test_plamn_core_slow # ~17M particles, >10 min unoptimised
