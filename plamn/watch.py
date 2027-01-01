@@ -122,7 +122,7 @@ class Plotter:
                 self.colorbars.pop(ax).remove()
             ax.clear()
             if self.interp != "none":
-                x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box()), self.interp)
+                x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), self.interp)
                 mappable = self.draw_finest(ax, x, v, len(levels), self.cmap)
                 if mappable is not None:
                     self.colorbars[ax] = ax.figure.colorbar(mappable, ax=ax)
@@ -195,11 +195,12 @@ class Plotter:
         return mappable
 
 
-def domain_cells(domain_box):
-    """level 0's cells per direction, from the simulator's domain box (its upper cell + 1)"""
+def domain_cells(domain_box, dim):
+    """level 0's cells per direction, from the simulator's domain box (its upper cells, the last
+    dim values: a box's lower and upper corners also do) + 1"""
     import numpy as np
 
-    return np.ravel(np.asarray(domain_box))[len(np.ravel(np.asarray(domain_box))) // 2 :] + 1
+    return np.ravel(np.asarray(domain_box))[-dim:] + 1
 
 
 VIEW3D_BUILD = Path(__file__).resolve().parent.parent / "etc/view3d/bin/view3d/plamn.view3d"
@@ -246,7 +247,7 @@ class View3D:
             pts, vals, lv = flat_finest(levels, self.dx, with_level=True)
             radius = 0.5 * self.dx.min() / 2.0**lv
         else:
-            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box()), self.interp)
+            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), self.interp)
             pts = np.stack(np.meshgrid(*x, indexing="ij"), -1).reshape(-1, len(x))
             vals = np.asarray(v).reshape(-1)
             radius = np.full(len(vals), 0.5 * self.dx.min() / 2 ** (len(levels) - 1))
@@ -267,7 +268,7 @@ class View3D:
         w = self.arrows
         means, centres = [], None
         for levels in components:
-            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box()), "nearest")
+            x, v = finest(levels, self.dx, domain_cells(self.cpp.domain_box(), len(self.dx)), "nearest")
             v = np.asarray(v)
             nb = [max(1, len(xd) // w) for xd in x]  # whole blocks per direction
             ww = [len(xd) // n for xd, n in zip(x, nb)]

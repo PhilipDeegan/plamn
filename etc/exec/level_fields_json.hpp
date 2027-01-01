@@ -7,6 +7,7 @@
 //  Collective: every rank gathers, rank 0 writes. Read by plamn/finest_mesh.py's
 //  levels_from_json
 
+#include "damn/comm/broadcast.hpp"
 #include "damn/comm/comm.hpp"
 
 #include <cstddef>
@@ -31,13 +32,11 @@ void write_level_fields(auto& simulator, std::span<std::string const> names,
 namespace plamn::exec::detail
 {
 
-void write_array(std::ostream& out, auto const& values)
-{
-    out << '[';
-    for (std::size_t i = 0; i < values.size(); ++i)
-        out << (i ? "," : "") << values[i];
-    out << ']';
-}
+void write_array(std::ostream& out, auto const& values);
+
+// the JSON file: whether it was written whole
+bool write_level_fields(auto& simulator, std::span<std::string const> names, auto const& fields,
+                        std::string const& path);
 
 } // namespace plamn::exec::detail
 
@@ -53,15 +52,38 @@ void write_level_fields(auto& simulator, std::span<std::string const> const name
     for (std::size_t q = 0; q < names.size(); ++q)
         for (std::size_t ln = 0; ln < simulator.n_levels(); ++ln) // collective
             fields[q].push_back(simulator.level_field(names[q], ln));
-    if (damn::comm::rank() != 0)
-        return;
+    // rank 0 writes; every rank learns whether it could, so all throw together (none left waiting
+    //  in a later collective)
+    int written
+        = damn::comm::rank() == 0 ? detail::write_level_fields(simulator, names, fields, path) : 0;
+    damn::comm::broadcast(written);
+    if (!written)
+        throw std::runtime_error("write_level_fields: cannot write " + path);
+}
 
+} // namespace plamn::exec
+
+
+namespace plamn::exec::detail
+{
+
+void write_array(std::ostream& out, auto const& values)
+{
+    out << '[';
+    for (std::size_t i = 0; i < values.size(); ++i)
+        out << (i ? "," : "") << values[i];
+    out << ']';
+}
+
+bool write_level_fields(auto& simulator, std::span<std::string const> const names,
+                        auto const& fields, std::string const& path)
+{
     std::ofstream out{path};
     if (!out)
-        throw std::runtime_error("write_level_fields: cannot write " + path);
+        return false;
     out.precision(std::numeric_limits<double>::max_digits10);
     out << "{\"time\":" << simulator.currentTime() << ",\"cell_width\":";
-    detail::write_array(out, simulator.cellWidth());
+    write_array(out, simulator.cellWidth());
     out << ",\"fields\":{";
     for (std::size_t q = 0; q < names.size(); ++q)
     {
@@ -73,22 +95,24 @@ void write_level_fields(auto& simulator, std::span<std::string const> const name
             for (std::size_t b = 0; b < field.boxes.size(); ++b)
             {
                 out << (b ? "," : "") << '[';
-                detail::write_array(out, field.boxes[b].lower);
+                write_array(out, field.boxes[b].lower);
                 out << ',';
-                detail::write_array(out, field.boxes[b].upper);
+                write_array(out, field.boxes[b].upper);
                 out << ']';
             }
             out << "],\"dual\":";
-            detail::write_array(out, field.dual);
+            write_array(out, field.dual);
             out << ",\"values\":";
-            detail::write_array(out, field.values);
+            write_array(out, field.values);
             out << '}';
         }
         out << ']';
     }
     out << "}}\n";
+    out.flush();
+    return out.good();
 }
 
-} // namespace plamn::exec
+} // namespace plamn::exec::detail
 
 #endif // PLAMN_ETC_EXEC_LEVEL_FIELDS_JSON_HPP
