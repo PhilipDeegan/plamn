@@ -103,7 +103,7 @@ class FinestTest(unittest.TestCase):
     def test_1d(self):
         levels = two_levels(lambda x: x[:, 0], [10], [(3, 5)])
         for interp in ("nearest", "linear"):
-            (x,), v = watch.finest(levels, [1.0], [9], interp)
+            (x,), v = watch.finest(levels, [1.0], [10], interp)
             self.assertEqual(len(x), 20)
             inside = (x > 3) & (x < 6)
             np.testing.assert_allclose(v[inside], x[inside] + 1)
@@ -114,7 +114,7 @@ class FinestTest(unittest.TestCase):
     def test_2d(self):
         levels = two_levels(lambda x: x[:, 0] + 2 * x[:, 1], [8, 6], [(2, 4), (1, 3)])
         for interp in ("nearest", "linear"):
-            (x, y), v = watch.finest(levels, [1.0, 1.0], [[0, 0], [7, 5]], interp)
+            (x, y), v = watch.finest(levels, [1.0, 1.0], [8, 6], interp)
             self.assertEqual(v.shape, (16, 12))
             X, Y = np.meshgrid(x, y, indexing="ij")
             inside = (X > 2) & (X < 5) & (Y > 1) & (Y < 4)
