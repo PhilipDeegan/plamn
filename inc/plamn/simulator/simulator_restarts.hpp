@@ -5,6 +5,7 @@
 // doc/restarts/restarts.md. Loading needs the ranks that wrote it
 // IWYU pragma: private, include "plamn/simulator/simulator.hpp"
 
+#include "plamn/solver/fully_kinetic/restarts.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/levels.hpp"
@@ -124,6 +125,8 @@ void Simulator<opts>::rebuild_after_load_()
                 auto level = mhd_level_(ln);
                 solver::mhd::restart_loaded(model, level, stepper_.time().t);
             }
+            else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+                solver::fully_kinetic::restart_loaded(model, fk_level_(ln));
             else
                 solver::hybrid::restart_loaded(model, hybrid_level_(ln));
         });

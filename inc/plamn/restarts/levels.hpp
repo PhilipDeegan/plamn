@@ -9,6 +9,7 @@
 
 #include "plamn/models/hybrid/resources.hpp"
 
+#include "plamn/solver/fully_kinetic/restarts.hpp"
 #include "plamn/solver/hybrid/restarts.hpp"
 #include "plamn/solver/mhd/restarts.hpp"
 #include "plamn/solver/models.hpp"
@@ -61,6 +62,8 @@ auto names(auto const& model)
 {
     if constexpr (solver::is_mhd_model_v<std::remove_cvref_t<decltype(model)>>)
         return solver::mhd::restart_names(model);
+    else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+        return solver::fully_kinetic::restart_names(model);
     else
         return solver::hybrid::restart_names(model);
 }

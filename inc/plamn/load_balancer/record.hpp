@@ -9,7 +9,6 @@
 // IWYU pragma: no_forward_declare plamn::load_balancer::LoadBalancer
 
 #include "plamn/solver/hybrid/model.hpp"
-#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 
 #include "plamn/load_balancer/load_balancer.hpp"
@@ -76,10 +75,7 @@ namespace plamn::load_balancer::detail
 template<auto opts>
 constexpr int reach()
 {
-    if constexpr (solver::Models<opts>::hybrid_on)
-        return solver::HybridModel<opts>::Patch_t::field_ghost_width;
-    else
-        return solver::MHDModel<opts>::Patch_t::field_ghost_width;
+    return solver::Models<opts>::field_ghost_width;
 }
 
 template<auto opts>

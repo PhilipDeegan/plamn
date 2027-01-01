@@ -14,6 +14,9 @@ inline constexpr bool has_hybrid_v = opts.hybrid_enabled;
 template<auto opts>
 inline constexpr bool has_mhd_v = opts.mhd_enabled;
 
+template<auto opts>
+inline constexpr bool has_fk_v = opts.fk_enabled;
+
 } // namespace plamn::solver
 
 #endif // PLAMN_SOLVER_MODEL_DEF_HPP

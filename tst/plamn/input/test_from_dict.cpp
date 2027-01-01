@@ -18,6 +18,7 @@
 #include "plamn/input/dict/boundaries.hpp"
 #include "plamn/input/dict/coupling.hpp"
 #include "plamn/input/dict/execution.hpp"
+#include "plamn/input/dict/fully_kinetic.hpp"
 #include "plamn/input/dict/mhd.hpp"
 #include "plamn/input/dict/models.hpp"
 #include "plamn/input/dict/output.hpp"
@@ -513,6 +514,7 @@ TEST(InputDict, models)
     };
     EXPECT_EQ(read({"HybridModel"}), std::vector<Model>{Model::hybrid});
     EXPECT_EQ(read({"MHDModel", "HybridModel"}), (std::vector<Model>{Model::mhd, Model::hybrid}));
+    EXPECT_EQ(read({"FullyKineticModel"}), std::vector<Model>{Model::fully_kinetic});
     EXPECT_THROW((void)read({"FluidModel"}), std::runtime_error);
     Dict none;
     plamn::input::dict::Reader nothing{none};
@@ -524,6 +526,13 @@ TEST(InputDict, models)
     EXPECT_EQ(mhd_levels({Model::mhd, Model::hybrid}, 1, 3, false), 1);
     EXPECT_THROW((void)mhd_levels({Model::hybrid}, 1, 3, false), std::runtime_error);
     EXPECT_THROW((void)mhd_levels({}, 4, 3, false), std::runtime_error);
+    // the fully kinetic model: every level, alone
+    EXPECT_EQ(mhd_levels({Model::fully_kinetic}, {}, 3, false), 0);
+    EXPECT_THROW((void)mhd_levels({Model::fully_kinetic}, 1, 3, false), std::runtime_error);
+    EXPECT_THROW((void)mhd_levels({Model::mhd, Model::fully_kinetic}, 1, 3, false),
+                 std::runtime_error);
+    EXPECT_THROW((void)mhd_levels({Model::hybrid, Model::fully_kinetic}, {}, 3, false),
+                 std::runtime_error);
 }
 
 // pyphare's domain_boundaries: a type each face, an inflow's state beside it
@@ -772,6 +781,54 @@ TEST(InputDict, couplingAndDecoupling)
 }
 
 // the MHD model's keys as pyphare writes them, those it writes again the same; none: no MHD
+// the fully kinetic model's keys, read only with simulation/fully_kinetic
+TEST(InputDict, fullyKinetic)
+{
+    std::string const s = "simulation/";
+    auto const of       = [&](double const cleaning, bool const mask = false) {
+        Dict dict;
+        cppdict::add(s + "fully_kinetic", true, dict);
+        cppdict::add(s + "c_over_va", 10., dict);
+        cppdict::add(s + "current_filter_passes", 2, dict);
+        cppdict::add(s + "divergence_cleaning", cleaning, dict);
+        cppdict::add(s + "boundary_cleaning_mask", mask, dict);
+        return dict;
+    };
+
+    auto const dict = of(.5);
+    plamn::input::dict::Reader reader{dict};
+    auto const fk = plamn::input::dict::fully_kinetic(reader);
+    EXPECT_TRUE(reader.unread().empty());
+    ASSERT_TRUE(fk.has_value());
+    EXPECT_DOUBLE_EQ(fk->c_over_va, 10.);
+    EXPECT_EQ(fk->current_filter_passes, 2);
+    EXPECT_DOUBLE_EQ(fk->divergence_cleaning, .5);
+    EXPECT_FALSE(fk->boundary_cleaning_mask);
+
+    static constexpr std::array outside_marder_limit{1., -.1};
+    auto const refused = [&](double const cleaning) {
+        auto const bad = of(cleaning);
+        plamn::input::dict::Reader r{bad};
+        EXPECT_THROW((void)plamn::input::dict::fully_kinetic(r), std::runtime_error) << cleaning;
+    };
+    for (double const cleaning : outside_marder_limit)
+        refused(cleaning);
+    for (double const cleaning : invalid_floats)
+        refused(cleaning);
+    { // refinement only
+        auto const masked = of(.5, true);
+        plamn::input::dict::Reader r{masked};
+        EXPECT_THROW((void)plamn::input::dict::fully_kinetic(r), std::runtime_error);
+    }
+
+    // without simulation/fully_kinetic: none, its keys unread
+    Dict hybrid;
+    cppdict::add(s + "c_over_va", 10., hybrid);
+    plamn::input::dict::Reader r{hybrid};
+    EXPECT_FALSE(plamn::input::dict::fully_kinetic(r).has_value());
+    EXPECT_FALSE(r.unread().empty());
+}
+
 TEST(InputDict, mhd)
 {
     using Scheme         = plamn::MHDOpts::TimeIntegratorType;

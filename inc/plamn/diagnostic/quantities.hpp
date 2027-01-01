@@ -81,6 +81,59 @@ MKN_KUL_FN_SIG_RET std::map<std::string, Accessor<Patch>> mhd_quantities()
     return q;
 }
 
+// quantity -> its grids on a fully kinetic patch (models::FKPatch): B, E, each species' totals
+//  (/ions/..., /electrons/...) and every population's moments (/ions/pop/<name>/..., the
+//  electrons' too, as the input's populations are named)
+template<typename Patch>
+MKN_KUL_FN_SIG_RET std::map<std::string, Accessor<Patch>>
+fk_quantities(std::vector<std::string> const& ion_populations,
+              std::vector<std::string> const& electron_populations)
+{
+    using Fields   = std::vector<typename Patch::field_type const*>;
+    auto const vec = [](auto const& vf) {
+        return Fields{std::addressof(vf[0]), std::addressof(vf[1]), std::addressof(vf[2])};
+    };
+    std::map<std::string, Accessor<Patch>> q;
+    q["/EM_B"]  = [=](Patch const& p) { return vec(p.em.B); };
+    q["/EM_E"]  = [=](Patch const& p) { return vec(p.em.E); };
+    q["/EM_B0"] = [=](Patch const& p) {
+        if (!p.external_B)
+            throw std::runtime_error("plamn diagnostics: EM_B0 without an external field");
+        return vec(*p.external_B);
+    };
+    auto const totals = [&](std::string const& path, auto const of) {
+        q[path + "/charge_density"]
+            = [=](Patch const& p) { return Fields{&of(p).populations.chargeDensity()}; };
+        q[path + "/mass_density"]
+            = [=](Patch const& p) { return Fields{&of(p).populations.massDensity()}; };
+        q[path + "/bulkVelocity"]
+            = [=](Patch const& p) { return vec(of(p).populations.velocity()); };
+        q[path + "/charge_flux"]
+            = [=](Patch const& p) { return vec(of(p).populations.chargeFlux()); };
+    };
+    auto const populations = [&](std::vector<std::string> const& names, auto const of) {
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            auto const pop      = "/ions/pop/" + names[i];
+            q[pop + "/density"] = [=](Patch const& p) {
+                return Fields{&of(p).populations.population(i).particleDensity()};
+            };
+            q[pop + "/charge_density"] = [=](Patch const& p) {
+                return Fields{&of(p).populations.population(i).chargeDensity()};
+            };
+            q[pop + "/flux"]
+                = [=](Patch const& p) { return vec(of(p).populations.population(i).flux()); };
+        }
+    };
+    auto const ions      = [](Patch const& p) -> auto const& { return p.ions; };
+    auto const electrons = [](Patch const& p) -> auto const& { return p.electrons; };
+    totals("/ions", ions);
+    totals("/electrons", electrons);
+    populations(ion_populations, ions);
+    populations(electron_populations, electrons);
+    return q;
+}
+
 template<typename View>
 MKN_KUL_FN_SIG_RET Accessor<View> const&
 quantity_for(std::map<std::string, Accessor<View>> const& quantities, std::string const& quantity)

@@ -16,12 +16,12 @@
 #include "plamn/models/mhd/patch.hpp"
 
 #include "plamn/solver/advance.hpp"
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 #include "plamn/solver/hybrid/advance.hpp" // IWYU pragma: keep (solver::advance of a hybrid level: a dependent call)
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/level_steps.hpp"
-#include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/level_steps.hpp"
-#include "plamn/solver/mhd/model.hpp"
 #include "plamn/solver/models.hpp"
 #include "plamn/solver/work_timeline.hpp"
 
@@ -81,10 +81,12 @@ template<auto opts>
 void Simulator<opts>::step_model_(std::size_t const ln, auto&& hybrid, auto&& mhd)
 {
     models_.visit(ln, [&](auto& model) {
-        if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+        using Model_t = std::remove_cvref_t<decltype(model)>;
+        if constexpr (solver::is_hybrid_model_v<Model_t>)
             hybrid(model);
-        else
+        else if constexpr (solver::is_mhd_model_v<Model_t>)
             mhd(model, mhd_level_(ln));
+        // fully kinetic: one level (Models::set_levels), no coarser or finer level to step with
     });
 }
 
@@ -109,6 +111,8 @@ double Simulator<opts>::level_bound_(std::size_t const ln, timestepper::CFL cons
                     = std::min(level, core::mhd_dt(patch->layout, u.rho, u.rhoV, u.B, u.Etot, in));
             }
         }
+        else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+            return; // a constant time step only (Simulator::setup_fk_): no bound
         else
             hybrid_level_(ln).per_patch([&](auto& patch) {
                 level = std::min(
@@ -453,12 +457,7 @@ auto Simulator<opts>::coupled_region_(std::size_t const ln, int const margin) ->
         finer.push_back(p.box);
     auto band = coupling_().band; // none: what the model's refines read, its ghost width + 1
     if (band < 0)
-    {
-        if constexpr (Models_t::hybrid_on)
-            band = solver::HybridModel<opts>::Patch_t::field_ghost_width + 1;
-        else
-            band = solver::MHDModel<opts>::Patch_t::field_ghost_width + 1;
-    }
+        band = Models_t::field_ghost_width + 1;
     return damn::amr::coupled_region(hierarchy_.boxes, static_cast<int>(ln), finer, band + margin);
 }
 
@@ -564,6 +563,11 @@ void Simulator<opts>::advance_level_(int const level_number, damn::amr::Step con
             auto level = mhd_level_(ln);
             solver::advance(model, level, t, t + dt);
         }
+        else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
+        {
+            solver::fully_kinetic::advance(model, fk_level_(ln), t, dt);
+            solver::fully_kinetic::level_moments(fk_level_(ln)); // at t + dt, for the diagnostics
+        }
         else
         {
             lb_.log.timing = !lb_.log.path.empty();
@@ -600,8 +604,11 @@ void Simulator<opts>::prepare_step_(int const ln, double const t)
     auto const l               = static_cast<std::size_t>(ln);
     hierarchy_.levels[l].old_t = t;
     models_.visit(l, [&](auto& model) {
-        if constexpr (solver::is_hybrid_model_v<std::remove_cvref_t<decltype(model)>>)
+        using Model_t = std::remove_cvref_t<decltype(model)>;
+        if constexpr (solver::is_hybrid_model_v<Model_t>)
             solver::hybrid::prepare_step(model, hybrid_level_(l));
+        else if constexpr (solver::is_fk_model_v<Model_t>)
+            return; // the step keeps no state from its start: one level, nothing refluxed
         else if (ln + 1 < hierarchy_.boxes.max_levels)
         // the state at the step's start, every point: the
         //  reflux redoes the step from it, so only a level that can have a finer one (one

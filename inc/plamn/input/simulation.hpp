@@ -11,6 +11,7 @@
 #include "plamn/input/electrons.hpp"
 #include "plamn/input/execution.hpp"
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/log.hpp"
 #include "plamn/input/mhd.hpp"
 #include "plamn/input/models.hpp"
@@ -123,10 +124,11 @@ struct Simulation
     Boundaries boundaries{}; // the grid's physical boundaries
     damn::input::Amr amr{};
     TimeStepper time_stepper{};
-    std::vector<Model> models{};        // none: the build's
-    std::optional<int> max_mhd_level{}; // input/models.hpp: mhd_levels
-    std::optional<Mhd> mhd{};           // MHD levels need it
-    Coupling coupling{};                // a hybrid level over an MHD level
+    std::vector<Model> models{};                 // none: the build's
+    std::optional<int> max_mhd_level{};          // input/models.hpp: mhd_levels
+    std::optional<Mhd> mhd{};                    // MHD levels need it
+    std::optional<FullyKinetic> fully_kinetic{}; // the fully kinetic model's, with it alone
+    Coupling coupling{};                         // a hybrid level over an MHD level
     Decoupling decoupling = Decoupling::of<DecouplingMode::none>();
     std::optional<LoadBalancing> load_balancing{}; // none: not registered, the default
     Decomposition decomposition{};
@@ -159,6 +161,7 @@ struct Simulation
                           dao::kv{"models", self.models},
                           dao::kv{"max_mhd_level", self.max_mhd_level},
                           dao::kv{"mhd", self.mhd},
+                          dao::kv{"fully_kinetic", self.fully_kinetic},
                           dao::kv{"coupling", self.coupling},
                           dao::kv{"decoupling", self.decoupling},
                           dao::kv{"load_balancing", self.load_balancing},
@@ -216,6 +219,8 @@ inline Simulation resolved(Simulation sim, bool const mhd_alone)
     check(sim.execution);
     check(sim.diagnostics);
     check(sim.restarts);
+    if (sim.fully_kinetic)
+        check(*sim.fully_kinetic);
     if (sim.time_ratio and *sim.time_ratio < 1)
         detail::fail("time_ratio: a finer level's steps a coarser one's, 1 or above");
     if (sim.interp_order < 1 or sim.interp_order > 3)

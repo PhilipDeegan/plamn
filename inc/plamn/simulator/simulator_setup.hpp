@@ -10,6 +10,9 @@
 
 #include "plamn/amr/tagging.hpp"
 
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/model.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
 #include "plamn/solver/hybrid/computed.hpp"
 #include "plamn/solver/mhd/level.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -22,6 +25,7 @@
 #include "plamn/input/regrid.hpp"
 #include "plamn/input/restarts.hpp"
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/load_balancer.hpp"
 #include "plamn/restarts/restarts.hpp"
 #include "plamn/timestepper/timestepper.hpp"
@@ -307,8 +311,47 @@ void Simulator<opts>::setup_()
     if constexpr (Models_t::hybrid_on)
         if (models_.has_hybrid_levels()) // a coupled build's MHD only input has no ions, no Ohm
             setup_hybrid_();
+    if constexpr (Models_t::fk_on)
+        setup_fk_();
     restarts::setup(restarts_, input_.restarts);
     damn::mpi::open_log(lb_.log, hierarchy_);
+}
+
+template<auto opts>
+void Simulator<opts>::setup_fk_()
+{
+    using Keys = solver::fully_kinetic::Keys;
+    // E is staggered by dt/2: one dt throughout
+    if (input_.time_stepper.steps.mode != input::TimeStepper::Mode::constant)
+        throw std::runtime_error("plamn fully kinetic: a constant time step only");
+    // no particle boundary conditions yet, and the deposit's segment would cross the boundary
+    for (std::size_t d = 0; d < dimension; ++d)
+        if (!hierarchy_.boxes.periodic[d])
+            throw std::runtime_error("plamn fully kinetic: periodic domains only");
+    auto& fk       = models_.fk;
+    fk             = solver::FKModel<opts>::from(input_);
+    auto const xyz = [](std::string const& name) {
+        return damn::amr::same_names({name + "_x", name + "_y", name + "_z"});
+    };
+    fk.resources[Keys::E]      = xyz("EM_E");
+    fk.resources[Keys::B]      = xyz("EM_B");
+    fk.resources[Keys::B_half] = xyz("EMHalf_B");
+    fk.resources[Keys::J]      = xyz("J");
+    fk.resources[Keys::rho]    = damn::amr::same_names({"rho"});
+    for (auto const& name : fk.population_names)
+    {
+        auto& moments = fk.resources[solver::fully_kinetic::moments_key];
+        for (auto const& names :
+             {xyz(name + "_flux"),
+              damn::amr::same_names({name + "_particleDensity", name + "_chargeDensity"})})
+            moments.insert(moments.end(), names.begin(), names.end());
+    }
+    std::vector<std::string> ions, electrons;
+    for (auto const& pop : fk.species.ions)
+        ions.push_back(pop.name);
+    for (auto const& pop : fk.species.electrons)
+        electrons.push_back(pop.name);
+    fk.particle_routes.emplace(ions, electrons);
 }
 
 template<auto opts>

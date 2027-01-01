@@ -19,6 +19,10 @@
 
 #include "plamn/hierarchy/transfers.hpp"
 
+#include "plamn/solver/fully_kinetic/initialize.hpp"
+#include "plamn/solver/fully_kinetic/level_steps.hpp"
+#include "plamn/solver/fully_kinetic/moments.hpp"
+#include "plamn/solver/fully_kinetic/setup_checks.hpp"
 #include "plamn/solver/hybrid/compute.hpp"
 #include "plamn/solver/hybrid/electron/closures.hpp"
 #include "plamn/solver/hybrid/initialize.hpp"
@@ -31,6 +35,7 @@
 #include "plamn/solver/models.hpp"
 
 #include "plamn/input/simulation.hpp"
+#include "plamn/input/time_stepper.hpp"
 #include "plamn/load_balancer/weights.hpp"
 #include "plamn/restarts/restarts.hpp"
 
@@ -135,12 +140,7 @@ void Simulator<opts>::plan_known_(std::optional<std::vector<std::vector<Box_t>>>
 template<auto opts>
 damn::amr::Coupling Simulator<opts>::coupling_() const
 {
-    int reach = 0; // the model's field ghost width
-    if constexpr (Models_t::hybrid_on)
-        reach = solver::HybridModel<opts>::Patch_t::field_ghost_width;
-    else
-        reach = solver::MHDModel<opts>::Patch_t::field_ghost_width;
-    return coupling_of(decoupling_, reach + 1);
+    return coupling_of(decoupling_, Models_t::field_ghost_width + 1);
 }
 
 template<auto opts>
@@ -163,6 +163,8 @@ void Simulator<opts>::initialize()
                 return initialize_mhd_();
         if constexpr (Models_t::hybrid_on)
             initialize_hybrid_();
+        if constexpr (Models_t::fk_on)
+            initialize_fk_();
     };
     init();
     for (std::size_t ln = 0; ln < hierarchy_.levels.size(); ++ln) // made, or loaded from a restart
@@ -763,6 +765,28 @@ void Simulator<opts>::initialize_hybrid_()
             init_level(static_cast<std::size_t>(ln) + 1, boxes);
         }
     finish_init_(); // initialized once the external field is set (initialize)
+}
+
+// level 0 from the user's functions, or every level from a restart (fully kinetic: one level)
+template<auto opts>
+void Simulator<opts>::initialize_fk_()
+{
+    if (!restarts_.load_path.empty())
+    {
+        load_restart_();
+        start_stepping_();
+        return;
+    }
+    auto const dt
+        = input_.time_stepper.steps.template get<input::TimeStepper::Mode::constant>().time_step;
+    make_level_(0, {hierarchy_.boxes.domain});
+    auto level = fk_level_(0);
+    solver::fully_kinetic::check_setup(level, input_, dt);
+    solver::fully_kinetic::fields_from_functions(models_.fk, level, input_);
+    solver::fully_kinetic::load_particles(models_.fk, level);
+    solver::fully_kinetic::start_electric(models_.fk, level, dt);
+    solver::fully_kinetic::level_moments(level);
+    start_stepping_();
 }
 
 // the hierarchy made: the totals, every level's old fields, the steps from the start and the
