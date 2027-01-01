@@ -156,9 +156,11 @@ void check_setup(FKLevel<opts> level, input::Simulation const& sim, double const
                     along[k].emplace(at(pop.magnetic[k]));
             for (std::size_t i = 0; i < n; ++i)
             {
-                // the loader's: no particle where the density is under the cutoff
-                auto const drawn = (*dens)[i] + pop.density_background;
-                auto const nd    = drawn >= pop.density_cut_off ? drawn : 0.;
+                // the loader's: no particle where the density is under the cutoff, nothing to
+                //  bound there
+                auto const nd = (*dens)[i] + pop.density_background;
+                if (nd < pop.density_cut_off)
+                    continue;
                 // the velocities as drawn: in the magnetic basis, rotated to the axes (the
                 //  thermal spread per axis: independent normals along the basis' vectors)
                 std::array<double, 3> bulk_v{(*bulk[0])[i], (*bulk[1])[i], (*bulk[2])[i]};
