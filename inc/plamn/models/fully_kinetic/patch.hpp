@@ -338,6 +338,8 @@ inline FKSpecies FKSpecies::of(std::vector<input::Population> const& populations
     }
     if (species.electrons.empty())
         throw std::runtime_error("fully kinetic: no population of negative charge (electrons)");
+    if (species.ions.empty())
+        throw std::runtime_error("fully kinetic: no population of positive charge (ions)");
     return species;
 }
 

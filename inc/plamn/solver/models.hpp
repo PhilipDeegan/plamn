@@ -137,6 +137,10 @@ struct Models
                 throw std::runtime_error("plamn: the fully kinetic model on one level ("
                                          + std::to_string(max_levels)
                                          + " max_nbr_levels): refinement to come");
+            if (sim.max_mhd_level.value_or(0) != 0)
+                throw std::runtime_error("plamn: max_mhd_level "
+                                         + std::to_string(*sim.max_mhd_level)
+                                         + " with the fully kinetic model: no MHD level");
             return;
         }
         mhd_levels = input::mhd_levels(sim.models, sim.max_mhd_level, max_levels, !hybrid_on);

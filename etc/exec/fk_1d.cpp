@@ -8,10 +8,12 @@
 //
 //    mkn build -p exec_fk_1d -dKOqa "-O3 -march=native" -t 4 -x res/mkn/mpi
 //    mpirun -n 2 bin/exec_fk_1d/exec_fk_1d [--steps N] [--cells X] [--ppc P] [--pools P]
-//                                          [--threads T]
+//                                          [--threads T] [--series PATH]
 //
 //  --pools, --threads: each rank's thread pools and a pool's threads (input::Execution's
-//  threading); the initialization's patches run on the pools
+//  threading); the initialization's patches run on the pools. --series: the E_x mode's
+//  projections a step each, its measured and expected frequencies, as JSON into PATH (plots:
+//  etc/showcase)
 
 #include "plamn/input/fully_kinetic.hpp"
 #include "plamn/input/profiles.hpp"
@@ -27,7 +29,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -49,6 +53,7 @@ struct Args
 {
     int steps = 600, cells = 200, ppc = 100;
     std::size_t pools = 1, threads = 1;
+    std::string series{};
 };
 
 Args args_of(int const argc, char** const argv)
@@ -79,6 +84,8 @@ Args args_of(int const argc, char** const argv)
             a.pools = count(i);
         else if (arg == "--threads")
             a.threads = count(i);
+        else if (arg == "--series")
+            a.series = value(i);
         else
             throw std::runtime_error("unknown argument " + std::string{arg});
     }
@@ -149,6 +156,8 @@ struct Mode
     // from the larger part's zero crossings (linear between steps), the first to the last
     double omega() const
     {
+        if (sin_part.empty())
+            throw std::runtime_error("no step taken: run longer");
         auto const peak = [](auto const& v) {
             return std::abs(std::ranges::max(v, {}, [](double x) { return std::abs(x); }));
         };
@@ -161,6 +170,26 @@ struct Mode
             throw std::runtime_error("the E_x mode crossed 0 under 3 times: run longer");
         return std::numbers::pi * static_cast<double>(crossings.size() - 1)
                / (crossings.back() - crossings.front());
+    }
+
+    void write(std::string const& path, double const omega, double const expected) const
+    {
+        std::ofstream out{path};
+        if (!out)
+            throw std::runtime_error("cannot write " + path);
+        out.precision(std::numeric_limits<double>::max_digits10);
+        auto const array = [&](std::vector<double> const& v) {
+            out << '[';
+            for (std::size_t i = 0; i < v.size(); ++i)
+                out << (i ? "," : "") << v[i];
+            out << ']';
+        };
+        out << "{\"dt\":" << dt << ",\"k\":" << k << ",\"omega\":" << omega
+            << ",\"expected\":" << expected << ",\"sin\":";
+        array(sin_part);
+        out << ",\"cos\":";
+        array(cos_part);
+        out << "}\n";
     }
 };
 
@@ -192,6 +221,8 @@ int main(int argc, char** argv)
                       << " threads: initialize " << times.initialize << " s, steps " << times.steps
                       << " s, " << times.particles.at(0) << " particles; omega " << omega
                       << ", expected " << expected << '\n';
+        if (!a.series.empty() and damn::comm::rank() == 0)
+            mode.write(a.series, omega, expected);
         if (std::abs(omega / expected - 1) > .03)
             throw std::runtime_error("the Langmuir frequency is off by more than 3%");
     }
