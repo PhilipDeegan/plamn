@@ -589,7 +589,7 @@ void HybridLevel<opts>::fill_moment_level_ghosts(double const t)
         return out;
     }();
     if (ln > 0)
-        fill_moment_level_ghosts_(pairs, hierarchy::alpha(hierarchy, ln, t));
+        fill_moment_level_ghosts_(pairs, damn::amr::cartesian::alpha(hierarchy, ln, t));
 }
 
 template<auto opts>
