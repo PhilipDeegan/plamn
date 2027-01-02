@@ -30,12 +30,13 @@ E_ions = E_avg - eta curl(B_avg)
 ```
 
 on every E node of the patch, ghosts included (the push reads them; they are filled in `EMAvg_E`
-by then). J and E share their centering, so `eta J` needs no projection. On the ghost box's outer
-layer `curl(B)` would need B past the ghost box: there it is the next layer in's. Tiled patches
-compute it a tile at a time, each on its own ghost box from its B ghosts (valid by the push: the
-average runs over every tile's buffer). A tile's outer layer where the patch goes on past it then
-differs from the untiled value; no particle of the tile reads it (they are in its cells, the
-stencil reaches under the ghost width). Every mover reads `emIons`. Without
+by then). J and E share their centering, so `eta J` needs no projection. `curl(B)_c` differs B
+along the other directions only: on the ghost box's outer layer along those it would need B past
+the ghost box, and there it is the next layer in's; along its own direction it is exact. Tiled
+patches compute it on leased untiled copies of `EMAvg_E`, `EMAvg_B` and `EMIons_E`, written back
+into every tile's ghost box when released: a tile's particles read its ghosts up to the outer
+layer (a particle of its first cell half a step out, at order 1 with cell jump 1), where a tile's
+own curl would lack its neighbours' B. Every mover reads `emIons`. Without
 resistivity `emIons.E` is a view of `EMAvg_E`: nothing is computed or allocated, and runs are
 unchanged.
 
@@ -49,7 +50,8 @@ the total reaction and the energy rate are those above.
 ## Tests
 
 - `tst/plamn/core/numerics/ion_friction/test_ion_friction.cpp`: `E - eta curl(B)` at every node
-  of the ghost box, one layer in on its outer layer, 1D to 3D; tiled as untiled at every point its
-  particles read.
+  of the ghost box, one layer in on its outer layer along the other directions than the
+  component's, 1D to 3D; tiled (on untiled copies written back) as untiled at every point of every
+  tile's ghost box.
 - `tst/plamn/python/test_ion_friction.py`: the Alfvén wave above: W_ions + W_B gains at most
   `1e-6` between samples (`+eta J`: up to `8e-4`) and the amplitude never passes its start.
