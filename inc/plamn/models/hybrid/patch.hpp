@@ -532,6 +532,9 @@ struct HybridPatch
     //  works on them
     using Untiled_t = damn::amr::UntiledFor_t<Grid_t>;
     Untiled_t untiled;
+    // the ions' push E's (solver/hybrid/advance.hpp ion_push_field_level, tiled, resistive): its
+    //  own, the push runs while other stages lease untiled
+    Untiled_t ion_push_untiled;
     // the grids for_each_field_grid moves, in its order, scratch grids apart (see grid_table):
     //  their storage (views untiled, tile sets tiled)
     std::vector<Storage_t*> grid_table_;

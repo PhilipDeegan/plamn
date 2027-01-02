@@ -36,10 +36,10 @@ struct IonFrictionTile
 
 
 // Eions = E - eta curl(B) on each Eions component's ghost box; where and how it runs:
-//  field_transform.hpp. curl(B) is not known on the ghost box's outer layer (B's neighbours past
-//  it): there it is the next layer in's. A tile's on its own ghost box, from its B ghosts: its
-//  outer layer where the patch goes on past it is then not the patch's value, and no particle of
-//  the tile reads it (they are in its cells, the stencil reaches under the ghost width)
+//  field_transform.hpp. curl(B)_c differs B along the other directions only: on the ghost box's
+//  outer layer along those (B's neighbours past it) it is the next layer in's, along c its own.
+//  Tiled patches run it on untiled copies (solver/hybrid/advance.hpp ion_push_field_level): a
+//  tile's own would lack its neighbours' B on its outer layer, which its particles read
 class IonFrictionTransformer
 {
 public:
@@ -54,10 +54,6 @@ public:
                     VecField& Eions) const
     {
         damn::core::field_transform::on_patch(*this, layout, E, B, Eions);
-    }
-    void on_tile(std::size_t const ti, auto const& E, auto const& B, auto& Eions) const
-    {
-        damn::core::field_transform::on_tile(*this, ti, E, B, Eions);
     }
 
     template<typename Layout, typename E_t, typename B_t, typename Eions_t>
@@ -82,6 +78,8 @@ public:
             auto in = ijk;
             for (std::size_t d = 0; d < in.size(); ++d)
             {
+                if (d == c) // no derivative along c: B's nodes there are E_c's
+                    continue;
                 if (in[d] < it.inner[c].lower[d])
                     in[d] = it.inner[c].lower[d];
                 if (in[d] > it.inner[c].upper[d])

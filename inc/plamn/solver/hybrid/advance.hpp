@@ -369,6 +369,37 @@ void settle_cluster(auto& level)
         }
 }
 
+// the ions' push E of a tiled patch under resistivity (ion_push_field_level): E and B on its own
+//  untiled temporaries, the result written back into every tile's ghost box at their release
+void ion_push_field_untiled(core::IonFrictionTransformer const& friction, auto& patch)
+{
+    static constexpr std::array<char const*, 3> ions{"EMIons_E_x", "EMIons_E_y", "EMIons_E_z"};
+    static constexpr std::array<char const*, 3> E{"EMAvg_E_x", "EMAvg_E_y", "EMAvg_E_z"};
+    static constexpr std::array<char const*, 3> B{"EMAvg_B_x", "EMAvg_B_y", "EMAvg_B_z"};
+    auto& untiled     = patch.ion_push_untiled;
+    auto const vector = [&](auto const& names, auto& grids, damn::amr::Lease const how) {
+        using Field_t
+            = std::remove_cvref_t<decltype(untiled.lease(names[0], grids[0], patch.layout, how))>;
+        return damn::core::basic::TensorField<Field_t, 1>{
+            std::array<Field_t, 3>{untiled.lease(names[0], grids[0], patch.layout, how),
+                                   untiled.lease(names[1], grids[1], patch.layout, how),
+                                   untiled.lease(names[2], grids[2], patch.layout, how)}};
+    };
+    untiled.mark();
+    try
+    {
+        auto Eions = vector(ions, *patch.ionsE, damn::amr::Lease::fill);
+        friction(patch.layout, vector(E, patch.avgE, damn::amr::Lease::read),
+                 vector(B, patch.avgB, damn::amr::Lease::read), Eions);
+    }
+    catch (...)
+    {
+        untiled.drop_since_mark();
+        throw;
+    }
+    untiled.release();
+}
+
 // the ions' E (emIons) under resistivity, emAvg's E less eta curl(emAvg's B), on a patch and on
 //  the level (cluster): before each push, its ghosts from emAvg's (filled by then). Without:
 //  emIons is emAvg, nothing to do
@@ -386,9 +417,17 @@ void ion_push_field_level(HybridModel<opts> const& model, auto& level)
     using Patch_t = HybridModel<opts>::Patch_t;
     if (!model.ohm->isResistive())
         return;
-    damn::amr::level_transform::on_level<Patch_t>(
-        core::IonFrictionTransformer{model.ohm->eta}, level,
-        [](auto& patch) { return std::tie(patch.emAvg.E, patch.emAvg.B, patch.emIons.E); });
+    core::IonFrictionTransformer const friction{model.ohm->eta};
+    if constexpr (damn::amr::TiledFieldsPatch<Patch_t>)
+    {
+        // a tile's particles read its ghosts up to the outer layer, where a tile's own curl(B)
+        //  would lack the neighbours' B: on the untiled patch
+        level.per_patch([&](auto& patch) { ion_push_field_untiled(friction, patch); });
+    }
+    else
+        damn::amr::level_transform::on_level<Patch_t>(friction, level, [](auto& patch) {
+            return std::tie(patch.emAvg.E, patch.emAvg.B, patch.emIons.E);
+        });
 }
 
 // a level's (cluster's) particles pushed by dt with emIons on the mover: mode domain_only its
