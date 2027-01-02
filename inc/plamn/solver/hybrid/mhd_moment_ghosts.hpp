@@ -12,10 +12,12 @@
 #include "damn/amr/leases.hpp"
 #include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/box_spans.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <string_view>
