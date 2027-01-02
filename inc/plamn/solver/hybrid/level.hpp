@@ -14,6 +14,8 @@
 #include "plamn/amr/particle_access.hpp"
 #include "plamn/amr/refine.hpp"
 
+#include "plamn/models/hybrid/sets.hpp"
+
 #include "plamn/hierarchy/ghosts.hpp"
 #include "plamn/hierarchy/held_copy.hpp"
 #include "plamn/hierarchy/sums.hpp"
@@ -29,8 +31,11 @@
 #include "damn/amr/copy_dao.hpp"
 #include "damn/amr/decomposition_log.hpp"
 #include "damn/amr/hierarchy.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/unset_values.hpp"
+#include "damn/amr/untiled.hpp"
 #include "damn/core/def.hpp"
 #include "damn/core/exec/executor.hpp"
 #include "damn/core/exec/thread_pool.hpp"
