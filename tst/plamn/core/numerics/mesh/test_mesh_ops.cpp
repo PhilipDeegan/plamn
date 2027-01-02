@@ -5,6 +5,7 @@
 #include "plamn/core/data/particles/particles_layout.hpp"
 #include "plamn/core/def.hpp"
 #include "plamn/core/models/quantities/hybrid_quantities.hpp"
+#include "plamn/core/numerics/interpolator/cell_gather.hpp"
 #include "plamn/core/numerics/interpolator/interpolating.hpp"
 #include "plamn/core/numerics/interpolator/interpolator.hpp"
 #include "plamn/core/numerics/mesh/gather.hpp"
@@ -506,6 +507,70 @@ TYPED_TEST(MeshOpsTest, gatherOfEIsTheTransposeOfTheAveragedFlux)
     }
     EXPECT_GT(scale, 0.);
     EXPECT_NEAR(particles_side, nodes_side, 1e-13 * scale);
+}
+
+
+// the order 1 movers' per cell gathers (CellGather1, CellGatherV on plain lanes): m2p's values,
+//  a cell's particles on the lanes
+TYPED_TEST(MeshOpsTest, cellGatherIsM2p)
+{
+    using T = TestFixture;
+    if constexpr (T::order == 1)
+    {
+        auto constexpr dim          = T::dim;
+        std::size_t constexpr lanes = 4;
+        using Interpolator_t        = Interpolator<T::opts>;
+        using Lanes_t               = damn::core::lanes::Plain<lanes>;
+        typename T::EM_t em{this->layout, false};
+        for (auto& c : em.E)
+            this->randomize(c);
+        for (auto& c : em.B)
+            this->randomize(c);
+        Interpolator_t interp;
+        std::uniform_int_distribution<int> cell{0, static_cast<int>(T::cells) - 1};
+        double max_diff = 0;
+        for (std::size_t trial = 0; trial < 50; ++trial)
+        {
+            damn::core::Point<int, dim> c;
+            for (std::size_t k = 0; k < dim; ++k)
+                c[k] = cell(this->gen);
+            CellGather1<dim, lanes> g1;
+            CellGatherV<dim, Lanes_t> gv;
+            g1.load(em, this->layout, c);
+            gv.load(em, this->layout, c);
+            double d[dim][lanes];
+            typename Lanes_t::V dv[dim];
+            for (std::size_t k = 0; k < dim; ++k)
+                for (std::size_t l = 0; l < lanes; ++l)
+                    dv[k].v[l] = d[k][l] = l == 0 and trial % 3 == 0 ? .5 : this->uniform(0, 1);
+            double E1[3][lanes], B1[3][lanes];
+            typename Lanes_t::V EV[3], BV[3];
+            g1.gather(d, E1, B1);
+            gv.gather(dv, EV, BV);
+            for (std::size_t l = 0; l < lanes; ++l)
+            {
+                std::array<int, dim> ic;
+                std::array<double, dim> dl;
+                for (std::size_t k = 0; k < dim; ++k)
+                {
+                    ic[k] = c[k];
+                    dl[k] = d[k][l];
+                }
+                Particle<dim> const p{1., ic, dl, std::array<double, 3>{0, 0, 0}};
+                auto const [E, B] = interp.m2p(p, em, this->layout);
+                for (std::size_t q = 0; q < 3; ++q)
+                {
+                    max_diff = std::max(
+                        {max_diff, std::abs(E1[q][l] - E[q]), std::abs(B1[q][l] - B[q])});
+                    EXPECT_NEAR(E1[q][l], E[q], 1e-14) << "E" << q << " dim " << dim;
+                    EXPECT_NEAR(B1[q][l], B[q], 1e-14) << "B" << q << " dim " << dim;
+                    EXPECT_EQ(EV[q].v[l], E1[q][l]);
+                    EXPECT_EQ(BV[q].v[l], B1[q][l]);
+                }
+            }
+        }
+        std::cout << "cell gather max diff " << max_diff << '\n';
+    }
 }
 
 } // namespace plamn::core

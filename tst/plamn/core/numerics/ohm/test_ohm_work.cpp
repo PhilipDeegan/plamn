@@ -1,7 +1,12 @@
 // Ohm's ideal term does no work on the electrons (energy conservation of the field solve)
 
 #include "plamn/core/data/grid/layout_defs.hpp"
+#include "plamn/core/data/particles/particle.hpp"
 #include "plamn/core/def.hpp"
+#include "plamn/core/numerics/interpolator/interpolator.hpp"
+#include "plamn/core/numerics/mesh/gather.hpp"
+#include "plamn/core/numerics/mesh/spec.hpp"
+#include "plamn/core/numerics/mesh/stencil.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/plamn_core.hpp"
 
@@ -14,9 +19,12 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
+#include <random>
 #include <utility>
 
 using namespace plamn::core;
@@ -154,6 +162,97 @@ struct OhmWorkTest : public ::testing::Test
     }
 };
 
+
+// ---------------------------------------------------------------------------------------------
+// A uniform drift feels no force: F = n V (V uniform), J = 0, no pressure, so Ohm's E is -V x B
+// as Ohm forms it, and the particles' E + V x B vanishes where they read E and B alike (B with
+// E's averaged weights, hybrid_specs::em). n and B periodic noise, the ghost nodes periodic
+// copies. B read with its own centering's weights (the former gather) must fail it.
+// ---------------------------------------------------------------------------------------------
+
+template<typename TypeInfo>
+struct OhmDriftTest : public OhmWorkTest<TypeInfo>
+{
+    using Super = OhmWorkTest<TypeInfo>;
+    using Super::dim;
+    using Super::interp;
+    using typename Super::GridYee;
+    using typename Super::Point_t;
+    using typename Super::Scalar;
+
+    static constexpr std::array<double, 3> V{0.4, -0.9, 0.7};
+
+    OhmDriftTest()
+    {
+        for (std::uint8_t c = 0; c < 3; ++c)
+        {
+            damn::core::for_each_point(ghost_box(this->layout, this->F[c]), [&](auto const& lcl) {
+                this->F[c](lcl) = this->n(lcl) * V[c];
+            });
+            this->fill(this->J[c], 30 + c, [](double) { return 0.; });
+        }
+        OhmTransformer{{0., 0.}}(this->layout, this->n, this->F, this->P, this->B, this->J,
+                                 this->E);
+        for (auto& Ec : this->E) // the ghost nodes: periodic copies of the domain's
+            damn::core::for_each_point(ghost_box(this->layout, Ec), [&](auto const& lcl) {
+                Point_t q;
+                for (std::size_t d = 0; d < dim; ++d)
+                {
+                    auto const amr = long(lcl[d]) - long(GridYee::ghost_width);
+                    q[d] = std::size_t(((amr % this->period[d]) + this->period[d]) % this->period[d]
+                                       + long(GridYee::ghost_width));
+                }
+                Ec(lcl) = Ec(q);
+            });
+    }
+
+    // the largest |E + V x B| / (|V| |B|) over particles in the domain, B read by spec's last
+    //  three entries (E by hybrid_specs::em's)
+    double max_force(auto const spec_B)
+    {
+        struct
+        {
+            Super::VecField_t const& E;
+            Super::VecField_t const& B;
+        } const em{this->E, this->B};
+        Interpolator<plamn::SimOpts{dim, interp}> interpolator;
+        mesh::Stencil<dim, interp> stencil;
+        std::mt19937_64 gen{42};
+        std::uniform_int_distribution<int> cell{0, int(Super::cells) - 1};
+        std::uniform_real_distribution<double> delta{0., 1.};
+        double const vn = std::hypot(V[0], V[1], V[2]);
+        double out      = 0.;
+        for (std::size_t i = 0; i < 2000; ++i)
+        {
+            std::array<int, dim> c;
+            std::array<double, dim> d;
+            for (std::size_t k = 0; k < dim; ++k)
+            {
+                c[k] = cell(gen);
+                d[k] = i % 7 == 0 ? .5 : delta(gen);
+            }
+            Particle<dim> const p{1., c, d, V};
+            auto const [Ep, Bm2p] = interpolator.m2p(p, em, this->layout);
+            auto Bp               = Bm2p;
+            if constexpr (spec_B.size > 0)
+            {
+                mesh::set<spec_B.centerings()>(
+                    stencil,
+                    [&](auto const& amr) { return damn::core::to_local(this->layout, amr); }, p);
+                auto const& [Bx, By, Bz] = this->B();
+                auto const b             = mesh::gather(spec_B, stencil, Bx, By, Bz);
+                Bp                       = {b[0], b[1], b[2]};
+            }
+            std::array<double, 3> const f{Ep[0] + V[1] * Bp[2] - V[2] * Bp[1],
+                                          Ep[1] + V[2] * Bp[0] - V[0] * Bp[2],
+                                          Ep[2] + V[0] * Bp[1] - V[1] * Bp[0]};
+            double const bn = std::hypot(Bp[0], Bp[1], Bp[2]);
+            out             = std::max(out, std::hypot(f[0], f[1], f[2]) / (vn * bn));
+        }
+        return out;
+    }
+};
+
 using OhmWorkTupleInfos
     = testing::Types<std::pair<damn::core::DimConst<1>, damn::core::InterpConst<1>>,
                      std::pair<damn::core::DimConst<1>, damn::core::InterpConst<3>>,
@@ -161,6 +260,7 @@ using OhmWorkTupleInfos
                      std::pair<damn::core::DimConst<3>, damn::core::InterpConst<1>>>;
 
 TYPED_TEST_SUITE(OhmWorkTest, OhmWorkTupleInfos);
+TYPED_TEST_SUITE(OhmDriftTest, OhmWorkTupleInfos);
 
 
 TYPED_TEST(OhmWorkTest, ThatTheIdealTermDoesNoWorkOnTheElectrons)
@@ -179,6 +279,25 @@ TYPED_TEST(OhmWorkTest, ThatTheFormerIdealTermDoesWork)
     EXPECT_GT(std::abs(sum), 1e-6 * scale) << "relative work " << sum / scale;
 }
 
+
+TYPED_TEST(OhmDriftTest, ThatAUniformDriftFeelsNoForceAtTheParticles)
+{
+    auto const force = this->max_force(mesh::spec());
+    EXPECT_LT(force, 1e-12) << "|E + V x B| / (|V| |B|)";
+}
+
+
+TYPED_TEST(OhmDriftTest, ThatBReadAtItsOwnCenteringFeelsAForce)
+{
+    using S            = HybridQuantity::Scalar;
+    auto constexpr dim = TestFixture::dim;
+    auto constexpr spec
+        = mesh::spec(mesh::read<centering<dim>(S::Bx)>(), mesh::read<centering<dim>(S::By)>(),
+                     mesh::read<centering<dim>(S::Bz)>());
+    auto const force = this->max_force(spec);
+    EXPECT_GT(force, 1e-2) << "|E + V x B| / (|V| |B|)";
+    std::cout << "B at its own centering: max |E + V x B| / (|V| |B|) " << force << '\n';
+}
 
 
 int main(int argc, char** argv)
