@@ -326,6 +326,12 @@ struct HybridPatch
                         auto const* name = hybrid::mhd_prim_names[i];
                         return store_(name, name, core::HybridQuantity::Scalar::AllDual);
                     }));
+        if (binding_.sets->has(hybrid::mhd_prim_old_names[0]))
+            over_mhd_old.emplace(mkn::kul::for_N<hybrid::mhd_prim_old_names.size(),
+                                                 mkn::kul::for_N_R_mode::make_array>([&](auto i) {
+                auto const* name = hybrid::mhd_prim_old_names[i];
+                return store_(name, name, core::HybridQuantity::Scalar::AllDual);
+            }));
         if (binding_.sets->has(hybrid::mhd_reflux_names(0)[0]))
             reflux_sums.emplace(
                 mkn::kul::for_N<dimension, mkn::kul::for_N_R_mode::make_array>([&](auto d) {
@@ -376,6 +382,9 @@ struct HybridPatch
         }
         if (over_mhd)
             for (auto& g : *over_mhd)
+                fn(g);
+        if (over_mhd_old)
+            for (auto& g : *over_mhd_old)
                 fn(g);
         if (to_mhd)
             for (auto& g : *to_mhd)
@@ -475,6 +484,8 @@ struct HybridPatch
     std::deque<ElectronField> electron_fields; // emplaced in place, never moved
     // over an MHD level: its primitives (hybrid::mhd_prim_names), refined each coarser step
     std::optional<std::array<Storage_t, hybrid::mhd_prim_names.size()>> over_mhd;
+    // and its density and velocity at the coarser step's start (hybrid::mhd_prim_old_names)
+    std::optional<std::array<Storage_t, hybrid::mhd_prim_old_names.size()>> over_mhd_old;
     // and its feedback syncs: the state it gives MHD (hybrid::mhd_sync_names)
     std::optional<std::array<Storage_t, hybrid::mhd_sync_names.size()>> to_mhd;
     // and its feedback refluxes: its flux sums per direction (hybrid::mhd_reflux_names(d))

@@ -126,6 +126,9 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
         for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)
             fn(std::string_view{hybrid::mhd_prim_names[i]}, (*patch.over_mhd)[i]);
+    if (patch.over_mhd_old)
+        for (std::size_t i = 0; i < patch.over_mhd_old->size(); ++i)
+            fn(std::string_view{hybrid::mhd_prim_old_names[i]}, (*patch.over_mhd_old)[i]);
     if (patch.to_mhd)
         for (std::size_t i = 0; i < patch.to_mhd->size(); ++i)
             fn(std::string_view{hybrid::mhd_sync_names[i]}, (*patch.to_mhd)[i]);

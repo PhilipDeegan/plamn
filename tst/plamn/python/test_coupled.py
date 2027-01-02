@@ -34,6 +34,8 @@ REF = Path(__file__).resolve().parents[3] / "etc" / "bench" / "coupling" / "ref"
 
 
 ORDER_2_MODULE = "plamn.plamn_cpp_1_2_2_AoSMapped_CPU_Linear_VanLeer_Rusanov"
+ORDERS = (1, 2)  # test_level_ghost_moments_are_mhds' interpolation orders
+FINE_LOW, FINE_UP = 40, 80  # level 1's domain nodes (over level 0's cells 20 to 39)
 
 
 def const(v):
@@ -89,6 +91,29 @@ def simulation(coupled, seed, ppc=PPC, **extra):
             },
         )
     ph.ElectronModel(closure="isothermal", Te=TE)
+
+
+def level_ghost_moments(order, steps=3):
+    """the coupled run at interpolation order, after steps: level 1's ion charge density and
+    charge flux x on the level ghost nodes its fields' ghost width reaches, less the outermost
+    (cells around them past the ghost box), and its density inside, of this rank's patches"""
+    simulation(True, SEEDS[0], interp_order=order)
+    simulator = ph.Simulator(ph.global_vars.sim, log_to_file=False).setup().initialize()
+    for _ in range(steps):
+        simulator.advance()
+    dw = simulator.data_wrangler().cpp
+    level = dw.getHybridPatchLevel(1)
+    ghosts, inside = {"n": [], "Fx": []}, []
+    for name, data in (("n", level.getNi()), ("Fx", level.getChargeFlux("x"))):
+        for p in data:
+            lo, up, g = int(p.lower[0]), int(p.upper[0]), int(p.nGhosts)
+            v = np.asarray(p.data)
+            beyond = [*range(lo - g + 1, lo), *range(up + 2, up + 1 + g)]
+            ghosts[name] += [float(v[g + k - lo]) for k in beyond if k < FINE_LOW or k > FINE_UP]
+            if name == "n":
+                inside += list(v[g : g + up - lo + 2])
+    simulator.reset()
+    return ghosts, inside
 
 
 def run(coupled, seed, ppc=PPC):
@@ -179,19 +204,25 @@ class CoupledUniformTest(unittest.TestCase):
             seen |= got
         self.assertEqual(seen, {"coupled", "edge", "decoupled"})
 
-    def test_hybrid_over_mhd_refused_at_order_2(self):
-        """a hybrid level over an MHD level is refused where its level ghost particles do not
-        complete the ion moments on the node beyond the level, which Ohm reads (#378): orders 2
-        and 3, and order 1 with a cell jump of 1 (ghost_width_calculator.hpp's static_assert);
-        needs the coupled module at order 2 (./mkn.py --coupled --dim 1 --interp 2), skipped
-        without it"""
-        if importlib.util.find_spec(ORDER_2_MODULE) is None:
-            self.skipTest(f"no {ORDER_2_MODULE}")
-        simulation(True, SEEDS[0], interp_order=2)
-        with self.assertRaises(ValueError) as refused:  # the setup's error: the C++ one its cause
-            ph.Simulator(ph.global_vars.sim, log_to_file=False).setup()
-        self.assertIsInstance(refused.exception.__cause__, RuntimeError)
-        self.assertIn("needs level ghost particles over 3 cells", str(refused.exception.__cause__))
+    def test_level_ghost_moments_are_mhds(self):
+        """level 1's ion charge density and flux on its level ghost nodes, which Ohm reads one
+        beyond the level, are MHD's (uniform, at rest: 1 and 0), not its level ghost particles'
+        partial deposits (the interior's keep their noise); at order 2 too with the coupled module
+        at order 2 (./mkn.py --coupled --dim 1 --interp 2), skipped without it"""
+        from plamn import plamn_etc
+
+        for order in ORDERS:
+            with self.subTest(order=order):
+                if order > 1 and importlib.util.find_spec(ORDER_2_MODULE) is None:
+                    self.skipTest(f"no {ORDER_2_MODULE}")
+                ghosts, inside = level_ghost_moments(order)
+                for name, values in ghosts.items():  # some rank holds level 1's ends
+                    self.assertGreater(plamn_etc.mpi_max(len(values)), 0, name)
+                for name, values in ghosts.items():
+                    np.testing.assert_allclose(values, 1.0 if name == "n" else 0.0, atol=1e-12,
+                                               err_msg=name)
+                if inside:  # a rank holding level 1 patches
+                    self.assertGreater(np.std(inside), 1e-3)
 
     def tearDown(self):
         ph.clearDict()

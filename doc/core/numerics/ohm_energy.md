@@ -60,8 +60,12 @@ nodes is always the average Ohm forms on each level, so it is the node flux's av
 The level ghosts are needed because Ohm reads the node one beyond the level, which the level ghost
 particles' deposits do not complete.
 
-A hybrid level over an MHD level gets no such fill: its level ghost particles, spawned over the
-particle ghost width (the larger of the cell jump and the level ghost width), must complete the
-node themselves. That needs 2 cells at order 1 and 3 at orders 2 and 3
-(`ohmLevelGhostParticleWidth`), so only order 1 with a cell jump of 2 (the default) runs; the rest
-is refused (`Models`; #378: the node's moments from MHD's primitives to come).
+A hybrid level over an MHD level takes them from MHD's primitives instead
+(`solver/hybrid/mhd_moment_ghosts.hpp`): on each level ghost node whose cells around are all
+outside the level (and inside the domain where it is not periodic), `n = q rho / m` and
+`F = q rho V / m` averaged over those cells, a cell under the density cut-off none, as the level
+ghost particles are drawn. In time, `(1 - alpha)` of the primitives at the coarser step's start
+(`mhd_*_old`, kept at each coarse step's first substep) plus `alpha` of its end's, as those
+particles' deposits are weighed. The outermost ghost node (cells past the ghost box) keeps its
+deposit: Ohm does not read it. Test: `CoupledUniformTest.test_level_ghost_moments_are_mhds`
+(`tst/plamn/python/test_coupled.py`, orders 1 and 2).
