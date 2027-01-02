@@ -20,6 +20,7 @@
 #include "plamn/models/level_storage.hpp"
 
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 

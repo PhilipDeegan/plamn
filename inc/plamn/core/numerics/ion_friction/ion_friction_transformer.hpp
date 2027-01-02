@@ -12,8 +12,10 @@
 #include "damn/core/exec/kernels.hpp" // IWYU pragma: keep (gpu::Vec_t, gpu::TileLauncher: GPU builds)
 #include "damn/core/exec/kernels/region_chunks.hpp" // IWYU pragma: keep (run_gpu: GPU builds)
 #include "damn/core/geometry/box.hpp"
+#include "damn/core/geometry/point.hpp"
 
 #include "mkn/kul/for.hpp"
+#include "mkn/kul/std/array.hpp"
 
 #include <array>
 #include <cstddef>
