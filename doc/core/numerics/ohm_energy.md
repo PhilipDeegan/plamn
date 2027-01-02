@@ -38,16 +38,25 @@ sum_p w_p v_p E(x_p) = sum_j E(j + 1/2) sum_p w_p v_p (S_j + S_j+1) / 2 = sum_j 
 ```
 
 so the work of E on the particles is exactly the work of Ohm's ion current, with the density's own
-shape (`V_e = (J_i - J) / n`: both smoothings of the particles alike). B is read at its own
-centering (dual weights); E's components on the moment nodes (E_z in 2D, E_y and E_z in 1D) with the
-density's weights.
+shape (`V_e = (J_i - J) / n`: both smoothings of the particles alike). The components on the
+moment nodes (E_z in 2D, E_y and E_z in 1D) are read with the density's weights.
+
+B is read the same way, its dual directions averaged too. Ohm's `-V_e x B` on an E node is made
+from B averaged to the moment nodes, then to E's node; a particle reading B at its own centering
+(dual weights) sees another B wherever B curves, so a uniform drift (`E = -V x B`, Ohm's at
+`J = 0`, no pressure) felt `E + V x B != 0`: 2 to 4 % of `|V x B|` for a smooth B, 8 to 18 % for
+a sharp ramp, of order 1 for a random B. Read as E is, B at the particle is B averaged to the
+moment nodes then interpolated as n is, as Ohm's is, and the force vanishes to rounding. B does
+no work in the push, so the energy above is unchanged.
 
 - The read is E averaged to the moment nodes first, then read as n is: a filter
   `cos(k dx / 2)` along each dual direction, the one the averaged current has too.
 - It reaches one dual node further left than the primal stencil (`stencilReach`, 2 at order 2,
-  inside the ghost widths).
+  inside the ghost widths), for B as for E.
+- One set of weights per direction (primal, averaged) instead of two: the dual weights are not
+  computed for the push.
 
-Test: `MeshOpsTest.gatherOfEIsTheTransposeOfTheAveragedFlux`
+Tests: `MeshOpsTest.gatherOfEIsTheTransposeOfTheAveragedFlux`
 (`tst/plamn/core/numerics/mesh/test_mesh_ops.cpp`, 1D to 3D, orders 1 to 3, particles in the
 ghost cells too).
 

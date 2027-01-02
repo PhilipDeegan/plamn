@@ -149,17 +149,19 @@ struct VV
 template<std::size_t dim>
 auto constexpr primal = centering<dim>(HybridQuantity::Scalar::rho);
 
-// E with the primal weights averaged along its dual directions (mesh::Weighing::averaged): its
-//  work on the particles is then that of Ohm's ion current, the moments' flux averaged to E's
-//  nodes (doc/core/numerics/ohm_energy.md). B with its own centering's weights
+// E and B with the primal weights averaged along their dual directions (mesh::Weighing::averaged):
+//  E's work on the particles is then that of Ohm's ion current, the moments' flux averaged to E's
+//  nodes, and B read as Ohm's V x B reads it, so a uniform drift feels no force
+//  (doc/core/numerics/ohm_energy.md)
 template<std::size_t dim>
 auto constexpr em = [] {
     using S = HybridQuantity::Scalar;
     return mesh::spec(mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ex))>(),
                       mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ey))>(),
                       mesh::read<mesh::averaged_on_dual(centering<dim>(S::Ez))>(),
-                      mesh::read<centering<dim>(S::Bx)>(), mesh::read<centering<dim>(S::By)>(),
-                      mesh::read<centering<dim>(S::Bz)>());
+                      mesh::read<mesh::averaged_on_dual(centering<dim>(S::Bx))>(),
+                      mesh::read<mesh::averaged_on_dual(centering<dim>(S::By))>(),
+                      mesh::read<mesh::averaged_on_dual(centering<dim>(S::Bz))>());
 }();
 
 // density and flux on the moment nodes, one walk

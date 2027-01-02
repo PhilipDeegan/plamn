@@ -17,22 +17,15 @@ loaded once per cell: per direction, the union of the stencils.
 
 The union is 3 nodes a side; a primal component uses 2 of them.
 
-Per lane, the weights are those of `Interpolator`'s `Weighter<1>` and `computeStartLeftShift`,
-written as dense rows over the union. A dual direction's unused node gets weight 0, first or
-last in its sum, so the sums are `Interpolator::m2p`'s. They are summed as
-`MeshToParticle<dim>::op` does: x outer, the last direction inner.
+Per lane, the primal weights are those of `Interpolator`'s `Weighter<1>`, written as dense rows
+over the union. They are summed as `MeshToParticle<dim>::op` does: x outer, the last direction
+inner.
 
-E's dual directions are weighed as `Interpolator::m2p` weighs them, the primal weights averaged
-to the dual nodes (`(1 - d) / 2`, `1 / 2`, `d / 2` on the same 3 nodes: no select,
-[ohm_energy.md](../ohm_energy.md)); B's with the dual weights.
+E's and B's dual directions are weighed as `Interpolator::m2p` weighs them, the primal weights
+averaged to the dual nodes (`(1 - d) / 2`, `1 / 2`, `d / 2` on the same 3 nodes: no select,
+[ohm_energy.md](../ohm_energy.md)).
 
 A lane's particle must be in the cell: its delta in `[0, 1)` of it.
-
-### Branch free dual weights
-
-`computeStartLeftShift<dual>` becomes a factor `sf` of 1 or 0, and the selects become products
-by 1 or 0. The values are the same (`x * 0 + y == y`) and the loop has no branch, so it
-vectorises. `sf - .5` is exact, as in `indexAndWeights__`.
 
 ### Vectorisation
 
@@ -41,8 +34,7 @@ trip counts), so the compiler vectorises over the lanes. With the lane loop inne
 vectorised the 2 or 3 nodes instead, 2 wide.
 
 `CellGatherV<dim, Lanes>` is the same on a lanes policy (damn's `core/math/lanes.hpp`: plain, or
-`mkn::avx`'s with `-w mkn.avx`): the same union and weights (the dual ones by select, exact) and
-the same sums per lane. `CellDepositV<dim, Lanes>` below too.
+`mkn::avx`'s with `-w mkn.avx`): the same union and weights and the same sums per lane. `CellDepositV<dim, Lanes>` below too.
 
 ## Deposit: CellDepositV
 
