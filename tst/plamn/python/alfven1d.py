@@ -3,8 +3,10 @@
 import numpy as np
 
 
-def config(cells=50, time_step_nbr=10, final_time=0.1, patch=None):
-    """patch: the smallest and largest patch, cells (None: the domain, one patch)"""
+def config(cells=50, time_step_nbr=10, final_time=0.1, patch=None, dl=1, resistivity=0.0,
+           layout="AoSMapped"):
+    """patch: the smallest and largest patch, cells (None: the domain, one patch); layout: the
+    particle layout (its module built)"""
     import plamn.backend.phare as ph
 
     sim = ph.Simulation(
@@ -13,7 +15,9 @@ def config(cells=50, time_step_nbr=10, final_time=0.1, patch=None):
         time_step_nbr=time_step_nbr,
         final_time=final_time,
         cells=cells,
-        dl=1,
+        dl=dl,
+        resistivity=resistivity,
+        model_layout=layout,
         hyper_resistivity=0.001,
     )
 

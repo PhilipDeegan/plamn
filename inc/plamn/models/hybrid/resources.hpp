@@ -108,6 +108,8 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
         detail::vector_grids(detail::vector_names("EM_B0"), *patch.external_Bxyz, fn);
     if (patch.external_dBdtxyz)
         detail::vector_grids(detail::vector_names("EM_dB0dt"), *patch.external_dBdtxyz, fn);
+    if (patch.ionsE) // every patch of the model or none: the input's resistivity
+        detail::vector_grids(detail::vector_names("EMIons_E"), *patch.ionsE, fn);
 
     fn(std::string_view{"ions_charge_density"}, patch.chargeDensity);
     detail::vector_grids(detail::vector_names("ions_charge_flux"), patch.chargeFlux, fn);

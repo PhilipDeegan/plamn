@@ -20,6 +20,7 @@
 #include "plamn/models/level_storage.hpp"
 
 #include "plamn/input/external_field.hpp"
+#include "plamn/input/ohm.hpp"
 #include "plamn/input/population.hpp"
 #include "plamn/input/simulation.hpp"
 
@@ -110,7 +111,8 @@ struct HybridPatch
         bool const in_time = ef and ef->mode == core::ExternalFieldType::UserDefined
                              and ef->get<core::ExternalFieldType::UserDefined>().time_derivative;
         return hybrid::sets(populations, core::hybrid::make_electron_closure(sim.electrons),
-                            {ef.has_value(), in_time}, over_mhd, sync, reflux ? dimension : 0);
+                            {ef.has_value(), in_time}, over_mhd, sync, reflux ? dimension : 0,
+                            sim.ohm.resistivity > 0);
     }
 
     // sets laid out on these patches' layouts (a level's local patches, in its order); over_mhd:
@@ -250,6 +252,7 @@ struct HybridPatch
         , em{"EM"}
         , emPred{"EMPred"}
         , emAvg{"EMAvg"}
+        , emIons{binding_.sets->has("EMIons_E_x") ? "EMIons_E" : "EMAvg_E", "EMAvg_B"}
         , J{"J", core::HybridQuantity::Vector::J}
         , Bold{"EM_B_old", core::HybridQuantity::Vector::B}
         , ions{sim.ions}
@@ -273,6 +276,8 @@ struct HybridPatch
                                   core::HybridQuantity::Scalar::rho)}
         , oldChargeFlux{like_("ions_charge_flux_old", core::HybridQuantity::V())}
     {
+        if (binding_.sets->has("EMIons_E_x"))
+            ionsE.emplace(stores_(emIons.E, "EMIons_E"));
         if (binding_.sets->has("EM_B0_x"))
         {
             external_Bxyz.emplace(like_("EM_B0", core::HybridQuantity::B()));
@@ -368,6 +373,9 @@ struct HybridPatch
             if (*grids)
                 for (auto& g : **grids)
                     fn(g);
+        if (ionsE)
+            for (auto& g : *ionsE)
+                fn(g);
         fn(massDensity);
         fn(chargeDensity);
         fn(oldChargeDensity);
@@ -439,6 +447,9 @@ struct HybridPatch
 
     // views
     Electromag_t em, emPred, emAvg;
+    // what the ions are pushed with: emAvg's B, and E its E less the friction on the electrons
+    //  (E - eta J) under resistivity, else emAvg's E (core/numerics/ion_friction)
+    Electromag_t emIons;
     VecField_t J;
     VecField_t Bold; // over oldB
     // the input's external field (core/models/external_field.hpp): B0, and dB0/dt when it
@@ -458,6 +469,7 @@ struct HybridPatch
 
     // storage
     Stores<3> emE, emB, predE, predB, avgE, avgB, Jxyz;
+    std::optional<Stores<3>> ionsE; // emIons' E under resistivity
     Storage_t massDensity, chargeDensity;
     Stores<3> bulkVelocity, chargeFlux;
     // computed quantities' grids (e.g. the momentum tensor), made on first use, kept
@@ -534,6 +546,8 @@ private:
         bind(emPred.B, predB);
         bind(emAvg.E, avgE);
         bind(emAvg.B, avgB);
+        bind(emIons.E, ionsE ? *ionsE : avgE);
+        bind(emIons.B, avgB);
         bind(J, Jxyz);
         bind(Bold, oldB);
         if (external_B)
