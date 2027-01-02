@@ -108,6 +108,8 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
         detail::vector_grids(detail::vector_names("EM_B0"), *patch.external_Bxyz, fn);
     if (patch.external_dBdtxyz)
         detail::vector_grids(detail::vector_names("EM_dB0dt"), *patch.external_dBdtxyz, fn);
+    if (patch.ionsE) // every patch of the model or none: the input's resistivity
+        detail::vector_grids(detail::vector_names("EMIons_E"), *patch.ionsE, fn);
 
     fn(std::string_view{"ions_charge_density"}, patch.chargeDensity);
     detail::vector_grids(detail::vector_names("ions_charge_flux"), patch.chargeFlux, fn);
@@ -126,6 +128,9 @@ void for_each_fixed_field_grid(HybridPatch<opts>& patch, auto&& fn)
     if (patch.over_mhd) // last: the other patches' indices unchanged (one level's only)
         for (std::size_t i = 0; i < patch.over_mhd->size(); ++i)
             fn(std::string_view{hybrid::mhd_prim_names[i]}, (*patch.over_mhd)[i]);
+    if (patch.over_mhd_old)
+        for (std::size_t i = 0; i < patch.over_mhd_old->size(); ++i)
+            fn(std::string_view{hybrid::mhd_prim_old_names[i]}, (*patch.over_mhd_old)[i]);
     if (patch.to_mhd)
         for (std::size_t i = 0; i < patch.to_mhd->size(); ++i)
             fn(std::string_view{hybrid::mhd_sync_names[i]}, (*patch.to_mhd)[i]);

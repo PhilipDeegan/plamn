@@ -9,6 +9,7 @@
 #include "plamn/core/data/particles/particles_def.hpp"
 #include "plamn/core/numerics/ampere/ampere_transformer.hpp"
 #include "plamn/core/numerics/faraday/faraday_transformer.hpp"
+#include "plamn/core/numerics/ion_friction/ion_friction_transformer.hpp"
 #include "plamn/core/numerics/ohm/ohm_transformer.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor.hpp"
 #include "plamn/core/numerics/particles_depositor/particles_depositor_def.hpp"
@@ -324,7 +325,7 @@ std::future<void> settle(auto& level, std::optional<damn::core::WorkersScope>& r
 {
     using Patch_t     = HybridModel<opts>::Patch_t;
     using LevelData_t = HybridModel<opts>::LevelData_t;
-    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emIons>;
     using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
     if constexpr (!Mover_t::settles)
         return {};
@@ -357,7 +358,7 @@ void settle_cluster(auto& level)
 {
     using Patch_t     = HybridModel<opts>::Patch_t;
     using LevelData_t = HybridModel<opts>::LevelData_t;
-    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+    using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emIons>;
     using Mover_t     = core::ParticlesSynchronisedMover<Patch_t::mover_spec, Accessor_t>;
     if constexpr (!Patch_t::per_patch_mover)
         if constexpr (Mover_t::settles)
@@ -368,7 +369,29 @@ void settle_cluster(auto& level)
         }
 }
 
-// a level's (cluster's) particles pushed by dt with emAvg on the mover: mode domain_only its
+// the ions' E (emIons) under resistivity, emAvg's E less eta curl(emAvg's B), on a patch and on
+//  the level (cluster): before each push, its ghosts from emAvg's (filled by then). Without:
+//  emIons is emAvg, nothing to do
+template<auto opts>
+void ion_push_field(HybridModel<opts> const& model, auto& patch)
+{
+    if (!model.ohm->isResistive())
+        return;
+    core::IonFrictionTransformer{model.ohm->eta}(patch.layout, patch.emAvg.E, patch.emAvg.B,
+                                                 patch.emIons.E);
+}
+template<auto opts>
+void ion_push_field_level(HybridModel<opts> const& model, auto& level)
+{
+    using Patch_t = HybridModel<opts>::Patch_t;
+    if (!model.ohm->isResistive())
+        return;
+    damn::amr::level_transform::on_level<Patch_t>(
+        core::IonFrictionTransformer{model.ohm->eta}, level,
+        [](auto& patch) { return std::tie(patch.emAvg.E, patch.emAvg.B, patch.emIons.E); });
+}
+
+// a level's (cluster's) particles pushed by dt with emIons on the mover: mode domain_only its
 //  predictor's copies (deposited by the updater), all the particles themselves
 template<auto opts>
 void move_with(auto& accessor, auto const& boxings, core::UpdaterMode const mode, double const dt)
@@ -384,11 +407,12 @@ void move_with(auto& accessor, auto const& boxings, core::UpdaterMode const mode
 
 // a patch's push, per patch movers
 template<auto opts>
-auto push_patch(core::UpdaterMode const mode, double const dt)
+auto push_patch(HybridModel<opts> const& model, core::UpdaterMode const mode, double const dt)
 {
     using Patch_t = HybridModel<opts>::Patch_t;
-    return [=](auto& patch) {
-        simulator::PatchAccessor<Patch_t, &Patch_t::emAvg> accessor{patch};
+    return [=, &model](auto& patch) {
+        ion_push_field<opts>(model, patch);
+        simulator::PatchAccessor<Patch_t, &Patch_t::emIons> accessor{patch};
         move_with<opts>(accessor, core::OnePatchBoxings{*patch.boxing}, mode, dt);
     };
 }
@@ -401,12 +425,13 @@ void push(HybridModel<opts>& model, auto& level, double const dt, core::UpdaterM
     using Patch_t = HybridModel<opts>::Patch_t;
     DAMN_LOG_SCOPE(1, "Simulator::move_ions::push"); // and deposit
     if constexpr (Patch_t::per_patch_mover)
-        level.per_patch_threaded(push_patch<opts>(mode, dt), "push");
+        level.per_patch_threaded(push_patch<opts>(model, mode, dt), "push");
     else
     {
+        ion_push_field_level<opts>(model, level);
         auto& data        = level.data();
         using LevelData_t = HybridModel<opts>::LevelData_t;
-        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emAvg>;
+        using Accessor_t  = simulator::LevelAccessor<LevelData_t, Patch_t, &Patch_t::emIons>;
         auto& boxings     = [&]() -> auto& {
             static std::mutex mutex; // clusters' pushes as executor tasks: one inserts, rebuilds
             std::scoped_lock const lock{mutex};
@@ -606,7 +631,7 @@ void level_stage(HybridModel<opts>& model, auto& level, StepStage const k, doubl
         {
             DAMN_LOG_SCOPE(1, "Simulator::move_ions");
             DAMN_LOG_SCOPE(1, "Simulator::move_ions::push");
-            return level.per_patch_then_copy(push_patch<opts>(core::UpdaterMode::all, dt),
+            return level.per_patch_then_copy(push_patch<opts>(model, core::UpdaterMode::all, dt),
                                              damn::amr::gather_leaving,
                                              model.particle_routes->gather_leaving, "push");
         }

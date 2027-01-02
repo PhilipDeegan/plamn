@@ -54,6 +54,7 @@
 #include "damn/amr/level_data.hpp"
 #include "damn/amr/level_map.hpp"
 #include "damn/amr/untiled.hpp"
+#include "damn/core/data/grid/level_fields.hpp"
 #include "damn/core/geometry/box.hpp"
 #include "damn/core/logger.hpp"
 
@@ -510,6 +511,22 @@ void Simulator<opts>::mhd_prims_over_(std::size_t const ln, bool const interior)
 }
 
 template<auto opts>
+void Simulator<opts>::keep_mhd_prims_old_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+        damn::core::level_copy<opts.alloc_mode>(
+            hybrid_level_(ln),
+            [](auto& patch, auto& f) {
+                for (auto& g : *patch.over_mhd_old)
+                    f.add(g);
+            },
+            [](auto& patch, auto& f) {
+                for (std::size_t i = 0; i < patch.over_mhd_old->size(); ++i)
+                    f.add((*patch.over_mhd)[i]);
+            });
+}
+
+template<auto opts>
 void Simulator<opts>::spawn_level_ghosts_(std::size_t const ln, bool const new_ghosts,
                                           std::uint64_t const salt)
 {
@@ -573,6 +590,7 @@ void Simulator<opts>::init_fields_(std::size_t const ln, InitFrom const from, do
             if (std::abs(models_.mhd.gamma - 5. / 3.) > 1e-12)
                 throw std::runtime_error("plamn coupling: MHD under hybrid levels needs gamma 5/3");
             mhd_prims_over_(ln, /*interior=*/true);
+            keep_mhd_prims_old_(ln);
             solver::hybrid::refine_magnetic(models_.hybrid, level);
             level.fill_magnetic_ghosts("EM_B", t);
         }

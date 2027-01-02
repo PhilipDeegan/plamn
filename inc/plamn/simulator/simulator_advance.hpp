@@ -671,6 +671,9 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
                 coupling_edge_->domain   = damn::amr::level_domain(hierarchy_.boxes, ln);
                 coupling_edge_->periodic = hierarchy_.boxes.periodic;
             }
+            // the primitives at the step's start kept (the level ghost moments' old), then its
+            // end's
+            keep_mhd_prims_old_(ln);
             mhd_prims_over_(ln, /*interior=*/false);
             spawn_level_ghosts_(ln, /*new_ghosts=*/true,
                                 simulator::coupling::Salt::ghosts_new(coarse_t + coarse_dt));

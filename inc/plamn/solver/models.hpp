@@ -6,8 +6,6 @@
 //  every level its. With one model enabled, every level is that model's and visit is a direct
 //  call, without a run time test
 
-#include "plamn/core/data/grid/ghost_width_calculator.hpp"
-
 #include "plamn/solver/fully_kinetic/model.hpp"
 #include "plamn/solver/hybrid/model.hpp"
 #include "plamn/solver/mhd/model.hpp"
@@ -155,22 +153,6 @@ struct Models
                                      + std::to_string(mhd_levels) + " < max_nbr_levels "
                                      + std::to_string(max_levels)
                                      + ") in a build without the hybrid model");
-        if constexpr (hybrid_on and mhd_on)
-        {
-            // over an MHD level nothing refines the moments onto the level ghosts: the level
-            //  ghost particles, spawned over the particle ghost width, must complete them
-            auto constexpr spawned = core::particleGhostWidth<opts.interp_order>();
-            auto constexpr needed  = core::ohmLevelGhostParticleWidth<opts.interp_order>();
-            if (spawned < needed and mhd_levels > 0 and mhd_levels < max_levels)
-                throw std::runtime_error(
-                    "plamn coupling: a hybrid level over an MHD level needs level ghost particles "
-                    "over "
-                    + std::to_string(needed) + " cells (interpolation order "
-                    + std::to_string(opts.interp_order) + "), the particle ghost width is "
-                    + std::to_string(spawned)
-                    + ": they do not complete the ion moments on the node beyond the level, "
-                      "which Ohm reads (plamn#378)");
-        }
     }
 };
 
