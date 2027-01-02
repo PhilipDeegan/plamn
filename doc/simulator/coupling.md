@@ -37,6 +37,14 @@ The random streams of a spawn start from the population's seed, salted
 so they differ from the root loader's and from other spawns of the same cells (a coarse step's
 new level ghosts are salted by its end time's bits).
 
+A feedback changes the MHD step the level ghosts came from. After it (synchronization), the
+level's primitives over MHD and its level ghosts are rebuilt from the corrected state, with the
+same salt (`Simulator::level_ghosts_over_mhd_`). The next step's old ghosts and old primitives are
+then the corrected step's. A restart rebuilds them the same way from the restored MHD level (the
+hybrid level over MHD splits no level ghosts from it). So a restarted coupled run continues bit for
+bit as the run not stopped, with or without feedback (`test_coupled.py`'s
+`test_a_restart_continues_as_the_run`).
+
 ## Feedback (hybrid to MHD)
 
 Without it (`feedback=none`, the default) the MHD cells under the hybrid level evolve their own

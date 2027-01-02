@@ -511,6 +511,25 @@ void Simulator<opts>::mhd_prims_over_(std::size_t const ln, bool const interior)
 }
 
 template<auto opts>
+void Simulator<opts>::level_ghosts_over_mhd_(std::size_t const ln, std::uint64_t const salt)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        mhd_prims_over_(ln, /*interior=*/false);
+        auto level = hybrid_level_(ln);
+        level.per_patch([](auto& patch) {
+            for (auto& pop : patch.ions)
+                pop.levelGhostParticlesOld().clear();
+        });
+        spawn_level_ghosts_(ln, /*new_ghosts=*/false, salt);
+        level.per_patch([](auto& patch) {
+            for (auto& pop : patch.ions)
+                pop.levelGhostParticles() = pop.levelGhostParticlesOld();
+        });
+    }
+}
+
+template<auto opts>
 void Simulator<opts>::keep_mhd_prims_old_(std::size_t const ln)
 {
     if constexpr (Models_t::hybrid_on and Models_t::mhd_on)

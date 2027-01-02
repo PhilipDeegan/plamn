@@ -127,10 +127,26 @@ void Simulator<opts>::rebuild_after_load_()
             }
             else if constexpr (solver::is_fk_model_v<std::remove_cvref_t<decltype(model)>>)
                 solver::fully_kinetic::restart_loaded(model, fk_level_(ln));
+            else if (ln > 0 and models_.is_mhd(ln - 1))
+                restart_loaded_over_mhd_(ln);
             else
                 solver::hybrid::restart_loaded(model, hybrid_level_(ln));
         });
         prepare_step_(static_cast<int>(ln), stepper_.time().t);
+    }
+}
+
+// a hybrid level over MHD, from the restored MHD level as the step that ended at the restart
+//  left it (level_ghosts_over_mhd_)
+template<auto opts>
+void Simulator<opts>::restart_loaded_over_mhd_(std::size_t const ln)
+{
+    if constexpr (Models_t::hybrid_on and Models_t::mhd_on)
+    {
+        double const t = stepper_.time().t;
+        level_ghosts_over_mhd_(ln, t > 0 ? simulator::coupling::Salt::ghosts_new(t)
+                                         : simulator::coupling::Salt::ghosts_at_init);
+        solver::hybrid::restart_loaded(models_.hybrid, hybrid_level_(ln), /*split_ghosts=*/false);
     }
 }
 
