@@ -444,6 +444,11 @@ private:
     void write_restart_(std::string const& dir);
     void load_restart_();
     void rebuild_after_load_();
+    void restart_loaded_over_mhd_(std::size_t ln);
+    // a hybrid level over MHD at a coarse step's end, from MHD's state: its primitives over the
+    //  level (the level ghost moments') and the level ghosts (old, and the pushed ones), spawned
+    //  with salt as the step's new ones were: after a restart, or a feedback that changed MHD
+    void level_ghosts_over_mhd_(std::size_t ln, std::uint64_t salt);
     restarts::Restarts restarts_; // where they go, when they are due, the one to load
 
     // the models and the levels each owns (their levels' patch data)

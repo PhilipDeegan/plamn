@@ -64,10 +64,11 @@ void restart_writing(HybridModel<opts> const&, auto&& level, bool const writing)
 }
 
 // what the running level holds between steps, from what was stored: the particles' maps, the
-//  level ghost particles (split from the coarser level, as first_step does), the mass density and
-//  bulk velocity (from the populations'), J (from B)
+//  level ghost particles (split from the coarser level, as first_step does; split_ghosts false:
+//  the caller's, a level over MHD), the mass density and bulk velocity (from the populations'), J
+//  (from B)
 template<auto opts>
-void restart_loaded(HybridModel<opts> const& model, auto&& level)
+void restart_loaded(HybridModel<opts> const& model, auto&& level, bool const split_ghosts = true)
 {
     level.per_patch([](auto& patch) {
         for (auto& pop : patch.ions)
@@ -80,7 +81,7 @@ void restart_loaded(HybridModel<opts> const& model, auto&& level)
                 pop.domainParticles().sort(); // the gaps as at initialization
         }
     });
-    if (level.number() > 0)
+    if (level.number() > 0 and split_ghosts)
         split_level_ghosts(model, level);
     // the mass density and bulk velocity from the populations' (stored); the charge density and
     //  flux as stored (coarsened where a finer level was synchronized)

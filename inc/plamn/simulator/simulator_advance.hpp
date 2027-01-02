@@ -702,6 +702,15 @@ void Simulator<opts>::synchronize_over_mhd_(std::size_t const l, double const t)
             solver::mhd::accumulate_flux_sum(models_.mhd, coarse, coarse.substep_weight());
         if (simulator::coupling::syncs(coupling_spec_))
             sync_to_mhd_(l, t);
+        // the feedback redid or changed MHD's step: the level ghosts and the primitives under
+        //  them (the next step's old) from its corrected state, as a restart rebuilds them
+        if (simulator::coupling::refluxes(coupling_spec_)
+            or simulator::coupling::syncs(coupling_spec_))
+        {
+            auto const& level = hierarchy_.levels[l];
+            level_ghosts_over_mhd_(
+                l, simulator::coupling::Salt::ghosts_new(level.coarse_t + level.coarse_dt));
+        }
     }
 }
 

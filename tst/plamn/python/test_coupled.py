@@ -12,6 +12,8 @@ needs py_etc, the 1D hybrid module and the coupled one built
 
 import importlib.util
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,7 +29,9 @@ PPC = 50
 TE = 0.5  # isothermal electrons: Pi = P - Te n = 0.5, vth = sqrt(0.5)
 SEEDS = (1, 2, 3, 4, 5, 6, 7, 8)
 EDGE = 4  # level 1's nodes at each end, next to the MHD level
-SAMPLES = (100, 200, 300)  # the steps level 1 is sampled at (etc/bench/coupling/uniform.py)
+SAMPLES = (100, 200, 300)
+RESTART_STEP, RESTART_RUN = 4, 12  # test_a_restart_continues_as_the_run's
+RESTART_COUPLINGS = (None, {"mode": "sync"}, {"mode": "reflux"}, {"mode": "sync_and_reflux"})  # the steps level 1 is sampled at (etc/bench/coupling/uniform.py)
 FINE_CELLS = 40  # level 1 over level 0's cells 20 to 39
 # high ppc samples of both setups (etc/bench/coupling/uniform.py)
 REF = Path(__file__).resolve().parents[3] / "etc" / "bench" / "coupling" / "ref" / "uniform.json"
@@ -42,9 +46,10 @@ def const(v):
     return lambda x: v + 0.0 * x
 
 
-def simulation(coupled, seed, ppc=PPC, **extra):
-    """the input: level 0 MHD and level 1 hybrid (coupled), else hybrid on both; extra: more
-    Simulation arguments"""
+def simulation(coupled, seed, ppc=PPC, state=None, **extra):
+    """the input: level 0 MHD and level 1 hybrid (coupled), else hybrid on both; state: MHD's
+    initial functions in place of the uniform plasma at rest's (coupled); extra: more Simulation
+    arguments"""
     ph.global_vars.sim = None
     ph.clearDict()
     common = dict(
@@ -73,11 +78,11 @@ def simulation(coupled, seed, ppc=PPC, **extra):
             mhd_timestepper="TVDRK2",
             model_options=["MHDModel", "HybridModel"],
         )
-        ph.MHDModel(
+        uniform = dict(
             density=const(1.0), vx=const(0.0), vy=const(0.0), vz=const(0.0),
             bx=const(1.0), by=const(0.0), bz=const(0.0), p=const(1.0),
-            protons=species,
         )
+        ph.MHDModel(**{**uniform, **(state or {})}, protons=species)
     else:
         ph.Simulation(**common)
         vth = const((1.0 - TE) ** 0.5)
@@ -223,6 +228,49 @@ class CoupledUniformTest(unittest.TestCase):
                                                err_msg=name)
                 if inside:  # a rank holding level 1 patches
                     self.assertGreater(np.std(inside), 1e-3)
+
+    def test_a_restart_continues_as_the_run(self):
+        """a restart of the coupled run at step RESTART_STEP, continued to RESTART_RUN: level
+        1's density, particle count and B bit for bit those of the run not stopped (its level
+        ghosts and MHD's primitives under it rebuilt from the restored MHD level), without
+        feedback and with each (which change MHD's step: the level ghosts and primitives then
+        from the corrected state in both runs). A drifting, bent plasma: the
+        level ghosts cross into level 1"""
+        import plamn
+
+        L = CELLS * DX
+        state = dict(
+            vx=const(0.3),
+            by=lambda x: 0.2 * np.sin(2 * np.pi * x / L),
+            density=lambda x: 1.0 + 0.1 * np.cos(2 * np.pi * x / L),
+        )
+        quantities = ("protons_density", "EM_B_y", "EM_B_z")
+        restart_dir = tempfile.mkdtemp(prefix="plamn_coupled_restart_")
+        self.addCleanup(shutil.rmtree, restart_dir, True)
+
+        def run_to(steps, coupling, **restart):
+            restart_options = dict(dir=restart_dir, mode="overwrite", **restart)
+            extra = {"coupling": coupling} if coupling else {}
+            simulation(True, SEEDS[0], state=state, restart_options=restart_options, **extra)
+            simulator = ph.Simulator(ph.global_vars.sim, log_to_file=False).setup().initialize()
+            cpp = simulator.cpp_sim
+            while cpp.currentTime() < steps * DT - DT / 2:
+                simulator.advance()
+            out = {q: np.asarray(cpp.level_values(q, 1)) for q in quantities}
+            out["count"] = cpp.particle_count(1)
+            simulator.reset()
+            return out
+
+        for coupling in RESTART_COUPLINGS:
+            with self.subTest(coupling=coupling):
+                first = run_to(RESTART_RUN, coupling, timestamps=[RESTART_STEP * DT])
+                written = Path(plamn.etc.restart_path_for_time(restart_dir, RESTART_STEP * DT))
+                self.assertTrue((written / "restart.h5").exists(), written)
+                second = run_to(RESTART_RUN, coupling, restart_time=RESTART_STEP * DT)
+                self.assertEqual(first["count"], second["count"])
+                for q in quantities:
+                    self.assertTrue(np.isfinite(second[q]).all(), q)
+                    np.testing.assert_array_equal(first[q], second[q], err_msg=q)
 
     def tearDown(self):
         ph.clearDict()
