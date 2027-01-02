@@ -66,6 +66,12 @@ public:
     {
     }
 
+    // E and B named apart: views over two electromags' storage (the ions' push, models/hybrid)
+    Electromag(std::string const& E_name, std::string const& B_name)
+        : Super{{E_name, HybridQuantity::Vector::E}, {B_name, HybridQuantity::Vector::B}}
+    {
+    }
+
     explicit Electromag(plamn::initializer::Dict const& dict)
         : Super{{dict["name"].template to<std::string>() + "_"
                      + dict["electric"]["name"].template to<std::string>(),

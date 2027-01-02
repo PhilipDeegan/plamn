@@ -78,11 +78,12 @@ struct PopulationNames
 
 // the sets of a hybrid model's patches: the populations' names, the electrons' closure, the
 //  input's external field; over_mhd: the level over an MHD level, sync: and its feedback syncs,
-//  reflux_directions: and refluxes, its flux sums' directions (the dimension; 0: no reflux)
+//  reflux_directions: and refluxes, its flux sums' directions (the dimension; 0: no reflux);
+//  resistive: the ions pushed with their own E (E - eta J: core/numerics/ion_friction)
 MKN_KUL_FN_SIG_RET inline std::vector<Set>
 sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure const& closure,
      ExternalFieldSet const external = {}, bool const over_mhd = false, bool const sync = false,
-     std::size_t const reflux_directions = 0)
+     std::size_t const reflux_directions = 0, bool const resistive = false)
 {
     std::vector<Set> out;
 
@@ -102,6 +103,10 @@ sets(std::vector<std::string> const& populations, core::hybrid::ElectronClosure 
                       .vector("EM_E_old", HybridQ::E())
                       .scalar("ions_charge_density_old", Scalar::rho)
                       .vector("ions_charge_flux_old", HybridQ::V()));
+
+    // the ions' E under resistivity: set before each push (without: they are pushed with EMAvg_E)
+    if (resistive)
+        out.push_back(Set{"ion_push", damn::amr::OnRegrid::remap}.vector("EMIons_E", HybridQ::E()));
 
     // E summed over a coarser step's substeps for the reflux: moved until shown otherwise
     out.push_back(Set{"flux_sum", damn::amr::OnRegrid::move}.vector("EM_fluxSum_E", HybridQ::E()));
