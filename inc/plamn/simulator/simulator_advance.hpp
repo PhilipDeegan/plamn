@@ -673,16 +673,7 @@ void Simulator<opts>::first_step_(int const level_number, double, double const c
             }
             // the primitives at the step's start kept (the level ghost moments' old), then its
             // end's
-            damn::core::level_copy<opts.alloc_mode>(
-                hybrid_level_(ln),
-                [](auto& patch, auto& f) {
-                    for (auto& g : *patch.over_mhd_old)
-                        f.add(g);
-                },
-                [](auto& patch, auto& f) {
-                    for (std::size_t i = 0; i < patch.over_mhd_old->size(); ++i)
-                        f.add((*patch.over_mhd)[i]);
-                });
+            keep_mhd_prims_old_(ln);
             mhd_prims_over_(ln, /*interior=*/false);
             spawn_level_ghosts_(ln, /*new_ghosts=*/true,
                                 simulator::coupling::Salt::ghosts_new(coarse_t + coarse_dt));

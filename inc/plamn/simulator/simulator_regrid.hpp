@@ -584,7 +584,12 @@ void Simulator<opts>::regrid_hybrid_data_(int const ln, auto const& map,
             solver::hybrid::surroundings(models_.hybrid, hierarchy_.boxes, ln, ld.patches[i].box));
     solver::link(hierarchy_, models_, ln);
     hierarchy_.levels[fine].coarse_t  = t;
-    hierarchy_.levels[fine].coarse_dt = 0; // the coarser level's data at t
+    hierarchy_.levels[fine].coarse_dt = 0;     // the coarser level's data at t
+    if (fine > 0 and models_.is_mhd(fine - 1)) // the primitives at t, no step behind them
+    {
+        mhd_prims_over_(fine, /*interior=*/false);
+        keep_mhd_prims_old_(fine);
+    }
     solver::hybrid::regridded(models_.hybrid, hybrid_level_(fine), old_cells, t, moved);
     prepare_step_(ln, t);
 }

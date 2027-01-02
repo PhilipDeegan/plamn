@@ -412,6 +412,9 @@ private:
     // the MHD level ln - 1's primitives now into hybrid level ln's scratch: its level ghosts, and
     //  its interior too if asked
     void mhd_prims_over_(std::size_t ln, bool interior);
+    // hybrid level ln's primitives from MHD kept as the level ghost moments' old ones: at a
+    //  coarser step's start, and where no step is behind them (initialization, a regrid)
+    void keep_mhd_prims_old_(std::size_t ln);
     // the coupling's sync: hybrid level ln's state onto the MHD level ln - 1's cells under it
     void sync_to_mhd_(std::size_t ln, double t);
     // the reflux: hybrid level ln's flux sums and E sum as the MHD level ln - 1's step's, its

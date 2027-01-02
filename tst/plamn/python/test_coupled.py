@@ -209,11 +209,15 @@ class CoupledUniformTest(unittest.TestCase):
         beyond the level, are MHD's (uniform, at rest: 1 and 0), not its level ghost particles'
         partial deposits (the interior's keep their noise); at order 2 too with the coupled module
         at order 2 (./mkn.py --coupled --dim 1 --interp 2), skipped without it"""
+        from plamn import plamn_etc
+
         for order in ORDERS:
             with self.subTest(order=order):
                 if order > 1 and importlib.util.find_spec(ORDER_2_MODULE) is None:
                     self.skipTest(f"no {ORDER_2_MODULE}")
                 ghosts, inside = level_ghost_moments(order)
+                for name, values in ghosts.items():  # some rank holds level 1's ends
+                    self.assertGreater(plamn_etc.mpi_max(len(values)), 0, name)
                 for name, values in ghosts.items():
                     np.testing.assert_allclose(values, 1.0 if name == "n" else 0.0, atol=1e-12,
                                                err_msg=name)

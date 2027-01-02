@@ -631,9 +631,23 @@ void HybridLevel<opts>::fill_moment_level_ghosts_over_mhd_(double const alpha)
     auto const lni    = static_cast<int>(ln);
     auto const& boxes = hierarchy.boxes;
     auto const domain = damn::amr::level_domain(boxes, lni);
+    auto& ld          = data();
+    if (damn::amr::size(ld) == 0 or !ld.data[0]->over_mhd_old)
+        return;
+    static auto const reads = [] {
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < models::hybrid::mhd_prim_old_names.size(); ++i)
+            out.emplace_back(models::hybrid::mhd_prim_names[i]); // P not read
+        for (auto const* name : models::hybrid::mhd_prim_old_names)
+            out.emplace_back(name);
+        return out;
+    }();
+    static auto const fills
+        = std::vector<std::string>(mhd_ghost_moment_names.begin(), mhd_ghost_moment_names.end());
+    damn::amr::Leases leases; // tiled fields: on untiled temporaries
+    leases.add(ld, fills, damn::amr::Lease::fill);
+    leases.add(ld, reads, damn::amr::Lease::read);
     per_patch([&](auto& patch) {
-        if (!patch.over_mhd_old)
-            return;
         auto ghosts = patch.layout.cells;
         for (std::size_t d = 0; d < dimension; ++d)
             ghosts.lower[d] -= gw, ghosts.upper[d] += gw;

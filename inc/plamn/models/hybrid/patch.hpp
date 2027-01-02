@@ -383,6 +383,9 @@ struct HybridPatch
         if (over_mhd)
             for (auto& g : *over_mhd)
                 fn(g);
+        if (over_mhd_old)
+            for (auto& g : *over_mhd_old)
+                fn(g);
         if (to_mhd)
             for (auto& g : *to_mhd)
                 fn(g);

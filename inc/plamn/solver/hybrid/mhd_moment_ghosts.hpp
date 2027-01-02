@@ -6,21 +6,36 @@
 //  the node beyond the level, which its level ghost particles' deposits do not complete):
 //  doc/core/numerics/ohm_energy.md
 
-#include "damn/core/data/grid/patch_layout.hpp"
+#include "plamn/models/hybrid/sets.hpp"
+
+#include "damn/amr/field_resource.hpp"
+#include "damn/amr/leases.hpp"
+#include "damn/amr/level_data.hpp"
 #include "damn/core/geometry/box.hpp"
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 
 namespace plamn::solver::hybrid
 {
+// the fields moments_from_mhd writes (fill) and reads (read): tiled patches lease them
+inline constexpr std::array<char const*, 4> mhd_ghost_moment_names{
+    "ions_charge_density", "ions_charge_flux_x", "ions_charge_flux_y", "ions_charge_flux_z"};
+
 // patch's ion charge density and flux on its level ghost nodes (each of its cells around outside
 //  the level: not in covered, inside domain where not periodic) from the primitives on those
 //  cells, (1 - alpha) at the coarser step's start (over_mhd_old) + alpha at its end (over_mhd):
 //  n q / m and n q V / m averaged over the node's cells, a cell under the density cut-off none
-//  (as the level ghost particles are drawn and weighed in time)
+//  (as the level ghost particles are drawn and weighed in time). Tiled patches: on their leased
+//  untiled temporaries (mhd_ghost_moment_names filled, models::hybrid's primitives read)
 template<typename Patch, typename Box>
 void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& domain,
                       std::array<bool, Box::dimension> const& periodic, double alpha);
@@ -29,6 +44,10 @@ void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& 
 
 namespace plamn::solver::hybrid::detail
 {
+// patch's field resource name (a leased temporary if tiled)
+template<typename Patch>
+auto mhd_ghost_field(Patch& patch, std::string_view name);
+
 // cell is a level ghost cell with primitives: outside covered, inside domain where not periodic
 template<typename Box>
 bool mhd_ghost_cell(auto const& cell, std::vector<Box> const& covered, Box const& domain,
@@ -49,6 +68,22 @@ void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& 
     auto const cut_off = pop.input().density_cut_off;
     auto const& cells  = patch.layout.cells;
 
+    std::array<decltype(detail::mhd_ghost_field(patch, "")), 4> moments, now, old;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        moments[i] = detail::mhd_ghost_field(patch, mhd_ghost_moment_names[i]);
+        now[i]     = detail::mhd_ghost_field(patch, models::hybrid::mhd_prim_names[i]);
+        old[i]     = detail::mhd_ghost_field(patch, models::hybrid::mhd_prim_old_names[i]);
+    }
+    auto const at
+        = [&](auto const& r, auto const& amr) -> auto& { return damn::amr::value(r, cells, amr); };
+    // the coarser step's start and end, weighed in time
+    std::array const ends{std::pair{&old, 1 - alpha}, std::pair{&now, alpha}};
+    auto const density = [&](auto const& prims, auto const& cell) {
+        auto const n = at(prims[0], cell) / m;
+        return n >= cut_off ? n : 0.;
+    };
+
     // nodes whose cells around (node - 1, node per direction) are all in the ghost box
     Box nodes = cells;
     for (std::size_t d = 0; d < dim; ++d)
@@ -62,11 +97,7 @@ void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& 
                 return false;
         return true;
     };
-    auto const density = [&](auto const& prims, auto const& cell) {
-        auto const n = (*prims[0])(cell) / m;
-        return n >= cut_off ? n : 0.;
-    };
-    damn::core::for_each_amr_local(patch.layout, nodes, [&](auto const& amr, auto const& local) {
+    damn::core::for_each_point(nodes, [&](auto const& amr) {
         if (own_node(amr))
             return;
         double n = 0;
@@ -74,25 +105,25 @@ void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& 
         int count = 0;
         for (std::size_t corner = 0; corner < (std::size_t{1} << dim); ++corner)
         {
-            auto cell_amr = amr;
-            auto cell     = local;
+            auto cell = amr;
             for (std::size_t d = 0; d < dim; ++d)
                 if (!(corner >> d & 1))
-                    --cell_amr[d], --cell[d];
-            if (!detail::mhd_ghost_cell(cell_amr, covered, domain, periodic))
+                    --cell[d];
+            if (!detail::mhd_ghost_cell(cell, covered, domain, periodic))
                 return; // a cell of the level, or outside the domain: the deposit's
-            auto const& now  = *patch.over_mhd;
-            auto const& old  = *patch.over_mhd_old;
-            auto const n_old = density(old, cell), n_new = density(now, cell);
-            n += (1 - alpha) * n_old + alpha * n_new;
-            for (std::size_t c = 0; c < 3; ++c)
-                F[c] += (1 - alpha) * n_old * (*old[c + 1])(cell)
-                        + alpha * n_new * (*now[c + 1])(cell);
+            for (auto const& [prims, weight] : ends)
+                if (weight > 0) // an end not weighed may not be written yet
+                {
+                    auto const n_end = density(*prims, cell);
+                    n += weight * n_end;
+                    for (std::size_t c = 0; c < 3; ++c)
+                        F[c] += weight * n_end * at((*prims)[c + 1], cell);
+                }
             ++count;
         }
-        (*patch.chargeDensity)(local) = q * n / count;
+        at(moments[0], amr) = q * n / count;
         for (std::size_t c = 0; c < 3; ++c)
-            (*patch.chargeFlux[c])(local) = q * F[c] / count;
+            at(moments[c + 1], amr) = q * F[c] / count;
     });
 }
 } // namespace plamn::solver::hybrid
@@ -100,6 +131,22 @@ void moments_from_mhd(Patch& patch, std::vector<Box> const& covered, Box const& 
 
 namespace plamn::solver::hybrid::detail
 {
+template<typename Patch>
+auto mhd_ghost_field(Patch& patch, std::string_view const name)
+{
+    using Resource = damn::amr::FieldResource<damn::amr::resource_field_t<Patch>,
+                                              static_cast<std::uint32_t>(Patch::field_ghost_width)>;
+    Resource out{nullptr};
+    damn::amr::with_resource(patch, name, [&](auto& r) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(r)>, Resource>)
+            out = r;
+    });
+    if (!out.field)
+        throw std::logic_error("plamn moments_from_mhd: no field " + std::string{name}
+                               + (damn::amr::TiledFieldsPatch<Patch> ? " leased" : ""));
+    return out;
+}
+
 template<typename Box>
 bool mhd_ghost_cell(auto const& cell, std::vector<Box> const& covered, Box const& domain,
                     std::array<bool, Box::dimension> const& periodic)
